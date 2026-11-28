@@ -20,6 +20,15 @@ describe('nodes-tab saved views (#2705)', () => {
     expect(viewToCriteria(asView({ ...NO_CRITERIA, q: 'a.b', regex: true }), TYPES).regex).toBe(true);
   });
 
+  it('a hand-edited record cannot turn a pattern on: regex needs a real q and the boolean true', () => {
+    const rec = (cf: Array<{ id: string; value: unknown }>): SavedView => ({ ...asView(NO_CRITERIA), columnFilters: cf });
+    expect(viewToCriteria(rec([{ id: 'regex', value: true }]), TYPES).regex).toBe(false);
+    expect(viewToCriteria(rec([{ id: 'q', value: '   ' }, { id: 'regex', value: true }]), TYPES).regex).toBe(false);
+    expect(viewToCriteria(rec([{ id: 'q', value: 'a.b' }, { id: 'regex', value: 'true' }]), TYPES).regex).toBe(false);
+    expect(viewToCriteria(rec([{ id: 'q', value: 'a.b' }, { id: 'regex', value: 1 }]), TYPES).regex).toBe(false);
+    expect(viewToCriteria(rec([{ id: 'q', value: 'a.b' }, { id: 'regex', value: true }]), TYPES).regex).toBe(true);
+  });
+
   it('the list key carries the viewer and the memory: two viewers never share one', () => {
     expect(nodesListKey('u1', 'm1')).not.toBe(nodesListKey('u2', 'm1'));
     expect(nodesListKey('u1', 'm1')).not.toBe(nodesListKey('u1', 'm2'));
