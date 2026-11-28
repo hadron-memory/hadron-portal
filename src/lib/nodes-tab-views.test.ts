@@ -4,7 +4,7 @@ import { criteriaToServerView, nodesListKey, viewToCriteria } from './nodes-tab-
 import type { SavedView } from '$lib/table/savedView';
 
 const TYPES = ['info', 'reference', 'prompt'];
-const full: TableCriteria = { q: 'auth', types: ['info'], tags: ['a', 'b'], changed: '7d', mine: true, scope: 'all', sort: 'relevance' };
+const full: TableCriteria = { q: 'auth', regex: true, types: ['info'], tags: ['a', 'b'], changed: '7d', mine: true, scope: 'all', sort: 'relevance' };
 const asView = (c: TableCriteria): SavedView => ({
   ...criteriaToServerView(c), globalFilter: '', columnVisibility: {}, columnOrder: [], columnSizing: {}, pagination: { pageIndex: 0, pageSize: 25 },
 });
@@ -13,6 +13,11 @@ describe('nodes-tab saved views (#2705)', () => {
   it('round-trips every allow-listed parameter', () => {
     expect(viewToCriteria(asView(full), TYPES)).toEqual(full);
     expect(viewToCriteria(asView(NO_CRITERIA), TYPES)).toEqual(NO_CRITERIA);
+  });
+
+  it('regex is carried only with a q: a stored regex flag on an empty search is dropped', () => {
+    expect(viewToCriteria(asView({ ...NO_CRITERIA, regex: true }), TYPES).regex).toBe(false);
+    expect(viewToCriteria(asView({ ...NO_CRITERIA, q: 'a.b', regex: true }), TYPES).regex).toBe(true);
   });
 
   it('the list key carries the viewer and the memory: two viewers never share one', () => {

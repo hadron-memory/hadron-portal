@@ -27,6 +27,7 @@ type Server = Pick<SavedView, 'sorting' | 'columnFilters'>;
 export function criteriaToServerView(c: TableCriteria): Server {
   const columnFilters: Server['columnFilters'] = [];
   if (c.q !== '') columnFilters.push({ id: 'q', value: c.q });
+  if (c.q !== '' && c.regex) columnFilters.push({ id: 'regex', value: true });
   if (c.types.length) columnFilters.push({ id: 'types', value: [...c.types] });
   if (c.tags.length) columnFilters.push({ id: 'tags', value: [...c.tags] });
   if (c.changed !== '') columnFilters.push({ id: 'changed', value: c.changed });
@@ -52,6 +53,7 @@ export function viewToCriteria(view: SavedView, allowedTypes: readonly string[])
   const out: TableCriteria = {
     ...NO_CRITERIA,
     q: typeof q === 'string' ? q.slice(0, SEARCH_MAX).trim() : '',
+    regex: false,
     types: strings(get('types'), TYPE_ID_MAX, FILTER_MAX, (s) => !allowedTypes.includes(s)),
     tags: strings(get('tags'), TAG_MAX, FILTER_MAX, (s) => CONTROL.test(s)),
     changed: CHANGED.includes(changed as TableCriteria['changed']) ? (changed as TableCriteria['changed']) : '',
@@ -59,6 +61,8 @@ export function viewToCriteria(view: SavedView, allowedTypes: readonly string[])
     scope: SCOPES.includes(get('scope') as TableCriteria['scope']) ? (get('scope') as TableCriteria['scope']) : '',
     sort: SORTS.includes(sortId as TableCriteria['sort']) ? (sortId as TableCriteria['sort']) : '',
   };
+  // A pattern only means something with a q, as setCriteria holds it live.
+  out.regex = out.q !== '' && get('regex') === true;
   if (out.sort === 'relevance' && out.q === '') out.sort = '';
   return out;
 }
