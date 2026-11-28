@@ -645,6 +645,20 @@ describe('saved views on the Nodes tab (#2705)', () => {
     expect(text(m)).toContain('Mine');
   });
 
+  it('a saved regex view reloads with the Regular expression box ticked, and editing the pattern waits for Enter', async () => {
+    seed('u1', filters([{ id: 'q', value: 'a.b' }, { id: 'regex', value: true }]));
+    replies['page?offset=0&q=a.b&mode=regex'] = [{ rows: range(0, 2), hasMore: false }];
+    const m = await mountAs('u1');
+    expect(fetched).toEqual(['page?offset=0&q=a.b&mode=regex']);
+    expect((q(m, 'nodes-regex') as HTMLInputElement).checked).toBe(true);
+    // editing the pattern must not read until Enter (the tick is what holds the debounce off)
+    const box = q(m, 'nodes-search') as HTMLInputElement;
+    box.value = 'a.bc';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(700);
+    expect(fetched).toEqual(['page?offset=0&q=a.b&mode=regex']);
+  });
+
   it('two users in one browser storage never see or apply each other\'s views', async () => {
     seed('u1', filters([{ id: 'q', value: 'secret-keyword' }]));
     replies['page?offset=0'] = [{ rows: range(0, 2), hasMore: false }];

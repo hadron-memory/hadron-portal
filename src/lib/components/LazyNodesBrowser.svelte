@@ -204,6 +204,8 @@
       const next = viewToCriteria(view, TYPE_CHOICES);
       clearTimeout(searchTimer);
       typed = next.q;
+      // The checkbox mirrors the view's flag, so an applied pattern view is not shown as plain words.
+      regexOn = next.regex;
       tagDraft = '';
       setCriteria(next);
       // An empty-criteria view changes nothing, yet the list still has to be read once.
