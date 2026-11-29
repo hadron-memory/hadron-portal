@@ -26,17 +26,28 @@ function page(rows, size, offset, count) {
   return { rows: slice.slice(0, size), hasMore: slice.length > size };
 }
 
+// portal#2685: the tree door pages by the server's segment cursor (here "c<n>" = n segments served so far)
+// and reports how many childrenOf rows it consumed. Top-level row 1 is a node-less branch (hasNode false).
+function treePage(rows, count, cursor) {
+  const start = cursor === null ? 0 : Number(cursor.slice(1));
+  const slice = [];
+  for (let i = start; i < Math.min(count, start + 20); i++) slice.push(rows(i));
+  const end = start + slice.length;
+  return { rows: slice, hasMore: end < count, endCursor: end < count ? `c${end}` : null, nodeConsumed: slice.filter((r) => r.hasNode).length };
+}
+
 async function answer(route, requests) {
   const url = new URL(route.request().url());
   requests.push(url.pathname.replace(/^.*\/nodes\//, '') + url.search);
-  const offset = Number(url.searchParams.get('offset'));
+  const offset = Number(url.searchParams.get('offset') ?? 0);
   let body;
   if (url.pathname.endsWith('/nodes/page')) body = page(tableRow, 50, offset, TABLE_TOTAL);
   else {
     const parent = url.searchParams.get('parent') ?? '';
+    const after = url.searchParams.get('after');
     body = parent === ''
-      ? page((i) => node(topLoc(i), i), 20, offset, TOP)
-      : page((i) => node(`${parent}:k${i + 1}`, i), 20, offset, KIDS);
+      ? treePage((i) => (i === 1 ? { ...node(topLoc(i), i), id: `segment:${MEM}:${topLoc(i)}`, hasNode: false } : { ...node(topLoc(i), i), hasNode: true }), TOP, after)
+      : treePage((i) => ({ ...node(`${parent}:k${i + 1}`, i), hasNode: true }), KIDS, after);
   }
   await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
 }
@@ -98,7 +109,8 @@ try {
           assert.ok(rows <= 60, `${label} table: ${rows} mounted rows after 300 loaded (must stay a page, not the list)`);
         } else {
           await p.waitForSelector('[data-testid="tree-node"]');
-          assert.deepEqual(requests, ['children?parent=&offset=0'], `${label} tree: first paint is exactly one top-level page (${requests})`);
+          assert.equal(await p.locator('[data-testid="tree-branch"]').count(), 1, `${label} tree: the node-less branch is listed and marked`);
+          assert.deepEqual(requests, ['children?parent=&nodeOffset=0'], `${label} tree: first paint is exactly one top-level page (${requests})`);
           for (let i = 1; i <= 30; i++) {
             await p.evaluate(() => { const s = document.querySelector('[data-testid="tree-scroller"]'); s.scrollTop = s.scrollHeight; });
             await p.waitForSelector('button:has-text("Load more nodes")');
@@ -112,7 +124,7 @@ try {
           await p.evaluate(() => { document.querySelector('[data-testid="tree-scroller"]').scrollTop = 0; });
           await p.click('button[aria-label="Expand"]');
           await p.waitForSelector('a[title^="t00000:k"]');
-          assert.ok(requests.at(-1).startsWith('children?parent=t00000&offset=0'), `${label} tree: folder read (${requests.at(-1)})`);
+          assert.ok(requests.at(-1).startsWith('children?parent=t00000&nodeOffset=0'), `${label} tree: folder read (${requests.at(-1)})`);
         }
         const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         assert.ok(overflow <= 0, `${label} ${pane}: horizontal overflow ${overflow}px`);
