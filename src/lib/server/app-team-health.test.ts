@@ -51,9 +51,12 @@ describe('loadAppTeamHealth', () => {
 
 describe('TEAM_HEALTH_QUERY (counts and ages only)', () => {
   it('selects the health fields and nothing that could carry message text', () => {
-    for (const field of ['appId', 'dark', 'episodeStart', 'windowSeconds', 'workers { workerId role oldestWakeAgeSeconds }']) {
+    // Field tokens, not exact whitespace (a formatter must not be able to
+    // break this pin); whole-word, so a future legitimate field name like
+    // messageCount cannot false-fail it (blind seat P3 on #2718).
+    for (const field of ['appId', 'dark', 'episodeStart', 'windowSeconds', 'workers', 'workerId', 'role', 'oldestWakeAgeSeconds']) {
       expect(TEAM_HEALTH_QUERY).toContain(field);
     }
-    expect(TEAM_HEALTH_QUERY).not.toMatch(/message|prompt|body|content/i);
+    expect(TEAM_HEALTH_QUERY).not.toMatch(/\b(message|prompt|body|content)\b/i);
   });
 });

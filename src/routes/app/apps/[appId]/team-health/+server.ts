@@ -12,7 +12,8 @@
 // exactly as for the page load. No portal-side gate is re-implemented here.
 import { json } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
-import { loadAppTeamHealth, type TeamHealthRead } from '$lib/server/app-team-health';
+import { loadAppTeamHealth } from '$lib/server/app-team-health';
+import type { TeamHealthRead } from '$lib/team-health/present';
 import { OPTIONAL_LIST_TIMEOUT_MS, withTimeout } from '$lib/server/with-timeout';
 import type { RequestHandler } from './$types';
 

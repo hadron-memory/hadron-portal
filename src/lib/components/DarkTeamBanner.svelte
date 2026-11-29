@@ -22,40 +22,35 @@
   import { fmtRunTime } from '$lib/flow/runs';
   import { t } from '$lib/i18n/t';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
-  import { fmtDuration, wakeStats } from '$lib/team-health/present';
-  import type { TeamHealthRead } from '$lib/server/app-team-health';
+  import { fmtDuration, isTeamHealth, wakeStats, type TeamHealthRead } from '$lib/team-health/present';
 
   let { appId }: { appId: string } = $props();
 
   // The read shown is the last AUTHORITATIVE answer (ok or hidden): null
   // until the first one lands. A late answer from an earlier poll never
-  // clobbers a newer one; a teardown stops everything. A failed poll never
-  // overwrites an open episode (local seat P3-4 on #2718): one blipped read
-  // must not hide the red banner — the 2026-11-19 incident this banner exists
-  // for — so the banner holds until an ok or hidden answer replaces it, and
-  // the amber "couldn't check" shows only while no open episode is held.
+  // clobbers a newer one (the seq guard). A failed poll never overwrites an
+  // open episode (local seat P3-4 on #2718): one blipped read must not hide
+  // the red banner — the 2026-11-19 incident this banner exists for — so the
+  // banner holds until an ok or hidden answer replaces it, and the amber
+  // "couldn't check" shows only while no episode is held. An answer whose
+  // body is neither a valid ok nor a hidden — an error page's JSON, a schema
+  // change — is unreadable, not authoritative: it degrades the same way
+  // (blind seat P2 on #2718).
   let read = $state<TeamHealthRead | null>(null);
   let seq = 0;
 
-  // Gate reading 1, as one predicate: an episode is open exactly when the
-  // SERVER said `dark` with an `episodeStart`. Anything else — including
-  // workers older than the window — is not darkness, and `dark:true` without
-  // an `episodeStart` is malformed and refused, never rendered.
-  function isOpenEpisode(r: TeamHealthRead | null): boolean {
-    return r?.kind === 'ok' && r.value.dark === true && r.value.episodeStart != null;
-  }
-
   function cannotCheck(): void {
-    if (!isOpenEpisode(read)) read = { kind: 'failed' };
+    if (read?.kind !== 'ok' || read.value.dark !== true) read = { kind: 'failed' };
   }
 
   async function poll(): Promise<void> {
     const mine = ++seq;
     try {
-      const res = await fetch(`/app/apps/${appId}/team-health`, { headers: { accept: 'application/json' } });
+      const res = await fetch(`/app/apps/${encodeURIComponent(appId)}/team-health`, { headers: { accept: 'application/json' } });
       const next = (await res.json()) as TeamHealthRead;
       if (mine !== seq) return;
-      if (next?.kind === 'ok' || next?.kind === 'hidden') read = next;
+      if (next?.kind === 'hidden') read = { kind: 'hidden' };
+      else if (next?.kind === 'ok' && isTeamHealth(next.value)) read = { kind: 'ok', value: next.value };
       else cannotCheck();
     } catch {
       if (mine === seq) cannotCheck();
@@ -63,15 +58,37 @@
   }
 
   $effect(() => {
+    // appId is a dependency on purpose: SvelteKit reuses this layout across
+    // App navigations, and one App's answer must never show on another — the
+    // reset drops whatever was held for the previous App (blind seat P2 on
+    // #2718).
+    void appId;
+    read = null;
     void poll();
     const id = setInterval(() => void poll(), DARK_TEAM_BANNER_REFRESH_MS);
-    return () => clearInterval(id);
+    // A teardown stops everything: the interval dies AND seq moves past every
+    // in-flight answer, so a late response writes nothing after an unmount or
+    // an App switch (blind seat P3 on #2718).
+    return () => {
+      clearInterval(id);
+      seq++;
+    };
   });
 
   const value = $derived(read?.kind === 'ok' ? read.value : null);
-  const dark = $derived(isOpenEpisode(read));
+  // Gate reading 1: the banner shows exactly when the SERVER says `dark` — a
+  // missing or unparsable episodeStart never hides it (blind seat P2 on
+  // #2718); it only omits the clock line, which needs a finite start.
+  const dark = $derived(value?.dark === true);
+  const startMs = $derived(dark && value?.episodeStart != null ? Date.parse(value.episodeStart) : NaN);
+  const hasStart = $derived(Number.isFinite(startMs));
   const stats = $derived(value ? wakeStats(value.workers) : { count: 0, oldestSeconds: null });
-  const elapsed = $derived(dark ? Math.floor((Date.now() - Date.parse(value!.episodeStart!)) / 1000) : 0);
+  // Reads `value` on purpose: each refresh replaces the read with a new
+  // object, which re-runs this — `startMs` alone would not, because a derived
+  // that recomputes to the same number cuts the chain and the clock would
+  // freeze. Even so it trails the wall clock by up to the refresh interval;
+  // fine at this granularity (blind seat P3 on #2718).
+  const elapsed = $derived(value != null && hasStart ? Math.floor((Date.now() - startMs) / 1000) : 0);
   const rosterHref = $derived(`/app/apps/${appId}?tab=staff`);
   const wakesText = $derived(
     stats.count === 1
@@ -87,13 +104,13 @@
 </script>
 
 {#if dark}
-  <div class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200" data-testid="dark-team-banner">
+  <div class="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200" data-testid="dark-team-banner">
     <!--
       The live region announces only STATIC content: the title and the roster
-      link. The clock line below it (duration, wake ages) mutates on every
-      refresh, so it sits outside every live region — a screen reader hears
-      "This team is dark." once per episode, not the whole card re-read every
-      minute (hrn:node:hadronmemory.com:hadron-portal:review:ticking-content-outside-live-region,
+      link. The clock and wake lines below it (duration, wake ages) mutate on
+      every refresh, so they sit outside every live region — a screen reader
+      hears "This team is dark." once per episode, not the whole card re-read
+      every minute (hrn:node:hadronmemory.com:hadron-portal:review:ticking-content-outside-live-region,
       per portal#1215/#1240). And this box mounts unread — when the first
       answer lands — so the region is inserted EMPTY (deferFirst) and fills
       after the first paint: the arrival is a change inside an already-live
@@ -107,17 +124,21 @@
         <a href={rosterHref} class="ml-2 font-medium underline">{t('app.teamHealth.banner.link', 'Open roster')}</a>
       </p>
     </LiveRegion>
-    <p class="mt-1" data-testid="dark-team-clock">
-      {t('app.teamHealth.banner.since', 'Dark since {start} ({zone}) — {duration}.', {
-        start: fmtRunTime(value!.episodeStart!),
-        zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        duration: fmtDuration(elapsed),
-      })}
-      {#if stats.count > 0}{wakesText}{/if}
-    </p>
+    {#if hasStart}
+      <p class="mt-1" data-testid="dark-team-clock">
+        {t('app.teamHealth.banner.since', 'Dark since {start} ({zone}) — {duration}.', {
+          start: fmtRunTime(value!.episodeStart!),
+          zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          duration: fmtDuration(elapsed),
+        })}
+      </p>
+    {/if}
+    {#if stats.count > 0}
+      <p class={hasStart ? 'mt-1' : ''} data-testid="dark-team-wakes">{wakesText}</p>
+    {/if}
   </div>
 {:else if read?.kind === 'failed'}
-  <div class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200" data-testid="dark-team-banner-unknown">
+  <div class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200" data-testid="dark-team-banner-unknown">
     <LiveRegion deferFirst data-testid="dark-team-region">
       {t('app.teamHealth.banner.unknown', 'Couldn’t check whether this team is dark.')}
       <a href={rosterHref} class="ml-1 font-medium underline">{t('app.teamHealth.banner.link', 'Open roster')}</a>

@@ -102,13 +102,69 @@ describe('DarkTeamBanner', () => {
     m.unmount();
   });
 
-  it('refuses a malformed answer: dark without an episodeStart renders nothing, never a broken card', async () => {
-    fetchMock.mockResolvedValue(body({ kind: 'ok', value: health({ dark: true, episodeStart: null }) }));
+  it('shows the banner with no clock line when the start is missing or unparsable — never hidden, never a broken card (blind seat P2)', async () => {
+    // The server said dark, so the banner shows; only the line that needs a
+    // finite start is omitted. An unparsable start must not hide the signal
+    // (the incident this banner exists for) and must not render "NaN".
+    for (const episodeStart of [null, 'not-a-date']) {
+      fetchMock.mockResolvedValue(
+        body({ kind: 'ok', value: health({ dark: true, episodeStart, workers: [{ workerId: 'w1', role: null, oldestWakeAgeSeconds: 45 }] }) }),
+      );
+      const m = mount();
+      await settle();
+      const el = banner();
+      expect(el).toBeTruthy();
+      expect(el!.querySelector('[data-testid="dark-team-clock"]')).toBeNull();
+      expect(el!.textContent).not.toContain('NaN');
+      expect(el!.querySelector('[data-testid="dark-team-wakes"]')?.textContent).toContain('1 worker');
+      expect(unknownBanner()).toBeNull();
+      m.unmount();
+    }
+  });
+
+  it('an unreadable answer body degrades to failed — stale state is never kept (blind seat P2)', async () => {
+    // An error page's JSON, a schema change: anything that is not a known kind.
+    fetchMock.mockResolvedValue({ ok: false, json: () => Promise.resolve({ error: 'internal' }) });
     const m = mount();
     await settle();
     expect(banner()).toBeNull();
+    expect(unknownBanner()).toBeTruthy();
+    m.unmount();
+  });
+
+  it('a body that is not JSON at all also degrades to failed (the json() throw arm)', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: () => Promise.reject(new SyntaxError('Unexpected token')) });
+    const m = mount();
+    await settle();
+    expect(banner()).toBeNull();
+    expect(unknownBanner()).toBeTruthy();
+    m.unmount();
+  });
+
+  it('an unreadable answer during an open episode keeps the red banner — the degrade holds, it does not replace', async () => {
+    fetchMock
+      .mockResolvedValueOnce(body({ kind: 'ok', value: openEpisode() }))
+      .mockResolvedValueOnce({ ok: false, json: () => Promise.resolve({ error: 'internal' }) });
+    const m = mount();
+    await settle();
+    expect(banner()).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(DARK_TEAM_BANNER_REFRESH_MS);
+    expect(banner()).toBeTruthy();
     expect(unknownBanner()).toBeNull();
     m.unmount();
+  });
+
+  it('an ok payload that fails shape validation never reaches the layout — it degrades to failed, no crash (blind seat P3)', async () => {
+    // wakeStats would throw on a missing `workers` inside a $derived on the
+    // shared App layout, breaking every App page.
+    for (const value of [null, { appId: 'app-1', dark: true, episodeStart: null, windowSeconds: 1800 }]) {
+      fetchMock.mockResolvedValue(body({ kind: 'ok', value }));
+      const m = mount();
+      await settle();
+      expect(banner()).toBeNull();
+      expect(unknownBanner()).toBeTruthy();
+      m.unmount();
+    }
   });
 
   it('is absent for a refused viewer — the hidden refusal shows nothing, not an error (gate reading 2)', async () => {
@@ -232,8 +288,10 @@ describe('DarkTeamBanner', () => {
     expect(region!.textContent?.trim()).toBe('');
     await settle();
     const clock = banner()!.querySelector('[data-testid="dark-team-clock"]')!;
-    // The ticking line (duration, wake ages) has NO live-region ancestor.
+    // The ticking lines (duration, wake ages) have NO live-region ancestor.
     expect(clock.closest('[role="status"], [role="alert"], [aria-live]')).toBeNull();
+    const wakes = banner()!.querySelector('[data-testid="dark-team-wakes"]')!;
+    expect(wakes.closest('[role="status"], [role="alert"], [aria-live]')).toBeNull();
     const announced = region!.textContent;
     expect(announced).toContain('This team is dark.');
     // Next refresh: the clock ticks 2h 13m -> 2h 14m, but nothing new is announced.

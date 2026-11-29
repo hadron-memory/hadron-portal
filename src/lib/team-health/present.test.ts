@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtDuration, wakeStats } from './present';
+import { fmtDuration, isTeamHealth, wakeStats } from './present';
 
 describe('fmtDuration (portal#2322: how long the episode has lasted, display formatting only)', () => {
   it('renders seconds under a minute', () => {
@@ -30,5 +30,37 @@ describe('wakeStats (counts and ages only, from the server\'s answer)', () => {
   it('answers none when every worker is quiet', () => {
     expect(wakeStats([{ oldestWakeAgeSeconds: null }, { oldestWakeAgeSeconds: null }])).toEqual({ count: 0, oldestSeconds: null });
     expect(wakeStats([])).toEqual({ count: 0, oldestSeconds: null });
+  });
+});
+
+describe('isTeamHealth (refuse a malformed payload before it reaches the layout — blind seat P3 on #2718)', () => {
+  const ok = (over: Record<string, unknown> = {}) => ({
+    appId: 'app-1',
+    dark: false,
+    episodeStart: null,
+    windowSeconds: 1800,
+    workers: [{ workerId: 'w1', role: null, oldestWakeAgeSeconds: null }],
+    ...over,
+  });
+
+  it('accepts the contract shape, including null roles, ages and start', () => {
+    expect(isTeamHealth(ok())).toBe(true);
+    expect(isTeamHealth(ok({ dark: true, episodeStart: '2026-11-29T07:00:00Z', workers: [{ workerId: 'w1', role: 'coordinator', oldestWakeAgeSeconds: 900 }] }))).toBe(true);
+  });
+
+  it('refuses what wakeStats would throw on, or the template would misrender', () => {
+    for (const v of [
+      null,
+      'dark',
+      {},
+      ok({ dark: 'yes' }),
+      ok({ episodeStart: 5 }),
+      ok({ windowSeconds: '1800' }),
+      ok({ workers: undefined }),
+      ok({ workers: [{}] }),
+      ok({ workers: [{ workerId: 7, role: null, oldestWakeAgeSeconds: null }] }),
+    ]) {
+      expect(isTeamHealth(v)).toBe(false);
+    }
   });
 });
