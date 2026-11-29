@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readStagedChange, rebuildCeremonyUrl, safeCeremonyUrl, requestStateText, isOpenState } from './staged';
+import { pinCeremonyUrl } from '$lib/ceremony-origin';
 
 const ORIGIN = 'https://hadron.example';
 const wire = (extensions: Record<string, unknown>, message = 'x') => ({
@@ -76,18 +77,55 @@ describe('the tracked link is rebuilt from the pinned origin (portal#2417)', () 
   it('an unconfigured origin is no link, never a guess', () => {
     expect(rebuildCeremonyUrl('r1', null)).toBe(null);
   });
-  it('a hostile id stays one segment inside /secret-changes/: no query, no fragment, no traversal', () => {
-    for (const id of ['a?b', 'a#f', 'a/b', 'a%2fb', 'a b', 'ç', '.', '../x']) {
-      const out = rebuildCeremonyUrl(id, 'https://hadron.example') as string | null;
-      if (out === null) continue;
-      const u = new URL(out);
-      expect(u.origin).toBe('https://hadron.example');
-      expect(u.pathname.startsWith('/secret-changes/')).toBe(true);
+  it('a hostile id is exactly one encoded path segment: the exact link per id', () => {
+    const O = 'https://hadron.example';
+    const exact: Array<[string, string]> = [
+      ['a?b', `${O}/secret-changes/a%3Fb`],
+      ['a#f', `${O}/secret-changes/a%23f`],
+      ['a/b', `${O}/secret-changes/a%2Fb`],
+      ['a%2fb', `${O}/secret-changes/a%252fb`],
+      ['a b', `${O}/secret-changes/a%20b`],
+      ['ç', `${O}/secret-changes/%C3%A7`],
+      ['a\\b', `${O}/secret-changes/a%5Cb`],
+      ['%2e', `${O}/secret-changes/%252e`],
+      ['../x', `${O}/secret-changes/..%2Fx`],
+    ];
+    for (const [id, want] of exact) {
+      const out = rebuildCeremonyUrl(id, O);
+      expect(out, id).toBe(want);
+      const u = new URL(out as string);
+      expect(u.origin).toBe(O);
       expect(u.search).toBe('');
       expect(u.hash).toBe('');
+      // one non-empty segment after the prefix, so it names exactly one request
+      expect(u.pathname.slice('/secret-changes/'.length), id).not.toBe('');
+      expect(u.pathname.slice('/secret-changes/'.length).includes('/'), id).toBe(false);
     }
-    // A bare `..` is resolved away by URL parsing, so it leaves the prefix and is no link.
-    expect(rebuildCeremonyUrl('..', 'https://hadron.example')).toBe(null);
+  });
+  it('an id that is not one request (empty, ., ..) is no link: URL parsing would resolve it to the index or away', () => {
+    for (const id of ['', '.', '..']) expect(rebuildCeremonyUrl(id, 'https://hadron.example'), JSON.stringify(id)).toBeNull();
+  });
+  it('the origin contract: a trailing-slash, pathed, query, userinfo, schemeless or empty origin is no link, never //secret-changes/', () => {
+    for (const o of [
+      'https://hadron.example/',
+      'https://hadron.example/x',
+      'https://hadron.example?x=1',
+      'https://hadron.example#f',
+      'https://u:p@hadron.example',
+      'hadron.example',
+      '//hadron.example',
+      '',
+    ]) expect(rebuildCeremonyUrl('r1', o), JSON.stringify(o)).toBeNull();
+  });
+  it('the origin must be http or https, as parseCeremonyOrigin requires: another scheme is no link', () => {
+    for (const o of ['ftp://hadron.example', 'javascript://hadron.example', 'file://hadron.example']) expect(rebuildCeremonyUrl('r1', o), o).toBeNull();
+    expect(rebuildCeremonyUrl('r1', 'http://hadron.example')).toBe('http://hadron.example/secret-changes/r1');
+    expect(rebuildCeremonyUrl('r1', 'https://hadron.example:8443')).toBe('https://hadron.example:8443/secret-changes/r1');
+  });
+  it('pinCeremonyUrl holds the same origin contract', () => {
+    for (const o of ['https://hadron.example/', 'https://hadron.example/x', 'hadron.example', '']) {
+      expect(pinCeremonyUrl('https://hadron.example/secret-changes/r1', o, '/secret-changes/'), JSON.stringify(o)).toBeNull();
+    }
   });
 });
 
