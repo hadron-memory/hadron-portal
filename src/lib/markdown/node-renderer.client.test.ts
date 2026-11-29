@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Marked } from 'marked';
 import { createNodeMarkdownRenderer, renderNodeMarkdown } from './node-renderer';
+import type { WikilinkMap } from './wikilink';
 
 const renderer = createNodeMarkdownRenderer(Marked, {}, {
   unresolvedTitle: 'Unresolved reference: no node at {target}',
@@ -68,7 +69,7 @@ describe('node Markdown rendering', () => {
 // #2719: inline marks (emphasis, strong, code, strikethrough) in a Hadron link's authored label, and nothing else.
 describe('marks in wikilink and node-URN link labels (#2719)', () => {
   const TARGET = 'hrn:node:a.com:m:x';
-  const links = { [TARGET]: { href: '/app/u/hrn%3Anode%3Aa.com%3Am%3Ax', label: 'Fallback *plain*' } };
+  const links: WikilinkMap = { [TARGET]: { href: '/app/u/hrn%3Anode%3Aa.com%3Am%3Ax', label: 'Fallback *plain*' } };
   const strings = { unresolvedTitle: 'Unresolved reference: no node at {target}' };
   const make = (map = links) => createNodeMarkdownRenderer(Marked, map, strings);
   const dom = (src: string, map = links) => {
