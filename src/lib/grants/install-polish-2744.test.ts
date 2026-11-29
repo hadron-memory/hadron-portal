@@ -9,7 +9,12 @@ describe('install report polish', () => {
   it('explains each unchanged skip code and makes no readability promise', () => {
     const html = render(Report, { props: { appId: 'a1', report: { written: [], alreadyPending: [], skipped: reasons.map((reason, i) => ({ requestNodeId: `n${i}`, reason })) } } }).body;
     for (const reason of reasons) expect(html).toContain(reason);
-    for (const label of ['No action was specified', 'Action is not registered', 'Values do not fit the action', 'Terms cannot be written', 'Request was not allowed', 'Request could not be read', 'Unknown reason']) expect(html).toContain(label);
+    const labels = ['No action was specified', 'Action is not registered', 'Values do not fit the action', 'Terms cannot be written', 'Request was not allowed', 'Request could not be read', 'Unknown reason'];
+    const rows = html.match(/<tr\b[\s\S]*?<\/tr>/g) ?? [];
+    for (const [index, reason] of reasons.entries()) {
+      const row = rows.find(r => r.includes(reason));
+      expect(row).toContain(labels[index]);
+    }
     expect(html).toContain('remain in the agent’s memory');
     expect(html).not.toContain('remain readable');
   });

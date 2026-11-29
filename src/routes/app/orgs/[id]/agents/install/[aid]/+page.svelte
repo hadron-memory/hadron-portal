@@ -1,7 +1,9 @@
 <script lang="ts">
   import InstallGrantReport from '$lib/components/InstallGrantReport.svelte';
+  import { applyAction } from '$app/forms';
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
+  import LiveRegion from '$lib/components/LiveRegion.svelte';
   import { untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -53,9 +55,17 @@
   const appTypeError = $derived($installErrors.appType?.[0] ?? null);
   const installActionError = $derived($installMessage?.type === 'error' ? $installMessage.text : null);
 
+  let existingGeneration = $state(0);
+  const existingRequests = new WeakMap<HTMLFormElement, number>();
   const initialExisting = untrack(() => submittedForm(form, 'installExistingApp') as typeof data.existingAppForm | null ?? data.existingAppForm);
   const { form: existingForm, errors: existingErrors, message: existingMessage, submitting: existingSubmitting, enhance: existingEnhance } = superForm(initialExisting, {
     validators: zod4Client(installExistingAppSchema), resetForm: false, clearOnSubmit: 'none',
+    applyAction: false,
+    onSubmit: ({ formElement }) => { existingMessage.set(undefined); existingRequests.set(formElement, existingGeneration); },
+    onResult: async ({ formElement, cancel, result }) => {
+      if (existingRequests.get(formElement) !== existingGeneration) cancel();
+      else if (result.type === 'redirect') await applyAction(result);
+    },
   });
   let existing = $state(untrack(() => !!submittedForm(form, 'installExistingApp')));
   let pickerOpen = $state(false);
@@ -67,6 +77,7 @@
     const target = `${org.id}:${agent.id}`;
     if (target === lastTarget) return;
     lastTarget = target;
+    existingGeneration += 1;
     untrack(() => {
       existingForm.set({ ...data.existingAppForm.data });
       existingMessage.set(undefined);
@@ -110,17 +121,21 @@
   {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
     <InstallGrantReport report={$existingMessage.grantRequests} appId={$existingMessage.grantAppId} />
   {/if}
-  <div role="status">
+  <LiveRegion>
+    {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
+      <span class="sr-only">{t('install.report.announced', 'Grant request report ready.')}</span>
+    {/if}
     {#if $existingMessage?.type === 'success' && $existingMessage.grantAppId && !$existingMessage.grantRequests}
       <p>{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent($existingMessage.grantAppId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
     {/if}
-  </div>
+  </LiveRegion>
 
   <div role="group" class="flex gap-2" aria-label={t('install.destination', 'Install destination')}>
     <button type="button" aria-pressed={!existing} onclick={() => existing = false} class="rounded-md border px-3 py-2 text-sm {!existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.new-app', 'New app')}</button>
     <button type="button" aria-pressed={existing} onclick={() => existing = true} class="rounded-md border px-3 py-2 text-sm {existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.existing-app', 'Existing app')}</button>
   </div>
   <div hidden={!existing} class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+    {#key existingGeneration}
     <form method="POST" action="?/installExisting" use:existingEnhance novalidate class="space-y-4">
       <input type="hidden" name="_kind" value={$existingForm._kind} />
       <input type="hidden" name="appId" bind:value={$existingForm.appId} />
@@ -139,7 +154,8 @@
       </LiveOutcome>
       <button type="submit" disabled={!selectedApp || data.existingAppsFailed || $existingSubmitting} class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{$existingSubmitting ? t('install.submitting', 'Installing...') : t('install.submit', 'Install')}</button>
     </form>
-    <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { $existingForm.appId = app.id; }} />
+    {/key}
+    <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { if (app.id !== $existingForm.appId) { existingGeneration += 1; existingMessage.set(undefined); } $existingForm.appId = app.id; }} />
   </div>
   <div hidden={existing}>
   <div class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">

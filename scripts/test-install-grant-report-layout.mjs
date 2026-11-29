@@ -22,7 +22,18 @@ try {
     assert.ok(size.scroll <= size.height + 1, `${width}/${theme}: report scrolls inside (${JSON.stringify(size)})`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}/${theme}: page overflow`);
     assert.equal(await page.getByRole('link', { name: 'View grants' }).getAttribute('href'), '/app/apps/app-1/grants');
+    await page.getByTestId('table-header-toggle').click();
+    await page.getByRole('textbox', { name: 'Search grant requests' }).fill('Request was not allowed');
+    assert.equal(await page.getByText('skipped-1', { exact: false }).count(), 1, `${width}/${theme}: reason label searchable`);
+    assert.equal(await page.getByText('skipped-0', { exact: false }).count(), 0, `${width}/${theme}: search narrows rows`);
+    await page.goto(new URL('/__report_fixture', origin).href);
+    await page.addStyleTag({ content: css });
+    const longer = { written: Array.from({ length: 12 }, (_, i) => ({ requestNodeId: `long-${i}`, grantId: `grant-${i}` })), alreadyPending: [], skipped: [] };
+    await page.evaluate(async (report) => { const { mountReport } = await import('/src/lib/test/fixtures/install-grant-report-harness.ts'); mountReport(document.querySelector('#app'), report); }, longer);
+    assert.equal(await page.getByText('long-11', { exact: false }).count(), 0, `${width}/${theme}: second page initially hidden`);
+    await page.getByRole('button', { name: 'Next' }).click();
+    assert.equal(await page.getByText('long-11', { exact: false }).count(), 1, `${width}/${theme}: second page reachable`);
     await page.close();
   }
-  console.log('Grant report six-row layout passes light/dark at 390px and 1280px');
+  console.log('Grant report six-row and pagination layout passes light/dark at 390px and 1280px');
 } finally { try { await browser?.close(); } finally { await server.close(); } }

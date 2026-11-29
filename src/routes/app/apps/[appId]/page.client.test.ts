@@ -4811,6 +4811,37 @@ describe('Install on a derived row: its result belongs to one App window (#1684,
     expect(actions(m.target).disabled).toBe(false);
   });
 
+  it('announces the returned report and clears it before a later install', async () => {
+    const { m } = await mountAgents();
+    const idle = [...m.target.querySelectorAll<HTMLElement>('[role="status"]')];
+    const first = await beginInstall(m.target);
+    const answer = await confirmed(first.id);
+    answer.data.form.message = { type: 'success', text: LINKED, grantAppId: 'a1', grantRequests: { written: [{ requestNodeId: 'first-request', grantId: 'g1' }], alreadyPending: [], skipped: [] } };
+    await first.delayed.finish(answer as never); await tick(4);
+    expect(m.target.textContent).toContain('first-request');
+    const region = [...m.target.querySelectorAll<HTMLElement>('[role="status"]')].find(r => r.textContent?.includes('Grant request report ready'));
+    expect(region).toBeDefined(); expect(idle).toContain(region);
+    const second = await beginInstall(m.target); await tick(3);
+    expect(m.target.textContent).not.toContain('first-request');
+    const next = await confirmed(second.id);
+    next.data.form.message = { type: 'success', text: LINKED, grantAppId: 'a1', grantRequests: { written: [{ requestNodeId: 'second-request', grantId: 'g2' }], alreadyPending: [], skipped: [] } };
+    await second.delayed.finish(next as never); await tick(4);
+    expect(m.target.textContent).toContain('second-request');
+    expect(m.target.textContent).not.toContain('first-request');
+  });
+
+  it('does not show a late report after App A to B to A navigation', async () => {
+    const { m, props } = await mountAgents();
+    const pending = await beginInstall(m.target);
+    props.data = await dataFor('a2'); await tick(3);
+    props.data = await dataFor('a1'); await tick(3);
+    const answer = await confirmed(pending.id);
+    answer.data.form.message = { type: 'success', text: LINKED, grantAppId: 'a1', grantRequests: { written: [{ requestNodeId: 'stale-report', grantId: 'g1' }], alreadyPending: [], skipped: [] } };
+    await pending.delayed.finish(answer as never); await tick(4);
+    expect(m.target.textContent).not.toContain('stale-report');
+    expect(m.target.textContent).not.toContain('Grant request report ready');
+  });
+
   // Same race as the cast's (Jane's BLIND on #1771, Xabat's ruling 6692838145). After a
   // navigation afterNavigate clears the form's submitting state, so B's row can Install while
   // A's request is out, and the fence read the variable that B's submit had just overwritten.
