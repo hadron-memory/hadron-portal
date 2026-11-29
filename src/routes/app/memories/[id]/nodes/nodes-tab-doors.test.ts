@@ -170,6 +170,68 @@ describe('GET nodes/children (portal#2685)', () => {
     expect(r.body.rows[0]).toMatchObject({ loc: 'a', name: 'a', hasNode: false });
   });
 
+  it('pages a MIXED parent: node-less and node-backed rows interleaved keep each node on its own row across the nodeOffset', async () => {
+    // 30 segments; every third one has no node of its own (only a deeper descendant).
+    const tree = Array.from({ length: 30 }, (_, i) =>
+      i % 3 === 2
+        ? { id: `d${i}`, loc: `p:s${String(i).padStart(2, '0')}:deep`, name: `Deep${i}`, memoryId: MEM }
+        : { id: `n${i}`, loc: `p:s${String(i).padStart(2, '0')}`, name: `N${i}`, memoryId: MEM });
+    serve({ tree });
+    const first = await call('children', '?parent=p');
+    const second = await call('children', `?parent=p&nodeOffset=${first.body.nodeConsumed}&after=${first.body.endCursor}`);
+    const all = [...first.body.rows, ...second.body.rows] as Array<{ loc: string; hasNode: boolean; id: string }>;
+    expect(all).toHaveLength(30);
+    all.forEach((r, i) => {
+      expect(r.hasNode).toBe(i % 3 !== 2);
+      if (r.hasNode) expect(r.id).toBe(`n${i}`);
+    });
+    expect(first.body.nodeConsumed + second.body.nodeConsumed).toBe(20);
+  });
+
+  it('joins an inherited branch by ITS memory id: a node of the base memory keeps its link, a foreign-memory node does not', async () => {
+    const BASE = 'mem-base';
+    const run = async (nodeMem: string) => {
+      mockRequest.mockImplementation(async (doc: string) => {
+        if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } };
+        if (doc === LOC_SEGMENTS_QUERY) return { memoryLocSegments: { hasMore: false, endCursor: null, items: [{ segment: 'a', hasNode: true, memoryId: BASE }] } };
+        if (doc === NODE_CHILDREN_QUERY) return { findNodes: { hits: [{ node: { id: 'x', loc: 'a', name: 'A', memoryId: nodeMem } }] } };
+        throw new Error('unexpected');
+      });
+      return (await call('children', '?parent=')).body.rows[0];
+    };
+    expect(await run(BASE)).toMatchObject({ id: 'x', hasNode: true, memoryId: BASE });
+    expect(await run('mem-other')).toMatchObject({ hasNode: false, memoryId: BASE });
+  });
+
+  it('logs drift when a node-backed segment finds no node in the window', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockRequest.mockImplementation(async (doc: string) => {
+      if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } };
+      if (doc === LOC_SEGMENTS_QUERY) return { memoryLocSegments: { hasMore: false, endCursor: null, items: [{ segment: 'a', hasNode: true, memoryId: MEM }] } };
+      if (doc === NODE_CHILDREN_QUERY) return { findNodes: { hits: [] } };
+      throw new Error('unexpected');
+    });
+    await call('children', '?parent=');
+    expect(warn.mock.calls.some(([m]) => String(m).includes('drift'))).toBe(true);
+  });
+
+  it('keeps the server order of the segments: nothing re-sorts them by name', async () => {
+    mockRequest.mockImplementation(async (doc: string) => {
+      if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } };
+      if (doc === LOC_SEGMENTS_QUERY) return { memoryLocSegments: { hasMore: false, endCursor: null, items: ['zeta', 'alpha', 'mid'].map((segment) => ({ segment, hasNode: false, memoryId: MEM })) } };
+      throw new Error('unexpected');
+    });
+    const r = await call('children', '?parent=');
+    expect(r.body.rows.map((x: { name: string }) => x.name)).toEqual(['zeta', 'alpha', 'mid']);
+  });
+
+  it('refuses a stale ?offset= instead of answering page one forever', async () => {
+    serve();
+    const r = await call('children', '?parent=a&offset=20');
+    expect(r.status).toBe(400);
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
   it('adds no node-type filter of its own and reads no children when nothing is node-backed', async () => {
     serve({ tree: [{ id: 'y', loc: 'ghost:deep', name: 'Deep', memoryId: MEM }] });
     await call('children', '?parent=');

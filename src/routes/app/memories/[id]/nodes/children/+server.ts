@@ -15,6 +15,8 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
   if (!locals.token) return failed(401);
   // portal#2685: the tree pages by the server's segment cursor (`after`, absent = the first page);
   // `nodeOffset` is how many childrenOf rows the earlier pages consumed (absent = 0).
+  // A stale bundle that still pages by `offset` would be answered page one forever: refuse it loudly.
+  if (url.searchParams.has('offset')) return failed(400);
   const after = parseCursor(url);
   if (after === undefined) return failed(400);
   const nodeOffset = url.searchParams.has('nodeOffset') ? parseIntParam(url, 'nodeOffset') : 0;
