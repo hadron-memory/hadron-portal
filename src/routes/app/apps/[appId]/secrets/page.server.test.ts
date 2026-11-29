@@ -45,7 +45,7 @@ describe('a staged edit (acceptance 1)', () => {
     expect(r).toEqual({ action: 'update', staged: true });
     expect(r).not.toHaveProperty('ok');
     // Compared as data, so key order is not part of the contract; the ids-only contract is read directly:
-    // no URL of any kind is remembered, the server mints the signing link (cor:sec:070:02).
+    // no URL of any kind is remembered, the server mints the signing link (hrn:node:hadronmemory.com:specs:cor:sec:070:02).
     const serialized = c.store.get(TRACKED_COOKIE) as string;
     expect(JSON.parse(serialized)).toEqual([{ secretId: 's1', requestId: 'r1' }]);
     expect(serialized).not.toContain('ceremonyUrl');
