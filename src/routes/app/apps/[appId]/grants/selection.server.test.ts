@@ -156,4 +156,55 @@ describe("readSelection: the selection's own state (portal#2650)", () => {
     expect(JSON.stringify(r)).not.toContain("PRIVATE_TEXT");
     expect(r).not.toHaveProperty("error");
   });
+  // portal#2658 item 3: the App-manager gate's own 403 is not "no state"; the action answers as the page and its siblings do.
+  it("a person who does not manage the App gets the gate's 403, not a 200 with no state, and no read is made", async () => {
+    request.mockImplementation(async (q: string) => {
+      if (q.includes("query AppGrantsApp")) return { app: { ...app, viewerManages: false } };
+      throw Error("no other call may be made: " + q.slice(0, 50));
+    });
+    const failure = await read().then(() => null, (e: unknown) => e);
+    expect(failure).toMatchObject({ status: 403, body: { message: grantError("GRANT_NOT_MANAGER") } });
+    expect(JSON.stringify(failure)).not.toMatch(/sel1|state/);
+    expect(sent("ReadGrantSigningSelection")).toHaveLength(0);
+  });
+  it("an impersonated session gets the same 403 and no read", async () => {
+    const e = post([], { sessionId: "imp" }, "readSelection");
+    const failure = await run({ ...e, request: new Request("http://localhost/x", { method: "POST", body: new URLSearchParams({ id: "sel1" }) }) }, "readSelection").then(() => null, (x: unknown) => x);
+    expect(failure).toMatchObject({ status: 403, body: { message: grantError("GRANT_NOT_MANAGER") } });
+    expect(sent("ReadGrantSigningSelection")).toHaveLength(0);
+  });
+  it("an App the person cannot read is concealed as the gate answers it, not as no state", async () => {
+    request.mockImplementation(async (q: string) => { if (q.includes("query AppGrantsApp")) throw refusal("FORBIDDEN", "no"); throw Error("no other call"); });
+    expect(await read().then(() => null, (x: unknown) => x)).toMatchObject({ status: 404 });
+  });
+  // portal#2658 item 2: a failed read is still "no state" to the page, but an operator can see that it failed.
+  describe("a failed read is logged server-side, as its error class only", () => {
+    const warn = () => vi.spyOn(console, "warn").mockImplementation(() => {});
+    it("logs the class of a refusal and none of its text, query or variables", async () => {
+      const spy = warn();
+      serve(refusal("SIGNING_REQUEST_NOT_FOUND", "No such request PRIVATE_TEXT."));
+      await read();
+      expect(spy).toHaveBeenCalledTimes(1);
+      const logged = spy.mock.calls.flat().map(String).join(" ");
+      expect(logged).toContain("ClientError");
+      expect(logged).not.toMatch(/PRIVATE_TEXT|SECRET_QUERY|PRIVATE_VARIABLE|sel1/);
+      spy.mockRestore();
+    });
+    it("logs a thrown non-Error as its type, never its value", async () => {
+      const spy = warn();
+      request.mockImplementation(async (q: string) => { if (q.includes("query AppGrantsApp")) return { app }; throw "PRIVATE_TEXT"; });
+      expect(await read()).toMatchObject({ state: null });
+      const logged = spy.mock.calls.flat().map(String).join(" ");
+      expect(logged).toContain("string");
+      expect(logged).not.toContain("PRIVATE_TEXT");
+      spy.mockRestore();
+    });
+    it("logs nothing when the read answered, even with no state", async () => {
+      const spy = warn();
+      serve(null);
+      await read();
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+  });
 });
