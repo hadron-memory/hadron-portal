@@ -929,7 +929,7 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
     typeIn(m, 'SECRET.x', true);
     await wait(5);
     flushSync();
-    expect(text(m)).toMatch(/Nothing in this memory matches that pattern/);
+    expect(text(m)).toMatch(/No nodes in this memory match that pattern/);
     expect(text(m)).not.toContain('SECRET');
   });
 
@@ -942,5 +942,214 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
     expect(fetched.slice(-1)).toEqual(['page?offset=0&scope=all']);
     expect(text(m)).toContain('Plain content');
     expect(text(m)).toContain('Target node');
+  });
+});
+
+describe('regex follow-ups (#2711)', () => {
+  const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
+  const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+  const pick = async (el: HTMLSelectElement, value: string) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
+  const typeIn = (m: Mounted<Record<string, unknown>>, value: string, enter = false) => {
+    const box = q(m, 'nodes-search') as HTMLInputElement;
+    box.value = value;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    if (enter) box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  };
+  const toggleRegex = async (m: Mounted<Record<string, unknown>>) => { const c = q(m, 'nodes-regex') as HTMLInputElement; c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
+  const submit = async (m: Mounted<Record<string, unknown>>, value: string) => { typeIn(m, value, true); await wait(5); flushSync(); };
+  const withRegex = async (m: Mounted<Record<string, unknown>>) => { await toggleRegex(m); };
+
+  it.each([
+    ['comments', /No comments in this memory match that pattern/],
+    ['all', /Nothing in this memory matches that pattern/],
+    ['', /No nodes in this memory match that pattern/],
+  ])('an empty regex search under scope %j says what was searched, without the pattern (items 3)', async (scope, expected) => {
+    const sc = scope ? `&scope=${scope}` : '';
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies[`page?offset=0${sc}`] = [found([])];
+    replies[`page?offset=0&q=SECRET.x&mode=regex${sc}`] = [found([])];
+    const m = await mount();
+    if (scope) await pick(q(m, 'nodes-scope-select') as HTMLSelectElement, scope);
+    await withRegex(m);
+    await submit(m, 'SECRET.x');
+    expect(text(m)).toMatch(expected);
+    expect(text(m)).not.toContain('SECRET');
+  });
+
+  it.each([
+    ['comments', true, /every comment in this memory.*more matches/],
+    ['comments', false, /every comment in this memory.*all the matches/],
+    ['all', true, /every node and comment in this memory.*more matches/],
+    ['all', false, /every node and comment in this memory.*all the matches/],
+    ['', true, /every node in this memory.*more matches/],
+    ['', false, /every node in this memory.*all the matches/],
+  ])('the regex status line under scope %j (more=%s) names the scope and never the pattern (items 2, 4)', async (scope, more, expected) => {
+    const sc = scope ? `&scope=${scope}` : '';
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies[`page?offset=0${sc}`] = [found(range(0, 1))];
+    replies[`page?offset=0&q=SECRET.x&mode=regex${sc}`] = [found(range(0, 2), more)];
+    const m = await mount();
+    if (scope) await pick(q(m, 'nodes-scope-select') as HTMLSelectElement, scope);
+    await withRegex(m);
+    await submit(m, 'SECRET.x');
+    const line = q(m, 'table-partial').textContent ?? '';
+    expect(line).toMatch(expected);
+    expect(line).not.toContain('SECRET');
+  });
+
+  it('the invalid-pattern alert sits with the search box, above the filters (item 5)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=SECRET%28&mode=regex'] = [{ invalid: true }];
+    const m = await mount();
+    await withRegex(m);
+    await submit(m, 'SECRET(');
+    const alert = m.target.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toMatch(/not a valid pattern/i);
+    const filters = q(m, 'nodes-filters');
+    expect(alert.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(q(m, 'nodes-search').compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('the help says the dialect and the one refused construct, and claims nothing the engine does run (item 6, blind P2-1)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    const m = await mount();
+    await withRegex(m);
+    const help = q(m, 'nodes-regex-help').textContent ?? '';
+    expect(help).toMatch(/POSIX/);
+    expect(help).toMatch(/not JavaScript/);
+    // The one construct the server refuses (hrn:node:hadronmemory.com:specs:cor:api:090:01); PostgreSQL's engine does run \d and lookahead, so the help must not say they fail.
+    expect(help).toMatch(/backreferences are refused/);
+    expect(help).not.toMatch(/lookahead|\\d/);
+  });
+
+  it('the help is tied to the box with aria-describedby, and the alert too while the pattern is refused (item 9)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=a%28&mode=regex'] = [{ invalid: true }];
+    replies['page?offset=0&q=a%28'] = [found(range(0, 1))];
+    const m = await mount();
+    const box = q(m, 'nodes-search');
+    expect(box.getAttribute('aria-describedby')).toBeNull();
+    await withRegex(m);
+    const helpId = q(m, 'nodes-regex-help').id;
+    expect(helpId).not.toBe('');
+    expect(box.getAttribute('aria-describedby')).toBe(helpId);
+    await submit(m, 'a(');
+    const alertId = m.target.querySelector('[role="alert"]')!.id;
+    expect(alertId).not.toBe('');
+    expect(box.getAttribute('aria-describedby')?.split(' ')).toEqual([helpId, alertId]);
+    expect(box.getAttribute('aria-invalid')).toBe('true');
+    await toggleRegex(m);
+    expect(box.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('the alert for a refused pattern is the very next element after the help, with the box ticked (blind P2-2)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=a%28&mode=regex'] = [{ invalid: true }];
+    const m = await mount();
+    await withRegex(m);
+    await submit(m, 'a(');
+    expect((q(m, 'nodes-regex') as HTMLInputElement).checked).toBe(true);
+    expect(m.target.querySelector('[role="alert"]')?.textContent).toMatch(/not a valid pattern/i);
+    expect(q(m, 'nodes-regex-help').nextElementSibling?.getAttribute('role')).toBe('alert');
+  });
+
+  it('turning regex on over an active keyword search asks again at once with mode=regex (item 10)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=ab'] = [found([node(8)])];
+    replies['page?offset=0&q=ab&mode=regex'] = [found([node(7, { name: 'Pattern hit' })])];
+    const m = await mount();
+    await submit(m, 'ab');
+    await toggleRegex(m);
+    expect(fetched.slice(-1)).toEqual(['page?offset=0&q=ab&mode=regex']);
+    expect(text(m)).toContain('Pattern hit');
+  });
+
+  it('toggling regex re-runs the SEARCH SHOWING, not the text typed since: unsubmitted text waits for Enter (item 8, intended)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=ab'] = [found([node(8)])];
+    replies['page?offset=0&q=ab&mode=regex'] = [found([node(7)])];
+    const m = await mount();
+    await submit(m, 'ab');
+    typeIn(m, 'abcdef');
+    await toggleRegex(m);
+    expect(fetched.slice(-1)).toEqual(['page?offset=0&q=ab&mode=regex']);
+    expect((q(m, 'nodes-search') as HTMLInputElement).value).toBe('abcdef');
+  });
+
+  it('regex with scope, types, tags, changed and paging asks every parameter together, and Load more keeps them (item 11)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    const m = await mount();
+    await pick(q(m, 'nodes-scope-select') as HTMLSelectElement, 'all');
+    (q(m, 'nodes-type-info') as HTMLButtonElement).click();
+    await wait(5);
+    await pick(q(m, 'nodes-changed') as HTMLSelectElement, '7d');
+    const tag = q(m, 'nodes-tag-input') as HTMLInputElement;
+    tag.value = 'x';
+    tag.dispatchEvent(new Event('input', { bubbles: true }));
+    tag.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(5);
+    await withRegex(m);
+    const base = fetched.length;
+    const url = (offset: number) => fetched.slice(base).find((f) => f.startsWith(`page?offset=${offset}&q=a.b`));
+    // answer both pages whatever the parameter order, and read it back
+    vi.stubGlobal('fetch', async (u: string) => {
+      fetched.push(key(u));
+      return new Response(JSON.stringify(key(u).startsWith('page?offset=0') ? found(range(0, 50), true) : found(range(50, 3))), { status: 200 });
+    });
+    await submit(m, 'a.b');
+    const first = new URLSearchParams(url(0)!.split('?')[1]);
+    expect(first.get('mode')).toBe('regex');
+    expect(first.get('scope')).toBe('all');
+    expect(first.getAll('type')).toEqual(['info']);
+    expect(first.getAll('tag')).toEqual(['x']);
+    expect(first.get('changed')).toBe('7d');
+    await click(btn(m, /Load more nodes/));
+    const second = new URLSearchParams(url(50)!.split('?')[1]);
+    expect([...second.entries()].filter(([k]) => k !== 'offset').sort()).toEqual([...first.entries()].filter(([k]) => k !== 'offset').sort());
+    expect(q(m, 'table-partial').textContent).toMatch(/53 loaded/);
+  });
+
+  it('Clear empties the regex box and unticks it; the invalid alert clears when regex is turned off (item 12)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
+    replies['page?offset=0&q=a%28&mode=regex'] = [{ invalid: true }];
+    replies['page?offset=0&q=a%28'] = [found(range(0, 1))];
+    const m = await mount();
+    await withRegex(m);
+    await submit(m, 'a(');
+    expect(m.target.querySelector('[role="alert"]')).toBeTruthy();
+    await toggleRegex(m);
+    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+    await withRegex(m);
+    await submit(m, 'a(');
+    expect(m.target.querySelector('[role="alert"]')).toBeTruthy();
+    await click(q(m, 'nodes-search-clear') as HTMLButtonElement);
+    expect((q(m, 'nodes-search') as HTMLInputElement).value).toBe('');
+    expect((q(m, 'nodes-regex') as HTMLInputElement).checked).toBe(false);
+    expect(q(m, 'nodes-regex-help')).toBeNull();
+    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it.each(['invalid', 'fail'] as const)('a superseded reply that was %s never flips a newer search (item 13)', async (kind) => {
+    const gates: Array<(r: Response) => void> = [];
+    vi.stubGlobal('fetch', (u: string) => {
+      fetched.push(key(u));
+      if (key(u) === 'page?offset=0') return Promise.resolve(new Response(JSON.stringify(found(range(0, 1))), { status: 200 }));
+      return new Promise<Response>((resolve) => gates.push(resolve));
+    });
+    const m = await mount();
+    await withRegex(m);
+    typeIn(m, 'aa', true);
+    await wait(5);
+    typeIn(m, 'bb', true);
+    await wait(5);
+    gates[0](new Response(JSON.stringify(kind === 'invalid' ? { invalid: true } : { failed: true }), { status: 200 }));
+    await wait(10);
+    flushSync();
+    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+    gates[1](new Response(JSON.stringify(found([node(2, { name: 'Fresh answer' })])), { status: 200 }));
+    await wait(10);
+    flushSync();
+    expect(text(m)).toContain('Fresh answer');
+    expect(m.target.querySelector('[role="alert"]')).toBeNull();
   });
 });

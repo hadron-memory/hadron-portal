@@ -534,6 +534,24 @@ describe('GET nodes/page regex mode (portal#2706 PR 2)', () => {
     expect(JSON.stringify(warn.mock.calls.map((c) => c.map((a) => (a instanceof Error ? [a.name, a.message, a.stack] : a))))).not.toContain('SECRET');
   });
 
+  it('BAD_USER_INPUT without regex mode is the retryable failure, never an invalid pattern (portal#2711)', async () => {
+    // hrn:node:hadronmemory.com:specs:cor:api:090:01 gives every pattern refusal this code with no reason field, so the door cannot tell a pattern
+    // from another refusal by anything but the mode of the request it built itself; keyword mode has no pattern.
+    mockRequest.mockImplementation(async (doc: string) => {
+      if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM } };
+      throw Object.assign(new Error('bad input'), { response: { errors: [{ message: 'bad input', extensions: { code: 'BAD_USER_INPUT' } }] } });
+    });
+    const r = await call('page', '?offset=0&q=word');
+    expect(r.body).toEqual({ failed: true });
+  });
+
+  it.each(['type=bogus', 'changed=1y', 'scope=nope', 'tag=%07'])('another bad parameter in regex mode (%s) is a 400 before any read, never an invalid pattern (portal#2711 item 1)', async (bad) => {
+    const r = await call('page', `?offset=0&mode=regex&q=a&${bad}`);
+    expect(r.status).toBe(400);
+    expect(r.body).toEqual({ failed: true });
+    expect(docs()).toEqual([]);
+  });
+
   it('a server timeout in regex mode is a retryable failure, never an empty result or an invalid pattern', async () => {
     mockRequest.mockImplementation(async (doc: string) => {
       if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM } };

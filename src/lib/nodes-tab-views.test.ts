@@ -4,7 +4,7 @@ import { criteriaToServerView, nodesListKey, viewToCriteria } from './nodes-tab-
 import type { SavedView } from '$lib/table/savedView';
 
 const TYPES = ['info', 'reference', 'prompt'];
-const full: TableCriteria = { q: 'auth', regex: true, types: ['info'], tags: ['a', 'b'], changed: '7d', mine: true, scope: 'all', sort: 'relevance' };
+const full: TableCriteria = { q: 'auth', regex: true, types: ['info'], tags: ['a', 'b'], changed: '7d', mine: true, scope: 'all', sort: 'updated' };
 const asView = (c: TableCriteria): SavedView => ({
   ...criteriaToServerView(c), globalFilter: '', columnVisibility: {}, columnOrder: [], columnSizing: {}, pagination: { pageIndex: 0, pageSize: 25 },
 });
@@ -27,6 +27,12 @@ describe('nodes-tab saved views (#2705)', () => {
     expect(viewToCriteria(rec([{ id: 'q', value: 'a.b' }, { id: 'regex', value: 'true' }]), TYPES).regex).toBe(false);
     expect(viewToCriteria(rec([{ id: 'q', value: 'a.b' }, { id: 'regex', value: 1 }]), TYPES).regex).toBe(false);
     expect(viewToCriteria(rec([{ id: 'q', value: 'a.b' }, { id: 'regex', value: true }]), TYPES).regex).toBe(true);
+  });
+
+  it('a stored pattern view cannot keep Best match: relevance is cleared for a regex, as setCriteria holds it live (portal#2711)', () => {
+    const rec = (cf: Array<{ id: string; value: unknown }>): SavedView => ({ ...asView(NO_CRITERIA), sorting: [{ id: 'relevance', desc: false }], columnFilters: cf });
+    expect(viewToCriteria(rec([{ id: 'q', value: 'a.b' }, { id: 'regex', value: true }]), TYPES)).toMatchObject({ regex: true, sort: '' });
+    expect(viewToCriteria(rec([{ id: 'q', value: 'a.b' }]), TYPES)).toMatchObject({ regex: false, sort: 'relevance' });
   });
 
   it('the list key carries the viewer and the memory: two viewers never share one', () => {

@@ -63,6 +63,7 @@ export function viewToCriteria(view: SavedView, allowedTypes: readonly string[])
   };
   // A pattern only means something with a q, as setCriteria holds it live.
   out.regex = out.q !== '' && get('regex') === true;
-  if (out.sort === 'relevance' && out.q === '') out.sort = '';
+  // Relevance only means something for words: setCriteria clears it for a pattern as well.
+  if (out.sort === 'relevance' && (out.q === '' || out.regex)) out.sort = '';
   return out;
 }
