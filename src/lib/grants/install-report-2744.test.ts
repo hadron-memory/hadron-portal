@@ -60,18 +60,19 @@ describe('item 1: the announcement', () => {
 });
 
 describe('item 2: requester identity', () => {
-  const requester = { kind: 'AGENT', id: 'agent-r', name: 'Requester Bot', urn: 'hrn:agent:acme.com:requester' };
+  const requester = { id: 'agent-r', name: 'Requester Bot', urn: 'hrn:agent:acme.com:requester' };
   const grant = { ...fixtureGrant, requestedByAgentId: 'agent-r' };
+  const holderOf = (name: string, urn: string) => ({ id: 'other', name, urn });
   const count = (html: string, needle: string) => html.split(needle).length - 1;
   it('separates the label from the name, and shows a readable agent\'s URN once', () => {
-    const body = render(History, { props: { grant, actors: { 'AGENT:agent-r': requester }, holder: { kind: 'AGENT', id: 'other', name: 'Holder', urn: 'hrn:agent:acme.com:holder' } } }).body;
+    const body = render(History, { props: { grant, actors: { 'AGENT:agent-r': requester }, holder: holderOf('Holder', 'hrn:agent:acme.com:holder') } }).body;
     expect(body).toContain('Requester Bot');
     expect(count(body, 'hrn:agent:acme.com:requester')).toBeGreaterThan(0);
     expect(body).not.toMatch(/Requested by agent:?\s*<\/span><span>Requester Bot/);
     expect(body).toMatch(/Requested by agent<\/(p|dt|span|div)>/);
   });
   it('does not repeat the holder\'s URN when the requester is the holder', () => {
-    const held = { ...grant, holderKind: 'AGENT', holderId: 'agent-r' };
+    const held = { ...grant, holderKind: 'AGENT' as const, holderId: 'agent-r' };
     const body = render(History, { props: { grant: held, actors: { 'AGENT:agent-r': requester }, holder: requester } }).body;
     expect(body).toContain('Requester Bot');
     expect(count(body, 'hrn:agent:acme.com:requester')).toBe(0);

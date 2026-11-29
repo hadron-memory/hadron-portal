@@ -22,7 +22,7 @@ export function readInstallGrantReport(value: unknown): InstallGrantReport | und
 
 /**
  * Plain wording for the six InstallGrantSkipReason codes (portal#2744, FIT AT0.11498.2). Taken from the SDL
- * descriptions, never worded as a platform rule: four of the six are built-as, not ruled (cor:acl:140:01), and
+ * descriptions, never worded as a platform rule: four of the six are built-as, not ruled (hrn:node:hadronmemory.com:specs:cor:acl:140:01), and
  * VALUES_INVALID is never the requester's mistake (who fills blank values is still open). The code itself is
  * always shown beside the label; an unknown code gets the generic label and is never dropped or blanked.
  */

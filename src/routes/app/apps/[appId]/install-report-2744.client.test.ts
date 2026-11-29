@@ -20,7 +20,7 @@ async function open(appId = 'a1') {
   const base = await pageData();
   const agentOne = { id: 'ag1', urn: 'hrn:agent:acme.com:scribe', name: 'Scribe', personaRole: 'writer' };
   const data = { ...base, initialTab: 'agents', app: { ...base.app, id: appId, agentId: 'ag1', agent: { ...agentOne, installationPolicy: { memberRoles: [], maxMembers: 'unlimited' } }, agents: [agentOne], memberCount: 0, availableMemberRoles: [], createUserPermission: 'DENY', identifyUserMethod: 'USER_ID', sessionTimeoutSeconds: 3600, anonymousTtlDays: 14, createdAt: '2026-01-01T00:00:00.000Z' },
-    availableAgents: [{ id: 'ag3', urn: 'hrn:agent:acme.com:extra', name: 'Extra' }], user: { id: 'u1' }, bootPointerAppKey: appId } as typeof base;
+    availableAgents: [{ id: 'ag3', urn: 'hrn:agent:acme.com:extra', name: 'Extra' }], user: { id: 'u1' }, bootPointerAppKey: appId } as unknown as typeof base;
   const props = reactiveProps<Record<string, unknown>>({ data, form: null });
   mounted = mountComponent(Page as never, props as never) as Mounted<Record<string, unknown>>;
   await tick(3);
