@@ -61,8 +61,7 @@
   $effect(() => {
     // appId is a dependency on purpose: SvelteKit reuses this layout across
     // App navigations, and one App's answer must never show on another — the
-    // reset drops whatever was held for the previous App (blind seat P2 on
-    // #2718).
+    // reset drops whatever was held for the previous App.
     void appId;
     read = null;
     void poll();

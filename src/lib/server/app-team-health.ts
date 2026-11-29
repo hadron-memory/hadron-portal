@@ -24,7 +24,7 @@ export async function loadAppTeamHealth(client: GraphQLClient, appRef: string): 
     const code = extractGqlErrorCode(e);
     if (code === 'APP_NOT_FOUND' || code === 'FORBIDDEN') return { kind: 'hidden' };
     // appRef is a URL param: stringify it, so an encoded newline in it cannot
-    // forge a log line (blind seat P3-11 on #2718).
+    // forge a log line.
     console.warn(`[app-team-health] health read for ${JSON.stringify(appRef)} failed (${code ?? 'transport'})`);
     return { kind: 'failed' };
   }
