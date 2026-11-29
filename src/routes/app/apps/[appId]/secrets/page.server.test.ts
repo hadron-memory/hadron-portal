@@ -122,7 +122,7 @@ describe('the secret page load', () => {
       return { secretChangeRequest: cr };
     }
   };
-  const open = { id: 'r1', state: 'open', operation: 'STORE', createdAt: '2026-11-21T00:00:00Z', expiresAt: '2026-11-21T01:00:00Z' };
+  const open = { id: 'r1', state: 'open', operation: 'STORE', createdAt: '2026-11-21T00:00:00Z', expiresAt: '2026-11-21T01:00:00Z', ceremonyUrl: URL_ };
 
   it('shows an open request with its link, re-read on revisit, and keeps it', async () => {
     const { load } = await import('./[secretId]/+page.server');
@@ -133,7 +133,7 @@ describe('the secret page load', () => {
     expect(d.pending).toEqual([{ requestId: 'r1', secretId: 's1', createName: null, ceremonyUrl: URL_, state: 'open', operation: 'STORE', expiresAt: open.expiresAt }]);
     expect(c.store.has(TRACKED_COOKIE)).toBe(true);
   });
-  it('a cookie edited to another host is ignored: the row keeps the rebuilt link (portal#2417)', async () => {
+  it('a cookie edited to another host is ignored: the link on the row is the server one, never the cookie one (portal#2417, #2722)', async () => {
     const { load } = await import('./[secretId]/+page.server');
     request.mockImplementation(base('on', open));
     const c = jar(JSON.stringify([{ secretId: 's1', requestId: 'r1', ceremonyUrl: 'https://evil.example/secret-changes/ATTACK' }]));

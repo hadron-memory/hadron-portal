@@ -3496,6 +3496,18 @@ export const NODE_CHILDREN_QUERY = /* GraphQL */ `
   }
 `;
 
+// portal#2685: one page of the memory tree's next loc segments under a parent, node-less branches
+// included (hrn:node:hadronmemory.com:specs:cor:api:090:05). Cursor-paged; sibling order is the server's.
+export const LOC_SEGMENTS_QUERY = /* GraphQL */ `
+  query LocSegments($memoryId: ID!, $parentLoc: String!, $limit: Int!, $after: String) {
+    memoryLocSegments(memoryRefs: [$memoryId], parentLoc: $parentLoc, limit: $limit, after: $after) {
+      hasMore
+      endCursor
+      items { segment hasNode memoryId }
+    }
+  }
+`;
+
 // portal#1700: the Nodes tab's two bounded doors. The memory's id alone, so a
 // door can pin its scope to a memory the viewer can read (null when they cannot).
 export const MEMORY_SCOPE_QUERY = /* GraphQL */ `

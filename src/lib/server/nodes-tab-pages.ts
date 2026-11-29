@@ -1,6 +1,6 @@
 import type { gqlClient } from '$lib/server/api';
 import { MEMORY_SCOPE_QUERY, NODES_PAGE_QUERY, NODES_SEARCH_PAGE_QUERY } from '$lib/server/queries';
-import { CHILDREN_PAGE_SIZE, readChildrenPage, type ChildRow } from '$lib/server/node-children';
+import { CHILDREN_PAGE_SIZE, readSegmentsPage, type TreeRow } from '$lib/server/node-children';
 import { NODE_TYPES, isHiddenNodeType } from '$lib/node-types';
 import type { MemoryNode } from '$lib/types';
 
@@ -26,12 +26,24 @@ export async function resolveMemoryId(client: NodesTabClient, ref: string): Prom
   return d.memory?.id ?? null;
 }
 
-/** A single digit-only `offset` within a GraphQL Int, else null (a client bug, never "page one"). */
-export function parseOffset(url: URL): number | null {
-  const raw = url.searchParams.getAll('offset');
+/** A single digit-only `name` param within a GraphQL Int, else null (a client bug, never "page one"). */
+export function parseIntParam(url: URL, name: string): number | null {
+  const raw = url.searchParams.getAll(name);
   if (raw.length !== 1 || !/^\d+$/.test(raw[0])) return null;
   const n = Number(raw[0]);
   return n > OFFSET_MAX ? null : n;
+}
+
+export const parseOffset = (url: URL): number | null => parseIntParam(url, 'offset');
+
+/** portal#2685: the segments cursor is opaque to us; only its absence, its single value and a size cap are checked. */
+export const CURSOR_MAX = 2048;
+/** The tree's `after` cursor: null = first page, undefined = a request the client never sends (400). */
+export function parseCursor(url: URL): string | null | undefined {
+  const raw = url.searchParams.getAll('after');
+  if (raw.length === 0) return null;
+  if (raw.length !== 1 || raw[0] === '' || raw[0].length > CURSOR_MAX) return undefined;
+  return raw[0];
 }
 
 /** What the Nodes tab may filter and sort by: every value is an allow-list entry or a capped shape, never passed through. */
@@ -155,10 +167,10 @@ export async function readTreePage(
   client: NodesTabClient,
   memoryId: string,
   parentLoc: string,
-  offset: number,
-): Promise<{ rows: ChildRow[]; hasMore: boolean }> {
-  const { children, hasMore } = await readChildrenPage(client, memoryId, parentLoc, offset);
-  return { rows: children, hasMore };
+  after: string | null,
+  nodeOffset: number,
+): Promise<{ rows: TreeRow[]; hasMore: boolean; endCursor: string | null; nodeConsumed: number }> {
+  return readSegmentsPage(client, memoryId, parentLoc, after, nodeOffset);
 }
 
 export { CHILDREN_PAGE_SIZE };

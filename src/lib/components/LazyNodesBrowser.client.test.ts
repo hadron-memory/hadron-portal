@@ -175,19 +175,51 @@ describe('Tree', () => {
     window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
     return mount();
   }
+  // portal#2685: a tree page is the server's segments page: rows carry hasNode, the page carries the cursor
+  // for the next one and how many node rows it consumed.
+  const seg = (loc: string, name: string) => ({ id: `segment:${MEM}:${loc}`, loc, name, description: null, nodeType: '', tags: [], memoryId: MEM, hasNode: false });
+  const page = (rows: Array<Record<string, unknown>>, more: string | null = null) => ({
+    rows: rows.map((r) => ({ hasNode: true, ...r })),
+    hasMore: more !== null,
+    endCursor: more,
+    nodeConsumed: rows.filter((r) => r.hasNode !== false).length,
+  });
+  const top = (nodeOffset = 0, after: string | null = null) => `children?parent=&nodeOffset=${nodeOffset}${after === null ? '' : `&after=${after}`}`;
+  const under = (loc: string) => `children?parent=${encodeURIComponent(loc)}&nodeOffset=0`;
 
-  it('reads only the top level on open, with the node-less-branch limit and a Table link', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: range(0, 20), hasMore: true }];
+  it('reads only the top level on open, says node-less branches are listed and marked, and links to the Table', async () => {
+    replies[top()] = [page(range(0, 20), 'c1')];
     const m = await mountTree();
-    expect(fetched).toEqual(['children?parent=&offset=0']);
-    expect(m.target.querySelector('[data-testid="tree-limit"]')?.textContent).toMatch(/may leave out a branch that has none/);
+    expect(fetched).toEqual([top()]);
+    expect(m.target.querySelector('[data-testid="tree-limit"]')?.textContent).toMatch(/Branches without a node of their own are listed and marked/);
     expect(btn(m, /Open the Table/)).toBeTruthy();
     expect(text(m)).toContain('Node 0');
   });
 
+  it('a node-less branch is marked, is not a link, and still expands', async () => {
+    replies[top()] = [page([node(0), seg('ghost', 'ghost')])];
+    replies[under('ghost')] = [page([node(9, { loc: 'ghost:kid', name: 'Ghost kid' })])];
+    const m = await mountTree();
+    expect(m.target.querySelectorAll('[data-testid="tree-node"]')).toHaveLength(1);
+    const branch = m.target.querySelector('[data-testid="tree-branch"]')!;
+    expect(branch.textContent).toBe('ghost');
+    expect(branch.closest('a')).toBeNull();
+    expect(m.target.querySelector('[data-testid="tree-branch-mark"]')?.textContent).toBe('no node');
+    const expands = [...m.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')];
+    await click(expands[1]);
+    expect(text(m)).toContain('Ghost kid');
+  });
+
+  it('shows the rows in the server order, however the names sort', async () => {
+    replies[top()] = [page([node(0, { name: 'Zed' }), seg('mid', 'mid'), node(2, { name: 'Alpha' })])];
+    const m = await mountTree();
+    const labels = [...m.target.querySelectorAll('[data-testid="tree-node"], [data-testid="tree-branch"]')].map((e) => e.textContent?.trim());
+    expect(labels).toEqual(['Zed', 'mid', 'Alpha']);
+  });
+
   it('a loc that names an Object.prototype member opens like any other and does not wedge the Tree', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: [node(0, { loc: 'constructor', name: 'Ctor' }), node(1, { loc: '__proto__', name: 'Proto' })], hasMore: false }];
-    replies['children?parent=constructor&offset=0'] = [{ rows: [node(5, { loc: 'constructor:k', name: 'CtorKid' })], hasMore: false }];
+    replies[top()] = [page([node(0, { loc: 'constructor', name: 'Ctor' }), node(1, { loc: '__proto__', name: 'Proto' })])];
+    replies[under('constructor')] = [page([node(5, { loc: 'constructor:k', name: 'CtorKid' })])];
     const m = await mountTree();
     const expand = () => m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!;
     await click(expand());
@@ -197,15 +229,15 @@ describe('Tree', () => {
   });
 
   it('a Tree row links to its own memory, an inherited one to its base memory', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: [node(0), node(1, { memoryId: 'mem-base', memory: null })], hasMore: false }];
+    replies[top()] = [page([node(0), node(1, { memoryId: 'mem-base', memory: null })])];
     const m = await mountTree();
     const hrefs = [...m.target.querySelectorAll('[data-testid="tree-node"]')].map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual([`/app/memories/${MEM}/nodes/n0`, '/app/memories/mem-base/nodes/n1']);
   });
 
   it('expanding a folder reads that folder once; collapse and re-expand reads nothing more', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: range(0, 3), hasMore: false }];
-    replies[`children?parent=${encodeURIComponent('a:n0000')}&offset=0`] = [{ rows: [node(100, { loc: 'a:n0000:c1', name: 'Child 1' })], hasMore: false }];
+    replies[top()] = [page(range(0, 3))];
+    replies[under('a:n0000')] = [page([node(100, { loc: 'a:n0000:c1', name: 'Child 1' })])];
     const m = await mountTree();
     const expand = () => m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]');
     await click(expand()!);
@@ -218,9 +250,9 @@ describe('Tree', () => {
   });
 
   it('a folder with no children says so; a failed folder keeps the rows and retries the same page', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: range(0, 2), hasMore: false }];
-    replies[`children?parent=${encodeURIComponent('a:n0000')}&offset=0`] = [{ rows: [], hasMore: false }];
-    replies[`children?parent=${encodeURIComponent('a:n0001')}&offset=0`] = ['fail', { rows: [node(7, { loc: 'a:n0001:k', name: 'Kid' })], hasMore: false }];
+    replies[top()] = [page(range(0, 2))];
+    replies[under('a:n0000')] = [page([])];
+    replies[under('a:n0001')] = ['fail', page([node(7, { loc: 'a:n0001:k', name: 'Kid' })])];
     const m = await mountTree();
     const expands = () => [...m.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')];
     await click(expands()[0]);
@@ -232,18 +264,38 @@ describe('Tree', () => {
     expect(text(m)).toContain('Kid');
   });
 
-  it('Load more nodes at a level reads the next offset and dedupes a repeated row', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: range(0, 20), hasMore: true }];
-    replies['children?parent=&offset=20'] = [{ rows: [node(19), ...range(20, 2)], hasMore: false }];
+  it('Load more follows the cursor and the node offset, and dedupes a repeated row', async () => {
+    replies[top()] = [page(range(0, 20), 'c1')];
+    replies[top(20, 'c1')] = [page([node(19), ...range(20, 2)])];
     const m = await mountTree();
     await click(btn(m, /Load more nodes/));
-    expect(fetched).toEqual(['children?parent=&offset=0', 'children?parent=&offset=20']);
+    expect(fetched).toEqual([top(), top(20, 'c1')]);
     expect(m.target.querySelectorAll('[data-testid="tree-node"]')).toHaveLength(22);
   });
 
+  it('a parent with more than 20 branches shows every one, node-less ones included', async () => {
+    const mixed = (from: number, n: number) => Array.from({ length: n }, (_, i) => ((from + i) % 3 === 0 ? seg(`s${from + i}`, `seg ${from + i}`) : node(from + i)));
+    replies[top()] = [page(mixed(0, 20), 'c1')];
+    replies[top(13, 'c1')] = [page(mixed(20, 20), 'c2')];
+    replies[top(26, 'c2')] = [page(mixed(40, 5))];
+    const m = await mountTree();
+    const scroller = m.target.querySelector<HTMLElement>('[data-testid="tree-scroller"]')!;
+    const toEnd = () => { Object.defineProperty(scroller, 'scrollTop', { value: 1e9, configurable: true }); scroller.dispatchEvent(new Event('scroll')); flushSync(); };
+    toEnd();
+    await click(btn(m, /Load more nodes/));
+    toEnd();
+    await click(btn(m, /Load more nodes/));
+    toEnd();
+    // every page was asked from the cursor and node offset the one before returned: nothing was skipped
+    expect(fetched).toEqual([top(), top(13, 'c1'), top(26, 'c2')]);
+    expect(btn(m, /Load more nodes/)).toBeUndefined();
+    const ul = m.target.querySelector<HTMLElement>('[data-testid="tree-list"]')!;
+    expect(parseInt(ul.style.height, 10)).toBe(45 * 32);
+  });
+
   it('keeps the DOM bounded as pages accumulate (windowed rows)', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: range(0, 20), hasMore: true }];
-    for (let p = 1; p <= 40; p++) replies[`children?parent=&offset=${p * 20}`] = [{ rows: range(p * 20, 20), hasMore: p < 40 }];
+    replies[top()] = [page(range(0, 20), 'c1')];
+    for (let p = 1; p <= 40; p++) replies[top(p * 20, `c${p}`)] = [page(range(p * 20, 20), p < 40 ? `c${p + 1}` : null)];
     const m = await mountTree();
     const scroller = m.target.querySelector<HTMLElement>('[data-testid="tree-scroller"]')!;
     const toEnd = () => { Object.defineProperty(scroller, 'scrollTop', { value: 1e9, configurable: true }); scroller.dispatchEvent(new Event('scroll')); flushSync(); };
@@ -259,14 +311,14 @@ describe('Tree', () => {
   });
 
   it('an empty top level says "no matching or visible nodes"', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: [], hasMore: false }];
+    replies[top()] = [page([])];
     const m = await mountTree();
     expect(text(m)).toMatch(/No matching or visible nodes/);
     expect(text(m)).not.toMatch(/memory is empty/i);
   });
 
   it('labels an inherited row and a root (empty-loc) node', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: [node(0, { loc: '', name: '' }), node(1, { memoryId: 'mem-base' })], hasMore: false }];
+    replies[top()] = [page([node(0, { loc: '', name: '' }), node(1, { memoryId: 'mem-base' })])];
     const m = await mountTree();
     expect(text(m)).toContain('(root node)');
     expect(text(m)).toContain('inherited');
@@ -967,7 +1019,7 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
     typeIn(m, 'SECRET.x', true);
     await wait(5);
     flushSync();
-    expect(text(m)).toMatch(/Nothing in this memory matches that pattern/);
+    expect(text(m)).toMatch(/No nodes in this memory match that pattern/);
     expect(text(m)).not.toContain('SECRET');
   });
 
@@ -980,5 +1032,214 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
     expect(fetched.slice(-1)).toEqual(['page?offset=0&scope=all']);
     expect(text(m)).toContain('Plain content');
     expect(text(m)).toContain('Target node');
+  });
+});
+
+describe('regex follow-ups (#2711)', () => {
+  const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
+  const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+  const pick = async (el: HTMLSelectElement, value: string) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
+  const typeIn = (m: Mounted<Record<string, unknown>>, value: string, enter = false) => {
+    const box = q(m, 'nodes-search') as HTMLInputElement;
+    box.value = value;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    if (enter) box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  };
+  const toggleRegex = async (m: Mounted<Record<string, unknown>>) => { const c = q(m, 'nodes-regex') as HTMLInputElement; c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
+  const submit = async (m: Mounted<Record<string, unknown>>, value: string) => { typeIn(m, value, true); await wait(5); flushSync(); };
+  const withRegex = async (m: Mounted<Record<string, unknown>>) => { await toggleRegex(m); };
+
+  it.each([
+    ['comments', /No comments in this memory match that pattern/],
+    ['all', /Nothing in this memory matches that pattern/],
+    ['', /No nodes in this memory match that pattern/],
+  ])('an empty regex search under scope %j says what was searched, without the pattern (items 3)', async (scope, expected) => {
+    const sc = scope ? `&scope=${scope}` : '';
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies[`page?offset=0${sc}`] = [found([])];
+    replies[`page?offset=0&q=SECRET.x&mode=regex${sc}`] = [found([])];
+    const m = await mount();
+    if (scope) await pick(q(m, 'nodes-scope-select') as HTMLSelectElement, scope);
+    await withRegex(m);
+    await submit(m, 'SECRET.x');
+    expect(text(m)).toMatch(expected);
+    expect(text(m)).not.toContain('SECRET');
+  });
+
+  it.each([
+    ['comments', true, /every comment in this memory.*more matches/],
+    ['comments', false, /every comment in this memory.*all the matches/],
+    ['all', true, /every node and comment in this memory.*more matches/],
+    ['all', false, /every node and comment in this memory.*all the matches/],
+    ['', true, /every node in this memory.*more matches/],
+    ['', false, /every node in this memory.*all the matches/],
+  ])('the regex status line under scope %j (more=%s) names the scope and never the pattern (items 2, 4)', async (scope, more, expected) => {
+    const sc = scope ? `&scope=${scope}` : '';
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies[`page?offset=0${sc}`] = [found(range(0, 1))];
+    replies[`page?offset=0&q=SECRET.x&mode=regex${sc}`] = [found(range(0, 2), more)];
+    const m = await mount();
+    if (scope) await pick(q(m, 'nodes-scope-select') as HTMLSelectElement, scope);
+    await withRegex(m);
+    await submit(m, 'SECRET.x');
+    const line = q(m, 'table-partial').textContent ?? '';
+    expect(line).toMatch(expected);
+    expect(line).not.toContain('SECRET');
+  });
+
+  it('the invalid-pattern alert sits with the search box, above the filters (item 5)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=SECRET%28&mode=regex'] = [{ invalid: true }];
+    const m = await mount();
+    await withRegex(m);
+    await submit(m, 'SECRET(');
+    const alert = m.target.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toMatch(/not a valid pattern/i);
+    const filters = q(m, 'nodes-filters');
+    expect(alert.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(q(m, 'nodes-search').compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('the help says the dialect and the one refused construct, and claims nothing the engine does run (item 6, blind P2-1)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    const m = await mount();
+    await withRegex(m);
+    const help = q(m, 'nodes-regex-help').textContent ?? '';
+    expect(help).toMatch(/POSIX/);
+    expect(help).toMatch(/not JavaScript/);
+    // The one construct the server refuses (hrn:node:hadronmemory.com:specs:cor:api:090:01); PostgreSQL's engine does run \d and lookahead, so the help must not say they fail.
+    expect(help).toMatch(/backreferences are refused/);
+    expect(help).not.toMatch(/lookahead|\\d/);
+  });
+
+  it('the help is tied to the box with aria-describedby, and the alert too while the pattern is refused (item 9)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=a%28&mode=regex'] = [{ invalid: true }];
+    replies['page?offset=0&q=a%28'] = [found(range(0, 1))];
+    const m = await mount();
+    const box = q(m, 'nodes-search');
+    expect(box.getAttribute('aria-describedby')).toBeNull();
+    await withRegex(m);
+    const helpId = q(m, 'nodes-regex-help').id;
+    expect(helpId).not.toBe('');
+    expect(box.getAttribute('aria-describedby')).toBe(helpId);
+    await submit(m, 'a(');
+    const alertId = m.target.querySelector('[role="alert"]')!.id;
+    expect(alertId).not.toBe('');
+    expect(box.getAttribute('aria-describedby')?.split(' ')).toEqual([helpId, alertId]);
+    expect(box.getAttribute('aria-invalid')).toBe('true');
+    await toggleRegex(m);
+    expect(box.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('the alert for a refused pattern is the very next element after the help, with the box ticked (blind P2-2)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=a%28&mode=regex'] = [{ invalid: true }];
+    const m = await mount();
+    await withRegex(m);
+    await submit(m, 'a(');
+    expect((q(m, 'nodes-regex') as HTMLInputElement).checked).toBe(true);
+    expect(m.target.querySelector('[role="alert"]')?.textContent).toMatch(/not a valid pattern/i);
+    expect(q(m, 'nodes-regex-help').nextElementSibling?.getAttribute('role')).toBe('alert');
+  });
+
+  it('turning regex on over an active keyword search asks again at once with mode=regex (item 10)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=ab'] = [found([node(8)])];
+    replies['page?offset=0&q=ab&mode=regex'] = [found([node(7, { name: 'Pattern hit' })])];
+    const m = await mount();
+    await submit(m, 'ab');
+    await toggleRegex(m);
+    expect(fetched.slice(-1)).toEqual(['page?offset=0&q=ab&mode=regex']);
+    expect(text(m)).toContain('Pattern hit');
+  });
+
+  it('toggling regex re-runs the SEARCH SHOWING, not the text typed since: unsubmitted text waits for Enter (item 8, intended)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=ab'] = [found([node(8)])];
+    replies['page?offset=0&q=ab&mode=regex'] = [found([node(7)])];
+    const m = await mount();
+    await submit(m, 'ab');
+    typeIn(m, 'abcdef');
+    await toggleRegex(m);
+    expect(fetched.slice(-1)).toEqual(['page?offset=0&q=ab&mode=regex']);
+    expect((q(m, 'nodes-search') as HTMLInputElement).value).toBe('abcdef');
+  });
+
+  it('regex with scope, types, tags, changed and paging asks every parameter together, and Load more keeps them (item 11)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    const m = await mount();
+    await pick(q(m, 'nodes-scope-select') as HTMLSelectElement, 'all');
+    (q(m, 'nodes-type-info') as HTMLButtonElement).click();
+    await wait(5);
+    await pick(q(m, 'nodes-changed') as HTMLSelectElement, '7d');
+    const tag = q(m, 'nodes-tag-input') as HTMLInputElement;
+    tag.value = 'x';
+    tag.dispatchEvent(new Event('input', { bubbles: true }));
+    tag.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(5);
+    await withRegex(m);
+    const base = fetched.length;
+    const url = (offset: number) => fetched.slice(base).find((f) => f.startsWith(`page?offset=${offset}&q=a.b`));
+    // answer both pages whatever the parameter order, and read it back
+    vi.stubGlobal('fetch', async (u: string) => {
+      fetched.push(key(u));
+      return new Response(JSON.stringify(key(u).startsWith('page?offset=0') ? found(range(0, 50), true) : found(range(50, 3))), { status: 200 });
+    });
+    await submit(m, 'a.b');
+    const first = new URLSearchParams(url(0)!.split('?')[1]);
+    expect(first.get('mode')).toBe('regex');
+    expect(first.get('scope')).toBe('all');
+    expect(first.getAll('type')).toEqual(['info']);
+    expect(first.getAll('tag')).toEqual(['x']);
+    expect(first.get('changed')).toBe('7d');
+    await click(btn(m, /Load more nodes/));
+    const second = new URLSearchParams(url(50)!.split('?')[1]);
+    expect([...second.entries()].filter(([k]) => k !== 'offset').sort()).toEqual([...first.entries()].filter(([k]) => k !== 'offset').sort());
+    expect(q(m, 'table-partial').textContent).toMatch(/53 loaded/);
+  });
+
+  it('Clear empties the regex box and unticks it; the invalid alert clears when regex is turned off (item 12)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
+    replies['page?offset=0&q=a%28&mode=regex'] = [{ invalid: true }];
+    replies['page?offset=0&q=a%28'] = [found(range(0, 1))];
+    const m = await mount();
+    await withRegex(m);
+    await submit(m, 'a(');
+    expect(m.target.querySelector('[role="alert"]')).toBeTruthy();
+    await toggleRegex(m);
+    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+    await withRegex(m);
+    await submit(m, 'a(');
+    expect(m.target.querySelector('[role="alert"]')).toBeTruthy();
+    await click(q(m, 'nodes-search-clear') as HTMLButtonElement);
+    expect((q(m, 'nodes-search') as HTMLInputElement).value).toBe('');
+    expect((q(m, 'nodes-regex') as HTMLInputElement).checked).toBe(false);
+    expect(q(m, 'nodes-regex-help')).toBeNull();
+    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it.each(['invalid', 'fail'] as const)('a superseded reply that was %s never flips a newer search (item 13)', async (kind) => {
+    const gates: Array<(r: Response) => void> = [];
+    vi.stubGlobal('fetch', (u: string) => {
+      fetched.push(key(u));
+      if (key(u) === 'page?offset=0') return Promise.resolve(new Response(JSON.stringify(found(range(0, 1))), { status: 200 }));
+      return new Promise<Response>((resolve) => gates.push(resolve));
+    });
+    const m = await mount();
+    await withRegex(m);
+    typeIn(m, 'aa', true);
+    await wait(5);
+    typeIn(m, 'bb', true);
+    await wait(5);
+    gates[0](new Response(JSON.stringify(kind === 'invalid' ? { invalid: true } : { failed: true }), { status: 200 }));
+    await wait(10);
+    flushSync();
+    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+    gates[1](new Response(JSON.stringify(found([node(2, { name: 'Fresh answer' })])), { status: 200 }));
+    await wait(10);
+    flushSync();
+    expect(text(m)).toContain('Fresh answer');
+    expect(m.target.querySelector('[role="alert"]')).toBeNull();
   });
 });

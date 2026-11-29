@@ -13,7 +13,7 @@
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import ViewToggle from '$lib/components/ViewToggle.svelte';
   import { t } from '$lib/i18n/t';
-  import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreePage, type TableCriteria } from '$lib/nodes-tab-client';
+  import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreePage, type TableCriteria, type TreeRow } from '$lib/nodes-tab-client';
   import type { MemoryNode } from '$lib/types';
   import type { SavedView } from '$lib/table/savedView';
   import { localStorageViewStore } from '$lib/table/localStorageViewStore';
@@ -26,9 +26,11 @@
 
   type Status = 'idle' | 'loading' | 'failed' | 'invalid' | 'done';
   interface Folder {
-    rows: MemoryNode[];
-    /** Rows the server has handed out so far: the next page's offset (dedupe can make rows.length smaller). */
-    consumed: number;
+    rows: TreeRow[];
+    /** portal#2685: the server's cursor for the next page of branches (null before the first page). */
+    after: string | null;
+    /** childrenOf rows the earlier pages consumed: where the next page's node data starts. */
+    nodeOffset: number;
     hasMore: boolean;
     status: Status;
     expanded: boolean;
@@ -68,24 +70,25 @@
     const parent = loc === TOP ? '' : loc;
     let f = folders.get(loc);
     if (!f) {
-      const fresh = $state<Folder>({ rows: [], consumed: 0, hasMore: false, status: 'idle', expanded: loc === TOP });
+      const fresh = $state<Folder>({ rows: [], after: null, nodeOffset: 0, hasMore: false, status: 'idle', expanded: loc === TOP });
       folders.set(loc, fresh);
       f = fresh;
     }
     // A second expansion or click while a page is in flight must not append it twice.
     if (f.status === 'loading') return;
     f.status = 'loading';
-    const offset = f.consumed;
-    const page = await readTreePage(memoryId, parent, offset, controller.signal);
+    const cursor = { after: f.after, nodeOffset: f.nodeOffset };
+    const page = await readTreePage(memoryId, parent, cursor, controller.signal);
     if (!alive) return;
     if (!page) {
       f.status = 'failed';
       return;
     }
     // A response for a page already consumed (a late duplicate) changes nothing.
-    if (f.consumed !== offset) return;
+    if (f.after !== cursor.after) return;
     f.rows = appendUnique(f.rows, page.rows);
-    f.consumed = offset + page.rows.length;
+    f.after = page.endCursor;
+    f.nodeOffset = cursor.nodeOffset + page.nodeConsumed;
     f.hasMore = page.hasMore;
     f.status = 'done';
   }
@@ -107,7 +110,7 @@
   }
 
   type FlatRow =
-    | { kind: 'node'; node: MemoryNode; depth: number; open: boolean }
+    | { kind: 'node'; node: TreeRow; depth: number; open: boolean }
     | { kind: 'status'; status: 'loading' | 'failed' | 'empty' | 'more'; loc: string; depth: number };
 
   const flatRows = $derived.by(() => {
@@ -144,7 +147,7 @@
   const last = $derived(Math.min(flatRows.length, Math.ceil((top + viewport) / rowHeight) + OVERSCAN));
   const windowed = $derived(flatRows.slice(first, last));
 
-  const nodeHref = (n: MemoryNode) => `/app/memories/${n.memoryId}/nodes/${n.id}`;
+  const nodeHref = (n: TreeRow) => `/app/memories/${n.memoryId}/nodes/${n.id}`;
 
   // ── Table ────────────────────────────────────────────────────────────
   let tableRows = $state<MemoryNode[]>([]);
@@ -174,6 +177,9 @@
   let tagDraft = $state('');
   // portal#2706: the search box holds a pattern, not words. A pattern runs only on Enter (never as you type).
   let regexOn = $state(false);
+  const uid = $props.id();
+  const helpId = `nodes-regex-help-${uid}`;
+  const alertId = `nodes-regex-alert-${uid}`;
   let criteria = $state<TableCriteria>(NO_CRITERIA);
   const narrowed = $derived(hasCriteria(criteria));
 
@@ -228,7 +234,8 @@
   function setRegex(on: boolean) {
     regexOn = on;
     clearTimeout(searchTimer);
-    // A search already showing is asked again in the other mode; typed text waits for Enter (or the debounce).
+    // A search already showing is asked again in the other mode. Text typed since waits for Enter: with the
+    // box ticked a pattern never runs as you type, and unticking does not submit it either (portal#2711).
     if (criteria.q !== '') setCriteria({ regex: on });
   }
 
@@ -278,7 +285,12 @@
   const emptyText = $derived.by(() => {
     const { q, regex, scope } = criteria;
     if (!narrowed) return t('nodes-tab.none', 'No matching or visible nodes.');
-    if (q !== '' && regex) return t('nodes-tab.regex-none', 'Nothing in this memory matches that pattern.');
+    if (q !== '' && regex) {
+      // Never the pattern: it is the reader's own text and a regex is not echoed.
+      if (scope === 'comments') return t('nodes-tab.regex-none-comments', 'No comments in this memory match that pattern.');
+      if (scope === 'all') return t('nodes-tab.regex-none-all', 'Nothing in this memory matches that pattern.');
+      return t('nodes-tab.regex-none', 'No nodes in this memory match that pattern.');
+    }
     if (q !== '') {
       if (scope === 'comments') return t('nodes-tab.search-none-comments', 'No comments match “{q}” anywhere in this memory.', { q });
       // The widened scope names BOTH kinds it searched (#2713 item 8), parallel to its siblings.
@@ -288,6 +300,24 @@
     if (scope === 'comments') return t('nodes-tab.filter-none-comments', 'No comments in this memory match these filters.');
     if (scope === 'all') return t('nodes-tab.filter-none-all', 'No nodes or comments in this memory match these filters.');
     return t('nodes-tab.filter-none', 'No nodes in this memory match these filters.');
+  });
+
+  // What a pattern search covered, as whole sentences (a fragment would not translate): the scope, never the pattern.
+  const regexStatusLine = $derived.by(() => {
+    const more = tableHasMore;
+    if (criteria.scope === 'comments') {
+      return more
+        ? t('nodes-tab.regex-more-comments', 'Searched every comment in this memory with the pattern; more matches are available.')
+        : t('nodes-tab.regex-all-comments', 'Searched every comment in this memory with the pattern; these are all the matches.');
+    }
+    if (criteria.scope === 'all') {
+      return more
+        ? t('nodes-tab.regex-more-everything', 'Searched every node and comment in this memory with the pattern; more matches are available.')
+        : t('nodes-tab.regex-all-everything', 'Searched every node and comment in this memory with the pattern; these are all the matches.');
+    }
+    return more
+      ? t('nodes-tab.regex-more', 'Searched every node in this memory with the pattern; more matches are available.')
+      : t('nodes-tab.regex-all', 'Searched every node in this memory with the pattern; these are all the matches.');
   });
 
   // The Table's rows: an empty name or the empty loc still gets a label (the Tree's "(root node)").
@@ -357,7 +387,7 @@
 
   {#if pane === 'tree'}
     <p class="text-xs text-zinc-500" data-testid="tree-limit">
-      {t('nodes-tab.tree-limit', 'The tree shows branches that have a node of their own, and may leave out a branch that has none. The Table lists every node.')}
+      {t('nodes-tab.tree-limit', 'Branches without a node of their own are listed and marked. The Table lists every node.')}
       <button type="button" class="text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => show('table')}>{t('nodes-tab.open-table', 'Open the Table')}</button>
     </p>
     <LiveRegion class="sr-only" data-testid="tree-loading">{#each loadingFolders as loc (loc)}<span class="block">{loc === TOP ? t('nodes-tab.loading', 'Loading…') : t('nodes-tab.loading-folder', 'Loading {loc}…', { loc })}</span>{/each}</LiveRegion>
@@ -381,9 +411,15 @@
                 onclick={() => toggle(row.node.loc)}
               >{row.open ? '▾' : '▸'}</button>
               {/if}
-              <a data-testid="tree-node" href={nodeHref(row.node)} class="min-w-0 truncate text-zinc-900 hover:underline dark:text-white" title={row.node.loc}>
-                {row.node.name || row.node.loc || t('nodes-tab.root-node', '(root node)')}
-              </a>
+              {#if row.node.hasNode}
+                <a data-testid="tree-node" href={nodeHref(row.node)} class="min-w-0 truncate text-zinc-900 hover:underline dark:text-white" title={row.node.loc}>
+                  {row.node.name || row.node.loc || t('nodes-tab.root-node', '(root node)')}
+                </a>
+              {:else}
+                <!-- portal#2685: a branch that only has nodes below it. Expandable, never a link. -->
+                <span data-testid="tree-branch" class="min-w-0 truncate italic text-zinc-500 dark:text-zinc-400" title={row.node.loc}>{row.node.name}</span>
+                <span class="shrink-0 rounded border border-dashed border-zinc-300 px-1.5 text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400" data-testid="tree-branch-mark" title={t('nodes-tab.branch-hint', 'This branch has nodes below it, but no node of its own.')}>{t('nodes-tab.branch-mark', 'no node')}</span>
+              {/if}
               <span class="min-w-0 truncate text-xs text-zinc-500">{row.node.loc === '' ? t('nodes-tab.root-node', '(root node)') : row.node.loc}</span>
               {#if row.node.memoryId !== memoryId}
                 <span class="shrink-0 rounded bg-zinc-100 px-1.5 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">{t('nodes-tab.inherited', 'inherited')}</span>
@@ -411,6 +447,8 @@
         placeholder={t('nodes-tab.search-placeholder', 'Search this memory')}
         aria-label={t('nodes-tab.search-label', 'Search the content of every node in this memory')}
         maxlength={SEARCH_MAX}
+        aria-describedby={[regexOn ? helpId : '', tableStatus === 'invalid' ? alertId : ''].filter(Boolean).join(' ') || undefined}
+        aria-invalid={tableStatus === 'invalid' ? 'true' : undefined}
         bind:value={typed}
         oninput={onSearchInput}
         onkeydown={(e) => { if (e.key === 'Enter') submitSearch(); }}
@@ -424,7 +462,12 @@
       {/if}
     </div>
     {#if regexOn}
-      <p class="text-xs text-zinc-500" data-testid="nodes-regex-help">{t('nodes-tab.regex-help', 'Press Enter to search with the pattern. Patterns are limited to {max} characters.', { max: SEARCH_MAX })}</p>
+      <p id={helpId} class="text-xs text-zinc-500" data-testid="nodes-regex-help">{t('nodes-tab.regex-help', 'Press Enter to search with the pattern. Patterns are POSIX regular expressions as PostgreSQL runs them, not JavaScript, and backreferences are refused. Patterns are limited to {max} characters.', { max: SEARCH_MAX })}</p>
+    {/if}
+    {#if tableStatus === 'invalid'}
+      <!-- the reader's own pattern: said once, here beside the box, never echoed, and nothing to retry.
+           Shown whenever the status is invalid, not only with the box ticked: a refused read never goes silent. -->
+      <p id={alertId} class="text-sm text-red-500" role="alert">{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}</p>
     {/if}
     <div class="flex flex-wrap items-center gap-2" data-testid="nodes-filters">
       <div role="group" aria-label={t('nodes-tab.filter-types', 'Node type')} class="flex flex-wrap gap-1">
@@ -506,7 +549,7 @@
     <p class="text-xs text-zinc-500" data-testid="table-partial">
       {#if narrowed && tableStatus === 'done' && tableRows.length > 0}
         {#if criteria.q !== '' && criteria.regex}
-          {tableHasMore ? t('nodes-tab.regex-more', 'Searched the whole memory with the pattern; more matches are available.') : t('nodes-tab.regex-all', 'Searched the whole memory with the pattern; these are all the matches.')}
+          {regexStatusLine}
         {:else if criteria.q !== ''}
           {tableHasMore ? t('nodes-tab.search-more', 'Searched the whole memory for “{q}”; more matches are available.', { q: criteria.q }) : t('nodes-tab.search-all', 'Searched the whole memory for “{q}”; these are all the matches.', { q: criteria.q })}
         {:else}
@@ -552,8 +595,7 @@
     {#if tableStatus === 'loading'}
       <!-- announced by the LiveRegion above -->
     {:else if tableStatus === 'invalid'}
-      <!-- the reader's own pattern: said once, never echoed, and nothing to retry -->
-      <p class="text-sm text-red-500" role="alert">{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}</p>
+      <!-- said beside the search box above -->
     {:else if tableStatus === 'failed'}
       <p class="text-sm text-red-500" role="alert">
         {t('nodes-tab.failed', 'Could not load this page.')}

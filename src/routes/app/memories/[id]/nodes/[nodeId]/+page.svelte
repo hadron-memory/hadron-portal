@@ -92,6 +92,7 @@
     type ExtractionRow,
   } from '$lib/flow/extraction';
   import { fillViewport } from '$lib/fill-viewport';
+  import { parseNodeContent } from '$lib/markdown/node-content-parts';
   import type { MemoryNode, NodeEdge, NodeEdgeRemoval, NodeRevision } from '$lib/types';
   import type { PageData, ActionData } from './$types';
   import NodeStorageForm from './NodeStorageForm.svelte';
@@ -510,31 +511,34 @@
 
   let renderedAbstractHtml = $state('');
 
-  // #505: a leading YAML frontmatter block (---\n...\n---) is otherwise
-  // parsed as a thematic break + setext heading by marked and reads as
-  // garbled/invisible metadata. Split it out so it can be rendered as its
-  // own panel (verbatim, delimiters included) and stripped from the body
-  // handed to the markdown renderer.
-  const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
-  // Guard against splitting plain Markdown that merely starts with a
-  // thematic break (e.g. `---\nIntro\n\n---\n# Body`): only treat the
-  // block as frontmatter if every non-blank line looks like YAML — a
-  // `key: value` pair, a list item, or an indented continuation.
-  function looksLikeYaml(block: string): boolean {
-    const lines = block.split(/\r?\n/).filter((line) => line.trim().length > 0);
-    if (lines.length === 0) return false;
-    return lines.every(
-      (line) => /^[\w.-]+:(\s|$)/.test(line) || /^\s*-\s/.test(line) || /^\s+\S/.test(line),
-    );
-  }
-  const parsedContent = $derived.by(() => {
-    if (!node.content) return { frontmatter: null as string | null, body: '' };
-    const match = FRONTMATTER_RE.exec(node.content);
-    if (match && looksLikeYaml(match[1])) {
-      return { frontmatter: match[0].trimEnd(), body: node.content.slice(match[0].length) };
+  // #2689: Preview renders the UNSAVED draft in place of the Source textarea.
+  // Nothing here saves: the draft, its dirty state and the conflict state are
+  // read, never written. The render is the saved-content path (parseNodeContent,
+  // then renderMarkdown), so a draft previews as it will read once saved.
+  let previewing = $state(false);
+  let contentTextarea = $state<HTMLTextAreaElement | null>(null);
+  const draftPreview = $derived.by(() => {
+    if (!previewing) return null;
+    const parts = parseNodeContent(contentDraft.text);
+    if (!parts.body.trim() && !parts.frontmatter) return { empty: true as const };
+    try {
+      return { empty: false as const, frontmatter: parts.frontmatter, html: renderMarkdown(parts.body) };
+    } catch {
+      return { failed: true as const };
     }
-    return { frontmatter: null, body: node.content };
   });
+  $effect(() => {
+    if (!showSource) previewing = false;
+  });
+  async function leavePreview() {
+    previewing = false;
+    await tick();
+    contentTextarea?.focus();
+  }
+
+  // #505: the frontmatter block is split out and shown as its own panel; see
+  // node-content-parts.ts. #2689: the draft Preview uses the same function.
+  const parsedContent = $derived(parseNodeContent(node.content));
   const contentFrontmatter = $derived(parsedContent.frontmatter);
   const contentBody = $derived(parsedContent.body);
 
@@ -3643,6 +3647,25 @@
                `100vh - 18rem` pushed Save below the fold. The textarea scrolls
                internally; `resize-none` because a manual drag would be undone
                by the next measurement. -->
+          {#if previewing && draftPreview}
+            <div data-testid="content-preview" use:fillViewport={contentSaveRow} class="overflow-y-auto">
+              {#if 'failed' in draftPreview}
+                <p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{t('node.content.preview.failed', "Couldn't render this preview")}</p>
+              {:else if draftPreview.empty}
+                <div class="rounded-lg border border-dashed border-zinc-300 bg-zinc-50 p-6 text-center dark:border-zinc-700 dark:bg-zinc-900/50">
+                  <p class="text-sm text-zinc-500 dark:text-zinc-400">{createNodeStrings.contentEmptyTitle()}</p>
+                </div>
+              {:else}
+                {#if draftPreview.frontmatter}
+                  <div class="rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950">
+                    <div class="border-b border-zinc-200 px-3 py-1.5 text-xs font-semibold text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">{createNodeStrings.contentFrontmatterLabel()}</div>
+                    <pre class="overflow-x-auto whitespace-pre-wrap p-3 font-mono text-xs text-zinc-700 dark:text-zinc-300">{draftPreview.frontmatter}</pre>
+                  </div>
+                {/if}
+                <div class="prose prose-sm prose-zinc mt-3 max-w-none dark:prose-invert">{@html draftPreview.html}</div>
+              {/if}
+            </div>
+          {:else}
           <textarea
             use:fillViewport={contentSaveRow}
             class="block w-full resize-none rounded-lg border border-zinc-200 bg-zinc-50 p-4 font-mono text-sm text-zinc-800 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 focus:outline-none focus:border-indigo-500"
@@ -3650,8 +3673,18 @@
             aria-describedby={isCompiledPrompt ? COMPILED_PROMPT_HINT_ID : undefined}
             readonly={writeLocked}
             bind:value={contentDraft.text}
+            bind:this={contentTextarea}
           ></textarea>
+          {/if}
           <div bind:this={contentSaveRow} class="mt-2 flex flex-wrap items-center justify-end gap-2">
+            {#if !writeLocked}
+            <button
+              type="button"
+              data-testid="content-preview-toggle"
+              onclick={() => (previewing ? leavePreview() : (previewing = true))}
+              class="mr-auto rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            >{previewing ? t('node.content.preview.back', 'Back to source') : t('node.content.preview', 'Preview')}</button>
+            {/if}
             {#if contentConflict}
               <!-- #927: a refused save keeps the draft; these are the ways out. -->
               <button
