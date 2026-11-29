@@ -142,6 +142,8 @@
   // One condition for the saved-views strip and for the header toggle's label, so they cannot drift.
   const hasViews = $derived(!orderable && !!listKey);
   let globalFilter = $state('');
+  // One source for both the body branch and the header frame, so they cannot drift (#2726).
+  const hasTable = $derived(nodes.length > 0);
   const tableCanSortAndResize = untrack(() => !orderable);
 
   // Everything a comment row renders, so the table filter finds it (per hrn:node:hadronmemory.com:hadron-portal:review:everything-the-cell-renders-must-be-searchable).
@@ -329,7 +331,7 @@
        remaining width (flex-1) so its "+ New view" button lands next to Columns.
        An orderable list with no search has no controls, so no frame either. -->
   {#snippet tableBody()}
-  {#if nodes.length === 0}
+  {#if !hasTable}
     {#if emptyMessage}<p class="text-sm text-zinc-500">{emptyMessage}</p>{/if}
   {:else}
     {#if showColumns}
@@ -600,7 +602,7 @@
   {/if}
   {/snippet}
   {#if !hideSearch || !orderable}
-    <TableFrame active={globalFilter.trim() !== ''} showSearch={!hideSearch} showViews={hasViews} bodyEmpty={nodes.length === 0}>
+    <TableFrame active={globalFilter.trim() !== ''} showSearch={!hideSearch} showViews={hasViews} bodyEmpty={!hasTable}>
       {#snippet controls()}
     {#if !hideSearch}
       <input

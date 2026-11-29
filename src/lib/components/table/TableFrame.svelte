@@ -35,7 +35,7 @@
     showSearch?: boolean;
     /** The table has a saved-views strip; the toggle names only the controls it holds. */
     showViews?: boolean;
-    /** The body renders nothing under the header (an empty answer), so the header closes its own bottom edge. */
+    /** No bordered table sits under the header (an empty answer, with or without a message), so the header closes its own bottom edge. */
     bodyEmpty?: boolean;
   } = $props();
 
