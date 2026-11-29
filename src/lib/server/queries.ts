@@ -6462,3 +6462,17 @@ export const CREATE_QUESTION_LOG_MUTATION = /* GraphQL */ `
     createQuestionLog(memoryRef: $memoryRef, loc: $loc, name: $name, defaultDeciders: $defaultDeciders) { id urn name prefix }
   }
 `;
+
+// portal#2322 (hadron-server#4531) — the App team's health, counts and ages only (hrn:node:hadronmemory.com:specs:cor:agt:050:34):
+// the banner shows exactly what the server answered, never message text.
+export const TEAM_HEALTH_QUERY = /* GraphQL */ `
+  query AppTeamHealth($appRef: ID!) {
+    teamHealth(appRef: $appRef) {
+      appId
+      dark
+      episodeStart
+      windowSeconds
+      workers { workerId role oldestWakeAgeSeconds }
+    }
+  }
+`;
