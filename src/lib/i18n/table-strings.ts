@@ -31,17 +31,19 @@ export const tableStrings = {
   /** Previous-page button. */
   previous: (): string => t('table.pagination.previous', 'Previous'),
 
-  /** Folded-header toggle (search, saved views and columns live behind it). */
-  showHeader: (): string => t('table.header.show', 'Search, views & columns'),
+  /** The parts a folded header can hold, named in its toggle. Lowercase: the label capitalises its first. */
+  headerPartSearch: (): string => t('table.header.part-search', 'search'),
+  headerPartViews: (): string => t('table.header.part-views', 'views'),
+  headerPartColumns: (): string => t('table.header.part-columns', 'columns'),
 
-  /** Same toggle on a table with search off: it must not offer what it does not hold. */
-  showHeaderNoSearch: (): string => t('table.header.show-no-search', 'Views & columns'),
+  /** Two parts joined: "{a} & {b}". */
+  headerJoinTwo: (a: string, b: string): string => t('table.header.join-two', '{a} & {b}', { a, b }),
 
-  /** Same toggle on a table with neither search nor saved views: only Columns is behind it. */
-  showHeaderColumnsOnly: (): string => t('table.header.show-columns-only', 'Columns'),
+  /** Three parts joined: "{a}, {b} & {c}". */
+  headerJoinThree: (a: string, b: string, c: string): string => t('table.header.join-three', '{a}, {b} & {c}', { a, b, c }),
 
-  /** Same toggle on a table with search but no saved-views strip. */
-  showHeaderNoViews: (): string => t('table.header.show-no-views', 'Search & columns'),
+  /** A frame with no control inside it: the toggle has nothing to name. */
+  headerNothing: (): string => t('table.header.show-nothing', 'Options'),
 
   /** Button that folds the header again. */
   hideHeader: (): string => t('table.header.hide', 'Hide'),
