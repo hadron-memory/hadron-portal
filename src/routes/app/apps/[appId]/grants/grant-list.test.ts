@@ -226,3 +226,11 @@ describe("owned Grants read", () => {
     expect(parseGrantList(b, scope)).toBeNull();
   });
 });
+
+it('accepts an omitted agent requester and preserves a valid agent requester', () => {
+  const absent = body();
+  expect(parseGrantList(absent, scope)).not.toBeNull();
+  const withAgent = body();
+  withAgent.grants.items = withAgent.grants.items.map(g => ({ ...g, requestedByAgentId: 'agent-1' }));
+  expect(parseGrantList(withAgent, scope)?.grants.items[0].requestedByAgentId).toBe('agent-1');
+});

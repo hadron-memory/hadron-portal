@@ -1,4 +1,4 @@
-# Exported from hadron-server 0d1971fc356fcb1acee78791fbcba77e52ec8281 (0d1971fc35, 2026-11-27T20:28:17Z) by pnpm gql:schema — do not edit.
+# Exported from hadron-server ce9dcff458d055faac712be9047088f3d5bac2a3 (ce9dcff45, 2026-11-29T15:17:52Z) by pnpm gql:schema — do not edit.
 """
 issue #323: one reason a subject has (or would have) access to a resource.
 """
@@ -477,6 +477,11 @@ type Agent {
   """
   contextCap: Int
   createdAt: DateTime!
+
+  """
+  #5027 (hrn:node:hadronmemory.com:specs:cor:acl:030:01): the home a chat takes when startChat names neither memoryRef nor scope. Null (the default) keeps the behaviour from before this field existed. Set by whoever manages the Agent (hrn:node:hadronmemory.com:specs:cor:dmo:050:13), like usesTasks.
+  """
+  defaultChatHome: ChatHome
   description: String
 
   """
@@ -3223,7 +3228,16 @@ type AppRun {
   """
   hops: JSON
   id: ID!
-  organizationId: ID!
+
+  """
+  The organization that owns the run's App, copied at mint; null when a person owns the App (#5077, hrn:node:hadronmemory.com:specs:cor:dmo:050:12). Exactly one of organizationId and ownerUserId is set.
+  """
+  organizationId: ID
+
+  """
+  The person who owns the run's App, copied at mint; null when an organization owns it (#5077, hrn:node:hadronmemory.com:specs:cor:dmo:050:12).
+  """
+  ownerUserId: ID
   parentRunId: ID
   policy: JSON
 
@@ -3920,9 +3934,9 @@ type AutomationApproval {
   hash: String!
 
   """
-  #2883: the live read grants this automation holds (memory and loc prefix), so the adopter approves what it may read. memoryUrn is null when the adopter cannot read that memory.
+  #5404: always empty. Per-automation read grants are retired; what the App's runs read is its signed memory.read grants.
   """
-  readGrants: [AutomationReadGrant!]!
+  readGrants: [AutomationReadGrant!]! @deprecated(reason: "Retired by #5404; always empty.")
   state: AutomationAdoptionState!
   summary: AutomationSummary!
 }
@@ -4538,13 +4552,26 @@ type Chat {
   shared chats in the list.
   """
   createdBy: ID
+
+  """
+  #5027 (hrn:node:hadronmemory.com:specs:cor:acl:030:01, R2: every surface shows the host memory's own kind plus its URN): the class of the memory this chat lives in. scope is kept for installed clients and is a label derived from this class.
+  """
+  homeMemoryClass: MemoryClass!
+
+  """
+  #5027 (hrn:node:hadronmemory.com:specs:cor:acl:030:01): the URN of the memory this chat lives in, in the same form Memory.urn returns (hrn:mem:...).
+  """
+  homeMemoryUrn: String!
   id: ID!
   lastMessageAt: DateTime
   loc: String!
   messageCount: Int!
 
-  """017-chat-visibility-and-personal-memory."""
-  scope: ChatScope!
+  """
+  017-chat-visibility-and-personal-memory. #5027: a label derived from the home memory's class (personal, private or
+  knowledge reads private; app or group reads shared), kept for installed clients.
+  """
+  scope: ChatScope! @deprecated(reason: "Use homeMemoryClass and homeMemoryUrn (#5027).")
 
   """
   #2047 / hrn:node:hadronmemory.com:specs:cor:agt:040:03: the boot prompt this chat was served, once at its start and again whenever its served
@@ -4578,6 +4605,24 @@ type ChatAiConfigChoice {
   `default` for the walk entry, else the config id: the value to send back as aiConfigChoice.
   """
   value: String!
+}
+
+"""
+#5027 (hrn:node:hadronmemory.com:specs:cor:acl:030:01, D-2026-11-26-008): where a chat goes when its starter names no home memory. There is no GROUP value: a group home needs a named memory, so it is chosen only through startChat(memoryRef:).
+"""
+enum ChatHome {
+  """The App's shared memory, found or created as a shared chat's is."""
+  APP_SHARED
+
+  """
+  The caller's own personal memory in the App (one per class, hrn:node:hadronmemory.com:specs:cor:dmo:060:20).
+  """
+  PERSONAL
+
+  """
+  The caller's own private memory in the App (one per class, hrn:node:hadronmemory.com:specs:cor:dmo:060:20).
+  """
+  PRIVATE
 }
 
 """One chat message in history, as returned by chatHistory."""
@@ -6735,6 +6780,11 @@ type Grant {
   issuerUserId: ID
   maxUses: Int
   reason: String!
+
+  """
+  #4175 (hrn:node:hadronmemory.com:specs:cor:acl:140:01): the agent whose grant request an install copied into this grant (the installed agent, or a base agent whose request passed down). Null on every grant a person, worker, session or run asked for. The person who triggered the install is the actor of the grant's CREATE event, never its requester.
+  """
+  requestedByAgentId: ID
   requestedBySessionId: ID
   requestedByUserId: ID
   requestedByWorkerId: ID
@@ -6792,7 +6842,9 @@ type GrantAction {
   """The dotted code, unique, e.g. schedule.create."""
   name: String!
 
-  """The parameters a grant of this action must supply."""
+  """
+  The parameters a grant of this action supplies: every one not marked optional, and an optional one only when it restricts the grant.
+  """
   parameters: [GrantActionParameter!]!
 
   """Where the action comes from: PLATFORM today."""
@@ -6808,6 +6860,11 @@ type GrantAction {
 type GrantActionParameter {
   """The parameter's name, as a grant's values name it."""
   name: String!
+
+  """
+  hadron-server#5412 (hrn:node:hadronmemory.com:specs:cor:acl:140:09): true when a grant may leave this parameter's key out of its values. A missing key is the parameter's absence (it restricts nothing); a present key always holds a value, never null or an empty string.
+  """
+  optional: Boolean!
 
   """True when a wildcard value is refused for this parameter."""
   refusesWildcard: Boolean!
@@ -7766,6 +7823,66 @@ AppAgent row so callers can read its audit fields without re-querying.
 """
 type InstallAgentIntoAppPayload {
   appAgent: AppAgent!
+
+  """
+  What the install did with the Agent's grant requests (hrn:node:hadronmemory.com:specs:cor:acl:140:01): the new pending grants
+  it wrote, the requests that already had a pending grant, and the requests it skipped. Empty when the Agent has no requests.
+  """
+  grantRequests: InstallGrantRequestsReport!
+}
+
+"""
+The result of an install's grant requests (hrn:node:hadronmemory.com:specs:cor:acl:140:01). A request allows nothing; the grants written are pending and need a fresh signature.
+"""
+type InstallGrantRequestsReport {
+  alreadyPending: [InstallGrantWritten!]!
+  skipped: [InstallGrantSkipped!]!
+  written: [InstallGrantWritten!]!
+}
+
+"""
+#4175 (hrn:node:hadronmemory.com:specs:cor:acl:140:01): why an install wrote no grant for a request (Holger's rulings of 2026-11-22, item 5, and the builder's interim on unruled terms).
+"""
+enum InstallGrantSkipReason {
+  """The action it names is not (or no longer) registered."""
+  ACTION_NOT_REGISTERED
+
+  """
+  The grant writer refused it for another reason (for example a holder the action does not admit).
+  """
+  NOT_ALLOWED
+
+  """Free text: the request names no action."""
+  NO_ACTION
+
+  """It sits in an encrypted system memory, so its terms cannot be read."""
+  REQUEST_UNREADABLE
+
+  """
+  Its other terms cannot be written as a grant: a blank reason, an unreadable time, a count below one, or a start not before the expiry.
+  """
+  TERMS_INVALID
+
+  """
+  Its values do not fit the action's declared parameters (blank values included, until who fills them is ruled).
+  """
+  VALUES_INVALID
+}
+
+"""
+A request that got no grant, and why. The request node stays as it was.
+"""
+type InstallGrantSkipped {
+  reason: InstallGrantSkipReason!
+  requestNodeId: ID!
+}
+
+"""
+A request node and the pending grant it produced (or found already pending).
+"""
+type InstallGrantWritten {
+  grantId: ID!
+  requestNodeId: ID!
 }
 
 """
@@ -9495,6 +9612,15 @@ type Mutation {
   'ref' is the run's id or its hrn:apprun URN (renamed from 'id', #4141).
   A ref that cannot name a run is BAD_USER_INPUT; an unknown run answers
   NOT_FOUND "Run not found."; a non-admin keeps FORBIDDEN.
+  A run of an App a person owns (#5077,
+  hrn:node:hadronmemory.com:specs:cor:dmo:050:12) is cancelled by
+  whoever manages that App as themself (its owner or an owner-role member),
+  with the full run returned, and by a platform admin, who gets the run with
+  its content withheld: identity, owner, status, timestamps, budgets and
+  spend are kept, every other field is null and entryNodeUrn is the empty
+  string. Anyone who may read the run but not cancel it (the App's own key,
+  a member for their own run) gets FORBIDDEN; anyone who may not read it
+  gets NOT_FOUND, as for a missing run.
   """
   cancelAppRun(ref: ID!): AppRun!
 
@@ -10140,7 +10266,7 @@ type Mutation {
   createEdge(condition: JSON, data: JSON, description: String, isRunnable: Boolean, loc: String, name: String, priority: Int, sourceRef: ID!, targetRef: ID!): Edge!
 
   """
-  #3690 PR 2 (hrn:node:hadronmemory.com:specs:cor:acl:140:05) — ask for a grant. A bound worker session may call it, in its own App, for itself or its role agent (installed in the App). #3711: a PERSON who manages the App may call it too, naming the App in input.appRef, for a worker of the App or an agent installed in it; the row records that person, never a worker. Either way the row is born pending and allows nothing until it is signed (#3649). Returns the grant as grant(ref:) reads it (a manager reads it as appGrants does). Refusals, each before any write and none naming a submitted value: GRANT_REQUESTER_NOT_WORKER, GRANT_NOT_MANAGER (a person arm caller who does not manage the App, and an unknown App: the same answer), GRANT_HOLDER_NOT_ALLOWED (any other holder, or an agent not installed here), GRANT_ACTION_UNKNOWN, GRANT_VALUES_INVALID (a value that does not match the action's declared parameters, or an undeclared key, or a list above 100 entries per parameter, or a node-typed value that does not name a node the requester can read: a missing, deleted, unreadable and malformed id are the same answer, hrn:node:hadronmemory.com:specs:cor:acl:140:07), GRANT_TERMS_INVALID (including a reason above 2,000 Unicode code points; hrn:node:hadronmemory.com:specs:cor:acl:140:01). These write-path limits never prevent rebuilding an existing grant's signature terms. Over MCP only the person arm exists (hadron_create_grant, ruling 0255 item 21). Present only where signing is switched on (PASSKEY_SIGNING_ENABLED).
+  #3690 PR 2 (hrn:node:hadronmemory.com:specs:cor:acl:140:05) — ask for a grant. A bound worker session may call it, in its own App, for itself or its role agent (installed in the App). #3711: a PERSON who manages the App may call it too, naming the App in input.appRef, for a worker of the App or an agent installed in it; the row records that person, never a worker. Either way the row is born pending and allows nothing until it is signed (#3649). Returns the grant as grant(ref:) reads it (a manager reads it as appGrants does). Refusals, each before any write and none naming a submitted value: GRANT_REQUESTER_NOT_WORKER, GRANT_NOT_MANAGER (a person arm caller who does not manage the App, and an unknown App: the same answer), GRANT_HOLDER_NOT_ALLOWED (any other holder, or an agent not installed here), GRANT_ACTION_UNKNOWN, GRANT_VALUES_INVALID (a value that does not match the action's declared parameters, or an undeclared key, or a list above 100 entries per parameter, or a node-typed value that does not name a node the requester can read: a missing, deleted, unreadable and malformed id are the same answer, hrn:node:hadronmemory.com:specs:cor:acl:140:07), GRANT_TERMS_INVALID (including a reason above 2,000 Unicode code points; hrn:node:hadronmemory.com:specs:cor:acl:140:01). These write-path limits never prevent rebuilding an existing grant's signature terms. Over MCP only the person arm exists (hadron_create_grant, ruling 0255 item 21). Present only where signing is switched on (PASSKEY_SIGNING_ENABLED). A memory.read grant with a branch (hadron-server#5412) is narrower than its words in one way: a memory its holder reaches only through branch grants is readable only by point read, listing and search (node(ref) and findNodes; hadron_get_node, hadron_get_nodes, hadron_list_nodes and hadron_find_nodes), and only inside the branch; every other surface (edges, comments, revisions, exports, assets, the memory record, graph view, sync) treats it as unreadable, and memory lists do not show it, so its holder finds it only by reference.
   """
   createGrant(input: CreateGrantInput!): Grant!
 
@@ -10748,8 +10874,8 @@ type Mutation {
 
   """
   Delete one of an Agent's revisions by loc (#4488). Same gate as restoreRevision: the Agent's manager.
-  Refuses, before any write, the published (pinned) revision (REVISION_PUBLISHED) and the Agent's only
-  revision (REVISION_ONLY). A deleted revision leaves the list and can no longer be restored; its slot
+  Refuses, before any write, the published (pinned) revision (REVISION_PUBLISHED), the Agent's only
+  revision (REVISION_ONLY), and an Agent with no system memory (AGENT_HAS_NO_SYSTEM_MEMORY, #5142). A deleted revision leaves the list and can no longer be restored; its slot
   number is not reused, so a delete does not free a slot (see agentRevisions).
   
   Accepts the entity's ID or URN.
@@ -11948,6 +12074,14 @@ type Mutation {
   registerHost(input: RegisterHostInput!): HostRegistration!
 
   """
+  #5532 (hrn:node:hadronmemory.com:specs:cor:agt:050:27 part 3) - say which checkpoint node the reset you are about to
+  take wrote for you to read, or, with a null checkpointNodeId, that this reset wrote none (an earlier one that was never
+  taken is cleared: only the most recent reset counts). The node must be a live node in your worker's own working memory.
+  Only your own open worker session; refusals as sessionBootPrompt. The node is never changed or deleted.
+  """
+  registerSessionCheckpoint(checkpointNodeId: ID, sessionId: ID!): Boolean!
+
+  """
   #3774 — Reinstall an uninstalled App: the SAME App (id, keys, members, memories) is installed again; no row is created
   (hrn:node:hadronmemory.com:specs:cor:dmo:050:21, R2). Same gate as uninstallApp.
   
@@ -12417,14 +12551,14 @@ type Mutation {
   revokeAppKeyScope(id: ID!, instruction: ActInstructionInput, scope: String!): AppKey!
 
   """
-  #2484: end a grant; the next write by the App's run is refused. Whoever manages the App may revoke, as themselves or through their held worker on a validated instruction (hrn:node:hadronmemory.com:specs:cor:dmo:050:12 S6, ruling 0109 A; one team event, never the grant id). The row stays with its end time; revoking a revoked grant changes nothing and records nothing. hrn:node:hadronmemory.com:specs:cor:agt:010:01
+  #5404: retired; answers DOOR_RETIRED (extensions.replacement names the signed grant action). Revoke the memory.write grant instead.
   """
-  revokeAppMemoryWriteGrant(id: ID!, instruction: ActInstructionInput): AppMemoryWriteGrant!
+  revokeAppMemoryWriteGrant(id: ID!, instruction: ActInstructionInput): AppMemoryWriteGrant! @deprecated(reason: "Retired by #5404: sign a memory.write grant (createGrant).")
 
   """
-  #2883: end an automation read grant. The App's managers or the target's manager, as themselves or through a held worker on a validated instruction within its own App. Terminal, with no event on a repeat.
+  #5404: retired; answers DOOR_RETIRED (extensions.replacement names the signed grant action). Revoke the memory.read grant instead.
   """
-  revokeAutomationReadGrant(id: ID!, instruction: ActInstructionInput): AutomationReadGrant!
+  revokeAutomationReadGrant(id: ID!, instruction: ActInstructionInput): AutomationReadGrant! @deprecated(reason: "Retired by #5404: sign a memory.read grant (createGrant).")
 
   """
   #3350: terminal revoke, App managers only. A held worker on a validated instruction may revoke within its own App; changing revokes record the worker and holder.
@@ -12622,9 +12756,9 @@ type Mutation {
   setAppDeliverySettings(appRef: String!, input: AppDeliverySettingsInput!, instruction: ActInstructionInput): AppDeliverySettings!
 
   """
-  #2484: let an App's userless runs create or update a node in one memory under one loc prefix (required; no memory-wide grant). The caller is a person acting as themselves who manages the App and can write the memory (person-only, hrn:node:hadronmemory.com:specs:cor:dmo:050:12, #3277). A shared memory must be one the App's own org or team space holds; a personal or private memory only by its owner, who must also manage the App; an encrypted memory is never grantable; nor is a system-class memory (#2710: an Agent's system memory, its boot-prompt source included, is written only by whoever manages the Agent, hrn:node:hadronmemory.com:specs:cor:agt:040:11), and a grant made on one before that rule authorizes no write. Granting the same prefix again returns the live grant. One content-free event is recorded. hrn:node:hadronmemory.com:specs:cor:agt:010:01
+  #5404: retired; answers DOOR_RETIRED (extensions.replacement names the signed grant action). Sign a memory.write grant instead.
   """
-  setAppMemoryWriteGrant(appRef: String!, memoryRef: String!, prefix: String!, registerNodeUrn: String): AppMemoryWriteGrant!
+  setAppMemoryWriteGrant(appRef: String!, memoryRef: String!, prefix: String!, registerNodeUrn: String): AppMemoryWriteGrant! @deprecated(reason: "Retired by #5404: sign a memory.write grant (createGrant).")
 
   """
   #2831 S1 (hrn:node:hadronmemory.com:specs:cor:agt:060:12) - set an App's model group of this name: it overrides the Team Agent's group of that name
@@ -12682,9 +12816,9 @@ type Mutation {
   setAssetPublicLink(assetRef: ID!, enabled: Boolean!, instruction: ActInstructionInput): Asset!
 
   """
-  #2883: give an automation (a live schedule or webhook of the App) a read grant on one memory or loc prefix. Given by whoever manages the target: the Agent for its system memory, the memory's manager otherwise, as a person (person-only, hrn:node:hadronmemory.com:specs:cor:dmo:050:12, #3277). A refusal is the same Forbidden as an unknown App, trigger or memory.
+  #5404: retired; answers DOOR_RETIRED (extensions.replacement names the signed grant action). Sign a memory.read grant held by the App instead.
   """
-  setAutomationReadGrant(appRef: String!, memoryRef: String!, prefix: String, triggerId: ID!, triggerKind: String!): AutomationReadGrant!
+  setAutomationReadGrant(appRef: String!, memoryRef: String!, prefix: String, triggerId: ID!, triggerKind: String!): AutomationReadGrant! @deprecated(reason: "Retired by #5404: sign a memory.read grant (createGrant).")
 
   """
   #3350: App managers, as people acting as themselves, give this live schedule/webhook a read-only own-App team snapshot grant, off until given; identical repeat returns the live row. hrn:node:hadronmemory.com:specs:cor:agt:050:23
@@ -12961,7 +13095,16 @@ type Mutation {
     #3096 / hrn:node:hadronmemory.com:specs:cor:dmo:150:08: optional client-reported model id, at most 256 UTF-16 code units, no control/format/line-separator characters or unpaired surrogates. Omitted or null fills empty for this call. Used only for prompt text and its immutable record, labelled client-reported; never billing, quotas or authorization. Invalid input refuses BAD_USER_INPUT without echoing it.
     """
     llmModel: String
-    scope: ChatScope = private
+
+    """
+    #5027 (hrn:node:hadronmemory.com:specs:cor:acl:030:01): the memory the chat is saved in, an id or URN. It must be readable and writable by the caller as themselves, of class app, group, personal or private, and of this App's scope; anything else is refused CHAT_HOME_INVALID with one fixed message, before anything is created. An encrypted memory is allowed; with no cached key the start answers MEMORY_ENCRYPTED_NO_KEY.
+    """
+    memoryRef: ID
+
+    """
+    Omitted: memoryRef decides when given, else the Agent's defaultChatHome, else private (#5027). With memoryRef it must be omitted or equal the label the named memory's class derives, else BAD_USER_INPUT, judged after the memoryRef gate so it never discloses the class of a memory the caller cannot use, and before anything is written.
+    """
+    scope: ChatScope
     userId: String
   ): ChatStartResult!
 
@@ -13051,6 +13194,13 @@ type Mutation {
   Accepts the entity's ID or URN.
   """
   syncMemory(ref: ID!): Memory!
+
+  """
+  #5532 - take the registered checkpoint once: returns its node URN and clears the registration in the same guarded
+  update, so a second take (or two at once) returns null for all but one. Null too when nothing is registered. Only your
+  own open worker session; the host key's contextReset read never takes anything.
+  """
+  takeSessionCheckpoint(sessionId: ID!): String
 
   """
   #1378: test a SAVED config by id with one small real call, through the same
@@ -13155,6 +13305,11 @@ type Mutation {
     #4225: the context cap in tokens, a whole number from 1; omitted leaves it, null clears it (no cap).
     """
     contextCap: Int
+
+    """
+    #5027 (hrn:node:hadronmemory.com:specs:cor:acl:030:01): the Agent's default chat home. Omitted leaves it; null clears it (today's behaviour). The same gate as every other field here: whoever manages the Agent (hrn:node:hadronmemory.com:specs:cor:dmo:050:13).
+    """
+    defaultChatHome: ChatHome
     description: String
 
     """#4224: omitted or null leaves it unchanged."""
@@ -14181,7 +14336,7 @@ type NodeApproval {
   approvedAt: DateTime!
 
   """
-  The approving user's public identifiers; null when the approver was not a user (see approvedByInfo).
+  The approving user's public identifiers. Null when the approver was not a user (see approvedByInfo), and null when the node is in an encrypted memory, where the approval record is not returned (hrn:node:hadronmemory.com:specs:cor:dmo:120:00, hrn:node:hadronmemory.com:specs:cor:dmo:120:10).
   """
   approvedBy: NodeRevisionEditor
 
@@ -14894,7 +15049,7 @@ type NodeRevision {
   approvedAt: DateTime
 
   """
-  User id recorded by per-node approval for this revision; null when no user approval was recorded.
+  User id recorded by per-node approval for this revision. Null when no user approval was recorded, and null when the node is in an encrypted memory, where the approval record is not returned (hrn:node:hadronmemory.com:specs:cor:dmo:120:00, hrn:node:hadronmemory.com:specs:cor:dmo:120:10).
   """
   approvedBy: String
 
@@ -15417,7 +15572,7 @@ type OwnerLimitUsage {
   limit: String
 
   """
-  How much the owner holds now, a base-10 integer string, counted when asked for. A total only.
+  How much the owner holds now, a base-10 integer string, counted when asked for. A total only. For nodes, the nodes a person writes in their personal or private memory made under an Agent count for that person, not for the Agent's organization.
   """
   used: String!
 }
@@ -16350,9 +16505,9 @@ type Query {
   appMemoryScope(appRef: ID!, limit: Int, offset: Int): AppScopedMemoryPage!
 
   """
-  #2484: the write grants an App holds for its userless runs, oldest first; revoked rows only with includeRevoked. Only whoever manages the App may list them, as themselves or through their held worker on a validated instruction (hrn:node:hadronmemory.com:specs:cor:dmo:050:12 S6, ruling 0111 A: one team event per admitted instructed call, never a grant id); a grant on a personal or private memory is listed to the holder alone, when they own it. hrn:node:hadronmemory.com:specs:cor:agt:010:01
+  #5404: retired; answers DOOR_RETIRED (extensions.replacement names the signed grant action). Read the App's memory.write grants from the grant listing instead.
   """
-  appMemoryWriteGrants(appRef: String!, includeRevoked: Boolean = false, instruction: ActInstructionInput): [AppMemoryWriteGrant!]!
+  appMemoryWriteGrants(appRef: String!, includeRevoked: Boolean = false, instruction: ActInstructionInput): [AppMemoryWriteGrant!]! @deprecated(reason: "Retired by #5404: sign a memory.write grant (createGrant).")
 
   """
   Nodes in the App's current readable installed-Agent memory scope, with
@@ -16396,8 +16551,14 @@ type Query {
   hrn:apprun:<root>:<app>:<run-id> URN (#696). Readable by a platform admin,
   a READER of the run's organization, the run's own App key, or a user with a
   live App relationship for a run on their behalf or a MANUAL run they
-  started. A run the caller may not read returns null, exactly like a
-  missing one (#1577: no existence oracle).
+  started. A run of an App a person owns (organizationId null, #5077,
+  hrn:node:hadronmemory.com:specs:cor:dmo:050:12) is read by whoever manages
+  that App as themself (its owner
+  or an owner-role member), by the App's own key or a run of that App with no
+  user, and by a user for their own run as above; never by a platform admin,
+  an impersonated session or a run carrying a user id. A run the caller may
+  not read returns null, exactly like a missing one (#1577: no existence
+  oracle).
   """
   appRun(ref: ID!): AppRun
 
@@ -16467,7 +16628,7 @@ type Query {
 
   """
   #5393: the attachable-memory picker's search, one page of the memories the caller could
-  attach to this App with attachMemoryToApp (hrn:node:hadronmemory.com:specs:cor:dmo:060:20).
+  attach to this App with attachMemoryToApp (hrn:node:hadronmemory.com:specs:cor:dmo:060:22).
   
   Who may call: the callers attachMemoryToApp admits, refused the same way. No signed-in user:
   UNAUTHENTICATED. An App key, worker session, impersonation or run: FORBIDDEN. An unknown or
@@ -16527,9 +16688,9 @@ type Query {
   automationApprovals(after: String, appRef: String!, limit: Int = 20): AutomationApprovalPage!
 
   """
-  #2883: automation read grants. Give an App (its managers see its grants) and/or a memory (that memory's manager, or an Agent's manager for its system memory, sees the grants on it); a reader sees only the rows they manage the App or the target of. A held worker on a validated instruction is scoped to its own App, including memory-only lists; each admitted instructed list records one ids-only team event. A person supplying instruction must also supply appRef; omit instruction to retain a cross-App memory-only list.
+  #5404: retired; answers DOOR_RETIRED (extensions.replacement names the signed grant action). Read the App's memory.read grants from the grant listing instead.
   """
-  automationReadGrants(appRef: String, includeRevoked: Boolean = false, instruction: ActInstructionInput, memoryRef: String): [AutomationReadGrant!]!
+  automationReadGrants(appRef: String, includeRevoked: Boolean = false, instruction: ActInstructionInput, memoryRef: String): [AutomationReadGrant!]! @deprecated(reason: "Retired by #5404: sign a memory.read grant (createGrant).")
 
   """
   #3381: read one grant's eight metadata fields by id, including revoked rows. Only a person managing the grant's own App; no worker instruction arm. Unknown and unauthorized ids both refuse NOT_FOUND with the same message. hrn:node:hadronmemory.com:specs:cor:agt:050:23
@@ -17039,6 +17200,19 @@ type Query {
   (SYSTEM memory class excluded by default; explicit wins). Returns a
   scored-hit envelope. Access-scoped identically to the per-kind node queries.
   
+  #5169: in every mode but regex, a query that names an identifier finds the
+  node it names ahead of nodes that only mention it. A node URN
+  (hrn:node:<root>:<memory>:<loc>) searches its loc within its memory; a
+  memory URN followed by text (hrn:mem:<root>:<memory> <text>) searches the
+  text within that memory; one colon-joined token with no spaces (a loc,
+  such as dev:preflight) searches as written. The memory is a narrowing
+  filter (hrn:node:hadronmemory.com:specs:cor:api:090:02): it is intersected
+  with filter.memoryRefs and with your access, and a memory that does not
+  exist answers the same empty result as one you cannot read. These queries
+  rank with an identifier weight order (name, alias, loc and tags above
+  content; hrn:node:hadronmemory.com:specs:cor:rag:010:02): a weight, not a
+  guarantee.
+
   orgRef (optional) narrows the accessible scope to a single organization the
   caller is a member of; a non-member orgRef returns an empty envelope
   (total 0, no existence disclosure). Combined with filter.isRunnable: true
@@ -18230,6 +18404,15 @@ type Query {
   """
   serverInfo: ServerInfo!
   session(id: ID!): Session
+
+  """
+  #5532 (hrn:node:hadronmemory.com:specs:cor:agt:040:10, "what would be served") - the boot prompt a bind of your
+  own worker would be served now: the same resolver and the same typed refusals, never a fallback, and it records
+  NOTHING (not a served-prompt record). Only for your own open worker session, for its own worker: another worker's
+  session, an unknown one and an unbound caller answer as an absent session, an ended one SESSION_ENDED, a session with
+  no worker SESSION_NOT_WORKER_BOUND.
+  """
+  sessionBootPrompt(sessionId: ID!): BootPromptServeOutcome!
 
   """
   Sessions VISIBLE to the caller, newest first — not only the caller's own.
@@ -23685,6 +23868,8 @@ workers (their owning org), grants (#3709, their App's org), and for an
 aiconf (#3857) the org that owns it or
 its App or Agent (null for a server-owned config or a user-owned App or
 Agent) — both are the extra ids those resources' canonical routes require.
+An app run of an App a person owns (#5077) has no organization: its
+`organizationId` is null.
 """
 type UrnResolution {
   """

@@ -1,3 +1,4 @@
+import { readInstallGrantReport, type InstallAgentResult } from '$lib/grants/install-report';
 import { APP_DISPLAY_PAGE_SIZE, appListOffset, appListNavigation } from './app-list-pages';
 import { loadAppRunsPage, loadAppRunsExtras } from '$lib/server/app-runs-page';
 import { flowPageSummaries } from '$lib/flow/flows';
@@ -1481,8 +1482,8 @@ export const actions: Actions = {
     const variables: Record<string, unknown> = { appRef: params.appId, agentRef: form.data.agentId };
     if (typeof form.data.trainingMode === 'string') variables.trainingMode = form.data.trainingMode === 'true';
     try {
-      await gqlClient(locals.token).request(INSTALL_AGENT_INTO_APP_MUTATION, variables);
-      return message(form, { type: 'success', text: t('app.agent.linked', 'Agent linked.') });
+      const result = await gqlClient(locals.token).request<InstallAgentResult>(INSTALL_AGENT_INTO_APP_MUTATION, variables);
+      return message(form, { type: 'success', text: t('app.agent.linked', 'Agent linked.'), grantRequests: readInstallGrantReport(result?.installAgentIntoApp?.grantRequests), grantAppId: params.appId });
     } catch (e: unknown) {
       logAppActionTransportFailure('install_link', e);
       return message(

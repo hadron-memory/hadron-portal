@@ -128,3 +128,24 @@ describe("grant approval history identities and facts", () => {
     ).toBe(true);
   });
 });
+
+describe('agent requester identity', () => {
+  const agentGrant = { ...fixtureGrant, requestedByAgentId: 'requesting-agent' };
+  it('uses the authorized agent query and renders a readable agent', async () => {
+    const request = vi.fn().mockResolvedValue({ agent: { id: 'requesting-agent', name: 'Helper', urn: 'hrn:agent:example.test:helper' } });
+    const actors = await grantActors({ request } as never, [agentGrant]);
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0][0]).toContain('agent(ref: $ref)');
+    expect(request.mock.calls[0][1]).toEqual({ ref: 'requesting-agent' });
+    expect(render(History, { props: { grant: agentGrant, actors } }).body).toContain('Helper');
+  });
+  it.each(['unreadable', 'failure'])('renders the id when the agent is %s', async (mode) => {
+    const request = mode === 'unreadable' ? vi.fn().mockResolvedValue({ agent: null }) : vi.fn().mockRejectedValue(new Error('private'));
+    const actors = await grantActors({ request } as never, [agentGrant]);
+    expect(actors['AGENT:requesting-agent']).toEqual({ id: 'requesting-agent', name: 'requesting-agent' });
+    const html = render(History, { props: { grant: agentGrant, actors } }).body;
+    expect(html).toContain('Requested by agent');
+    expect(html).toContain('requesting-agent');
+    expect(html).not.toContain('private');
+  });
+});

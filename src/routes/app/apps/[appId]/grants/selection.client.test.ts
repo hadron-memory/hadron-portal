@@ -226,6 +226,19 @@ describe("the selection's own state (portal#2650)", () => {
     expect(withdrawForm(root)).not.toBeNull();
     expect(root.textContent).not.toContain("The signing request");
   });
+  // portal#2658 item 1: Sign selected itself resets the state; Dismiss is not the only way to a second selection.
+  it("a second selection made without Dismiss does not inherit the ended state of the first", async () => {
+    const root = setup(); tick(boxes(root)[0], true);
+    await opened(root); flushSync();
+    await answer(root, { state: "DECLINED" }); flushSync();
+    expect(withdrawForm(root)).toBeNull();
+    expect(root.textContent).toContain("The signing request was declined.");
+    tick(boxes(root)[1], true);
+    await opened(root); flushSync();
+    expect(root.textContent).not.toContain("The signing request");
+    expect(withdrawForm(root)).not.toBeNull();
+    expect([...root.querySelectorAll("a")].some((a) => a.textContent?.includes("Open the signing page"))).toBe(true);
+  });
   it("COMPLETED offers no Withdraw either, and still counts each grant", async () => {
     vi.mocked(fetch).mockResolvedValue(listBody([grant("g1", { activatedAt: "2026-11-12T12:00:01Z" }), grant("g2"), grant("g3")]));
     const root = setup(); tick(boxes(root)[0], true); tick(boxes(root)[1], true);
