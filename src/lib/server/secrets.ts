@@ -24,7 +24,7 @@ export const SECRET_QUERY = /* GraphQL */ `
   query AppSecret($ref: ID!) { secret(ref: $ref) { ...SecretFields } }
 `;
 export const SECRET_CHANGE_REQUEST_QUERY = /* GraphQL */ `
-  query SecretChangeRequestState($id: ID!) { secretChangeRequest(id: $id) { id state operation createdAt expiresAt } }
+  query SecretChangeRequestState($id: ID!) { secretChangeRequest(id: $id) { id state operation createdAt expiresAt ceremonyUrl } }
 `;
 export const CREATE_SECRET_MUTATION = /* GraphQL */ `
   ${SECRET_FIELDS}
@@ -128,7 +128,8 @@ export async function loadAppSecret(client: Pick<GraphQLClient, 'request'>, appI
   }
 }
 
-export interface ChangeRequestState { id: string; state: string; operation: string; createdAt: string; expiresAt: string }
+/** `ceremonyUrl` is the server's own signing link, served on every state (hadron-server#5106); copied, never composed. */
+export interface ChangeRequestState { id: string; state: string; operation: string; createdAt: string; expiresAt: string; ceremonyUrl?: string | null }
 
 /** null: the server does not show this request to the viewer (not theirs, or gone). */
 export async function loadChangeRequest(client: Pick<GraphQLClient, 'request'>, id: string): Promise<ChangeRequestState | null | 'failed'> {
