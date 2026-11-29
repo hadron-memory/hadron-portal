@@ -45,7 +45,7 @@ export function renderChatMarkdown(source: string): string {
     Marked,
     links,
     { unresolvedTitle: t('markdown.wikilink.unresolved', 'Unresolved reference: no node at {target}') },
-    { qualifiedOnly: true },
+    { qualifiedOnly: true, labelMarks: false },
   );
   return renderer.parse(source, { async: false }) as string;
 }
