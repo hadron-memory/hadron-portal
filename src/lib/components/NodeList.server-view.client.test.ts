@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountComponent, wait, type Mounted } from '$lib/test/mountComponent';
 import NodeList from './NodeList.svelte';
+import { viewRecordsKey } from '$lib/table/localStorageViewStore';
 
 const mounted: Array<Mounted<Record<string, unknown>>> = [];
 afterEach(() => {
@@ -34,9 +35,10 @@ const nodes = Array.from({ length: 3 }, (_, i) => ({
 const LIST_KEY = 'nodes-seam-2713';
 const view = { sorting: [], columnFilters: [], globalFilter: '', columnVisibility: {}, columnOrder: [], columnSizing: {}, pagination: { pageIndex: 0, pageSize: 25 } };
 
-// A stored default view, so the strip's init has one to apply.
+// A stored default view, so the strip's init has one to apply — seeded through
+// the store's own key builders (#2713 item 2).
 const seedDefaultView = () => {
-  window.localStorage.setItem(`hadron:views:v1:${LIST_KEY}`, JSON.stringify([{ id: 'v1', name: 'Mine', isDefault: true, createdAt: 't', updatedAt: 't', view }]));
+  window.localStorage.setItem(viewRecordsKey(LIST_KEY), JSON.stringify([{ id: 'v1', name: 'Mine', isDefault: true, createdAt: 't', updatedAt: 't', view }]));
 };
 
 function mountWithServerView(apply: (v: typeof view) => void, onviewinit: (applied: boolean) => void) {

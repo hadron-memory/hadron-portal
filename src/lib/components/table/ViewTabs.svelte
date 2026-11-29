@@ -20,6 +20,7 @@
     initialColumnsOnly = false,
     bordered = true,
     class: klass = '',
+    oninit,
   }: {
     // Generic over the row type: TanStack v9 declares `TData` invariant
     // (`in out`), so `PortalTable<Row>` no longer widens to `PortalTable<any>`.
@@ -32,6 +33,12 @@
     bordered?: boolean;
     /** Extra classes for the root strip (e.g. `min-w-0 flex-1` to share a row). */
     class?: string;
+    /** Fired once, when the strip's initial view resolution settles: `true`
+     *  when a stored view was applied, `false` when init ended without one
+     *  (nothing stored, storage that degraded to no views, or an apply that
+     *  threw). An owner that skipped its own first read on the promise of a
+     *  view (#2713 item 9) restores that read on `false`. */
+    oninit?: (applied: boolean) => void;
   } = $props();
 
   const ctrl = untrack(() => createViewController({ table, listKey, store, initialColumnsOnly }));
@@ -50,7 +57,10 @@
   }
 
   onMount(() => {
-    run(ctrl.init());
+    // The outcome is reported once the error handling has settled, so an
+    // owner that held its first read for this init hears `false` on every
+    // way down — no view stored, or a resolution that failed partway.
+    void run(ctrl.init()).then(() => oninit?.(ctrl.activeId != null));
   });
 
   // ── Active-view ▾ menu (fixed-position popover, anchored to the caret) ──

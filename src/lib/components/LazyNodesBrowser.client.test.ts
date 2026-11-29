@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureUnhandledRejections, mountComponent, tick, wait, type Mounted } from '$lib/test/mountComponent';
 import { flushSync } from 'svelte';
 import LazyNodesBrowser from './LazyNodesBrowser.svelte';
+import { VIEW_STORAGE_PREFIX, viewRecordsKey } from '$lib/table/localStorageViewStore';
+import { nodesListKey } from '$lib/nodes-tab-views';
 
 const MEM = 'mem-1';
 const node = (i: number, extra: Record<string, unknown> = {}) => ({
@@ -622,9 +624,10 @@ describe('saved views on the Nodes tab (#2705)', () => {
     flushSync();
     return m;
   }
+  // Seeding goes through the store's own key builders (#2713 item 2), so a
+  // storage-prefix change is not silently ignored by a hand-built test key.
   const seed = (viewerId: string, view: Record<string, unknown>) => {
-    const key = `hadron:views:v1:nodes-tab:${viewerId}:${MEM}`;
-    window.localStorage.setItem(key, JSON.stringify([{ id: 'v1', name: 'Mine', isDefault: true, createdAt: 't', updatedAt: 't', view }]));
+    window.localStorage.setItem(viewRecordsKey(nodesListKey(viewerId, MEM)), JSON.stringify([{ id: 'v1', name: 'Mine', isDefault: true, createdAt: 't', updatedAt: 't', view }]));
   };
   const filters = (c: Array<{ id: string; value: unknown }>) => ({ sorting: [], columnFilters: c, globalFilter: '', columnVisibility: {}, columnOrder: [], columnSizing: {}, pagination: { pageIndex: 0, pageSize: 25 } });
 
@@ -632,7 +635,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     replies['page?offset=0'] = [{ rows: range(0, 3), hasMore: false }];
     const m = await mountAs('');
     expect(text(m)).not.toMatch(/New view/i);
-    expect(Object.keys(window.localStorage).filter((k) => k.startsWith('hadron:views:v1'))).toEqual([]);
+    expect(Object.keys(window.localStorage).filter((k) => k.startsWith(VIEW_STORAGE_PREFIX))).toEqual([]);
   });
 
   it('a saved view is applied on mount as the same bounded, offset-paged read as typing it', async () => {
@@ -688,7 +691,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
   });
 
   it('a malformed stored record (null filter entry, non-array slices) never kills the strip or the list', async () => {
-    window.localStorage.setItem(`hadron:views:v1:nodes-tab:u1:${MEM}`, JSON.stringify([
+    window.localStorage.setItem(viewRecordsKey(nodesListKey('u1', MEM)), JSON.stringify([
       { id: 'v1', name: 'Odd', isDefault: true, createdAt: 't', updatedAt: 't', view: { ...filters([]), columnFilters: [null, 7, { id: 'q', value: 'x' }], sorting: 'nope' } },
     ]));
     replies['page?offset=0&q=x'] = [{ rows: range(0, 1), hasMore: false }];
@@ -773,7 +776,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     await click(btn(m, /^\+ New view$/));
     prompt.mockRestore();
     expect(text(m)).toContain('My weekly'); // the strip adopted it live
-    const records = JSON.parse(window.localStorage.getItem(`hadron:views:v1:nodes-tab:u1:${MEM}`) ?? '[]') as Array<{ name: string; view: { columnFilters: Array<{ id: string; value: unknown }> } }>;
+    const records = JSON.parse(window.localStorage.getItem(viewRecordsKey(nodesListKey('u1', MEM))) ?? '[]') as Array<{ name: string; view: { columnFilters: Array<{ id: string; value: unknown }> } }>;
     expect(records).toHaveLength(1);
     expect(records[0].name).toBe('My weekly');
     expect(records[0].view.columnFilters).toContainEqual({ id: 'types', value: ['info'] });
@@ -928,7 +931,8 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
 
   it.each([
     ['comments', 'zebra', /No comments match “zebra”/],
-    ['all', 'zebra', /Nothing in this memory matches “zebra”/],
+    // #2713 item 8: the widened scope names BOTH kinds it searched, parallel to its siblings.
+    ['all', 'zebra', /No nodes or comments in this memory match “zebra”/],
     ['', 'zebra', /No nodes match “zebra”/],
   ])('empty search under scope %j says what was searched', async (scope, term, expected) => {
     const sc = scope ? `&scope=${scope}` : '';
@@ -945,7 +949,8 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
 
   it.each([
     ['comments', /No comments in this memory match these filters/],
-    ['all', /Nothing in this memory matches these filters/],
+    // #2713 item 8: the widened scope names BOTH kinds it searched, parallel to its siblings.
+    ['all', /No nodes or comments in this memory match these filters/],
   ])('an empty %s list with no search says so', async (scope, expected) => {
     replies['page?offset=0'] = [found(range(0, 1))];
     replies[`page?offset=0&scope=${scope}`] = [found([])];

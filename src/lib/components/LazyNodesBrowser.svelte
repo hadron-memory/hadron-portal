@@ -281,11 +281,12 @@
     if (q !== '' && regex) return t('nodes-tab.regex-none', 'Nothing in this memory matches that pattern.');
     if (q !== '') {
       if (scope === 'comments') return t('nodes-tab.search-none-comments', 'No comments match “{q}” anywhere in this memory.', { q });
-      if (scope === 'all') return t('nodes-tab.search-none-all', 'Nothing in this memory matches “{q}”.', { q });
+      // The widened scope names BOTH kinds it searched (#2713 item 8), parallel to its siblings.
+      if (scope === 'all') return t('nodes-tab.search-none-all', 'No nodes or comments in this memory match “{q}”.', { q });
       return t('nodes-tab.search-none', 'No nodes match “{q}” anywhere in this memory.', { q });
     }
     if (scope === 'comments') return t('nodes-tab.filter-none-comments', 'No comments in this memory match these filters.');
-    if (scope === 'all') return t('nodes-tab.filter-none-all', 'Nothing in this memory matches these filters.');
+    if (scope === 'all') return t('nodes-tab.filter-none-all', 'No nodes or comments in this memory match these filters.');
     return t('nodes-tab.filter-none', 'No nodes in this memory match these filters.');
   });
 
@@ -525,8 +526,24 @@
     {#if listKey}
       <!-- No re-key here: TanStack's autoResetPageIndex returns to page one when the rows change (pinned in the client test).
            The strip must outlive an empty answer (a view that finds nothing still has to be switched away from),
-           so the list is always mounted; the page above says "no match" once. -->
-      <NodeList nodes={tableView} hideSearch viewMemoryId={memoryId} {listKey} {serverView} emptyMessage="" />
+           so the list is always mounted; the page above says "no match" once. Scroll-to-top needs no re-key either:
+           setCriteria empties the rows for the swap, and the fresh table that lands mounts its scroller at zero. -->
+      <NodeList
+        nodes={tableView}
+        hideSearch
+        viewMemoryId={memoryId}
+        {listKey}
+        {serverView}
+        emptyMessage=""
+        onviewinit={(applied) => {
+          // #2713 item 9: startWithViews skipped the plain first read on the promise
+          // that the strip's init applies a stored view. When that init settles
+          // WITHOUT applying one, the old floor returns: one plain read. The alive
+          // guard keeps a post-teardown settlement from starting a fetch, exactly
+          // like the guard inside apply.
+          if (!applied && alive) ensureLoaded();
+        }}
+      />
     {:else if tableRows.length > 0}
       <!-- keyed on the criteria: a new search starts a fresh table (page, sort and scroll reset) -->
       {#key criteria}<NodeList nodes={tableView} hideSearch viewMemoryId={memoryId} />{/key}
