@@ -958,12 +958,16 @@ describe('regex follow-ups (#2711)', () => {
     expect(q(m, 'nodes-search').compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('the help says the dialect: POSIX as PostgreSQL runs it, not JavaScript (item 6)', async () => {
+  it('the help says the dialect and the one refused construct, and claims nothing the engine does run (item 6, blind P2-1)', async () => {
     replies['page?offset=0'] = [found(range(0, 1))];
     const m = await mount();
     await withRegex(m);
-    expect(q(m, 'nodes-regex-help').textContent).toMatch(/POSIX/);
-    expect(q(m, 'nodes-regex-help').textContent).toMatch(/not JavaScript/);
+    const help = q(m, 'nodes-regex-help').textContent ?? '';
+    expect(help).toMatch(/POSIX/);
+    expect(help).toMatch(/not JavaScript/);
+    // The one construct the server refuses (cor:api:090:01); PostgreSQL's engine does run \d and lookahead, so the help must not say they fail.
+    expect(help).toMatch(/backreferences are refused/);
+    expect(help).not.toMatch(/lookahead|\\d/);
   });
 
   it('the help is tied to the box with aria-describedby, and the alert too while the pattern is refused (item 9)', async () => {
@@ -983,6 +987,17 @@ describe('regex follow-ups (#2711)', () => {
     expect(box.getAttribute('aria-invalid')).toBe('true');
     await toggleRegex(m);
     expect(box.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('a refused pattern's alert is the very next element after the help, with the box ticked (blind P2-2)', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=a%28&mode=regex'] = [{ invalid: true }];
+    const m = await mount();
+    await withRegex(m);
+    await submit(m, 'a(');
+    expect((q(m, 'nodes-regex') as HTMLInputElement).checked).toBe(true);
+    expect(m.target.querySelector('[role="alert"]')?.textContent).toMatch(/not a valid pattern/i);
+    expect(q(m, 'nodes-regex-help').nextElementSibling?.getAttribute('role')).toBe('alert');
   });
 
   it('turning regex on over an active keyword search asks again at once with mode=regex (item 10)', async () => {
