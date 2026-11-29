@@ -1,5 +1,5 @@
 import type { gqlClient } from '$lib/server/api';
-import { NODE_CHILDREN_QUERY } from '$lib/server/queries';
+import { LOC_SEGMENTS_QUERY, NODE_CHILDREN_QUERY } from '$lib/server/queries';
 import type { MemoryNode } from '$lib/types';
 
 /**
@@ -36,4 +36,57 @@ export async function readChildrenPage(
   });
   const rows = d.findNodes.hits.map(({ node: { commentSummary, ...n } }) => ({ ...n, openThreads: commentSummary?.openThreads ?? 0 }));
   return { children: rows.slice(0, CHILDREN_PAGE_SIZE), hasMore: rows.length > CHILDREN_PAGE_SIZE };
+}
+
+/**
+ * portal#2685: one page of the memory tree under `parentLoc`, read from `memoryLocSegments`
+ * (hrn:node:hadronmemory.com:specs:cor:api:090:05) so a branch with no node of its own is listed too.
+ *
+ * Rows keep the server's sibling order (hrn:node:hadronmemory.com:specs:cor:dmo:020:01); nothing here sorts.
+ * Paging follows the server's cursor (`after`), so a parent with more branches than one page loads the rest.
+ *
+ * The node data for the `hasNode` segments comes from the `childrenOf` read, joined BY LOC and memory. The
+ * two reads order node-backed rows the same way, so the segments page's node-backed rows are the next
+ * `nodeOffset` rows of `childrenOf`. A `hasNode` row with no node in that read (the reads can differ) is
+ * shown as a branch without a node rather than dropped. No node-type filter is added on either read.
+ */
+export type TreeRow = ChildRow & { hasNode: boolean };
+
+export async function readSegmentsPage(
+  client: ReturnType<typeof gqlClient>,
+  memoryId: string,
+  parentLoc: string,
+  after: string | null,
+  nodeOffset: number,
+): Promise<{ rows: TreeRow[]; hasMore: boolean; endCursor: string | null; nodeConsumed: number }> {
+  const d = await client.request<{
+    memoryLocSegments: { hasMore: boolean; endCursor: string | null; items: Array<{ segment: string; hasNode: boolean; memoryId: string }> };
+  }>(LOC_SEGMENTS_QUERY, { memoryId, parentLoc, limit: CHILDREN_PAGE_SIZE, after });
+  const page = d.memoryLocSegments;
+  const backed = page.items.filter((i) => i.hasNode).length;
+  const nodes = new Map<string, ChildRow>();
+  let nodeConsumed = 0;
+  if (backed > 0) {
+    const c = await client.request<{ findNodes: { hits: Array<{ node: ChildHit }> } }>(NODE_CHILDREN_QUERY, {
+      memoryId,
+      childrenOf: parentLoc,
+      limit: backed,
+      offset: nodeOffset,
+    });
+    nodeConsumed = c.findNodes.hits.length;
+    for (const { node: { commentSummary, ...n } } of c.findNodes.hits) {
+      nodes.set(`${n.memoryId}\u0000${n.loc}`, { ...n, openThreads: commentSummary?.openThreads ?? 0 });
+    }
+  }
+  const rows: TreeRow[] = page.items.map((i) => {
+    const loc = parentLoc === '' ? i.segment : `${parentLoc}:${i.segment}`;
+    const node = i.hasNode ? nodes.get(`${i.memoryId}\u0000${loc}`) : undefined;
+    if (node) return { ...node, hasNode: true };
+    // A branch with no node of its own: the id is a stable key for the row, never a node id.
+    return {
+      id: `segment:${i.memoryId}:${loc}`, loc, name: i.segment, description: null, nodeType: '', tags: [], seq: null,
+      isRunnable: null, openThreads: 0, memoryId: i.memoryId, hasNode: false,
+    } as TreeRow;
+  });
+  return { rows, hasMore: page.hasMore, endCursor: page.hasMore ? page.endCursor : null, nodeConsumed };
 }

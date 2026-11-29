@@ -26,9 +26,34 @@ async function readPage(url: string, signal?: AbortSignal): Promise<NodesPage | 
   }
 }
 
-export const readTreePage = async (memoryRef: string, parentLoc: string, offset: number, signal?: AbortSignal): Promise<NodesPage | null> => {
-  const page = await readPage(`/app/memories/${encodeURIComponent(memoryRef)}/nodes/children?parent=${encodeURIComponent(parentLoc)}&offset=${offset}`, signal);
-  return page === 'invalid' ? null : page;
+/** portal#2685: one page of a folder's branches. A row without a node of its own has `hasNode: false`. */
+export type TreeRow = MemoryNode & { hasNode: boolean };
+export type TreePage = { rows: TreeRow[]; hasMore: boolean; endCursor: string | null; nodeConsumed: number };
+
+export const readTreePage = async (
+  memoryRef: string,
+  parentLoc: string,
+  cursor: { after: string | null; nodeOffset: number },
+  signal?: AbortSignal,
+): Promise<TreePage | null> => {
+  const after = cursor.after === null ? '' : `&after=${encodeURIComponent(cursor.after)}`;
+  try {
+    const response = await fetch(
+      `/app/memories/${encodeURIComponent(memoryRef)}/nodes/children?parent=${encodeURIComponent(parentLoc)}&nodeOffset=${cursor.nodeOffset}${after}`,
+      { headers: { accept: 'application/json' }, cache: 'no-store', signal },
+    );
+    if (!response.ok) return null;
+    const body = (await response.json()) as Partial<TreePage> | null;
+    if (!body || !Array.isArray(body.rows) || typeof body.hasMore !== 'boolean' || typeof body.nodeConsumed !== 'number') return null;
+    if (body.endCursor !== null && typeof body.endCursor !== 'string') return null;
+    if (body.hasMore && body.endCursor === null) return null;
+    const valid = body.rows.every(
+      (r) => !!r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string' && typeof (r as { loc?: unknown }).loc === 'string' && typeof (r as { hasNode?: unknown }).hasNode === 'boolean',
+    );
+    return valid ? (body as TreePage) : null;
+  } catch {
+    return null;
+  }
 };
 
 /** What the reader asked the Nodes tab to narrow by; empty means the plain paged list. */
