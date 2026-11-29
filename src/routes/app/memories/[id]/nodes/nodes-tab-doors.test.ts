@@ -404,6 +404,13 @@ describe('GET nodes/page regex mode (portal#2706 PR 2)', () => {
     expect(r.body).toEqual({ failed: true });
   });
 
+  it.each(['type=bogus', 'changed=1y', 'scope=nope', 'tag=%07'])('another bad parameter in regex mode (%s) is a 400 before any read, never an invalid pattern (portal#2711 item 1)', async (bad) => {
+    const r = await call('page', `?offset=0&mode=regex&q=a&${bad}`);
+    expect(r.status).toBe(400);
+    expect(r.body).toEqual({ failed: true });
+    expect(docs()).toEqual([]);
+  });
+
   it('a server timeout in regex mode is a retryable failure, never an empty result or an invalid pattern', async () => {
     mockRequest.mockImplementation(async (doc: string) => {
       if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM } };

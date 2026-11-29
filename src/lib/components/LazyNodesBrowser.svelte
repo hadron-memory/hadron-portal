@@ -298,14 +298,23 @@
     return t('nodes-tab.filter-none', 'No nodes in this memory match these filters.');
   });
 
-  // What a pattern search covered: the scope, like the keyword lines say what they searched.
-  const regexCovered = $derived(
-    criteria.scope === 'comments'
-      ? t('nodes-tab.regex-covered-comments', 'every comment')
-      : criteria.scope === 'all'
-        ? t('nodes-tab.regex-covered-all', 'every node and comment')
-        : t('nodes-tab.regex-covered-nodes', 'every node'),
-  );
+  // What a pattern search covered, as whole sentences (a fragment would not translate): the scope, never the pattern.
+  const regexStatusLine = $derived.by(() => {
+    const more = tableHasMore;
+    if (criteria.scope === 'comments') {
+      return more
+        ? t('nodes-tab.regex-more-comments', 'Searched every comment in this memory with the pattern; more matches are available.')
+        : t('nodes-tab.regex-all-comments', 'Searched every comment in this memory with the pattern; these are all the matches.');
+    }
+    if (criteria.scope === 'all') {
+      return more
+        ? t('nodes-tab.regex-more-everything', 'Searched every node and comment in this memory with the pattern; more matches are available.')
+        : t('nodes-tab.regex-all-everything', 'Searched every node and comment in this memory with the pattern; these are all the matches.');
+    }
+    return more
+      ? t('nodes-tab.regex-more', 'Searched every node in this memory with the pattern; more matches are available.')
+      : t('nodes-tab.regex-all', 'Searched every node in this memory with the pattern; these are all the matches.');
+  });
 
   // The Table's rows: an empty name or the empty loc still gets a label (the Tree's "(root node)").
   const tableView = $derived(
@@ -428,8 +437,8 @@
         placeholder={t('nodes-tab.search-placeholder', 'Search this memory')}
         aria-label={t('nodes-tab.search-label', 'Search the content of every node in this memory')}
         maxlength={SEARCH_MAX}
-        aria-describedby={regexOn ? (tableStatus === 'invalid' ? `${helpId} ${alertId}` : helpId) : undefined}
-        aria-invalid={regexOn && tableStatus === 'invalid' ? 'true' : undefined}
+        aria-describedby={[regexOn ? helpId : '', tableStatus === 'invalid' ? alertId : ''].filter(Boolean).join(' ') || undefined}
+        aria-invalid={tableStatus === 'invalid' ? 'true' : undefined}
         bind:value={typed}
         oninput={onSearchInput}
         onkeydown={(e) => { if (e.key === 'Enter') submitSearch(); }}
@@ -444,10 +453,11 @@
     </div>
     {#if regexOn}
       <p id={helpId} class="text-xs text-zinc-500" data-testid="nodes-regex-help">{t('nodes-tab.regex-help', 'Press Enter to search with the pattern. Patterns are POSIX regular expressions as PostgreSQL runs them, not JavaScript, and backreferences are refused. Patterns are limited to {max} characters.', { max: SEARCH_MAX })}</p>
-      {#if tableStatus === 'invalid'}
-        <!-- the reader's own pattern: said once, here beside the box, never echoed, and nothing to retry -->
-        <p id={alertId} class="text-sm text-red-500" role="alert">{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}</p>
-      {/if}
+    {/if}
+    {#if tableStatus === 'invalid'}
+      <!-- the reader's own pattern: said once, here beside the box, never echoed, and nothing to retry.
+           Shown whenever the status is invalid, not only with the box ticked: a refused read never goes silent. -->
+      <p id={alertId} class="text-sm text-red-500" role="alert">{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}</p>
     {/if}
     <div class="flex flex-wrap items-center gap-2" data-testid="nodes-filters">
       <div role="group" aria-label={t('nodes-tab.filter-types', 'Node type')} class="flex flex-wrap gap-1">
@@ -529,7 +539,7 @@
     <p class="text-xs text-zinc-500" data-testid="table-partial">
       {#if narrowed && tableStatus === 'done' && tableRows.length > 0}
         {#if criteria.q !== '' && criteria.regex}
-          {tableHasMore ? t('nodes-tab.regex-more', 'Searched {what} in this memory with the pattern; more matches are available.', { what: regexCovered }) : t('nodes-tab.regex-all', 'Searched {what} in this memory with the pattern; these are all the matches.', { what: regexCovered })}
+          {regexStatusLine}
         {:else if criteria.q !== ''}
           {tableHasMore ? t('nodes-tab.search-more', 'Searched the whole memory for “{q}”; more matches are available.', { q: criteria.q }) : t('nodes-tab.search-all', 'Searched the whole memory for “{q}”; these are all the matches.', { q: criteria.q })}
         {:else}

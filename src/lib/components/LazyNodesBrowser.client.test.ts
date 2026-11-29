@@ -973,6 +973,7 @@ describe('regex follow-ups (#2711)', () => {
   it('the help is tied to the box with aria-describedby, and the alert too while the pattern is refused (item 9)', async () => {
     replies['page?offset=0'] = [found(range(0, 1))];
     replies['page?offset=0&q=a%28&mode=regex'] = [{ invalid: true }];
+    replies['page?offset=0&q=a%28'] = [found(range(0, 1))];
     const m = await mount();
     const box = q(m, 'nodes-search');
     expect(box.getAttribute('aria-describedby')).toBeNull();
