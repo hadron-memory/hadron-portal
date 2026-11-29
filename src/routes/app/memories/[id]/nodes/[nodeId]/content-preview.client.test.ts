@@ -133,7 +133,7 @@ describe('Content tab Preview (#2689)', () => {
     buttonNamed(target, 'Preview')!.click();
     await settle();
     const pane = preview(target)!;
-    expect(pane.style.height).toMatch(/^\d+px$/); // measured by fillViewport, like the textarea
+    expect((pane as HTMLElement).style.height).toMatch(/^\d+px$/); // measured by fillViewport, like the textarea
     expect(pane.className).toContain('overflow-y-auto');
   });
 
