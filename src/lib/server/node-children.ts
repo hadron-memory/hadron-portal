@@ -46,7 +46,7 @@ export async function readChildrenPage(
  * Paging follows the server's cursor (`after`), so a parent with more branches than one page loads the rest.
  *
  * The node data for the `hasNode` segments comes from the `childrenOf` read, joined BY LOC and memory. Within
- * one memory the two reads order node-backed rows the same way (cor:api:090:05 "Order"), so the segments
+ * one memory the two reads order node-backed rows the same way (hrn:node:hadronmemory.com:specs:cor:api:090:05 "Order"), so the segments
  * page's node-backed rows are the next `nodeOffset` rows of `childrenOf`. Under inheritance that parity is
  * not exact (`memoryLocSegments` groups by memory, `childrenOf` interleaves by position and loc), so the
  * window can miss an inherited node: the join by loc and memory degrades it to a branch and logs the drift. A `hasNode` row with no node in that read (the reads can differ) is
@@ -80,7 +80,7 @@ export async function readSegmentsPage(
       nodes.set(`${n.memoryId}\u0000${n.loc}`, { ...n, openThreads: commentSummary?.openThreads ?? 0 });
     }
   }
-  // The two reads agree on sibling order (cor:api:090:05 "Order"), so every node-backed segment should meet its
+  // The two reads agree on sibling order (hrn:node:hadronmemory.com:specs:cor:api:090:05 "Order"), so every node-backed segment should meet its
   // node. When one does not, the reads have drifted (a write between them, or an ordering change): say so
   // loudly in the server log instead of letting a branch quietly lose its link.
   if (backed > 0) {
