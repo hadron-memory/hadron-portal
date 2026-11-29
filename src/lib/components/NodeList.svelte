@@ -626,7 +626,7 @@
   {/if}
   {/snippet}
   {#if !hideSearch || !orderable}
-    <TableFrame active={globalFilter.trim() !== ''} showSearch={!hideSearch} showViews={hasViews} bodyEmpty={!hasTable}>
+    <TableFrame active={globalFilter.trim() !== ''} showSearch={!hideSearch} showViews={hasViews} showColumns={!orderable} bodyEmpty={!hasTable}>
       {#snippet controls()}
     {#if !hideSearch}
       <input
@@ -636,6 +636,7 @@
         class="min-w-[10rem] max-w-sm flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500"
       />
     {/if}
+    <!-- hasViews already implies listKey; the second test only narrows its type for ViewTabs. -->
     {#if hasViews && listKey}
       <ViewTabs {table} {listKey} bordered={false} class="min-w-[14rem] flex-1" oninit={onviewinit} />
     {/if}

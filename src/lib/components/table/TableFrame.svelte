@@ -14,6 +14,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import { tableStrings } from '$lib/i18n/table-strings';
+  import { headerToggleLabel } from './header-toggle-label';
 
   let {
     controls,
@@ -22,6 +23,7 @@
     open = $bindable(false),
     showSearch = true,
     showViews = true,
+    showColumns = true,
     bodyEmpty = false,
   }: {
     /** The search / ViewTabs / ColumnToggle row. */
@@ -35,6 +37,8 @@
     showSearch?: boolean;
     /** The table has a saved-views strip; the toggle names only the controls it holds. */
     showViews?: boolean;
+    /** The table has a Columns control; the toggle names only the controls it holds. */
+    showColumns?: boolean;
     /** No bordered table sits under the header (an empty answer, with or without a message), so the header closes its own bottom edge. */
     bodyEmpty?: boolean;
   } = $props();
@@ -42,6 +46,8 @@
   // Stable across SSR and hydration (a random id would differ between them).
   const uid = $props.id();
   const panelId = `table-frame-${uid}`;
+
+  const toggleLabel = $derived(headerToggleLabel({ search: showSearch, views: showViews, columns: showColumns }));
 
   let toggleEl = $state<HTMLButtonElement>();
   let panelEl = $state<HTMLDivElement>();
@@ -70,7 +76,7 @@
     <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4">
       <path d="M3 5a1 1 0 0 1 1-1h12a1 1 0 0 1 .8 1.6L12 12v4a1 1 0 0 1-1.45.9l-2-1A1 1 0 0 1 8 15v-3L3.2 5.6A1 1 0 0 1 3 5Z" />
     </svg>
-    {showSearch ? (showViews ? tableStrings.showHeader() : tableStrings.showHeaderNoViews()) : showViews ? tableStrings.showHeaderNoSearch() : tableStrings.showHeaderColumnsOnly()}
+    {toggleLabel}
     {#if active}<span data-testid="table-header-active" class="h-1.5 w-1.5 rounded-full bg-indigo-500" title={tableStrings.headerActive()}></span>{/if}
   </button>
 
