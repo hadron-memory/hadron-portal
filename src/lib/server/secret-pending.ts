@@ -15,8 +15,9 @@ export interface PendingRow {
   /** The name a staged create asked for; null for every other request. */
   createName: string | null;
   /**
-   * The signing link, rebuilt from the configured origin (portal#2417: the cookie carries no URL).
-   * Null when the origin is unconfigured: the row shows, with no link, never a guess.
+   * The signing link the server serves on the request read (portal#2722), copied as served and pinned to the
+   * configured origin under /secret-changes/ (portal#2417: the cookie carries no URL, and the portal composes none).
+   * Null when the server sent none, it fails the pin, or the origin is unconfigured: the row shows, with no link, never a guess.
    */
   ceremonyUrl: string | null;
   state: string;
