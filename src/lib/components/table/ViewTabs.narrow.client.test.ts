@@ -3,7 +3,8 @@
  * letter: the strip is `flex-1` beside three `shrink-0` buttons (Reset, Save,
  * + New view), and inside a `min-w-[14rem]` toolbar slot those buttons took
  * nearly all of it. jsdom has no layout, so the pin is the contract that
- * prevents it: the strip keeps a floor (`min-w-[10rem]`) and the root wraps, so
+ * prevents it (the class contract only, not a layout measurement; the seeded
+ * view is unmodified, so Reset and Save are not shown here): the strip keeps a floor (`min-w-[10rem]`) and the root wraps, so
  * the buttons drop to their own line instead of squeezing the tab.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -32,9 +33,8 @@ describe('ViewTabs strip keeps its width at a phone viewport (portal#2710 F1)', 
     flushSync();
     const caret = document.querySelector<HTMLElement>('[aria-haspopup="menu"]')!;
     expect(caret).not.toBeNull(); // oracle: the active tab rendered
-    const tab = caret.parentElement!;
-    const strip = tab.parentElement!;
-    const root = strip.parentElement!;
+    const strip = document.querySelector<HTMLElement>('[data-testid="view-tabs-strip"]')!;
+    const root = document.querySelector<HTMLElement>('[data-testid="view-tabs"]')!;
     expect(strip.className).toContain('overflow-x-auto');
     expect(strip.className).toContain('min-w-[10rem]');
     expect(root.className).toMatch(/(^|\s)flex-wrap(\s|$)/);

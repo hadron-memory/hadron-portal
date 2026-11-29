@@ -185,4 +185,11 @@ describe('an empty list closes the header frame (portal#2710 F2)', () => {
     const panel = body.match(/<div[^>]*data-testid="table-header"[^>]*>/)![0];
     expect(panel).toContain('border-b-0');
   });
+
+  it('a non-empty emptyMessage also closes the header: no table sits under it', () => {
+    const { body } = render(NodeList, { props: { nodes: [], emptyMessage: 'Nothing here yet.' } });
+    expect(body).toContain('Nothing here yet.');
+    const panel = body.match(/<div[^>]*data-testid="table-header"[^>]*>/)![0];
+    expect(panel).not.toContain('border-b-0');
+  });
 });

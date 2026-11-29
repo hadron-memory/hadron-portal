@@ -126,9 +126,9 @@
     'border-transparent text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200';
 </script>
 
-<div class="flex flex-wrap items-center gap-2 {bordered ? 'border-b border-zinc-200 dark:border-zinc-800' : ''} {klass}">
+<div data-testid="view-tabs" class="flex flex-wrap items-center gap-2 {bordered ? 'border-b border-zinc-200 dark:border-zinc-800' : ''} {klass}">
   <!-- Scrollable tab strip -->
-  <div class="flex min-w-[10rem] flex-1 items-center gap-1 overflow-x-auto">
+  <div data-testid="view-tabs-strip" class="flex min-w-[10rem] flex-1 items-center gap-1 overflow-x-auto">
     {#each sortedViews as v (v.id)}
       {#if v.id === ctrl.activeId}
         <div class="{tabBase} {activeTab}" title={v.name}>
