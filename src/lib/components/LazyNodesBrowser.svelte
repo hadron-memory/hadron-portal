@@ -174,6 +174,9 @@
   let tagDraft = $state('');
   // portal#2706: the search box holds a pattern, not words. A pattern runs only on Enter (never as you type).
   let regexOn = $state(false);
+  const uid = $props.id();
+  const helpId = `nodes-regex-help-${uid}`;
+  const alertId = `nodes-regex-alert-${uid}`;
   let criteria = $state<TableCriteria>(NO_CRITERIA);
   const narrowed = $derived(hasCriteria(criteria));
 
@@ -228,7 +231,8 @@
   function setRegex(on: boolean) {
     regexOn = on;
     clearTimeout(searchTimer);
-    // A search already showing is asked again in the other mode; typed text waits for Enter (or the debounce).
+    // A search already showing is asked again in the other mode. Text typed since waits for Enter: with the
+    // box ticked a pattern never runs as you type, and unticking does not submit it either (portal#2711).
     if (criteria.q !== '') setCriteria({ regex: on });
   }
 
@@ -278,7 +282,12 @@
   const emptyText = $derived.by(() => {
     const { q, regex, scope } = criteria;
     if (!narrowed) return t('nodes-tab.none', 'No matching or visible nodes.');
-    if (q !== '' && regex) return t('nodes-tab.regex-none', 'Nothing in this memory matches that pattern.');
+    if (q !== '' && regex) {
+      // Never the pattern: it is the reader's own text and a regex is not echoed.
+      if (scope === 'comments') return t('nodes-tab.regex-none-comments', 'No comments in this memory match that pattern.');
+      if (scope === 'all') return t('nodes-tab.regex-none-all', 'Nothing in this memory matches that pattern.');
+      return t('nodes-tab.regex-none', 'No nodes in this memory match that pattern.');
+    }
     if (q !== '') {
       if (scope === 'comments') return t('nodes-tab.search-none-comments', 'No comments match “{q}” anywhere in this memory.', { q });
       if (scope === 'all') return t('nodes-tab.search-none-all', 'Nothing in this memory matches “{q}”.', { q });
@@ -288,6 +297,15 @@
     if (scope === 'all') return t('nodes-tab.filter-none-all', 'Nothing in this memory matches these filters.');
     return t('nodes-tab.filter-none', 'No nodes in this memory match these filters.');
   });
+
+  // What a pattern search covered: the scope, like the keyword lines say what they searched.
+  const regexCovered = $derived(
+    criteria.scope === 'comments'
+      ? t('nodes-tab.regex-covered-comments', 'every comment')
+      : criteria.scope === 'all'
+        ? t('nodes-tab.regex-covered-all', 'every node and comment')
+        : t('nodes-tab.regex-covered-nodes', 'every node'),
+  );
 
   // The Table's rows: an empty name or the empty loc still gets a label (the Tree's "(root node)").
   const tableView = $derived(
@@ -410,6 +428,8 @@
         placeholder={t('nodes-tab.search-placeholder', 'Search this memory')}
         aria-label={t('nodes-tab.search-label', 'Search the content of every node in this memory')}
         maxlength={SEARCH_MAX}
+        aria-describedby={regexOn ? (tableStatus === 'invalid' ? `${helpId} ${alertId}` : helpId) : undefined}
+        aria-invalid={regexOn && tableStatus === 'invalid' ? 'true' : undefined}
         bind:value={typed}
         oninput={onSearchInput}
         onkeydown={(e) => { if (e.key === 'Enter') submitSearch(); }}
@@ -423,7 +443,11 @@
       {/if}
     </div>
     {#if regexOn}
-      <p class="text-xs text-zinc-500" data-testid="nodes-regex-help">{t('nodes-tab.regex-help', 'Press Enter to search with the pattern. Patterns are limited to {max} characters.', { max: SEARCH_MAX })}</p>
+      <p id={helpId} class="text-xs text-zinc-500" data-testid="nodes-regex-help">{t('nodes-tab.regex-help', 'Press Enter to search with the pattern. Patterns are POSIX regular expressions as PostgreSQL runs them, not JavaScript, so \\d and lookahead may not work. Patterns are limited to {max} characters.', { max: SEARCH_MAX })}</p>
+      {#if tableStatus === 'invalid'}
+        <!-- the reader's own pattern: said once, here beside the box, never echoed, and nothing to retry -->
+        <p id={alertId} class="text-sm text-red-500" role="alert">{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}</p>
+      {/if}
     {/if}
     <div class="flex flex-wrap items-center gap-2" data-testid="nodes-filters">
       <div role="group" aria-label={t('nodes-tab.filter-types', 'Node type')} class="flex flex-wrap gap-1">
@@ -505,7 +529,7 @@
     <p class="text-xs text-zinc-500" data-testid="table-partial">
       {#if narrowed && tableStatus === 'done' && tableRows.length > 0}
         {#if criteria.q !== '' && criteria.regex}
-          {tableHasMore ? t('nodes-tab.regex-more', 'Searched the whole memory with the pattern; more matches are available.') : t('nodes-tab.regex-all', 'Searched the whole memory with the pattern; these are all the matches.')}
+          {tableHasMore ? t('nodes-tab.regex-more', 'Searched {what} in this memory with the pattern; more matches are available.', { what: regexCovered }) : t('nodes-tab.regex-all', 'Searched {what} in this memory with the pattern; these are all the matches.', { what: regexCovered })}
         {:else if criteria.q !== ''}
           {tableHasMore ? t('nodes-tab.search-more', 'Searched the whole memory for “{q}”; more matches are available.', { q: criteria.q }) : t('nodes-tab.search-all', 'Searched the whole memory for “{q}”; these are all the matches.', { q: criteria.q })}
         {:else}
@@ -535,8 +559,7 @@
     {#if tableStatus === 'loading'}
       <!-- announced by the LiveRegion above -->
     {:else if tableStatus === 'invalid'}
-      <!-- the reader's own pattern: said once, never echoed, and nothing to retry -->
-      <p class="text-sm text-red-500" role="alert">{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}</p>
+      <!-- said beside the search box above -->
     {:else if tableStatus === 'failed'}
       <p class="text-sm text-red-500" role="alert">
         {t('nodes-tab.failed', 'Could not load this page.')}
