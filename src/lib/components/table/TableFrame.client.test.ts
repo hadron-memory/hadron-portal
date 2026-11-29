@@ -120,4 +120,15 @@ describe('TableFrame (#1021)', () => {
     expect(mountFrame({ active: true }).q('table-header-active')).not.toBeNull();
     expect(mountFrame({ active: false }).target.querySelector('[data-testid="table-header-active"]')).toBeNull();
   });
+
+  it('closes its own bottom edge when the body is empty, and stays attached to a table otherwise (portal#2710 F2)', () => {
+    const attached = mountFrame();
+    expect(attached.q('table-header').className).toContain('border-b-0');
+    expect(attached.q('table-header').className).not.toContain('rounded-b-lg');
+    const empty = mountFrame({ bodyEmpty: true });
+    const cls = empty.q('table-header').className;
+    expect(cls).not.toContain('border-b-0');
+    expect(cls).toMatch(/(^|\s)border-b(\s|$)/);
+    expect(cls).toContain('rounded-b-lg');
+  });
 });
