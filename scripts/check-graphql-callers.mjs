@@ -15,6 +15,22 @@
 // Deliberately conservative — a call whose document or variables argument is
 // not statically readable (a variable holding the object, a spread, a computed
 // key) is counted as SKIPPED and reported, never silently treated as passing.
+// The input-key half also has a ceiling on that count (MAX_INPUT_KEY_SKIPPED).
+//
+// Known limits of the input-key half (#2657). Each is a place the gate reads
+// the SOURCE, not the program:
+//   - Source position stands in for control flow. A loop's earlier iteration, or
+//     a flag reassigned between two `if (flag)` blocks, is not modelled: an
+//     assignment counts as applied when it comes before the call in the file.
+//   - A whole-variable reassignment (`input = {…}`) and `Object.assign(input, …)`
+//     are not read; only the initialiser and `input.key = …` assignments are.
+//   - A spread, a computed key, or a variable holding the object is reported as
+//     skipped, and whatever keys were readable beside it are still checked.
+//
+// Naming drift (#2657): after the id/ref rename, filter-field variables such as
+// `$memoryIds` and `$agentId`, and helpers such as `org`, still carry the old
+// spelling but now accept an id OR a URN. The names are historical, not a
+// statement about the value; a rename would be its own change.
 
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
@@ -295,7 +311,9 @@ function readVariablesArg(node, locals, callPos) {
 
 /**
  * Every GraphQL call site in one file.
- * Yields { docName, keys, injected, line } — keys null when not statically readable.
+ * Yields { docName, vars, varsNode, pos, injected, line }: `vars` is { keys, exact }, or null when
+ * not statically readable; `varsNode` and `pos` are what the input-key half reads (#2657). A
+ * document that is not an identifier yields { unresolved: true, line, text } or { inline: true, line }.
  */
 export function callSites(source) {
   const locals = collectLocalObjects(source);
@@ -780,13 +798,23 @@ export function findInputKeyMismatches(files, declared, schema, root) {
         skipped.push(`${rel}:${site.line}  ${site.docName} (input variables not statically readable)`);
         continue;
       }
-      const { members } = membersOf(vars, bindings);
+      const { members, exact } = membersOf(vars, bindings);
+      // #2657: `{ ...rest, input }` — a spread may carry more keys, including a
+      // second `input`, so the readable ones were checked and the rest were not.
+      if (!exact) {
+        skipped.push(`${rel}:${site.line}  ${site.docName} (variables have keys the gate cannot read; the readable ones were checked)`);
+      }
       for (const [name, typeNode] of inputVars) {
         const type = typeFromAST(schema, typeNode);
         if (!type) continue;
         // The last write to a key wins; every conditional alternative is a candidate.
         const values = members.filter((m) => m.key === name);
-        if (values.length === 0) continue;
+        if (values.length === 0) {
+          // #2657: nothing readable supplies it. Absent when the object is fully
+          // readable; possibly supplied by a spread otherwise, which is a skip.
+          if (!exact) skipped.push(`${rel}:${site.line}  ${site.docName} $${name} (may be supplied by a spread the gate cannot read)`);
+          continue;
+        }
         const ctx = { rel, line: site.line, doc: site.docName, bindings, pos: site.pos, call: site.varsNode, errors: [], skipped, checked: 0 };
         for (const v of values) checkValue(v.value, type, ctx, `$${name}`);
         checked += ctx.checked;
@@ -795,4 +823,27 @@ export function findInputKeyMismatches(files, declared, schema, root) {
     }
   }
   return { failures, checked, skipped };
+}
+
+/**
+ * #2657 — the ratchet on what `findInputKeyMismatches` could not read. Every
+ * skip is an input whose keys nothing checks, and a refactor that makes one
+ * unreadable (`planned.push({ node, input })`, then `request(…, { input:
+ * p.input })`) adds a skip without failing anything. So the count has a ceiling,
+ * and going over it fails `gql:validate`.
+ *
+ * Lower the ceiling when a skip is fixed; raise it only with a reason in the PR,
+ * because raising it is exactly the unnoticed loss of coverage this guards.
+ */
+export const MAX_INPUT_KEY_SKIPPED = 25;
+
+/** Failure messages for a skipped count over its ceiling; empty when within it. */
+export function inputKeySkipRatchet(count, max = MAX_INPUT_KEY_SKIPPED) {
+  if (count <= max) return [];
+  return [
+    `the input-key gate could not read ${count} inputs, over the ceiling of ${max} ` +
+      '(MAX_INPUT_KEY_SKIPPED in scripts/check-graphql-callers.mjs): a call site became ' +
+      'unreadable and its input keys are no longer checked. Make the input a literal or a ' +
+      'readable `const` at the call, or raise the ceiling with a reason in the PR.',
+  ];
 }
