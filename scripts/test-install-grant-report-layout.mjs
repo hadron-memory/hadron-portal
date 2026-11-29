@@ -8,16 +8,21 @@ try {
   const origin = server.resolvedUrls.local[0];
   const css = await (await fetch(new URL('src/app.css?direct', origin))).text();
   browser = await chromium.launch({ headless: true });
-  for (const width of [390, 1280]) {
-    const page = await browser.newPage({ viewport: { width, height: 844 } });
+  const longId = 'request-' + 'x'.repeat(100);
+  const six = { written: [{ requestNodeId: longId, grantId: 'grant-1' }, { requestNodeId: 'request-2', grantId: 'grant-2' }], alreadyPending: [{ requestNodeId: 'request-3', grantId: 'grant-3' }], skipped: ['NO_ACTION', 'NOT_ALLOWED', 'VALUES_INVALID'].map((reason, i) => ({ requestNodeId: `skipped-${i}`, reason })) };
+  for (const width of [390, 1280]) for (const theme of ['light', 'dark']) {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme: theme });
     await page.route('**/__report_fixture', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Grant report</title><main id="app"></main>' }));
     await page.goto(new URL('/__report_fixture', origin).href);
     await page.addStyleTag({ content: css });
-    await page.evaluate(async () => { const { mountReport } = await import('/src/lib/test/fixtures/install-grant-report-harness.ts'); mountReport(document.querySelector('#app')); });
-    for (const text of ['request-1', 'grant-1', 'request-2', 'grant-2', 'request-3', 'NOT_ALLOWED']) assert.equal(await page.getByText(text, { exact: false }).count(), 1, `${width}: ${text}`);
+    await page.evaluate(async (report) => { const { mountReport } = await import('/src/lib/test/fixtures/install-grant-report-harness.ts'); mountReport(document.querySelector('#app'), report); }, six);
+    assert.equal(await page.getByText('skipped-2', { exact: false }).count(), 1, `${width}/${theme}: sixth row`);
+    const container = page.locator('table').locator('..');
+    const size = await container.evaluate(e => ({ height: e.clientHeight, scroll: e.scrollHeight }));
+    assert.ok(size.scroll <= size.height + 1, `${width}/${theme}: report scrolls inside (${JSON.stringify(size)})`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}/${theme}: page overflow`);
     assert.equal(await page.getByRole('link', { name: 'View grants' }).getAttribute('href'), '/app/apps/app-1/grants');
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}: page overflow`);
     await page.close();
   }
-  console.log('Grant report layout passes at 390px and 1280px');
+  console.log('Grant report six-row layout passes light/dark at 390px and 1280px');
 } finally { try { await browser?.close(); } finally { await server.close(); } }

@@ -15,7 +15,7 @@ async function open(failed = false) {
   const data = {
     org: { id: 'org-1', name: 'Acme', urn: 'hrn:org:acme.com' },
     agent: { id: 'agent-1', name: 'Helper', urn: 'hrn:agent:acme.com:helper' },
-    existingApps: failed ? [] : [{ id: 'app-1', name: 'Team app', urn: 'hrn:app:acme.com:team' }],
+    existingApps: failed ? [] : [{ id: 'app-1', name: 'Team app', urn: 'hrn:app:acme.com:team' }, { id: 'app-2', name: 'Other app', urn: 'hrn:app:acme.com:other' }],
     existingAppsFailed: failed,
     form: await superValidate({ name: 'Helper', urn: 'helper', appType: 'WORKSTATION' }, zod4(installAgentSchema), { errors: false }),
     existingAppForm: await superValidate({ appId: '' }, zod4(installExistingAppSchema), { id: 'installExistingApp', errors: false }),
@@ -99,3 +99,30 @@ describe('install message live region', () => {
       expect(root.querySelector('a[href="/app/apps/app-1/grants"]')).not.toBeNull();
     } finally { resetKitAppliedResults(); }
   });
+
+it('announces an install report after the enhanced response', async () => {
+  const root = await open();
+  find(root, 'Existing app').click(); await tick();
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  const posted = { ...(props.data as { existingAppForm: Record<string, unknown> }).existingAppForm, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: { written: [], alreadyPending: [], skipped: [] } } };
+  try {
+    await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: posted } }); await tick(3);
+    expect([...root.querySelectorAll('[role="status"]')].some(r => r.textContent?.includes('Grant request report ready'))).toBe(true);
+  } finally { resetKitAppliedResults(); }
+});
+
+it('clears a report when the selected destination changes', async () => {
+  const root = await open();
+  find(root, 'Existing app').click(); await tick();
+  find(root, 'Choose an App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  const posted = { ...(props.data as { existingAppForm: Record<string, unknown> }).existingAppForm, data: { _kind: 'installExistingApp', appId: 'app-1' }, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: { written: [], alreadyPending: [], skipped: [] } } };
+  try {
+    await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: posted } }); await tick(3);
+    expect(root.textContent).toContain('No grant requests were reported.');
+    find(root, 'Change App').click(); await tick();
+    root.querySelector<HTMLButtonElement>('[aria-label="Select Other app"]')!.click(); await tick(3);
+    expect(root.textContent).not.toContain('No grant requests were reported.');
+  } finally { resetKitAppliedResults(); }
+});
