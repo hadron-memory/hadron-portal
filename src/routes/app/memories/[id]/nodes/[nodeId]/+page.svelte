@@ -3650,9 +3650,12 @@
                `100vh - 18rem` pushed Save below the fold. The textarea scrolls
                internally; `resize-none` because a manual drag would be undone
                by the next measurement. -->
+          <!-- Persistent live region (portal#2344): only the note comes and goes, so the swap is announced. -->
+          <LiveRegion data-testid="content-preview-note">
+            {#if previewing && draftPreview}<p class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{t('node.content.preview.note', 'Preview of your draft, not saved')}</p>{/if}
+          </LiveRegion>
           <div id={CONTENT_EDITOR_ID}>
           {#if previewing && draftPreview}
-            <p data-testid="content-preview-note" role="status" class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{t('node.content.preview.note', 'Preview of your draft, not saved')}</p>
             <div data-testid="content-preview" use:fillViewport={contentSaveRow} class="overflow-y-auto">
               {#if 'failed' in draftPreview}
                 <p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{t('node.content.preview.failed', "Couldn't render this preview")}</p>

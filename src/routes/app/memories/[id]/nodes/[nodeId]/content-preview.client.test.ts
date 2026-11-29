@@ -261,10 +261,12 @@ describe('Content tab Preview (#2689)', () => {
     it('says on screen that the preview is the unsaved draft, never that it is saved', async () => {
       const { target } = await previewOf('x');
       const note = target.querySelector('[data-testid="content-preview-note"]')!;
-      expect(note.textContent).toBe('Preview of your draft, not saved');
+      expect(note.textContent?.trim()).toBe('Preview of your draft, not saved');
       buttonNamed(target, 'Back to source')!.click();
       await settle();
-      expect(target.querySelector('[data-testid="content-preview-note"]')).toBeNull();
+      const region = target.querySelector('[data-testid="content-preview-note"]')!;
+      expect(region).not.toBeNull(); // the live region stays mounted; only its content goes
+      expect(region.textContent?.trim()).toBe('');
     });
 
     it('the toggle controls a region that exists, in both states, and the swap is announced', async () => {
