@@ -18,3 +18,13 @@ describe('install grant report and requester provenance', () => {
     expect(grantActorRefs({} as Grant)).toEqual([]);
   });
 });
+
+describe('malformed install report', () => {
+  it('distinguishes an absent or malformed report from a valid empty one', async () => {
+    const { readInstallGrantReport } = await import('./install-report');
+    expect(readInstallGrantReport(undefined)).toBeUndefined();
+    expect(readInstallGrantReport({ written: [], alreadyPending: [], skipped: [{ requestNodeId: 'n', reason: '' }] })).toBeUndefined();
+    const empty = { written: [], alreadyPending: [], skipped: [] };
+    expect(readInstallGrantReport(empty)).toEqual(empty);
+  });
+});

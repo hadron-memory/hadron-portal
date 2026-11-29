@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InstallGrantReport from '$lib/components/InstallGrantReport.svelte';
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
   import ViewToggle from '$lib/components/ViewToggle.svelte';
   import FloatingAddButton from '$lib/components/FloatingAddButton.svelte';
@@ -1713,6 +1714,7 @@
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     onSubmit: ({ formElement }) => {
+      installAgentMessage.set(undefined);
       linkRequestGeneration.set(formElement, agentLinkGeneration);
     },
     // The form consumes success/refusal itself, so Kit cannot apply an old
@@ -1746,6 +1748,7 @@
     validators: zod4Client(addAgentSchema),
     clearOnSubmit: 'none',
     onSubmit: ({ formElement }) => {
+      addAgentMessage.set(undefined);
       installAttemptGeneration = installGeneration;
       installRequestGeneration.set(formElement, installGeneration);
       installRefreshFailed = false;
@@ -2963,6 +2966,14 @@
       {installAgentActionError ?? removeAgentActionError ?? updateAgentToolsActionError ?? revokeKeyActionError ?? deleteAppActionError}
     </div>
   {/if}
+  {#if $addAgentMessage?.type === 'success' && $addAgentMessage.grantRequests && $addAgentMessage.grantAppId === app.id}
+    <InstallGrantReport report={$addAgentMessage.grantRequests} appId={app.id} />
+  {:else if $installAgentMessage?.type === 'success' && $installAgentMessage.grantRequests && $installAgentMessage.grantAppId === app.id}
+    <InstallGrantReport report={$installAgentMessage.grantRequests} appId={app.id} />
+  {:else if ($addAgentMessage?.type === 'success' && $addAgentMessage.grantAppId === app.id) || ($installAgentMessage?.type === 'success' && $installAgentMessage.grantAppId === app.id)}
+    <p role="status">{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent(app.id)}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
+  {/if}
+
   <!-- #1777: keep the region mounted; only its content changes. -->
   <div role="status" data-testid="app-success-status" class="mb-0">
     {#if settingsActionSuccess || addAgentActionSuccess || installAgentActionSuccess || removeAgentActionSuccess || updateAgentToolsActionSuccess || revokeKeyActionSuccess || grantKeyScopeActionSuccess || revokeKeyScopeActionSuccess}

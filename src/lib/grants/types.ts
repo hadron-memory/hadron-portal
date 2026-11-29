@@ -19,6 +19,7 @@ export type Grant = {
   allows: boolean;
   requestedByUserId?: string | null;
   requestedByWorkerId?: string | null;
+  requestedByAgentId?: string | null;
   issuerUserId?: string | null;
   verifiedBy?: string | null;
   revokedByUserId?: string | null;

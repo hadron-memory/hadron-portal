@@ -8,7 +8,7 @@ vi.mock('$lib/server/guards', () => ({ requireNonConsumer: vi.fn() }));
 const org = { id: 'org-1', urn: 'hrn:org:acme.com', name: 'Acme', agents: [{ id: 'agent-1', urn: 'hrn:agent:acme.com:helper', name: 'Helper' }], apps: [] };
 const app = { id: 'app-1', name: 'Existing', urn: 'hrn:app:acme.com:existing' };
 beforeEach(() => {
-  request.mockReset(); request.mockResolvedValue({});
+  request.mockReset(); request.mockResolvedValue({ installAgentIntoApp: { grantRequests: { written: [], alreadyPending: [], skipped: [] } } });
   list.mockReset(); list.mockImplementation(async (_client, query) => query === ORGANIZATIONS_QUERY ? [org] : [app]);
 });
 async function install(appId = 'app-1') {
@@ -19,9 +19,14 @@ async function install(appId = 'app-1') {
 }
 describe('#1003 install into an existing App', () => {
   it('uses the existing install mutation with no App creation or override', async () => {
-    expect(await install()).toMatchObject({ status: 303, location: '/app/apps/app-1' });
+    expect(await install()).toMatchObject({ form: { message: { type: 'success', grantAppId: 'app-1', grantRequests: { written: [], alreadyPending: [], skipped: [] } } } });
     expect(request).toHaveBeenCalledExactlyOnceWith(INSTALL_AGENT_INTO_APP_MUTATION, { appRef: 'app-1', agentRef: 'agent-1' });
     expect(list).toHaveBeenCalledWith(expect.anything(), ORG_APPS_FOR_REGISTER_QUERY, 'apps', { orgRef: 'org-1' });
+  });
+  it('returns the actual report to the installer', async () => {
+    const report = { written: [{ requestNodeId: 'node-1', grantId: 'grant-1' }], alreadyPending: [{ requestNodeId: 'node-2', grantId: 'grant-2' }], skipped: [{ requestNodeId: 'node-3', reason: 'NO_ACTION' }] };
+    request.mockResolvedValueOnce({ installAgentIntoApp: { grantRequests: report } });
+    expect(await install()).toMatchObject({ form: { message: { type: 'success', grantAppId: 'app-1', grantRequests: report } } });
   });
   it('refuses an app outside the refreshed org list', async () => {
     expect(await install('foreign-app')).toMatchObject({ status: 400 });

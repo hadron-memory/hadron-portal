@@ -114,7 +114,7 @@ export function parseGrantList(
       if (
         !actor ||
         !expectedActors.has(key) ||
-        !["USER:", "WORKER:"].some((prefix) => key === prefix + actor.id)
+        !["USER:", "WORKER:", "AGENT:"].some((prefix) => key === prefix + actor.id)
       )
         return null;
       actors[key] = actor;
@@ -124,6 +124,7 @@ export function parseGrantList(
     for (const field of [
       "requestedByUserId",
       "requestedByWorkerId",
+      "requestedByAgentId",
       "issuerUserId",
       "verifiedBy",
       "revokedByUserId",

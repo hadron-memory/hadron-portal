@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InstallGrantReport from '$lib/components/InstallGrantReport.svelte';
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
   import { untrack } from 'svelte';
@@ -104,6 +105,12 @@
       {installActionError}
       <LimitActionLink action={$installMessage?.type === 'error' ? $installMessage.action : null} />
     </div>
+  {/if}
+
+  {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
+    <InstallGrantReport report={$existingMessage.grantRequests} appId={$existingMessage.grantAppId} />
+  {:else if $existingMessage?.type === 'success' && $existingMessage.grantAppId}
+    <p role="status">{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent($existingMessage.grantAppId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
   {/if}
 
   <div role="group" class="flex gap-2" aria-label={t('install.destination', 'Install destination')}>
