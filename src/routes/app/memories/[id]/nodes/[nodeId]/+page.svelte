@@ -3677,12 +3677,14 @@
           ></textarea>
           {/if}
           <div bind:this={contentSaveRow} class="mt-2 flex flex-wrap items-center justify-end gap-2">
+            {#if !writeLocked}
             <button
               type="button"
               data-testid="content-preview-toggle"
               onclick={() => (previewing ? leavePreview() : (previewing = true))}
               class="mr-auto rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
             >{previewing ? t('node.content.preview.back', 'Back to source') : t('node.content.preview', 'Preview')}</button>
+            {/if}
             {#if contentConflict}
               <!-- #927: a refused save keeps the draft; these are the ways out. -->
               <button

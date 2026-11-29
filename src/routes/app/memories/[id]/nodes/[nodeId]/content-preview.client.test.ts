@@ -59,7 +59,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-async function mountPage(content: string) {
+async function mountPage(content: string, canWriteMemory = true) {
   const NODE = { ...NODE_BASE, content };
   const href = 'http://localhost/app/memories/mem-A/nodes/leaf-pk?tab=content';
   setStubPage(href, { id: 'mem-A', nodeId: 'leaf-pk' });
@@ -72,9 +72,9 @@ async function mountPage(content: string) {
     params: { id: 'mem-A', nodeId: 'leaf-pk' },
     locals: { token: 'tok' },
     url: new URL(href),
-    parent: vi.fn().mockResolvedValue(PARENT),
+    parent: vi.fn().mockResolvedValue({ ...PARENT, canWriteMemory }),
   } as never)) as Record<string, unknown>;
-  const props = reactiveProps<Record<string, unknown>>({ data: { ...PARENT, ...data }, form: null });
+  const props = reactiveProps<Record<string, unknown>>({ data: { ...PARENT, canWriteMemory, ...data }, form: null });
   const m = mountComponent(Page as never, props as never) as Mounted<Record<string, unknown>>;
   mounted.push(m);
   if (!m.target.isConnected) document.body.appendChild(m.target);
@@ -135,6 +135,14 @@ describe('Content tab Preview (#2689)', () => {
     const pane = preview(target)!;
     expect((pane as HTMLElement).style.height).toMatch(/^\d+px$/); // measured by fillViewport, like the textarea
     expect(pane.className).toContain('overflow-y-auto');
+  });
+
+  it('a read-only viewer is not offered Preview (QA F1)', async () => {
+    const { target } = await mountPage('saved body', false);
+    buttonNamed(target, 'Source')!.click();
+    flushSync();
+    expect(editor(target)).not.toBeNull();
+    expect(toggle(target)).toBeUndefined();
   });
 
   it('shows what Rendered shows for the same text (one render path)', async () => {
