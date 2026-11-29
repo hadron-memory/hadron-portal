@@ -2970,9 +2970,12 @@
     <InstallGrantReport report={$addAgentMessage.grantRequests} appId={app.id} />
   {:else if $installAgentMessage?.type === 'success' && $installAgentMessage.grantRequests && $installAgentMessage.grantAppId === app.id}
     <InstallGrantReport report={$installAgentMessage.grantRequests} appId={app.id} />
-  {:else if ($addAgentMessage?.type === 'success' && $addAgentMessage.grantAppId === app.id) || ($installAgentMessage?.type === 'success' && $installAgentMessage.grantAppId === app.id)}
-    <p role="status">{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent(app.id)}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
   {/if}
+  <div role="status">
+    {#if ($addAgentMessage?.type === 'success' && $addAgentMessage.grantAppId === app.id && !$addAgentMessage.grantRequests) || ($installAgentMessage?.type === 'success' && $installAgentMessage.grantAppId === app.id && !$installAgentMessage.grantRequests)}
+      <p>{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent(app.id)}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
+    {/if}
+  </div>
 
   <!-- #1777: keep the region mounted; only its content changes. -->
   <div role="status" data-testid="app-success-status" class="mb-0">
