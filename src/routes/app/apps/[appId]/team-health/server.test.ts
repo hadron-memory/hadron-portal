@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { OPTIONAL_LIST_TIMEOUT_MS } from '$lib/server/with-timeout';
 
 /**
  * portal#2322 — the banner's isolated, bounded read (roster/+server.ts's
@@ -55,5 +56,24 @@ describe('GET /app/apps/[appId]/team-health', () => {
     const res = await call(signedIn);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ kind: 'failed' });
+  });
+
+  it('bounds a hung read: failed past the optional-list bound, without waiting for the request', async () => {
+    // A request that neither settles nor rejects is not covered by the catch
+    // above — only the bound answers it (local seat P3: the mutant dropping
+    // withTimeout survived the suite). If the bound ever stops applying, this
+    // test hangs and fails on the suite timeout.
+    vi.useFakeTimers();
+    try {
+      request.mockReturnValue(new Promise(() => {}));
+      const pending = call(signedIn);
+      await vi.advanceTimersByTimeAsync(OPTIONAL_LIST_TIMEOUT_MS);
+      const res = await pending;
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(await res.json()).toEqual({ kind: 'failed' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -80,6 +80,37 @@ describe('DarkTeamBanner', () => {
     m.unmount();
   });
 
+  it('never derives darkness from wake ages: workers older than the window with dark:false show nothing (gate reading 1, local seat P2)', async () => {
+    // The server alone decides (hadron-server#4531's teamHealth). If this
+    // banner ever recomputed `dark` as oldestWakeAgeSeconds > windowSeconds,
+    // this is the case it would get wrong: aged wakes, no open episode.
+    fetchMock.mockResolvedValue(
+      body({
+        kind: 'ok',
+        value: health({
+          dark: false,
+          episodeStart: null,
+          windowSeconds: 1800,
+          workers: [{ workerId: 'w1', role: 'coordinator', oldestWakeAgeSeconds: 9999 }],
+        }),
+      }),
+    );
+    const m = mount();
+    await settle();
+    expect(banner()).toBeNull();
+    expect(unknownBanner()).toBeNull();
+    m.unmount();
+  });
+
+  it('refuses a malformed answer: dark without an episodeStart renders nothing, never a broken card', async () => {
+    fetchMock.mockResolvedValue(body({ kind: 'ok', value: health({ dark: true, episodeStart: null }) }));
+    const m = mount();
+    await settle();
+    expect(banner()).toBeNull();
+    expect(unknownBanner()).toBeNull();
+    m.unmount();
+  });
+
   it('is absent for a refused viewer — the hidden refusal shows nothing, not an error (gate reading 2)', async () => {
     fetchMock.mockResolvedValue(body({ kind: 'hidden' }));
     const m = mount();
@@ -101,6 +132,55 @@ describe('DarkTeamBanner', () => {
     m.unmount();
   });
 
+  it('a failed poll never hides an open episode: the red banner holds until an ok or hidden answer (local seat P3)', async () => {
+    fetchMock.mockResolvedValueOnce(body({ kind: 'ok', value: openEpisode() })).mockResolvedValueOnce(body({ kind: 'failed' }));
+    const m = mount();
+    await settle();
+    expect(banner()).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(DARK_TEAM_BANNER_REFRESH_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(banner()).toBeTruthy();
+    expect(unknownBanner()).toBeNull();
+    m.unmount();
+  });
+
+  it('the fetch throwing mid-episode also keeps the banner (the catch arm), and a later ok recovery clears it', async () => {
+    fetchMock
+      .mockResolvedValueOnce(body({ kind: 'ok', value: openEpisode() }))
+      .mockRejectedValueOnce(new Error('network blip'))
+      .mockResolvedValueOnce(body({ kind: 'ok', value: health({ dark: false, episodeStart: null }) }));
+    const m = mount();
+    await settle();
+    expect(banner()).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(DARK_TEAM_BANNER_REFRESH_MS);
+    expect(banner()).toBeTruthy(); // one blipped read is not recovery
+    await vi.advanceTimersByTimeAsync(DARK_TEAM_BANNER_REFRESH_MS);
+    expect(banner()).toBeNull(); // the episode closed: an ok answer replaces the banner
+    expect(unknownBanner()).toBeNull();
+    m.unmount();
+  });
+
+  it('a failed poll with no open episode still says it could not check — the fix does not swallow the amber notice', async () => {
+    fetchMock.mockResolvedValueOnce(body({ kind: 'ok', value: health() })).mockResolvedValueOnce(body({ kind: 'failed' }));
+    const m = mount();
+    await settle();
+    expect(banner()).toBeNull();
+    await vi.advanceTimersByTimeAsync(DARK_TEAM_BANNER_REFRESH_MS);
+    expect(unknownBanner()).toBeTruthy();
+    m.unmount();
+  });
+
+  it('a hidden answer still replaces an open episode — a viewer the gate refuses is told nothing', async () => {
+    fetchMock.mockResolvedValueOnce(body({ kind: 'ok', value: openEpisode() })).mockResolvedValueOnce(body({ kind: 'hidden' }));
+    const m = mount();
+    await settle();
+    expect(banner()).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(DARK_TEAM_BANNER_REFRESH_MS);
+    expect(banner()).toBeNull();
+    expect(unknownBanner()).toBeNull();
+    m.unmount();
+  });
+
   it('disappears on the next refresh after the episode closes', async () => {
     fetchMock.mockResolvedValueOnce(body({ kind: 'ok', value: openEpisode() })).mockResolvedValueOnce(body({ kind: 'ok', value: health({ dark: false, episodeStart: null }) }));
     const m = mount();
@@ -109,6 +189,34 @@ describe('DarkTeamBanner', () => {
     await vi.advanceTimersByTimeAsync(DARK_TEAM_BANNER_REFRESH_MS);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(banner()).toBeNull();
+    m.unmount();
+  });
+
+  it('a late answer from an earlier poll never clobbers a newer one (the seq guard, both arms)', async () => {
+    // Poll 1 (the mount read) stays pending; poll 2 lands first with the
+    // episode closed. Poll 1's dark answer then arrives LAST and is stale.
+    let releaseDark!: (v: unknown) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((r) => { releaseDark = r; }));
+    const m = mount();
+    await settle();
+    fetchMock.mockImplementationOnce(() => Promise.resolve(body({ kind: 'ok', value: health({ dark: false, episodeStart: null }) })));
+    await vi.advanceTimersByTimeAsync(DARK_TEAM_BANNER_REFRESH_MS);
+    expect(banner()).toBeNull();
+    releaseDark(body({ kind: 'ok', value: openEpisode() }));
+    await settle();
+    expect(banner()).toBeNull(); // the stale dark answer was discarded
+
+    // The catch arm: a stale network error lands after a newer ok read.
+    let releaseError!: (v: unknown) => void;
+    fetchMock.mockImplementationOnce(() => new Promise((_r, rej) => { releaseError = rej; }));
+    await vi.advanceTimersByTimeAsync(DARK_TEAM_BANNER_REFRESH_MS); // poll 3, pending
+    fetchMock.mockImplementationOnce(() => Promise.resolve(body({ kind: 'ok', value: openEpisode() })));
+    await vi.advanceTimersByTimeAsync(DARK_TEAM_BANNER_REFRESH_MS); // poll 4 completes
+    expect(banner()).toBeTruthy();
+    releaseError(new Error('stale network error'));
+    await settle();
+    expect(banner()).toBeTruthy(); // the stale failure did not clobber the newer read
+    expect(unknownBanner()).toBeNull();
     m.unmount();
   });
 

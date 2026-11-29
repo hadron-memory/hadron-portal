@@ -27,19 +27,38 @@
 
   let { appId }: { appId: string } = $props();
 
-  // The read shown: null until the first answer lands. A late answer from an
-  // earlier poll never clobbers a newer one; a teardown stops everything.
+  // The read shown is the last AUTHORITATIVE answer (ok or hidden): null
+  // until the first one lands. A late answer from an earlier poll never
+  // clobbers a newer one; a teardown stops everything. A failed poll never
+  // overwrites an open episode (local seat P3-4 on #2718): one blipped read
+  // must not hide the red banner — the 2026-11-19 incident this banner exists
+  // for — so the banner holds until an ok or hidden answer replaces it, and
+  // the amber "couldn't check" shows only while no open episode is held.
   let read = $state<TeamHealthRead | null>(null);
   let seq = 0;
+
+  // Gate reading 1, as one predicate: an episode is open exactly when the
+  // SERVER said `dark` with an `episodeStart`. Anything else — including
+  // workers older than the window — is not darkness, and `dark:true` without
+  // an `episodeStart` is malformed and refused, never rendered.
+  function isOpenEpisode(r: TeamHealthRead | null): boolean {
+    return r?.kind === 'ok' && r.value.dark === true && r.value.episodeStart != null;
+  }
+
+  function cannotCheck(): void {
+    if (!isOpenEpisode(read)) read = { kind: 'failed' };
+  }
 
   async function poll(): Promise<void> {
     const mine = ++seq;
     try {
       const res = await fetch(`/app/apps/${appId}/team-health`, { headers: { accept: 'application/json' } });
       const next = (await res.json()) as TeamHealthRead;
-      if (mine === seq && (next?.kind === 'ok' || next?.kind === 'hidden' || next?.kind === 'failed')) read = next;
+      if (mine !== seq) return;
+      if (next?.kind === 'ok' || next?.kind === 'hidden') read = next;
+      else cannotCheck();
     } catch {
-      if (mine === seq) read = { kind: 'failed' };
+      if (mine === seq) cannotCheck();
     }
   }
 
@@ -50,7 +69,7 @@
   });
 
   const value = $derived(read?.kind === 'ok' ? read.value : null);
-  const dark = $derived(value?.dark === true && value.episodeStart != null);
+  const dark = $derived(isOpenEpisode(read));
   const stats = $derived(value ? wakeStats(value.workers) : { count: 0, oldestSeconds: null });
   const elapsed = $derived(dark ? Math.floor((Date.now() - Date.parse(value!.episodeStart!)) / 1000) : 0);
   const rosterHref = $derived(`/app/apps/${appId}?tab=staff`);
