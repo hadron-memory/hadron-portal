@@ -20,7 +20,9 @@ export type ReadTarget =
   | { kind: "organization" }
   | { kind: "memories"; ids: string[] };
 
-function readableMemoryId(id: string): boolean {
+/** The id shapes the ask and create doors send — shared so the doors and the
+ * read-back path cannot drift apart on what counts as a nameable id. */
+export function readableMemoryId(id: string): boolean {
   return (
     !!id && !id.includes(":") && id !== "*" && !/[\s,]/.test(id)
   );
@@ -54,37 +56,50 @@ export function readTarget(
 }
 
 /**
- * The subject refs one 20-row grants page resolves — a grant's single
- * node-ref, or the memories a `memory.read` grant names — capped so a page
- * never costs more identity reads than the #2073 budget (at most 20 holder
- * and 20 node reads; app-grants.budget.test.ts pins it). A form-(b) grant
- * may name any number of memories, so the cap is a total across the page:
- * ids beyond it land in `skipped`, and both sides of the read — the server's
- * `grantNodes` and the client's `parseGrantList` — compute this same plan
- * over the same rows, so a skipped id renders "unavailable" rather than the
+ * The subject refs one 20-row grants page resolves, planned under one cap so
+ * a page never costs more identity reads than the #2073 budget allows (at
+ * most 20 holder and 20 node reads; app-grants.budget.test.ts pins it).
+ *
+ * A row's node ref and the memories a `memory.read` grant names are different
+ * kinds of subject and are read different ways — `node(ref:)` for the first,
+ * `memory(ref:)` for the second (a memory id is not a node ref) — so the plan
+ * says which is which. Node refs are planned first: a row has at most one, so
+ * they can never exceed the row count, while a form-(b) grant may name any
+ * number of memories — the other order would let one early row naming many
+ * memories starve every later row's node ref into "unavailable" (blind
+ * review of b92cced7). Memories fill what is left of the cap; ids beyond it
+ * land in `skipped`, and both sides of the read — the server's `grantNodes`
+ * and the client's `parseGrantList` — compute this same plan over the same
+ * rows, so a skipped id shows itself (the row knows the id) rather than the
  * payload being refused for an entry the server never fetched.
+ *
+ * Both `grantNodeRef` and `readTarget` are total over any row shape — they
+ * answer null on a malformed row rather than throwing — so running the plan
+ * before per-row validation cannot turn a malformed payload into a crash.
  */
 export const READ_SUBJECT_REF_CAP = 20;
+export type SubjectRefPlan = {
+  nodeRefs: string[];
+  memoryIds: string[];
+  skipped: Set<string>;
+};
 export function readSubjectRefPlan(
   grants: Grant[],
   actionDefinitions: GrantActionDefinition[],
   organizationId: string | null,
-): { refs: string[]; skipped: Set<string> } {
-  const refs = new Set<string>();
-  const skipped = new Set<string>();
-  const add = (ref: string) => {
-    if (refs.has(ref)) return;
-    if (refs.size >= READ_SUBJECT_REF_CAP) {
-      skipped.add(ref);
-      return;
-    }
-    refs.add(ref);
-  };
+): SubjectRefPlan {
+  const nodeRefs = new Set<string>();
+  const memoryIds = new Set<string>();
   for (const grant of grants.slice(0, READ_SUBJECT_REF_CAP)) {
     const ref = grantNodeRef(grant, actionDefinitions);
-    if (ref !== null) add(ref);
+    if (ref !== null) nodeRefs.add(ref);
     const target = readTarget(grant, organizationId);
-    if (target?.kind === "memories") for (const id of target.ids) add(id);
+    if (target?.kind === "memories") for (const id of target.ids) memoryIds.add(id);
   }
-  return { refs: [...refs], skipped };
+  const room = Math.max(0, READ_SUBJECT_REF_CAP - nodeRefs.size);
+  return {
+    nodeRefs: [...nodeRefs],
+    memoryIds: [...memoryIds].slice(0, room),
+    skipped: new Set([...memoryIds].slice(room)),
+  };
 }

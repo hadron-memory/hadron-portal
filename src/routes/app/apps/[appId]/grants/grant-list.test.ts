@@ -141,11 +141,12 @@ describe("owned Grants read", () => {
       }),
     ).not.toBeNull();
   });
-  it("renders a beyond-cap memory unavailable instead of refusing the payload", () => {
+  it("answers a beyond-cap memory with itself instead of refusing the payload", () => {
     // The server's plan stops at READ_SUBJECT_REF_CAP subject reads per page,
     // so ids past the cap never appear in `nodes`. The parse computes the same
     // plan over the same rows: the payload stays accepted and the skipped id
-    // reads as unavailable (null) rather than vetoing the whole refresh.
+    // answers with itself — the row shows the id it knows, distinct from the
+    // stronger "Memory unavailable" an unreadable memory renders.
     const ids = Array.from({ length: 21 }, (_, i) => `m${i}`);
     const nodes = Object.fromEntries(
       ids.slice(0, 20).map((id) => [id, { ...memory, id }]),
@@ -156,7 +157,7 @@ describe("owned Grants read", () => {
     );
     expect(parsed).not.toBeNull();
     expect(parsed?.nodes).toMatchObject(nodes);
-    expect(parsed?.nodes.m20).toBeNull();
+    expect(parsed?.nodes.m20).toEqual({ id: "m20", name: "m20" });
   });
   it.each(["HTTP", "JSON", "rejection"])(
     "contains a %s failure without throwing",

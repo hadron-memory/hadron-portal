@@ -321,36 +321,58 @@ const GRANT_SUBJECT_NODE = /* GraphQL */ `
     }
   }
 `;
-// A grant's named subjects — the single node-ref of a node-ref action, plus
-// the memories a memory.read grant names in form (b) (#2688); form (a)'s
-// value is the organization id, not a memory, and resolves to nothing here —
-// planned under one cap, so a page that names more subjects than the #2073
-// identity-read budget allows fetches the first READ_SUBJECT_REF_CAP and
-// leaves the rest for the row's unavailable fallback. parseGrantList computes
-// the same plan, so the payload is never refused for a ref this side skipped.
+const GRANT_SUBJECT_MEMORY = /* GraphQL */ `
+  query GrantSubjectMemory($ref: ID!) {
+    memory(ref: $ref) {
+      id
+      name
+      urn
+    }
+  }
+`;
+// A grant's named subjects — the single node-ref of a node-ref action, read
+// with node(ref:), plus the memories a memory.read grant names in form (b)
+// (#2688), read with memory(ref:) — a memory id is not a node ref, and
+// node(ref:) answers null for one, so every named memory would render
+// "unavailable" on reload (local review of b92cced7). Form (a)'s value is the
+// organization id, not a memory, and resolves to nothing here. Both kinds are
+// planned under one cap (#2073 read budget); ids beyond it are skipped on both
+// sides — this side answers them with themselves (the id is what the row
+// knows; no URN is invented), and parseGrantList computes the same plan, so
+// the payload is never refused for a ref this side never fetched.
 export async function grantNodes(
   client: GraphQLClient,
   grants: Grant[],
   actionDefinitions: GrantActionDefinition[],
-  organizationId: string | null = null,
+  organizationId: string | null,
 ): Promise<Record<string, Holder | null>> {
-  const { refs } = readSubjectRefPlan(grants, actionDefinitions, organizationId);
-  return Object.fromEntries(
-    await Promise.all(
-      refs.map(async (ref) => {
-        try {
-          const { node } = await client.request<{ node: Holder | null }>(
-            GRANT_SUBJECT_NODE,
-            { ref },
-          );
-          return [ref, node] as const;
-        } catch {
-          // A grant does not make its referenced node readable. Never invent a URN.
-          return [ref, null] as const;
-        }
-      }),
+  const plan = readSubjectRefPlan(grants, actionDefinitions, organizationId);
+  const read = async (
+    query: typeof GRANT_SUBJECT_NODE | typeof GRANT_SUBJECT_MEMORY,
+    field: "node" | "memory",
+    ref: string,
+  ): Promise<[string, Holder | null]> => {
+    try {
+      const r = await client.request<Record<string, Holder | null>>(query, {
+        ref,
+      });
+      return [ref, r[field] ?? null];
+    } catch {
+      // A grant does not make its referenced subject readable. Never invent a URN.
+      return [ref, null];
+    }
+  };
+  return Object.fromEntries([
+    ...(await Promise.all(
+      plan.nodeRefs.map((ref) => read(GRANT_SUBJECT_NODE, "node", ref)),
+    )),
+    ...(await Promise.all(
+      plan.memoryIds.map((id) => read(GRANT_SUBJECT_MEMORY, "memory", id)),
+    )),
+    ...[...plan.skipped].map(
+      (id) => [id, { id, name: id }] as [string, Holder],
     ),
-  );
+  ]);
 }
 
 export function grantOffset(url: URL): number {

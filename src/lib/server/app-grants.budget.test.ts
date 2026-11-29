@@ -17,6 +17,7 @@ function stub(items: (ReturnType<typeof row> | Record<string, unknown>)[]) {
     if (q.includes("query AppGrantActions")) return { grantActions: { items: fixtureActions, total: 4 } };
     seen.push(q.match(/query (\w+)/)![1]);
     if (q.includes("GrantSubjectNode")) return { node: { id: v.ref, name: v.ref, urn: "u" } };
+    if (q.includes("GrantSubjectMemory")) return { memory: { id: v.ref, name: v.ref, urn: "u" } };
     return { worker: { id: v.ref, name: v.ref, urn: "u" } };
   });
   return { request, seen };
@@ -39,8 +40,9 @@ describe("grant page identity-enrichment read budget", () => {
   });
   it("#2688: memory.read rows naming 3 memories each stay inside the same cap", async () => {
     // 20 form-(b) rows × 3 distinct memories demand 60 subject reads; the plan
-    // answers the first 20 and skips the rest — the row renders those
-    // unavailable instead of breaking the page budget.
+    // answers the first 20 (through memory(ref:), one per id) and skips the
+    // rest — the row answers those with themselves instead of breaking the
+    // page budget.
     const readRow = (i: number) => ({
       ...row(i, "app", ""),
       holderKind: "APP",
@@ -50,7 +52,8 @@ describe("grant page identity-enrichment read budget", () => {
     });
     const { request, seen } = stub(Array.from({ length: 20 }, (_, i) => readRow(i)));
     await readGrantPage({ request } as never, { id: "app", organizationId: null }, 0);
-    expect(count(seen, "GrantSubjectNode")).toBeLessThanOrEqual(20);
+    expect(count(seen, "GrantSubjectNode")).toBe(0);
+    expect(count(seen, "GrantSubjectMemory")).toBe(20);
     expect(seen.length).toBeLessThanOrEqual(40);
   });
 });

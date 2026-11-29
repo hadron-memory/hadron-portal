@@ -830,13 +830,13 @@
                 ? grantReasonLimitMessage()
                 : t(
                     "grants.reason.hint",
-                    "Reason: {count} of {max} characters (spaces at the ends do not count).",
+                    "Reason: {count} of {max} characters. Spaces at the ends do not count.",
                     { count: String(askReasonLength), max: String(GRANT_REASON_MAX) },
                   )}
             </p>
             <div class="text-sm">
               <label for="ask-starts"
-                >{t("grants.starts-input", "Starts at (UTC, optional)")}</label
+                >{t("grants.starts-input", "Starts at")}</label
               ><input
                 id="ask-starts"
                 type="datetime-local"
@@ -847,7 +847,7 @@
             </div>
             <div class="text-sm">
               <label for="ask-expires"
-                >{t("grants.expires-input", "Expires at (UTC, optional)")}</label
+                >{t("grants.expires-input", "Expires at")}</label
               ><input
                 id="ask-expires"
                 type="datetime-local"
@@ -857,10 +857,10 @@
               />
             </div>
             <p id="ask-utc-hint" class="text-sm text-zinc-600 dark:text-zinc-300">
-              {t("grants.utc-hint", "Enter times in UTC, not your local time zone.")}
+              {t("grants.utc-hint", "Optional. Enter times in UTC, not your local time zone.")}
             </p>
             <label class="block text-sm"
-              >{t("grants.max-input", "Maximum uses (optional)")}<input
+              >{t("grants.max-input", "Maximum uses")}<input
                 type="number"
                 name="maxUses"
                 min="1"
@@ -869,6 +869,9 @@
                 class={field}
               /></label
             >
+            <p class="text-sm text-zinc-600 dark:text-zinc-300">
+              {t("grants.max-hint", "Optional. Leave empty for no limit.")}
+            </p>
             <!-- The alert regions stay mounted and only their content changes,
                  so a failure is announced as a change inside a live region
                  (hrn:node:hadronmemory.com:hadron-portal:review:live-region-persistent-not-conditionally-mounted).
@@ -1008,7 +1011,7 @@
                   ? grantReasonLimitMessage()
                   : t(
                       "grants.reason.hint",
-                      "Reason: {count} of {max} characters (spaces at the ends do not count).",
+                      "Reason: {count} of {max} characters. Spaces at the ends do not count.",
                       {
                         count: String(reasonLength),
                         max: String(GRANT_REASON_MAX),
@@ -1017,7 +1020,7 @@
               </p>
               <div class="text-sm">
                 <label for="grant-starts"
-                  >{t("grants.starts-input", "Starts at (UTC, optional)")}</label
+                  >{t("grants.starts-input", "Starts at")}</label
                 ><input
                   id="grant-starts"
                   type="datetime-local"
@@ -1028,7 +1031,7 @@
               </div>
               <div class="text-sm">
                 <label for="grant-expires"
-                  >{t("grants.expires-input", "Expires at (UTC, optional)")}</label
+                  >{t("grants.expires-input", "Expires at")}</label
                 ><input
                   id="grant-expires"
                   type="datetime-local"
@@ -1043,11 +1046,11 @@
               >
                 {t(
                   "grants.utc-hint",
-                  "Enter times in UTC, not your local time zone.",
+                  "Optional. Enter times in UTC, not your local time zone.",
                 )}
               </p>
               <label class="block text-sm"
-                >{t("grants.max-input", "Maximum uses (optional)")}<input
+                >{t("grants.max-input", "Maximum uses")}<input
                   type="number"
                   name="maxUses"
                   min="1"
@@ -1056,6 +1059,9 @@
                   class={field}
                 /></label
               >
+              <p class="text-sm text-zinc-600 dark:text-zinc-300">
+                {t("grants.max-hint", "Optional. Leave empty for no limit.")}
+              </p>
               {#if feedback && form && "operation" in form && form.operation === "create"}<p
                   role="alert"
                   class="text-sm text-red-800 dark:text-red-200"

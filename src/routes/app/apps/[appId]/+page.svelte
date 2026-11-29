@@ -4603,7 +4603,7 @@
                      Named memories only — a form (a) grant never reaches a key. -->
                 {#if $grantKeyScopeForm.scope === 'grant:read'}
                   <p id="grant-scope-read-help" data-testid="grant-scope-read-help" class="mt-1 text-xs text-zinc-500">
-                    {t('app.keys.grant.read-help', 'With grant:read, this key reads the memories the App holds a read grant for (named memories only).')}
+                    {t('app.keys.grant.read-help', 'This key reads only the memories a memory.read grant names — never the organization’s knowledge.')}
                   </p>
                 {/if}
               </div>

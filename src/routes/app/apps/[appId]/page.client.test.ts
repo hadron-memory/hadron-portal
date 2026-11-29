@@ -1673,8 +1673,8 @@ describe('App key scope grant dialog (portal#1487)', () => {
     await chooseScope(dialog, 'grant:read');
     expect(hostGroup(dialog)).toBeNull();
     const help = document.getElementById('grant-scope-read-help')!;
-    expect(help.textContent).toContain('this key reads the memories the App holds a read grant for');
-    expect(help.textContent).toContain('named memories only');
+    expect(help.textContent).toContain('only the memories a memory.read grant names');
+    expect(help.textContent).toContain('never the organization');
     // The picker names the standing help; attention:deliver hides it again.
     expect(scopeSelect(dialog).getAttribute('aria-describedby')).toContain('grant-scope-read-help');
     await chooseScope(dialog, 'attention:deliver');

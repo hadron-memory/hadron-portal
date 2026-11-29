@@ -506,7 +506,7 @@ try {
         };
       });
       check(!read.host, 'grant:read shows a host field');
-      check(read.helperText.includes('named memories only'), `grant:read helper text "${read.helperText}"`);
+      check(read.helperText.includes('only the memories a memory.read grant names'), `grant:read helper text "${read.helperText}"`);
       check(read.helperTop >= read.selectBottom - 0.5, 'the grant:read helper is not under the scope field');
       check(read.within, 'the grant:read helper escapes the dialog box');
       check(read.overflow <= 0, `page overflows horizontally by ${read.overflow}px`);

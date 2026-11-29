@@ -67,7 +67,7 @@ export function parseGrantList(
   const rawNodes = raw.nodes;
   // The same plan the server side resolved under: refs it asked about must be
   // answered (null is an answer); refs it skipped for the read budget are
-  // unknown here too and render as unavailable, never refuse the payload.
+  // unknown here too and render as themselves, never refuse the payload.
   const plan = readSubjectRefPlan(
     raw.grants.items as unknown as Grant[],
     actionDefinitions as GrantActionDefinition[],
@@ -112,7 +112,10 @@ export function parseGrantList(
     // organization form names no node.
     const subject = (ref: string): boolean => {
       if (plan.skipped.has(ref)) {
-        nodes[ref] = nodes[ref] ?? null;
+        // Beyond the read cap: the server never fetched this id, and the row
+        // still knows it — answer with itself rather than null, so it renders
+        // as its own id instead of the stronger "Memory unavailable".
+        nodes[ref] = nodes[ref] ?? { id: ref, name: ref };
         return true;
       }
       if (!Object.hasOwn(rawNodes, ref)) return false;

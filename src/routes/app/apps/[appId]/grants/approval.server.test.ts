@@ -192,12 +192,21 @@ describe("one-grant manager approval handoff", () => {
   );
   // #2688 item 2: a signer outside the form's rule gets FORBIDDEN, shown as
   // "you can't sign this" — fixed copy at the door, never an error page, and
-  // never the bare server word.
-  it("shows the fixed you-can't-sign copy for FORBIDDEN", async () => {
+  // never the bare server word. Scoped to the memory.read grants the contract
+  // is about; another action's FORBIDDEN keeps the generic mapping below,
+  // exactly as before this change.
+  const readGrantRow = {
+    ...fixtureGrant,
+    action: "memory.read",
+    holderKind: "APP",
+    holderId: app.id,
+    values: { memory: "mem-a" },
+  };
+  it("shows the fixed you-can’t-sign copy for FORBIDDEN on a memory.read grant", async () => {
     request.mockImplementation(async (q: string) => {
       if (q.includes("query AppGrantsApp")) return { app };
       if (q.includes("query AppGrantsPage"))
-        return { appGrants: { items: [fixtureGrant], total: 21 } };
+        return { appGrants: { items: [readGrantRow], total: 21 } };
       throw refusal("FORBIDDEN", "Exact server refusal FORBIDDEN");
     });
     const r = await run();
@@ -209,6 +218,24 @@ describe("one-grant manager approval handoff", () => {
         appId: app.id,
       },
     });
+  });
+  it("keeps the generic mapping for a FORBIDDEN on another action", async () => {
+    request.mockImplementation(async (q: string) => {
+      if (q.includes("query AppGrantsApp")) return { app };
+      if (q.includes("query AppGrantsPage"))
+        return { appGrants: { items: [fixtureGrant], total: 21 } };
+      throw refusal("FORBIDDEN", "Exact server refusal FORBIDDEN");
+    });
+    const r = await run();
+    expect(r).toMatchObject({
+      status: 503,
+      data: {
+        error: "The grant request could not be completed. Refresh before trying again.",
+        operation: "approve",
+        appId: app.id,
+      },
+    });
+    expect(JSON.stringify(r)).not.toContain("sign this");
   });
   it.each(["INTERNAL_SERVER_ERROR", "UNKNOWN"])(
     "suppresses unknown/infrastructure prose %s",

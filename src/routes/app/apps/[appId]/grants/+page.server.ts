@@ -1,5 +1,6 @@
 import { readGrantActions } from "$lib/server/grant-actions";
 import { grantableAction } from "$lib/grants/actions";
+import { readableMemoryId } from "$lib/grants/read-targets";
 import { error, fail, isHttpError, isRedirect, redirect } from "@sveltejs/kit";
 import { ClientError } from "graphql-request";
 import { gqlClient } from "$lib/server/api";
@@ -134,6 +135,9 @@ export const actions: Actions = {
   approve: async (event) => {
     if (!event.locals.token || !event.locals.user?.id) redirect(303, "/signin");
     let appId = event.params.appId;
+    // The grant under the door, once the page read names it — the catch needs
+    // it to scope the fixed FORBIDDEN copy, so it lives outside the try.
+    let target: Grant | undefined;
     const approvalRefused = (status: number, message: string) =>
       fail(status, { error: message, operation: "approve" as const, appId });
     try {
@@ -157,7 +161,10 @@ export const actions: Actions = {
         limit: 20,
         offset: grantOffset(event.url),
       });
-      if (!page.appGrants.items.some((g) => g.id === ref && g.appId === app.id))
+      target = page.appGrants.items.find(
+        (g) => g.id === ref && g.appId === app.id,
+      );
+      if (!target)
         return approvalRefused(
           409,
           t(
@@ -183,8 +190,10 @@ export const actions: Actions = {
       const code = extractGqlErrorCode(e);
       // #2688 item 2: a signer outside the form's rule gets FORBIDDEN. Shown
       // as fixed "you can't sign this" copy at the door, never as an error
-      // page and never as the server's bare denial word.
-      if (code === "FORBIDDEN")
+      // page and never as the server's bare denial word. Scoped to the
+      // memory.read grants this contract is about — another action's
+      // FORBIDDEN keeps the generic mapping, exactly as before this change.
+      if (code === "FORBIDDEN" && target?.action === "memory.read")
         return approvalRefused(
           400,
           t("grants.approve.forbidden", "You can’t sign this."),
@@ -362,7 +371,9 @@ export const actions: Actions = {
       if (!definition || !grantableAction(definition))
         return bad(400, grantError("GRANT_ACTION_UNKNOWN"));
       const values = Object.fromEntries(definition.parameters.map((p) => [p.name, text("parameter:" + p.name)]));
-      if (Object.values(values).some((id) => !id || id.includes(":") || id === "*" || /[\s,]/.test(id)))
+      // The id shape shared with the read-back path (read-targets.ts), so the
+      // door and the row renderer cannot drift apart on what counts.
+      if (Object.values(values).some((id) => !readableMemoryId(id)))
         return bad(400, grantError("GRANT_VALUES_INVALID"));
       const starts = text("startsAt"),
         expires = text("expiresAt"),
@@ -434,9 +445,8 @@ export const actions: Actions = {
         if (
           ids.length === 0 ||
           new Set(ids).size !== ids.length ||
-          ids.some(
-            (id) => !id || id.includes(":") || id === "*" || /[\s,]/.test(id),
-          )
+          // The id shape shared with the create door and the read-back path.
+          ids.some((id) => !readableMemoryId(id))
         )
           return bad(400, grantAskValuesError());
         memory = ids;
