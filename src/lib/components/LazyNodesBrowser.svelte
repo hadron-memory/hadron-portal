@@ -13,7 +13,7 @@
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import ViewToggle from '$lib/components/ViewToggle.svelte';
   import { t } from '$lib/i18n/t';
-  import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreePage, type TableCriteria } from '$lib/nodes-tab-client';
+  import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreePage, type TableCriteria, type TreeRow } from '$lib/nodes-tab-client';
   import type { MemoryNode } from '$lib/types';
   import type { SavedView } from '$lib/table/savedView';
   import { localStorageViewStore } from '$lib/table/localStorageViewStore';
@@ -26,9 +26,11 @@
 
   type Status = 'idle' | 'loading' | 'failed' | 'invalid' | 'done';
   interface Folder {
-    rows: MemoryNode[];
-    /** Rows the server has handed out so far: the next page's offset (dedupe can make rows.length smaller). */
-    consumed: number;
+    rows: TreeRow[];
+    /** portal#2685: the server's cursor for the next page of branches (null before the first page). */
+    after: string | null;
+    /** childrenOf rows the earlier pages consumed: where the next page's node data starts. */
+    nodeOffset: number;
     hasMore: boolean;
     status: Status;
     expanded: boolean;
@@ -68,24 +70,25 @@
     const parent = loc === TOP ? '' : loc;
     let f = folders.get(loc);
     if (!f) {
-      const fresh = $state<Folder>({ rows: [], consumed: 0, hasMore: false, status: 'idle', expanded: loc === TOP });
+      const fresh = $state<Folder>({ rows: [], after: null, nodeOffset: 0, hasMore: false, status: 'idle', expanded: loc === TOP });
       folders.set(loc, fresh);
       f = fresh;
     }
     // A second expansion or click while a page is in flight must not append it twice.
     if (f.status === 'loading') return;
     f.status = 'loading';
-    const offset = f.consumed;
-    const page = await readTreePage(memoryId, parent, offset, controller.signal);
+    const cursor = { after: f.after, nodeOffset: f.nodeOffset };
+    const page = await readTreePage(memoryId, parent, cursor, controller.signal);
     if (!alive) return;
     if (!page) {
       f.status = 'failed';
       return;
     }
     // A response for a page already consumed (a late duplicate) changes nothing.
-    if (f.consumed !== offset) return;
+    if (f.after !== cursor.after) return;
     f.rows = appendUnique(f.rows, page.rows);
-    f.consumed = offset + page.rows.length;
+    f.after = page.endCursor;
+    f.nodeOffset = cursor.nodeOffset + page.nodeConsumed;
     f.hasMore = page.hasMore;
     f.status = 'done';
   }
@@ -107,7 +110,7 @@
   }
 
   type FlatRow =
-    | { kind: 'node'; node: MemoryNode; depth: number; open: boolean }
+    | { kind: 'node'; node: TreeRow; depth: number; open: boolean }
     | { kind: 'status'; status: 'loading' | 'failed' | 'empty' | 'more'; loc: string; depth: number };
 
   const flatRows = $derived.by(() => {
@@ -144,7 +147,7 @@
   const last = $derived(Math.min(flatRows.length, Math.ceil((top + viewport) / rowHeight) + OVERSCAN));
   const windowed = $derived(flatRows.slice(first, last));
 
-  const nodeHref = (n: MemoryNode) => `/app/memories/${n.memoryId}/nodes/${n.id}`;
+  const nodeHref = (n: TreeRow) => `/app/memories/${n.memoryId}/nodes/${n.id}`;
 
   // ── Table ────────────────────────────────────────────────────────────
   let tableRows = $state<MemoryNode[]>([]);
@@ -356,7 +359,7 @@
 
   {#if pane === 'tree'}
     <p class="text-xs text-zinc-500" data-testid="tree-limit">
-      {t('nodes-tab.tree-limit', 'The tree shows branches that have a node of their own, and may leave out a branch that has none. The Table lists every node.')}
+      {t('nodes-tab.tree-limit', 'Branches without a node of their own are listed and marked. The Table lists every node.')}
       <button type="button" class="text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => show('table')}>{t('nodes-tab.open-table', 'Open the Table')}</button>
     </p>
     <LiveRegion class="sr-only" data-testid="tree-loading">{#each loadingFolders as loc (loc)}<span class="block">{loc === TOP ? t('nodes-tab.loading', 'Loading…') : t('nodes-tab.loading-folder', 'Loading {loc}…', { loc })}</span>{/each}</LiveRegion>
@@ -380,9 +383,15 @@
                 onclick={() => toggle(row.node.loc)}
               >{row.open ? '▾' : '▸'}</button>
               {/if}
-              <a data-testid="tree-node" href={nodeHref(row.node)} class="min-w-0 truncate text-zinc-900 hover:underline dark:text-white" title={row.node.loc}>
-                {row.node.name || row.node.loc || t('nodes-tab.root-node', '(root node)')}
-              </a>
+              {#if row.node.hasNode}
+                <a data-testid="tree-node" href={nodeHref(row.node)} class="min-w-0 truncate text-zinc-900 hover:underline dark:text-white" title={row.node.loc}>
+                  {row.node.name || row.node.loc || t('nodes-tab.root-node', '(root node)')}
+                </a>
+              {:else}
+                <!-- portal#2685: a branch that only has nodes below it. Expandable, never a link. -->
+                <span data-testid="tree-branch" class="min-w-0 truncate italic text-zinc-500 dark:text-zinc-400" title={row.node.loc}>{row.node.name}</span>
+                <span class="shrink-0 rounded border border-dashed border-zinc-300 px-1.5 text-xs text-zinc-500 dark:border-zinc-700 dark:text-zinc-400" data-testid="tree-branch-mark" title={t('nodes-tab.branch-hint', 'This branch has nodes below it, but no node of its own.')}>{t('nodes-tab.branch-mark', 'no node')}</span>
+              {/if}
               <span class="min-w-0 truncate text-xs text-zinc-500">{row.node.loc === '' ? t('nodes-tab.root-node', '(root node)') : row.node.loc}</span>
               {#if row.node.memoryId !== memoryId}
                 <span class="shrink-0 rounded bg-zinc-100 px-1.5 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">{t('nodes-tab.inherited', 'inherited')}</span>
