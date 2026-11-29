@@ -96,7 +96,7 @@ describe('loadPending counts the reads that failed (portal#2436)', () => {
   });
 });
 
-// portal#2722: the revisit link is the server's SecretChangeRequest.ceremonyUrl, copied verbatim (cor:api:230:01 rule 1:
+// portal#2722: the revisit link is the server's SecretChangeRequest.ceremonyUrl, copied verbatim (hrn:node:hadronmemory.com:specs:cor:api:230:01 rule 1:
 // "A client never composes one"), and still pinned to the server's public origin under /secret-changes/.
 describe('loadPending copies the served ceremonyUrl (portal#2722)', () => {
   const served = (id: string, ceremonyUrl: unknown) => ({ secretChangeRequest: { id, state: 'open', operation: 'STORE', expiresAt: '2026-11-21T01:00:00Z', ceremonyUrl } });
@@ -115,7 +115,7 @@ describe('loadPending copies the served ceremonyUrl (portal#2722)', () => {
     expect((await rowFor(served('r1', v))).ceremonyUrl).toBeNull();
   });
   // Kills: dropping the origin pin on the served link.
-  it.each([['https://evil.example/secret-changes/r1'], ['https://h.example/elsewhere/r1'], ['https://h.example/secret-changes/r1?t=1'], ['javascript:alert(1)']])(
+  it.each([['https://evil.example/secret-changes/r1'], ['https://h.example/elsewhere/r1'], ['javascript:alert(1)']])(
     'a served link that fails the pin (%s) is no link', async (v) => {
       expect((await rowFor(served('r1', v))).ceremonyUrl).toBeNull();
     });

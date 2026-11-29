@@ -5,7 +5,7 @@ import { secretWrite } from '$lib/server/secret-writes';
 import { addTracked, parseTracked, READ_FAILURE_LIMIT, removeTracked, serializeTracked, TRACKED_COOKIE, type Tracked } from '$lib/secrets/tracked';
 import { t } from '$lib/i18n/t';
 import { ceremonyOrigin } from '$lib/ceremony-origin';
-import { isTerminalState, rebuildCeremonyUrl } from '$lib/secrets/staged';
+import { isTerminalState, safeCeremonyUrl } from '$lib/secrets/staged';
 
 /** portal#2380 — the viewer's own change requests, re-read on every visit (no polling loop). */
 export interface PendingRow {
@@ -56,7 +56,7 @@ export async function loadPending(
   // Kept in the cookie and counted, so the page can say so.
   let unchecked = 0;
   let kept = all;
-  // portal#2417: the link comes from the configured origin, never from cookie content.
+  // portal#2417/#2722: the link is the one the server serves on the read, pinned to the configured origin; never composed, never from cookie content.
   const origin = ceremonyOrigin();
   // One round trip per tracked request, made together; rows keep the cookie's order.
   const reads = await Promise.all(mine.map((tr) => loadChangeRequest(client, tr.requestId)));
@@ -73,7 +73,7 @@ export async function loadPending(
     if (tr.misses) kept = kept.map((k) => (k.requestId === tr.requestId ? withoutMisses(k) : k));
     // The server stages a protected create as a STORE; the tracked create says which it was.
     const operation = r.operation.toUpperCase() === 'STORE' && tr.create ? 'CREATE' : r.operation;
-    rows.push({ requestId: r.id, secretId: tr.secretId ?? null, createName: tr.create?.name ?? null, ceremonyUrl: rebuildCeremonyUrl(r.id, origin), state: r.state, operation, expiresAt: r.expiresAt });
+    rows.push({ requestId: r.id, secretId: tr.secretId ?? null, createName: tr.create?.name ?? null, ceremonyUrl: safeCeremonyUrl(r.ceremonyUrl, origin), state: r.state, operation, expiresAt: r.expiresAt });
     if (!readOnly && isTerminalState(r.state)) kept = removeTracked(kept, tr.requestId);
   }
   if (!readOnly && JSON.stringify(kept) !== JSON.stringify(all)) writeTracked(cookies, kept);

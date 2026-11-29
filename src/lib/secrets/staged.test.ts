@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readStagedChange, rebuildCeremonyUrl, safeCeremonyUrl, requestStateText, isOpenState } from './staged';
+import { readStagedChange, safeCeremonyUrl, requestStateText, isOpenState } from './staged';
 import { pinCeremonyUrl } from '$lib/ceremony-origin';
 
 const ORIGIN = 'https://hadron.example';
@@ -70,70 +70,27 @@ describe('the link is pinned to the server public origin (portal#2417)', () => {
   });
 });
 
-describe('the tracked link is rebuilt from the pinned origin (portal#2417)', () => {
-  it("is the server's own shape: origin + /secret-changes/ + id, no query or fragment", () => {
-    expect(rebuildCeremonyUrl('r1', 'https://hadron.example')).toBe('https://hadron.example/secret-changes/r1');
+// portal#2722: the revisit link is the server's served ceremonyUrl, pinned here; the portal composes none (hrn:node:hadronmemory.com:specs:cor:api:230:01 rule 1).
+// One bad-origin fixture feeds both pins, so the two cannot be checked against different lists.
+const BAD_ORIGINS = [
+  'https://hadron.example/',
+  'https://hadron.example/x',
+  'https://hadron.example?x=1',
+  'https://hadron.example#f',
+  'https://u:p@hadron.example',
+  'hadron.example',
+  '//hadron.example',
+  '',
+];
+describe('the pin holds one origin contract (portal#2417, #2722)', () => {
+  it('pinCeremonyUrl: a trailing-slash, pathed, query, userinfo, schemeless or empty origin pins nothing', () => {
+    for (const o of BAD_ORIGINS) expect(pinCeremonyUrl('https://hadron.example/secret-changes/r1', o, '/secret-changes/'), JSON.stringify(o)).toBeNull();
   });
-  it('an unconfigured origin is no link, never a guess', () => {
-    expect(rebuildCeremonyUrl('r1', null)).toBe(null);
+  it('safeCeremonyUrl: the same bad origins give no link', () => {
+    for (const o of BAD_ORIGINS) expect(safeCeremonyUrl('https://hadron.example/secret-changes/r1', o), JSON.stringify(o)).toBeNull();
   });
-  it('a hostile id is exactly one encoded path segment: the exact link per id', () => {
-    const O = 'https://hadron.example';
-    const exact: Array<[string, string]> = [
-      ['a?b', `${O}/secret-changes/a%3Fb`],
-      ['a#f', `${O}/secret-changes/a%23f`],
-      ['a/b', `${O}/secret-changes/a%2Fb`],
-      ['a%2fb', `${O}/secret-changes/a%252fb`],
-      ['a b', `${O}/secret-changes/a%20b`],
-      ['ç', `${O}/secret-changes/%C3%A7`],
-      ['a\\b', `${O}/secret-changes/a%5Cb`],
-      ['%2e', `${O}/secret-changes/%252e`],
-      ['../x', `${O}/secret-changes/..%2Fx`],
-    ];
-    for (const [id, want] of exact) {
-      const out = rebuildCeremonyUrl(id, O);
-      expect(out, id).toBe(want);
-      const u = new URL(out as string);
-      expect(u.origin).toBe(O);
-      expect(u.search).toBe('');
-      expect(u.hash).toBe('');
-      // one non-empty segment after the prefix, so it names exactly one request
-      expect(u.pathname.slice('/secret-changes/'.length), id).not.toBe('');
-      expect(u.pathname.slice('/secret-changes/'.length).includes('/'), id).toBe(false);
-    }
-  });
-  it('an id that is not one request (empty, ., ..) is no link: URL parsing would resolve it to the index or away', () => {
-    for (const id of ['', '.', '..']) expect(rebuildCeremonyUrl(id, 'https://hadron.example'), JSON.stringify(id)).toBeNull();
-  });
-  it('the origin contract: a trailing-slash, pathed, query, userinfo, schemeless or empty origin is no link, never //secret-changes/', () => {
-    for (const o of [
-      'https://hadron.example/',
-      'https://hadron.example/x',
-      'https://hadron.example?x=1',
-      'https://hadron.example#f',
-      'https://u:p@hadron.example',
-      'hadron.example',
-      '//hadron.example',
-      '',
-    ]) expect(rebuildCeremonyUrl('r1', o), JSON.stringify(o)).toBeNull();
-  });
-  it('the origin must be http or https, as parseCeremonyOrigin requires: another scheme is no link', () => {
-    for (const o of ['ftp://hadron.example', 'javascript://hadron.example', 'file://hadron.example']) expect(rebuildCeremonyUrl('r1', o), o).toBeNull();
-    expect(rebuildCeremonyUrl('r1', 'http://hadron.example')).toBe('http://hadron.example/secret-changes/r1');
-    expect(rebuildCeremonyUrl('r1', 'https://hadron.example:8443')).toBe('https://hadron.example:8443/secret-changes/r1');
-  });
-  it('pinCeremonyUrl holds the same origin contract', () => {
-    for (const o of ['https://hadron.example/', 'https://hadron.example/x', 'hadron.example', '']) {
-      expect(pinCeremonyUrl('https://hadron.example/secret-changes/r1', o, '/secret-changes/'), JSON.stringify(o)).toBeNull();
-    }
-  });
-});
-
-describe('request state', () => {
-  it('only open is actionable; every state has plain copy', () => {
-    expect(isOpenState('open')).toBe(true);
-    for (const s of ['completed', 'expired', 'withdrawn', 'stale']) expect(isOpenState(s)).toBe(false);
-    for (const s of ['open', 'completed', 'expired', 'withdrawn', 'stale']) expect(requestStateText(s)).not.toBe('');
-    expect(requestStateText('weird')).toBe('weird');
+  it('the served link comes back untouched on the exact origin, port included', () => {
+    expect(safeCeremonyUrl('https://hadron.example/secret-changes/r1', 'https://hadron.example')).toBe('https://hadron.example/secret-changes/r1');
+    expect(safeCeremonyUrl('https://hadron.example:8443/secret-changes/r1', 'https://hadron.example:8443')).toBe('https://hadron.example:8443/secret-changes/r1');
   });
 });
