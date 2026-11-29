@@ -206,7 +206,11 @@ export const actions: Actions = {
       const state = grantSigningSelection && grantSigningSelection.id === id ? parseSelectionState(grantSigningSelection.state) : null;
       return { operation: "readSelection" as const, appId: app.id, id, state };
     } catch (e) {
-      if (isRedirect(e)) throw e;
+      // The manager gate's own 403/404 is the answer the page and the sibling actions give this caller: never "no state".
+      if (isRedirect(e) || isHttpError(e)) throw e;
+      // portal#2658: a read that did not answer is still "no state" to the page, but not silent here. The error's
+      // class only: its message, query and variables can carry a ref or a refusal's text.
+      console.warn(`[grants] readSelection failed: ${e instanceof Error ? e.constructor.name : typeof e}`);
       // No server text is passed on: a read that did not answer is "no state", and the page claims nothing.
       return { operation: "readSelection" as const, appId: event.params.appId, id: null, state: null };
     }
