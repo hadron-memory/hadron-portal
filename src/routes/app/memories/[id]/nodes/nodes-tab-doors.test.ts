@@ -394,7 +394,7 @@ describe('GET nodes/page regex mode (portal#2706 PR 2)', () => {
   });
 
   it('BAD_USER_INPUT without regex mode is the retryable failure, never an invalid pattern (portal#2711)', async () => {
-    // cor:api:090:01 gives every pattern refusal this code with no reason field, so the door cannot tell a pattern
+    // hrn:node:hadronmemory.com:specs:cor:api:090:01 gives every pattern refusal this code with no reason field, so the door cannot tell a pattern
     // from another refusal by anything but the mode of the request it built itself; keyword mode has no pattern.
     mockRequest.mockImplementation(async (doc: string) => {
       if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM } };

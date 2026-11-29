@@ -29,7 +29,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
     return json(page, { headers });
   } catch (e) {
     // A pattern the server refused is the reader's to fix, not a retry; its text is never echoed or logged.
-    // cor:api:090:01 gives every pattern refusal BAD_USER_INPUT with fixed text and no reason field, so in regex
+    // hrn:node:hadronmemory.com:specs:cor:api:090:01 gives every pattern refusal BAD_USER_INPUT with fixed text and no reason field, so in regex
     // mode that code reads "refused as input". The portal builds limit, offset and scope itself, so in practice it
     // is the pattern. Do not match the message text: it is unspecified. Outside regex mode there is no pattern to
     // fix, so the same code stays a retryable failure (pinned).
