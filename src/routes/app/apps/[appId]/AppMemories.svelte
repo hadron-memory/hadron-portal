@@ -65,7 +65,14 @@
   const { form, message, enhance, submit, submitting } = superForm(untrack(() => {
     const submitted = submittedForm<AttachFields>(result, 'attachAppMemory') as SuperValidated<AttachFields, AttachMemoryMessage> | null;
     return (failedSubmission<AttachFields>(result, 'attachAppMemory') as SuperValidated<AttachFields, AttachMemoryMessage> | null) ?? { ...attachForm, message: submitted?.message };
-  }), { validators: zod4Client(attachAppMemorySchema), invalidateAll: 'force', resetForm: true, onSubmit: submitted('attach') });
+  }), {
+    validators: zod4Client(attachAppMemorySchema), invalidateAll: 'force', resetForm: true, onSubmit: submitted('attach'),
+    // A POST that never reached the server (kit hands `{ type: 'error' }` for a rejected fetch). Superforms' default
+    // `onError` RETHROWS it before the submit completes: the form then stays "submitting", the `attach()` guard below
+    // returns for every later pick, and nothing is shown (portal#2691). Say what happened instead, in the copy the
+    // server's own unknown-failure answer uses; the transport error's text is never shown.
+    onError: () => { message.set({ type: 'error', text: t('app.memory.attach-failed', 'Could not add the memory. Please try again.') }); },
+  });
 
   // Removing a link: one memory, after a confirmation. The server decides who may and answers a link already gone with success.
   const { form: detachValues, message: detachMessage, enhance: detachEnhance, submit: detachSubmit, submitting: detachSubmitting } = superForm(untrack(() => {
