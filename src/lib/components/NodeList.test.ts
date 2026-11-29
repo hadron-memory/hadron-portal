@@ -168,3 +168,21 @@ describe('deleted rows are marked (#1161)', () => {
     expect(body).not.toContain('node-deleted');
   });
 });
+
+// portal#2710 F2 — an empty Nodes-tab answer renders the open header and nothing
+// under it (emptyMessage is ''), so the header's table-attached bottom edge
+// (border-b-0) left the frame open. The empty list tells the frame its body is empty.
+describe('an empty list closes the header frame (portal#2710 F2)', () => {
+  it('no nodes and no message: the header panel keeps its bottom border', () => {
+    const { body } = render(NodeList, { props: { nodes: [], emptyMessage: '' } });
+    const panel = body.match(/<div[^>]*data-testid="table-header"[^>]*>/)![0];
+    expect(panel).not.toContain('border-b-0');
+    expect(panel).toMatch(/(^|[\s"])rounded-lg[\s"]/);
+  });
+
+  it('with rows the header stays attached to the table', () => {
+    const { body } = render(NodeList, { props: { nodes: [node] } });
+    const panel = body.match(/<div[^>]*data-testid="table-header"[^>]*>/)![0];
+    expect(panel).toContain('border-b-0');
+  });
+});

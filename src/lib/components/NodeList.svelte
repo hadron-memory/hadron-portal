@@ -600,7 +600,7 @@
   {/if}
   {/snippet}
   {#if !hideSearch || !orderable}
-    <TableFrame active={globalFilter.trim() !== ''} showSearch={!hideSearch} showViews={hasViews}>
+    <TableFrame active={globalFilter.trim() !== ''} showSearch={!hideSearch} showViews={hasViews} bodyEmpty={nodes.length === 0}>
       {#snippet controls()}
     {#if !hideSearch}
       <input

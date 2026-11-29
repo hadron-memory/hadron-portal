@@ -22,6 +22,7 @@
     open = $bindable(false),
     showSearch = true,
     showViews = true,
+    bodyEmpty = false,
   }: {
     /** The search / ViewTabs / ColumnToggle row. */
     controls: Snippet;
@@ -34,6 +35,8 @@
     showSearch?: boolean;
     /** The table has a saved-views strip; the toggle names only the controls it holds. */
     showViews?: boolean;
+    /** The body renders nothing under the header (an empty answer), so the header closes its own bottom edge. */
+    bodyEmpty?: boolean;
   } = $props();
 
   // Stable across SSR and hydration (a random id would differ between them).
@@ -76,7 +79,7 @@
     bind:this={panelEl}
     hidden={!open}
     data-testid="table-header"
-    class="{open ? 'flex' : 'hidden'} flex-wrap items-center gap-3 rounded-t-lg border border-b-0 border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900"
+    class="{open ? 'flex' : 'hidden'} flex-wrap items-center gap-3 {bodyEmpty ? 'rounded-lg border' : 'rounded-t-lg border border-b-0'} border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900"
   >
     <div class="flex min-w-0 flex-1 flex-wrap items-center gap-3">
       {@render controls()}
