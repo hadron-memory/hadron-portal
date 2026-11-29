@@ -800,10 +800,9 @@ export function findInputKeyMismatches(files, declared, schema, root) {
       }
       const { members, exact } = membersOf(vars, bindings);
       // #2657: `{ ...rest, input }` — a spread may carry more keys, including a
-      // second `input`, so the readable ones were checked and the rest were not.
-      if (!exact) {
-        skipped.push(`${rel}:${site.line}  ${site.docName} (variables have keys the gate cannot read; the readable ones were checked)`);
-      }
+      // second `input`. The readable ones are still checked; the skip is reported
+      // once per site that read an input, so the count stays one per input.
+      let readAny = false;
       for (const [name, typeNode] of inputVars) {
         const type = typeFromAST(schema, typeNode);
         if (!type) continue;
@@ -815,10 +814,14 @@ export function findInputKeyMismatches(files, declared, schema, root) {
           if (!exact) skipped.push(`${rel}:${site.line}  ${site.docName} $${name} (may be supplied by a spread the gate cannot read)`);
           continue;
         }
+        readAny = true;
         const ctx = { rel, line: site.line, doc: site.docName, bindings, pos: site.pos, call: site.varsNode, errors: [], skipped, checked: 0 };
         for (const v of values) checkValue(v.value, type, ctx, `$${name}`);
         checked += ctx.checked;
         if (ctx.errors.length > 0) failures.push({ file: rel, line: site.line, name: site.docName, errors: ctx.errors });
+      }
+      if (!exact && readAny) {
+        skipped.push(`${rel}:${site.line}  ${site.docName} (variables have keys the gate cannot read; the readable ones were checked)`);
       }
     }
   }
@@ -829,21 +832,27 @@ export function findInputKeyMismatches(files, declared, schema, root) {
  * #2657 — the ratchet on what `findInputKeyMismatches` could not read. Every
  * skip is an input whose keys nothing checks, and a refactor that makes one
  * unreadable (`planned.push({ node, input })`, then `request(…, { input:
- * p.input })`) adds a skip without failing anything. So the count has a ceiling,
- * and going over it fails `gql:validate`.
+ * p.input })`) adds a skip without failing anything.
  *
- * Lower the ceiling when a skip is fixed; raise it only with a reason in the PR,
- * because raising it is exactly the unnoticed loss of coverage this guards.
+ * The count must EQUAL the committed number. Over it, coverage was lost; under
+ * it, a skip was fixed and the number must come down in the same change, or the
+ * slack would let the next lost input pass unseen. Raising it needs a reason in
+ * the PR, because that is exactly the unnoticed loss this guards.
  */
-export const MAX_INPUT_KEY_SKIPPED = 25;
+export const MAX_INPUT_KEY_SKIPPED = 24;
 
-/** Failure messages for a skipped count over its ceiling; empty when within it. */
+/** Failure messages when the skipped count is not the committed one; empty when it is. */
 export function inputKeySkipRatchet(count, max = MAX_INPUT_KEY_SKIPPED) {
-  if (count <= max) return [];
-  return [
-    `the input-key gate could not read ${count} inputs, over the ceiling of ${max} ` +
-      '(MAX_INPUT_KEY_SKIPPED in scripts/check-graphql-callers.mjs): a call site became ' +
-      'unreadable and its input keys are no longer checked. Make the input a literal or a ' +
-      'readable `const` at the call, or raise the ceiling with a reason in the PR.',
-  ];
+  if (count === max) return [];
+  const where = '(MAX_INPUT_KEY_SKIPPED in scripts/check-graphql-callers.mjs)';
+  return count > max
+    ? [
+        `the input-key gate could not read ${count} inputs, over the committed ${max} ${where}: a call site ` +
+          'became unreadable and its input keys are no longer checked. Make the input a literal or a ' +
+          'readable `const` at the call, or raise the number with a reason in the PR.',
+      ]
+    : [
+        `the input-key gate could not read ${count} inputs, under the committed ${max} ${where}: a skip was ` +
+          'fixed. Lower the number to match, so the next lost input cannot hide in the slack.',
+      ];
 }

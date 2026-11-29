@@ -326,6 +326,18 @@ describe('findInputKeyMismatches (#2609)', () => {
     expect(r.skipped.some((s: string) => /\$input.*spread/.test(s))).toBe(true);
   });
 
+  it('counts one skip per input, not two, for a call whose only input a spread supplies', () => {
+    expect(checkInput('client.request(WRITE_MUTATION, { ...vars });').skipped).toHaveLength(1);
+  });
+
+  it('reports nothing for a spread on an operation that declares no input-object variable', () => {
+    // THINGS_QUERY-style: no input type, so there is nothing for a spread to hide.
+    const file = join(dir, 'no-input-var.ts');
+    writeFileSync(file, 'client.request(PLAIN_QUERY, { ...rest });');
+    const plain = declaredVariables([{ name: 'PLAIN_QUERY', file: 'q.ts', line: 1, body: 'query P($limit: Int) { x }' }], (d: { body: string }) => d.body);
+    expect(findInputKeyMismatches([file], plain, INPUT_SCHEMA, dir).skipped).toEqual([]);
+  });
+
   it('does not report an input that a fully readable object leaves out', () => {
     const r = checkInput('client.request(WRITE_MUTATION, {});');
     expect(r.skipped).toEqual([]);

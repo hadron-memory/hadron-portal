@@ -788,9 +788,11 @@ describe('gql:validate and the input-key gate (#2657)', () => {
   const UNREADABLE = 'client.request(WRITE_MUTATION, { input: built });\n';
 
   it('passes a clean fixture, so the failures below are the caller file and nothing else', () => {
-    const { code, report } = run(GOOD);
+    const { code, report } = run(GOOD, { maxInputKeySkipped: 0 });
     expect(report.callerFailures).toEqual([]);
     expect(report.inputObjects).toBe(1);
+    // The walk read the fixture tree, not the real src/: one marked document, not hundreds.
+    expect(report.markedDocuments).toBe(1);
     expect(code).toBe(0);
   });
 
@@ -801,20 +803,22 @@ describe('gql:validate and the input-key gate (#2657)', () => {
     expect(report.callerFailures[0].errors[0]).toMatch(/\$input passes "memoryId".*did you mean "memoryRef"/);
   });
 
-  it('fails the run when the skipped count is over its ceiling, and not at the ceiling', () => {
+  it('fails the run when the skipped count is not the committed one, over or under', () => {
     const over = run(UNREADABLE, { maxInputKeySkipped: 0 });
     expect(over.report.inputKeySkipped).toBe(1);
     expect(over.report.skipRatchetFailures).toHaveLength(1);
-    expect(over.report.skipRatchetFailures[0]).toMatch(/could not read 1 inputs, over the ceiling of 0/);
+    expect(over.report.skipRatchetFailures[0]).toMatch(/could not read 1 inputs, over the committed 0/);
     expect(over.code).toBe(1);
+    const under = run(UNREADABLE, { maxInputKeySkipped: 2 });
+    expect(under.report.skipRatchetFailures[0]).toMatch(/under the committed 2.*Lower the number/);
+    expect(under.code).toBe(1);
     const at = run(UNREADABLE, { maxInputKeySkipped: 1 });
     expect(at.report.skipRatchetFailures).toEqual([]);
     expect(at.code).toBe(0);
   });
 
   it('defaults the ceiling to the committed constant', () => {
-    const { code, report } = run(GOOD, { maxInputKeySkipped: undefined });
-    expect(code).toBe(0);
+    const { report } = run(GOOD, { maxInputKeySkipped: undefined });
     expect(report.inputKeySkippedMax).toBe(MAX_INPUT_KEY_SKIPPED);
   });
 });
