@@ -27,13 +27,13 @@ export function grantMatches(
 }
 export function grantActorRefs(
   g: Grant,
-): { kind: "USER" | "WORKER"; id: string; labels: string[] }[] {
+): { kind: "USER" | "WORKER" | "AGENT"; id: string; labels: string[] }[] {
   const refs = new Map<
     string,
-    { kind: "USER" | "WORKER"; id: string; labels: string[] }
+    { kind: "USER" | "WORKER" | "AGENT"; id: string; labels: string[] }
   >();
   const add = (
-    kind: "USER" | "WORKER",
+    kind: "USER" | "WORKER" | "AGENT",
     id: string | null | undefined,
     label: string,
   ) => {
@@ -53,6 +53,7 @@ export function grantActorRefs(
     g.requestedByWorkerId,
     t("grants.actor.requester-worker", "Requested by worker"),
   );
+  add("AGENT", g.requestedByAgentId, t("grants.actor.requester-agent", "Requested by agent"));
   add("USER", g.issuerUserId, t("grants.actor.issuer", "Approved by"));
   add("USER", g.verifiedBy, t("grants.actor.verifier", "Verified by"));
   add("USER", g.revokedByUserId, t("grants.actor.revoker", "Revoked by"));

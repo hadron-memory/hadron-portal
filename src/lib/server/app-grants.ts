@@ -27,6 +27,7 @@ const GRANT_FIELDS = /* GraphQL */ `
     holderId
     requestedByUserId
     requestedByWorkerId
+    requestedByAgentId
     issuerUserId
     verifiedBy
     revokedByUserId
@@ -234,7 +235,7 @@ export async function grantActors(
       [...refs].map(async ([key, r]) => {
         try {
           const raw = await readIdentity(client, r.kind, r.id, reads);
-          const actor = raw[r.kind === "USER" ? "user" : "worker"];
+          const actor = raw[r.kind === "USER" ? "user" : r.kind === "WORKER" ? "worker" : "agent"];
           return [
             key,
             actor
