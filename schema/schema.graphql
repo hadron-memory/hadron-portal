@@ -1,4 +1,4 @@
-# Exported from hadron-server 059bda741828921defb255c1fdb215ebea164385 (059bda74, 2026-11-27T18:53:26Z) by pnpm gql:schema — do not edit.
+# Exported from hadron-server 0d1971fc356fcb1acee78791fbcba77e52ec8281 (0d1971fc35, 2026-11-27T20:28:17Z) by pnpm gql:schema — do not edit.
 """
 issue #323: one reason a subject has (or would have) access to a resource.
 """
@@ -2963,7 +2963,7 @@ type AppKeyPage {
 }
 
 """
-#1749 — a scope an App key holds. A closed list: attention:deliver, and (#1709) host:operate.
+#1749 — a scope an App key holds. A closed list: attention:deliver, (#1709) host:operate, and (#5321) grant:read, which lets a pure key read through the memory.read grants its App holds (hrn:node:hadronmemory.com:specs:cor:acl:140:02).
 """
 type AppKeyScope {
   grantedAt: DateTime!
