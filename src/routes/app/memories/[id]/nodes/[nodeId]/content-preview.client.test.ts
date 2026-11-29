@@ -53,6 +53,7 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 });
 afterEach(() => {
+  renderFails.on = false;
   while (mounted.length) mounted.pop()!.unmount();
   vi.unstubAllGlobals();
   resetStubPage();
@@ -183,7 +184,7 @@ describe('Content tab Preview (#2689)', () => {
     expect(mockRequest.mock.calls.length).toBe(requestsBefore);
     const back = editor(target)!;
     expect(back.value).toBe('edited draft');
-    expect(area.isConnected || back.isConnected).toBe(true);
+    expect(back.isConnected).toBe(true);
     expect(inEditorRow(target, 'Save')!.disabled).toBe(false); // still dirty
 
     buttonNamed(target, 'Preview')!.click();
@@ -207,13 +208,14 @@ describe('Content tab Preview (#2689)', () => {
 
   it('a render failure shows an inline error and keeps the draft', async () => {
     const { target } = await mountPage('saved body');
+    const warn = vi.spyOn(console, 'warn');
     await openSourceWith(target, 'will not render');
     renderFails.on = true;
     buttonNamed(target, 'Preview')!.click();
     await settle();
-    renderFails.on = false;
     const alert = preview(target)?.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain("Couldn't render this preview");
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('preview'))).toBe(true); // not a silent catch (#2729)
     buttonNamed(target, 'Back to source')!.click();
     await settle();
     expect(editor(target)!.value).toBe('will not render');
@@ -245,5 +247,72 @@ describe('Content tab Preview (#2689)', () => {
     await settle();
     expect(preview(target)).toBeNull();
     expect(editor(target)).not.toBeNull();
+  });
+
+  describe('follow-ups (#2729)', () => {
+    async function previewOf(draft: string) {
+      const m = await mountPage('saved body');
+      await openSourceWith(m.target, draft);
+      buttonNamed(m.target, 'Preview')!.click();
+      await settle();
+      return m;
+    }
+
+    it('says on screen that the preview is the unsaved draft, never that it is saved', async () => {
+      const { target } = await previewOf('x');
+      const note = target.querySelector('[data-testid="content-preview-note"]')!;
+      expect(note.textContent?.trim()).toBe('Preview of your draft, not saved');
+      buttonNamed(target, 'Back to source')!.click();
+      await settle();
+      const region = target.querySelector('[data-testid="content-preview-note"]')!;
+      expect(region).not.toBeNull(); // the live region stays mounted; only its content goes
+      expect(region.textContent?.trim()).toBe('');
+    });
+
+    it('the toggle controls a region that exists, in both states, and the swap is announced', async () => {
+      const { target } = await mountPage('saved body');
+      await openSourceWith(target, 'x');
+      const btn = toggle(target)!;
+      const id = btn.getAttribute('aria-controls');
+      expect(id).toBeTruthy();
+      expect(target.querySelector(`#${id}`)).not.toBeNull(); // source state
+      btn.click();
+      await settle();
+      expect(toggle(target)!.getAttribute('aria-controls')).toBe(id);
+      expect(target.querySelector(`#${id}`)).not.toBeNull(); // preview state
+      expect(target.querySelector('[data-testid="content-preview-note"]')!.getAttribute('role')).toBe('status');
+    });
+
+    it('the toggle has a 44px target on a coarse pointer', async () => {
+      const { target } = await mountPage('saved body');
+      await openSourceWith(target, 'x');
+      expect(toggle(target)!.className).toContain('pointer-coarse:min-h-11');
+    });
+
+    it('drops the preview when the node turns write-locked mid-preview', async () => {
+      const m = await previewOf('x');
+      const props = m.props as unknown as { data: Record<string, unknown> };
+      props.data = { ...props.data, canWriteMemory: false };
+      await settle();
+      expect(toggle(m.target)).toBeUndefined();
+      expect(preview(m.target)).toBeNull();
+      expect(editor(m.target)).not.toBeNull();
+    });
+
+    it('drops the preview when the page moves to another node', async () => {
+      const m = await previewOf('x');
+      const props = m.props as unknown as { data: Record<string, unknown> };
+      const d = props.data as { node: Record<string, unknown> };
+      props.data = { ...props.data, node: { ...d.node, id: 'other-pk', loc: 'bar' } };
+      await settle();
+      expect(preview(m.target)).toBeNull();
+    });
+
+    it('previews a frontmatter draft through the panel as its own block', async () => {
+      const { target } = await previewOf('---\ntitle: A\n---\n# Body');
+      const pane = preview(target)!;
+      expect(pane.querySelector('pre')?.textContent).toBe('---\ntitle: A\n---');
+      expect(pane.querySelector('h1')?.textContent).toBe('Body');
+    });
   });
 });

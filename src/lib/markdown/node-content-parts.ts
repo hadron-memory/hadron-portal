@@ -10,17 +10,20 @@
  */
 export type NodeContentParts = { frontmatter: string | null; body: string };
 
-const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 
 // Guard against splitting plain Markdown that merely starts with a thematic
 // break (e.g. `---\nIntro\n\n---\n# Body`): only treat the block as frontmatter
 // if every non-blank line looks like YAML — a `key: value` pair, a list item,
-// or an indented continuation.
+// or an indented continuation, and at least one is a `key: value` pair (#2729:
+// a thematic break around a bare list is Markdown, not a frontmatter mapping).
 function looksLikeYaml(block: string): boolean {
   const lines = block.split(/\r?\n/).filter((line) => line.trim().length > 0);
   if (lines.length === 0) return false;
-  return lines.every(
-    (line) => /^[\w.-]+:(\s|$)/.test(line) || /^\s*-\s/.test(line) || /^\s+\S/.test(line),
+  const isKey = (line: string) => /^[\w.-]+:(\s|$)/.test(line);
+  return (
+    lines.some(isKey) &&
+    lines.every((line) => isKey(line) || /^\s*-\s/.test(line) || /^\s+\S/.test(line))
   );
 }
 
