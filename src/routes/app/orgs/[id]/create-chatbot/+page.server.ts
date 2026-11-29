@@ -226,15 +226,20 @@ export const actions: Actions = {
       // The agent exists, so the user can see it: say so, and where it is,
       // rather than showing a bare refusal that reads as "nothing happened".
       if (createdAgentId) {
-        const reason = extractGqlError(e, 'Failed to finish setting up the chatbot', []);
+        // A limit refusal keeps its own wording, status and link (as before
+        // the agent existed); the partial-creation note wraps either reason.
+        const limit = limitRefusal(e);
+        const base = limit
+          ? limitMessage(limit)
+          : { type: 'error' as const, text: extractGqlError(e, 'Failed to finish setting up the chatbot', []) };
         return message(form, {
-          type: 'error',
+          ...base,
           text: t(
             'create-chatbot.partial',
-            '{name} was created, but setting it up did not finish: {reason} Open it at /app/agents/{id} to continue.',
-            { name: agentName, reason, id: createdAgentId },
+            '{name} was created, but setting it up did not finish. {reason} Open it at /app/agents/{id} to continue.',
+            { name: agentName, reason: base.text, id: createdAgentId },
           ),
-        }, { status: 500 });
+        }, { status: limit?.status ?? 500 });
       }
       const leftBehind = await rollBackMemories(client, created);
       const limit = limitRefusal(e);
