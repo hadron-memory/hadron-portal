@@ -207,6 +207,10 @@
           // the initial state on the empty form, so a sent message never comes
           // back — now or on a later reset.
           resetPost({ newState: postForm.data, keepMessage: true });
+          // #2632: the composer was disabled while the post was in flight, so the
+          // browser dropped its focus to the page body. Ask for it back once the
+          // form has settled (see the effect below).
+          refocusComposerAfterPost = true;
           // #754: your own message always scrolls into view. Posting is an
           // explicit "I am at the end of this conversation", so re-arm the
           // stickiness the reader may have dropped by scrolling up to quote
@@ -271,6 +275,23 @@
     }, POST_PENDING_BOUND_MS);
     untrack(() => onSubmittingChange?.(true));
     return () => clearTimeout(timer);
+  });
+  // #2632: keyboard focus returns to the composer after a SUCCESSFUL post, so the
+  // next message can be typed without re-finding it (WCAG 2.4.3). A disabled
+  // control loses focus, and nothing handed it back on the success path (Stop
+  // waiting does, above). The composer is enabled again only when `submitting`
+  // clears, so the move waits for that and one tick. Focus moves only while it
+  // is still on the page body: a reader who has already moved to another
+  // control (or clicked into the filter) keeps it.
+  let refocusComposerAfterPost = $state(false);
+  $effect(() => {
+    if ($postSubmitting || !refocusComposerAfterPost) return;
+    refocusComposerAfterPost = false;
+    void tick().then(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      if (composerEl?.isConnected && !composerEl.disabled) composerEl.focus();
+    });
   });
   const replyTo = $derived($postFormData.replyToSeq ? Number($postFormData.replyToSeq) : null);
   const postError = $derived(

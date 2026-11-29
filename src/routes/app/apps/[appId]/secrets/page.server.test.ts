@@ -44,7 +44,11 @@ describe('a staged edit (acceptance 1)', () => {
     const r = (await actions.update(ev(c, { request: form({ value: 'new' }) }))) as Record<string, unknown>;
     expect(r).toEqual({ action: 'update', staged: true });
     expect(r).not.toHaveProperty('ok');
-    expect(c.store.get(TRACKED_COOKIE)).toBe(JSON.stringify([{ secretId: 's1', requestId: 'r1' }]));
+    // Compared as data, so key order is not part of the contract; the ids-only contract is read directly:
+    // no URL of any kind is remembered, the server mints the signing link (hrn:node:hadronmemory.com:specs:cor:sec:070:02).
+    const serialized = c.store.get(TRACKED_COOKIE) as string;
+    expect(JSON.parse(serialized)).toEqual([{ secretId: 's1', requestId: 'r1' }]);
+    expect(serialized).not.toContain('ceremonyUrl');
   });
 
   it('a refused caller (no request) is a plain refusal and nothing is remembered', async () => {

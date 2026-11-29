@@ -40,6 +40,10 @@ export function safeCeremonyUrl(v: unknown, origin: string | null): string | nul
  */
 export function rebuildCeremonyUrl(requestId: string, origin: string | null): string | null {
   if (!origin) return null;
+  // The origin is concatenated, so only a bare http(s) origin may be joined (parseCeremonyOrigin's own rule).
+  if (!/^https?:\/\/[^/?#@]+$/i.test(origin)) return null;
+  // '', '.' and '..' are not one request: URL parsing resolves them to the index or away, so they are no link.
+  if (requestId === '' || requestId === '.' || requestId === '..') return null;
   return pinCeremonyUrl(`${origin}/secret-changes/${encodeURIComponent(requestId)}`, origin, '/secret-changes/');
 }
 
