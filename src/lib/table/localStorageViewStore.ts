@@ -10,9 +10,12 @@ import {
   normalizeViewName,
 } from './viewStore';
 
-const PREFIX = 'hadron:views:v1';
-const recordsKey = (listKey: string) => `${PREFIX}:${listKey}`;
-const activeKey = (listKey: string) => `${PREFIX}:active:${listKey}`;
+// #2713 item 2: the key builders are exported so tests (and diagnostics) seed
+// storage through them instead of hand-building `hadron:views:v1:…` strings —
+// a prefix change must not have to be chased through test files.
+export const VIEW_STORAGE_PREFIX = 'hadron:views:v1';
+export const viewRecordsKey = (listKey: string) => `${VIEW_STORAGE_PREFIX}:${listKey}`;
+export const viewActiveKey = (listKey: string) => `${VIEW_STORAGE_PREFIX}:active:${listKey}`;
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -41,7 +44,7 @@ export class LocalStorageViewStore implements ViewStore {
     const s = this.storage;
     if (!s) return [];
     try {
-      const raw = s.getItem(recordsKey(listKey));
+      const raw = s.getItem(viewRecordsKey(listKey));
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       // Normalize each stored view to the full shape so legacy records (saved
@@ -58,7 +61,7 @@ export class LocalStorageViewStore implements ViewStore {
     const s = this.storage;
     if (!s) throw new ViewStorageError(viewStorageErrorMessages.unavailable);
     try {
-      s.setItem(recordsKey(listKey), JSON.stringify(records));
+      s.setItem(viewRecordsKey(listKey), JSON.stringify(records));
     } catch {
       throw new ViewStorageError(viewStorageErrorMessages.saveFailed);
     }
@@ -132,7 +135,7 @@ export class LocalStorageViewStore implements ViewStore {
     const s = this.storage;
     if (!s) return null;
     try {
-      return s.getItem(activeKey(listKey));
+      return s.getItem(viewActiveKey(listKey));
     } catch {
       return null;
     }
@@ -142,8 +145,8 @@ export class LocalStorageViewStore implements ViewStore {
     const s = this.storage;
     if (!s) throw new ViewStorageError(viewStorageErrorMessages.unavailable);
     try {
-      if (id == null) s.removeItem(activeKey(listKey));
-      else s.setItem(activeKey(listKey), id);
+      if (id == null) s.removeItem(viewActiveKey(listKey));
+      else s.setItem(viewActiveKey(listKey), id);
     } catch {
       throw new ViewStorageError(viewStorageErrorMessages.saveActiveFailed);
     }

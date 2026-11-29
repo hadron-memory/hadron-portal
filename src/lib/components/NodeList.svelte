@@ -41,11 +41,22 @@
     onvisiblenodes,
     serverPaged = false,
     serverView,
+    onviewinit,
     emptyMessage = 'No nodes.',
   }: {
     nodes: MemoryNode[];
-    /** portal#2705: the owner's server-run search, as the two slices a saved view can hold. */
-    serverView?: { get: () => Pick<SavedView, 'sorting' | 'columnFilters'>; apply: (view: SavedView, options?: { initial?: boolean }) => void };
+    /** portal#2705: the owner's server-run search, as the two slices a saved view can hold.
+     *  The apply takes no `initial` distinction: the one owner that runs a server search
+     *  (LazyNodesBrowser) treats mount-apply and select-apply identically — same criteria,
+     *  same read — so the option only ever reached the meta forward and was dropped there
+     *  (#2713 item 1). Owners that DO distinguish initial applies (AppRunsTable's
+     *  navigation guards) build their own `meta.applyServerView`, which keeps the
+     *  two-argument contract. */
+    serverView?: { get: () => Pick<SavedView, 'sorting' | 'columnFilters'>; apply: (view: SavedView) => void };
+    /** #2713 item 9: forwarded to the ViewTabs strip, fired once its initial view
+     *  resolution settles — `true` when a stored view was applied. An owner that
+     *  skipped its plain first read on that promise restores it on `false`. */
+    onviewinit?: (applied: boolean) => void;
     /** Text for an empty list; '' when the owner already says it. */
     emptyMessage?: string;
     basePath?: string;
@@ -223,10 +234,23 @@
     // A stable object of closures (never a spread), so the owner's live criteria are read at call time.
     // Only a list whose owner runs the search declares a server view: for every other list the
     // table's own sorting and filters are the view (savedView.extractTableView / applyView).
+    //
+    // The latch is the invariant (#2713 item 6): the PRESENCE of `serverView` is
+    // decided once, under untrack, at table creation — a view arriving on a later
+    // render never gets server slices, and one that was present never loses them.
+    // (Its VALUE stays live through these closures; only the presence is latched.
+    // The `!` in them is TypeScript narrowing that same live prop, not a second
+    // latch — at runtime the closure simply reads whatever the prop holds now.)
+    // The only owner (LazyNodesBrowser) passes it synchronously with `listKey`, so
+    // mount-time is decision time and the latch never bites; any future owner must
+    // do the same or state its timing in its own comment.
     meta: untrack(() => serverView)
       ? {
           getServerView: () => serverView!.get(),
-          applyServerView: (v: SavedView, o?: { initial?: boolean }) => serverView!.apply(v, o),
+          // One argument, matching the prop's contract: applyView may still CALL this
+          // with `{ initial: true }` (it serves the two-argument meta consumers too);
+          // this list's owner makes no distinction, so the argument is simply not consumed.
+          applyServerView: (v: SavedView) => serverView!.apply(v),
         }
       : {},
   });
@@ -613,7 +637,7 @@
       />
     {/if}
     {#if hasViews && listKey}
-      <ViewTabs {table} {listKey} bordered={false} class="min-w-[14rem] flex-1" />
+      <ViewTabs {table} {listKey} bordered={false} class="min-w-[14rem] flex-1" oninit={onviewinit} />
     {/if}
     {#if !orderable}
       <!-- Right-align Columns only when nothing to its left (no ViewTabs and no

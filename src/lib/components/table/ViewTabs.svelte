@@ -20,6 +20,7 @@
     initialColumnsOnly = false,
     bordered = true,
     class: klass = '',
+    oninit,
   }: {
     // Generic over the row type: TanStack v9 declares `TData` invariant
     // (`in out`), so `PortalTable<Row>` no longer widens to `PortalTable<any>`.
@@ -32,6 +33,19 @@
     bordered?: boolean;
     /** Extra classes for the root strip (e.g. `min-w-0 flex-1` to share a row). */
     class?: string;
+    /** Fired once per mount, when the strip's initial view resolution settles:
+     *  `true` when a stored view was applied, `false` when init ended without
+     *  one (nothing stored, storage that degraded to no views, or an apply
+     *  that threw — `activeId != null` is exactly "a view was applied":
+     *  viewController.init sets it only AFTER applyView returns, so a thrown
+     *  apply leaves it null and rejects init, which run() catches and this
+     *  still fires `false`). It can fire after the strip has unmounted (the
+     *  promise outlives the component), so an owner whose `false` has side
+     *  effects guards them at the sink — LazyNodesBrowser's handler checks
+     *  its own `alive`, pinned by its client tests. An owner that skipped
+     *  its own first read on the promise of a view (#2713 item 9) restores
+     *  that read on `false`. */
+    oninit?: (applied: boolean) => void;
   } = $props();
 
   const ctrl = untrack(() => createViewController({ table, listKey, store, initialColumnsOnly }));
@@ -50,7 +64,10 @@
   }
 
   onMount(() => {
-    run(ctrl.init());
+    // The outcome is reported once the error handling has settled, so an
+    // owner that held its first read for this init hears `false` on every
+    // way down — no view stored, or a resolution that failed partway.
+    void run(ctrl.init()).then(() => oninit?.(ctrl.activeId != null));
   });
 
   // ── Active-view ▾ menu (fixed-position popover, anchored to the caret) ──

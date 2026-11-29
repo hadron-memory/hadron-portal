@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureUnhandledRejections, mountComponent, tick, wait, type Mounted } from '$lib/test/mountComponent';
 import { flushSync } from 'svelte';
 import LazyNodesBrowser from './LazyNodesBrowser.svelte';
+import { VIEW_STORAGE_PREFIX, viewRecordsKey } from '$lib/table/localStorageViewStore';
+import { nodesListKey } from '$lib/nodes-tab-views';
 
 const MEM = 'mem-1';
 const node = (i: number, extra: Record<string, unknown> = {}) => ({
@@ -674,9 +676,10 @@ describe('saved views on the Nodes tab (#2705)', () => {
     flushSync();
     return m;
   }
+  // Seeding goes through the store's own key builders (#2713 item 2), so a
+  // storage-prefix change is not silently ignored by a hand-built test key.
   const seed = (viewerId: string, view: Record<string, unknown>) => {
-    const key = `hadron:views:v1:nodes-tab:${viewerId}:${MEM}`;
-    window.localStorage.setItem(key, JSON.stringify([{ id: 'v1', name: 'Mine', isDefault: true, createdAt: 't', updatedAt: 't', view }]));
+    window.localStorage.setItem(viewRecordsKey(nodesListKey(viewerId, MEM)), JSON.stringify([{ id: 'v1', name: 'Mine', isDefault: true, createdAt: 't', updatedAt: 't', view }]));
   };
   const filters = (c: Array<{ id: string; value: unknown }>) => ({ sorting: [], columnFilters: c, globalFilter: '', columnVisibility: {}, columnOrder: [], columnSizing: {}, pagination: { pageIndex: 0, pageSize: 25 } });
 
@@ -684,7 +687,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     replies['page?offset=0'] = [{ rows: range(0, 3), hasMore: false }];
     const m = await mountAs('');
     expect(text(m)).not.toMatch(/New view/i);
-    expect(Object.keys(window.localStorage).filter((k) => k.startsWith('hadron:views:v1'))).toEqual([]);
+    expect(Object.keys(window.localStorage).filter((k) => k.startsWith(VIEW_STORAGE_PREFIX))).toEqual([]);
   });
 
   it('a saved view is applied on mount as the same bounded, offset-paged read as typing it', async () => {
@@ -720,7 +723,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     expect((q(m, 'nodes-search') as HTMLInputElement).value).toBe('');
   });
 
-  it('a view that can no longer be read is a retryable error, never "no results"', async () => {
+  it('a view whose read fails is a retryable error, never "no results"', async () => {
     seed('u1', filters([{ id: 'q', value: 'gone' }]));
     replies['page?offset=0&q=gone'] = ['fail', { rows: range(0, 1), hasMore: false }];
     const m = await mountAs('u1');
@@ -740,7 +743,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
   });
 
   it('a malformed stored record (null filter entry, non-array slices) never kills the strip or the list', async () => {
-    window.localStorage.setItem(`hadron:views:v1:nodes-tab:u1:${MEM}`, JSON.stringify([
+    window.localStorage.setItem(viewRecordsKey(nodesListKey('u1', MEM)), JSON.stringify([
       { id: 'v1', name: 'Odd', isDefault: true, createdAt: 't', updatedAt: 't', view: { ...filters([]), columnFilters: [null, 7, { id: 'q', value: 'x' }], sorting: 'nope' } },
     ]));
     replies['page?offset=0&q=x'] = [{ rows: range(0, 1), hasMore: false }];
@@ -770,6 +773,94 @@ describe('saved views on the Nodes tab (#2705)', () => {
     expect(text(m)).toMatch(/No nodes match/);
   });
 
+  // #2713 item 8: the scope=all empty state must name BOTH kinds the scope
+  // searched. The old copy said "Nothing in this memory matches" — true for
+  // every scope, and so for the widest one it understates what came back empty.
+  it('an empty answer under a widened scope says both kinds were searched (a pattern)', async () => {
+    seed('u1', filters([{ id: 'q', value: 'zzz' }, { id: 'scope', value: 'all' }]));
+    replies['page?offset=0&q=zzz&scope=all'] = [{ rows: [], hasMore: false }];
+    const m = await mountAs('u1');
+    expect(text(m)).toMatch(/No nodes or comments in this memory match/);
+    expect(text(m)).not.toMatch(/Nothing in this memory matches/);
+  });
+
+  it('an empty answer under a widened scope says both kinds were searched (filters)', async () => {
+    seed('u1', filters([{ id: 'scope', value: 'all' }]));
+    replies['page?offset=0&scope=all'] = [{ rows: [], hasMore: false }];
+    const m = await mountAs('u1');
+    expect(text(m)).toMatch(/No nodes or comments in this memory match/);
+    expect(text(m)).not.toMatch(/Nothing in this memory matches/);
+  });
+
+  // #2713 item 3: a view is edited with the same controls it was built from,
+  // so an applied view has to SHOW there — a reader must see what is running.
+  it('an applied view\'s types, tags, changed, mine and scope show in the filter controls', async () => {
+    seed('u1', filters([
+      { id: 'q', value: 'auth' },
+      { id: 'types', value: ['info', 'reference'] },
+      { id: 'tags', value: ['alpha'] },
+      { id: 'changed', value: '7d' },
+      { id: 'mine', value: true },
+      { id: 'scope', value: 'all' },
+    ]));
+    replies['page?offset=0&q=auth&type=info&type=reference&tag=alpha&changed=7d&mine=1&scope=all'] = [{ rows: range(0, 1), hasMore: false }];
+    const m = await mountAs('u1');
+    expect(fetched).toEqual(['page?offset=0&q=auth&type=info&type=reference&tag=alpha&changed=7d&mine=1&scope=all']);
+    const pressed = [...m.target.querySelectorAll('[data-testid^="nodes-type-"]')]
+      .filter((b) => b.getAttribute('aria-pressed') === 'true')
+      .map((b) => b.getAttribute('data-testid'));
+    expect(pressed.sort()).toEqual(['nodes-type-info', 'nodes-type-reference']);
+    expect((q(m, 'nodes-mine') as HTMLInputElement).checked).toBe(true);
+    expect((q(m, 'nodes-changed') as HTMLSelectElement).value).toBe('7d');
+    expect((q(m, 'nodes-scope-select') as HTMLSelectElement).value).toBe('all');
+    expect([...m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')].some((c) => (c.textContent ?? '').includes('alpha'))).toBe(true);
+  });
+
+  // #2713 item 4: the save direction as one flow — set criteria with the
+  // controls, save them as a view, and a fresh mount applies them again.
+  it('a view saved from the controls applies again after a reload', async () => {
+    replies['page?offset=0'] = [{ rows: range(0, 3), hasMore: false }];
+    replies['page?offset=0&type=info'] = [{ rows: range(10, 3), hasMore: false }];
+    const m = await mountAs('u1'); // no stored view: the plain first read
+    await click(q(m, 'nodes-type-info') as unknown as HTMLButtonElement);
+    expect(fetched).toEqual(['page?offset=0', 'page?offset=0&type=info']);
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('My weekly');
+    try {
+      await click(btn(m, /^\+ New view$/));
+    } finally {
+      prompt.mockRestore(); // on failure too — a leaked spy poisons every later test
+    }
+    expect(text(m)).toContain('My weekly'); // the strip adopted it live
+    const records = JSON.parse(window.localStorage.getItem(viewRecordsKey(nodesListKey('u1', MEM))) ?? '[]') as Array<{ name: string; view: { columnFilters: Array<{ id: string; value: unknown }> } }>;
+    expect(records).toHaveLength(1);
+    expect(records[0].name).toBe('My weekly');
+    expect(records[0].view.columnFilters).toContainEqual({ id: 'types', value: ['info'] });
+    const before = fetched.length;
+    const m2 = await mountAs('u1');
+    expect(fetched.slice(before)).toEqual(['page?offset=0&type=info']);
+    expect(m2.target.querySelector('[data-testid="nodes-type-info"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(text(m2)).toContain('My weekly');
+  });
+
+  // #2713 item 10: the keyed branch resets scroll by remounting; in the views
+  // branch the list always stays mounted, so a new search has to land back at
+  // the top by itself. jsdom keeps a set scrollTop (no layout clamping), so
+  // the number is observable.
+  it('a new search in the views branch lands scrolled back at the top', async () => {
+    replies['page?offset=0'] = [{ rows: range(0, 60), hasMore: false }];
+    replies['page?offset=0&q=zz'] = [{ rows: range(100, 60), hasMore: false }];
+    const m = await mountAs('u1');
+    const scroller = () => m.target.querySelector('[data-testid="lazy-nodes-browser"] .overflow-auto') as HTMLElement | null;
+    expect(scroller()).toBeTruthy();
+    scroller()!.scrollTop = 500;
+    expect(scroller()!.scrollTop).toBe(500);
+    const box = q(m, 'nodes-search') as HTMLInputElement;
+    box.value = 'zz'; box.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(340); flushSync();
+    expect(scroller()).toBeTruthy();
+    expect(scroller()!.scrollTop).toBe(0);
+  });
+
   it('ViewTabs\' async init resolving after unmount starts no read; a mounted one does (both directions)', async () => {
     seed('u1', filters([{ id: 'q', value: 'late' }]));
     replies['page?offset=0&q=late'] = [{ rows: range(0, 1), hasMore: false }, { rows: range(0, 1), hasMore: false }];
@@ -784,6 +875,64 @@ describe('saved views on the Nodes tab (#2705)', () => {
     // the mounted direction: the same record applies when the component is alive
     await mountAs('u1');
     expect(fetched.filter((f) => f.includes('q=late'))).toHaveLength(1);
+  });
+
+  // #2713 item 9, the floor's own pins. The post-unmount test above cannot pin
+  // the floor: its seeded view still resolves for the strip, so oninit fires
+  // `true` and `!applied` short-circuits before `alive` is read. To degrade
+  // ONLY the strip's init, throw on its records read: the strip mounts deepest,
+  // so its init reads the store first; the owner's startWithViews then reads
+  // the same key later in the same mount, still sees the seeded view, promises
+  // it, and skips the plain first read. readRecords swallows the throw to "no
+  // views", the strip's init settles without applying, and the floor is the
+  // only reader left. (The whole `localStorage` global has to be stubbed for
+  // this — jsdom's Storage is a Proxy that serves its own builtin methods, so
+  // an own-property `getItem` patch is silently ignored. The store reads
+  // `globalThis.localStorage` dynamically, so the stub reaches both readers.)
+  const withStripRecordsReadThrowing = async (run: () => Promise<unknown>) => {
+    const real = window.localStorage;
+    const recordsKey = viewRecordsKey(nodesListKey('u1', MEM));
+    let recordsReads = 0;
+    const fake = {
+      getItem: (k: string) => {
+        if (k === recordsKey && ++recordsReads === 1) throw new Error('storage blip');
+        return real.getItem(k);
+      },
+      setItem: (k: string, v: string) => real.setItem(k, v),
+      removeItem: (k: string) => real.removeItem(k),
+      clear: () => real.clear(),
+      key: (i: number) => real.key(i),
+      get length() { return real.length; },
+    } as Storage;
+    vi.stubGlobal('localStorage', fake);
+    try {
+      return await captureUnhandledRejections(async () => { await run(); });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  };
+
+  it('the floor: init settling without a view, after startWithViews promised one, still reads the plain list once', async () => {
+    seed('u1', filters([]));
+    replies['page?offset=0'] = [{ rows: range(0, 2), hasMore: false }];
+    const rejections = await withStripRecordsReadThrowing(() => mountAs('u1'));
+    expect(rejections).toEqual([]);
+    // exactly one read, the plain one — startWithViews still skipped its own
+    expect(fetched).toEqual(['page?offset=0']);
+  });
+
+  it('the floor settling after unmount starts no read — its alive guard is the pin', async () => {
+    seed('u1', filters([{ id: 'q', value: 'gone' }]));
+    replies['page?offset=0'] = [{ rows: range(0, 1), hasMore: false }];
+    const rejections = await withStripRecordsReadThrowing(async () => {
+      const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM, viewerId: 'u1' } as never) as Mounted<Record<string, unknown>>;
+      m.unmount(); // before either awaited storage read resumes
+      await wait(30);
+    });
+    expect(rejections).toEqual([]);
+    // startWithViews is dead (alive), the strip applied nothing (degraded), and
+    // the floor's settlement must be dead too — nothing may start a fetch.
+    expect(fetched).toEqual([]);
   });
 });
 
@@ -895,7 +1044,8 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
 
   it.each([
     ['comments', 'zebra', /No comments match “zebra”/],
-    ['all', 'zebra', /Nothing in this memory matches “zebra”/],
+    // #2713 item 8: the widened scope names BOTH kinds it searched, parallel to its siblings.
+    ['all', 'zebra', /No nodes or comments in this memory match “zebra”/],
     ['', 'zebra', /No nodes match “zebra”/],
   ])('empty search under scope %j says what was searched', async (scope, term, expected) => {
     const sc = scope ? `&scope=${scope}` : '';
@@ -912,7 +1062,8 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
 
   it.each([
     ['comments', /No comments in this memory match these filters/],
-    ['all', /Nothing in this memory matches these filters/],
+    // #2713 item 8: the widened scope names BOTH kinds it searched, parallel to its siblings.
+    ['all', /No nodes or comments in this memory match these filters/],
   ])('an empty %s list with no search says so', async (scope, expected) => {
     replies['page?offset=0'] = [found(range(0, 1))];
     replies[`page?offset=0&scope=${scope}`] = [found([])];
