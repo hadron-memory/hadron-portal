@@ -105,9 +105,10 @@ export function createNodeMarkdownRenderer(
   MarkedClass: typeof Marked,
   wikilinks: WikilinkMap,
   strings: WikilinkStrings,
-  options: { qualifiedOnly?: boolean } = {},
+  options: { qualifiedOnly?: boolean; labelMarks?: boolean } = {},
 ): Marked {
-  return new MarkedClass({ extensions: [wikilinkExtension(wikilinks, strings, options)] });
+  // #2719: node surfaces render the marks in an authored link label; chat passes `labelMarks: false`.
+  return new MarkedClass({ extensions: [wikilinkExtension(wikilinks, strings, { labelMarks: true, ...options })] });
 }
 
 export function renderNodeMarkdown(renderer: Marked, source: string): string {

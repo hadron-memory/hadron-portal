@@ -181,6 +181,27 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/**
+ * #2719 — an author-supplied label's inline marks, and nothing else: `**strong**`, `*em*` / `_em_`,
+ * `` `code` `` and `~~strike~~`. The label is escaped FIRST, so a link, image, autolink, wikilink or raw HTML in it
+ * is only ever text, and the only tags this emits are the four fixed ones around already-escaped text. The caller
+ * still hands the whole result to the node sanitizer before `{@html}` (Portal Invariant P4); that is the second guard.
+ * Marks never apply inside a code span.
+ */
+export function renderLabelMarks(label: string): string {
+  return label
+    .split(/(`[^`\n]+`)/)
+    .map((part, i) => {
+      if (i % 2 === 1) return `<code>${escapeHtml(part.slice(1, -1))}</code>`;
+      return escapeHtml(part)
+        .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<strong>$1</strong>')
+        .replace(/~~(?=\S)([^~]*?\S)~~/g, '<del>$1</del>')
+        .replace(/\*(?=\S)([^*]*?\S)\*/g, '<em>$1</em>')
+        .replace(/(^|[^\w])_(?=\S)([^_]*?\S)_(?!\w)/g, '$1<em>$2</em>');
+    })
+    .join('');
+}
+
 /** Strings shown to the reader — routed through the i18n boundary by callers. */
 export type WikilinkStrings = {
   /** Tooltip on an unresolved reference. `{target}` is substituted. */
@@ -205,6 +226,7 @@ export function renderWikilink(
   ref: { target: string; label: string | null },
   resolution: WikilinkResolution | null | undefined,
   strings: WikilinkStrings,
+  options: { labelMarks?: boolean } = {},
 ): string {
   const target = escapeHtml(ref.target);
   if (!resolution) {
@@ -216,7 +238,8 @@ export function renderWikilink(
     const inner = ref.label === null ? target : `${target}|${escapeHtml(ref.label)}`;
     return `<span class="wikilink ${WIKILINK_UNRESOLVED_CLASS}" title="${title}">[[${inner}]]</span>`;
   }
-  const text = escapeHtml(ref.label ?? resolution.label);
+  // Only an AUTHORED label carries marks (#2719); the resolved fallback label stays plain text.
+  const text = ref.label !== null && options.labelMarks ? renderLabelMarks(ref.label) : escapeHtml(ref.label ?? resolution.label);
   return `<a class="wikilink" href="${escapeHtml(resolution.href)}" title="${target}">${text}</a>`;
 }
 
@@ -239,7 +262,7 @@ type WikilinkToken = {
 export function wikilinkExtension(
   links: WikilinkMap,
   strings: WikilinkStrings,
-  options: { qualifiedOnly?: boolean } = {},
+  options: { qualifiedOnly?: boolean; labelMarks?: boolean } = {},
 ) {
   // `qualifiedOnly` (#1493): surfaces with no containing memory claim only a
   // node-prefixed target (`hrn:node:…`, v1 or v2). A bare `[[loc]]` has nothing
@@ -277,7 +300,7 @@ export function wikilinkExtension(
       return { type: 'wikilink', raw: urnLink[0], target: ref.target, label: label || null };
     },
     renderer(token: WikilinkToken): string {
-      return renderWikilink(token, links[token.target], strings);
+      return renderWikilink(token, links[token.target], strings, { labelMarks: options.labelMarks });
     },
   };
 }

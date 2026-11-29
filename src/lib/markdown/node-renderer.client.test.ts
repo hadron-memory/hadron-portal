@@ -103,8 +103,7 @@ describe('marks in wikilink and node-URN link labels (#2719)', () => {
   });
 
   it.each([
-    ['[x](https://e.com)'], ['![i](u)'], ['<b>x</b>'], ['<script>alert(1)</script>'], ['<img src=x onerror=alert(1)>'],
-    ['[j](javascript:alert(1))'], ['<https://e.com>'], ['[[hrn:node:a.com:m:y]]'],
+    ['<b>x</b>'], ['<script>alert(1)</script>'], ['<img src=x onerror=alert(1)>'], ['<https://e.com>'],
   ])('a label containing %s stays literal text: no nested anchor, image or tag', (inner) => {
     const c = dom(`[[hrn:node:a.com:m:x|*m* ${inner}]]`);
     const a = link(c);
@@ -115,8 +114,20 @@ describe('marks in wikilink and node-URN link labels (#2719)', () => {
     expect(c.querySelector('[onerror]')).toBeNull();
   });
 
+  // The label grammar has no `[` or `]`, so these never form a wikilink at all; whatever marked makes of them,
+  // no Hadron link may swallow a link, an image or another wikilink.
+  it.each([['[x](https://e.com)'], ['![i](u)'], ['[j](javascript:alert(1))'], ['[[hrn:node:a.com:m:y]]']])(
+    'a label containing %s never ends up as a link or image inside a Hadron link',
+    (inner) => {
+      const c = dom(`[[hrn:node:a.com:m:x|*m* ${inner}]] and [**z**](hrn:node:a.com:m:x)`);
+      expect(c.querySelector('a.wikilink a, a.wikilink img')).toBeNull();
+      expect(c.querySelector('a[href^="javascript:"]')).toBeNull();
+      expect(c.querySelector('a.wikilink strong')?.textContent).toBe('z');
+    },
+  );
+
   it('the node-URN form takes the same marks and the same literal rule', () => {
-    const c = dom('[*a* <b>x</b> [y](https://e.com)](hrn:node:a.com:m:x)');
+    const c = dom('[*a* <b>x</b> <https://e.com>](hrn:node:a.com:m:x)');
     const a = link(c);
     expect(a.querySelector('em')?.textContent).toBe('a');
     expect(a.querySelector('b')).toBeNull();
