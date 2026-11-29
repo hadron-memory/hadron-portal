@@ -12,6 +12,19 @@ describe('#1902 refreshed loc suggestion', () => {
     ]);
     expect(fetcher.mock.calls[0][1]).toMatchObject({ cache: 'no-store', signal: expect.any(AbortSignal) });
   });
+  it('advances nodeOffset by the page\'s nodeConsumed, not by its row count (node-less rows are not node reads)', async () => {
+    const rows = Array.from({ length: 20 }, (_, i) => ({ id: `r${i}`, loc: `p:r${i}` }));
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(page(rows, true, 'c1', 13))
+      .mockResolvedValueOnce(page(rows.slice(0, 5), true, 'c2', 4))
+      .mockResolvedValueOnce(page([{ id: 'z', loc: 'p:z' }]));
+    await refreshedNodeLoc('m', 'self', 'p:foo', 'Bar', new AbortController().signal, fetcher);
+    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+      '/app/memories/m/nodes/children?parent=p&nodeOffset=0',
+      '/app/memories/m/nodes/children?parent=p&nodeOffset=13&after=c1',
+      '/app/memories/m/nodes/children?parent=p&nodeOffset=17&after=c2',
+    ]);
+  });
   it('does not count the node itself as a collision', async () => {
     const fetcher = vi.fn().mockResolvedValue(page([{id: 'self', loc: 'p:foo'}]));
     expect(await refreshedNodeLoc('m', 'self', 'p:foo', 'FOO', new AbortController().signal, fetcher)).toBe('p:foo');
