@@ -965,7 +965,7 @@ describe('regex follow-ups (#2711)', () => {
     const help = q(m, 'nodes-regex-help').textContent ?? '';
     expect(help).toMatch(/POSIX/);
     expect(help).toMatch(/not JavaScript/);
-    // The one construct the server refuses (cor:api:090:01); PostgreSQL's engine does run \d and lookahead, so the help must not say they fail.
+    // The one construct the server refuses (hrn:node:hadronmemory.com:specs:cor:api:090:01); PostgreSQL's engine does run \d and lookahead, so the help must not say they fail.
     expect(help).toMatch(/backreferences are refused/);
     expect(help).not.toMatch(/lookahead|\\d/);
   });
