@@ -3648,7 +3648,7 @@
                internally; `resize-none` because a manual drag would be undone
                by the next measurement. -->
           {#if previewing && draftPreview}
-            <div data-testid="content-preview">
+            <div data-testid="content-preview" use:fillViewport={contentSaveRow} class="overflow-y-auto">
               {#if 'failed' in draftPreview}
                 <p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{t('node.content.preview.failed', "Couldn't render this preview")}</p>
               {:else if draftPreview.empty}

@@ -127,6 +127,16 @@ describe('Content tab Preview (#2689)', () => {
     expect(buttonNamed(target, 'Back to source')).toBeDefined();
   });
 
+  it('the preview pane is height-bound and scrolls internally, so Save stays in view (blind F-P2)', async () => {
+    const { target } = await mountPage('saved body');
+    await openSourceWith(target, DRAFT);
+    buttonNamed(target, 'Preview')!.click();
+    await settle();
+    const pane = preview(target)!;
+    expect(pane.style.height).toMatch(/^\d+px$/); // measured by fillViewport, like the textarea
+    expect(pane.className).toContain('overflow-y-auto');
+  });
+
   it('shows what Rendered shows for the same text (one render path)', async () => {
     // The node is saved with DRAFT, so its wikilink map already covers the draft's wikilink.
     const { target } = await mountPage(DRAFT);
