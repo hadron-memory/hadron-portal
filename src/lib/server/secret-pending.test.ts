@@ -95,3 +95,36 @@ describe('loadPending counts the reads that failed (portal#2436)', () => {
     expect(r).toEqual({ rows: [], unchecked: 0 });
   });
 });
+
+// portal#2722: the revisit link is the server's SecretChangeRequest.ceremonyUrl, copied verbatim (cor:api:230:01 rule 1:
+// "A client never composes one"), and still pinned to the server's public origin under /secret-changes/.
+describe('loadPending copies the served ceremonyUrl (portal#2722)', () => {
+  const served = (id: string, ceremonyUrl: unknown) => ({ secretChangeRequest: { id, state: 'open', operation: 'STORE', expiresAt: '2026-11-21T01:00:00Z', ceremonyUrl } });
+  const rowFor = async (answer: unknown) => (await loadPending(clientOf({ r1: answer }), cookiesOf(['r1']), () => true)).rows[0];
+
+  it('a link that passes the pin is the server\'s own, byte for byte', async () => {
+    expect((await rowFor(served('r1', 'https://h.example/secret-changes/r1'))).ceremonyUrl).toBe('https://h.example/secret-changes/r1');
+  });
+  // Kills: composing origin + id (the removed rebuildCeremonyUrl). The served link names a different path segment than the
+  // request id, which only a verbatim copy reproduces.
+  it('no origin and id are joined: a served link for another path segment comes back as served', async () => {
+    expect((await rowFor(served('r1', 'https://h.example/secret-changes/served-form'))).ceremonyUrl).toBe('https://h.example/secret-changes/served-form');
+  });
+  // Kills: a missing field falling back to a composed link.
+  it.each([[undefined], [null], [''], [42]])('a served link of %s is no link, never a guess', async (v) => {
+    expect((await rowFor(served('r1', v))).ceremonyUrl).toBeNull();
+  });
+  // Kills: dropping the origin pin on the served link.
+  it.each([['https://evil.example/secret-changes/r1'], ['https://h.example/elsewhere/r1'], ['https://h.example/secret-changes/r1?t=1'], ['javascript:alert(1)']])(
+    'a served link that fails the pin (%s) is no link', async (v) => {
+      expect((await rowFor(served('r1', v))).ceremonyUrl).toBeNull();
+    });
+  it('with no configured origin there is no link even when the server sent one', async () => {
+    env.PUBLIC_SERVER_URL = '';
+    expect((await rowFor(served('r1', 'https://h.example/secret-changes/r1'))).ceremonyUrl).toBeNull();
+  });
+  it('the query asks for the field', async () => {
+    const { SECRET_CHANGE_REQUEST_QUERY } = await import('./secrets');
+    expect(SECRET_CHANGE_REQUEST_QUERY).toContain('ceremonyUrl');
+  });
+});
