@@ -60,8 +60,8 @@ describe('GET /app/apps/[appId]/team-health', () => {
 
   it('bounds a hung read: failed past the optional-list bound, without waiting for the request', async () => {
     // A request that neither settles nor rejects is not covered by the catch
-    // above — only the bound answers it (local seat P3: the mutant dropping
-    // withTimeout survived the suite). If the bound ever stops applying, this
+    // above — only the bound answers it (a mutant dropping
+    // withTimeout otherwise survives the suite). If the bound ever stops applying, this
     // test hangs and fails on the suite timeout.
     vi.useFakeTimers();
     try {

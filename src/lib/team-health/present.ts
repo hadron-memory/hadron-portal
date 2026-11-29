@@ -7,16 +7,15 @@
  *
  * The TYPES and the validator live here — a client-safe module — because the
  * banner (client) and the server read share one contract home; a component
- * must not reach into `$lib/server/*`, even for a type (blind seat P3-12 on
- * #2718).
+ * must not reach into `$lib/server/*`, even for a type.
  */
 
 /** The server's teamHealth answer for one App (hadron-server#4531). */
 export type TeamHealth = {
-  appId: string;
+  appId?: string;
   dark: boolean;
   episodeStart: string | null;
-  windowSeconds: number;
+  windowSeconds?: number;
   workers: ReadonlyArray<{ workerId: string; role: string | null; oldestWakeAgeSeconds: number | null }>;
 };
 
@@ -28,18 +27,18 @@ export type TeamHealthRead =
 
 /**
  * Refuse a malformed payload before it reaches a `$derived` on the shared App
- * layout (blind seat P3-7 on #2718): `wakeStats` throws on a missing
+ * layout: `wakeStats` throws on a missing
  * `workers`, and a throw inside a layout's derived breaks every App page. An
  * `ok` whose value fails this never becomes `read`; it degrades to `failed`
- * like any other unreadable answer.
+ * like any other unreadable answer. It checks only what the banner derives
+ * (`dark`, `episodeStart`, `workers`): a server change dropping an unused
+ * field must not amber every read.
  */
 export function isTeamHealth(v: unknown): v is TeamHealth {
   if (typeof v !== 'object' || v === null) return false;
   const t = v as Record<string, unknown>;
-  if (typeof t.appId !== 'string') return false;
   if (typeof t.dark !== 'boolean') return false;
   if (t.episodeStart !== null && typeof t.episodeStart !== 'string') return false;
-  if (typeof t.windowSeconds !== 'number') return false;
   if (!Array.isArray(t.workers)) return false;
   return t.workers.every((w) => {
     if (typeof w !== 'object' || w === null) return false;

@@ -38,9 +38,9 @@ describe('App layout (+layout.svelte under /app/apps/[appId])', () => {
     m.unmount();
   });
 
-  // SvelteKit reuses this layout when [appId] changes (blind seat P2 on
-  // #2718): without the reset, App 1's dark banner would show on App 2 — with
-  // App 2's roster link — until App 2's own read landed. App 2's read stays
+  // SvelteKit reuses this layout when [appId] changes: without the
+  // reset, App 1's dark banner would show on App 2 — with App 2's roster link —
+  // until App 2's own read landed. App 2's read stays
   // PENDING here, so the banner vanishing can only be the reset, not the new
   // answer replacing it.
   it('resets on an App switch: the banner for one App never shows on another', async () => {
@@ -58,8 +58,10 @@ describe('App layout (+layout.svelte under /app/apps/[appId])', () => {
     await vi.waitFor(() => expect(fetchMock.mock.calls[1]?.[0]).toBe('/app/apps/app-2/team-health'));
     await tick(3); // let the reset land while app-2's answer is still in flight
     expect(document.querySelector('[data-testid="dark-team-banner"]')).toBeNull(); // the reset, not a new answer
-    releaseB({ ok: true, json: () => Promise.resolve({ kind: 'ok', value: { appId: 'app-2', dark: false, episodeStart: null, windowSeconds: 1800, workers: [] } }) });
-    await vi.waitFor(() => expect(document.querySelector('[data-testid="dark-team-banner-unknown"]')).toBeNull()); // app-2's own answer landed clean
+    releaseB(darkOk('app-2'));
+    // A positive signal: app-2's own dark answer rendered, with app-2's roster link — so it was processed, clean.
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="dark-team-banner"] a')?.getAttribute('href')).toBe('/app/apps/app-2?tab=staff'));
+    expect(document.querySelector('[data-testid="dark-team-banner-unknown"]')).toBeNull();
     m.unmount();
   });
 

@@ -50,13 +50,23 @@ describe('loadAppTeamHealth', () => {
 });
 
 describe('TEAM_HEALTH_QUERY (counts and ages only)', () => {
-  it('selects the health fields and nothing that could carry message text', () => {
-    // Field tokens, not exact whitespace (a formatter must not be able to
-    // break this pin); whole-word, so a future legitimate field name like
-    // messageCount cannot false-fail it (blind seat P3 on #2718).
-    for (const field of ['appId', 'dark', 'episodeStart', 'windowSeconds', 'workers', 'workerId', 'role', 'oldestWakeAgeSeconds']) {
-      expect(TEAM_HEALTH_QUERY).toContain(field);
+  it('selects only allowlisted health fields — counts and ages, nothing that could carry message text', () => {
+    // An allowlist, not a denylist: a camelCase field like messageText or
+    // lastMessage slips past any word-match regex, but not past "every
+    // identifier in the selection set is one of these".
+    const allowed = new Set(['AppTeamHealth', 'appRef', 'ID', 'teamHealth', 'appId', 'dark', 'episodeStart', 'windowSeconds', 'workers', 'workerId', 'role', 'oldestWakeAgeSeconds', 'query']);
+    const identifiers = TEAM_HEALTH_QUERY.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
+    expect(identifiers.filter((id) => !allowed.has(id))).toEqual([]);
+    for (const field of ['dark', 'episodeStart', 'workers', 'workerId', 'role', 'oldestWakeAgeSeconds']) {
+      expect(identifiers).toContain(field);
     }
-    expect(TEAM_HEALTH_QUERY).not.toMatch(/\b(message|prompt|body|content)\b/i);
+  });
+
+  it('the allowlist refuses a camelCase message field the old regex missed', () => {
+    const sneaky = TEAM_HEALTH_QUERY.replace('workerId', 'workerId lastMessage');
+    expect(sneaky).toMatch(/lastMessage/);
+    expect(sneaky).not.toMatch(/\b(message|prompt|body|content)\b/i); // the old pin is blind to it
+    const allowed = new Set(['AppTeamHealth', 'appRef', 'ID', 'teamHealth', 'appId', 'dark', 'episodeStart', 'windowSeconds', 'workers', 'workerId', 'role', 'oldestWakeAgeSeconds', 'query']);
+    expect((sneaky.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []).filter((id) => !allowed.has(id))).toEqual(['lastMessage']);
   });
 });

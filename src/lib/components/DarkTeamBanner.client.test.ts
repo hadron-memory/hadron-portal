@@ -80,7 +80,7 @@ describe('DarkTeamBanner', () => {
     m.unmount();
   });
 
-  it('never derives darkness from wake ages: workers older than the window with dark:false show nothing (gate reading 1, local seat P2)', async () => {
+  it('never derives darkness from wake ages: workers older than the window with dark:false show nothing (gate reading 1)', async () => {
     // The server alone decides (hadron-server#4531's teamHealth). If this
     // banner ever recomputed `dark` as oldestWakeAgeSeconds > windowSeconds,
     // this is the case it would get wrong: aged wakes, no open episode.
@@ -102,7 +102,7 @@ describe('DarkTeamBanner', () => {
     m.unmount();
   });
 
-  it('shows the banner with no clock line when the start is missing or unparsable — never hidden, never a broken card (blind seat P2)', async () => {
+  it('shows the banner with no clock line when the start is missing or unparsable — never hidden, never a broken card', async () => {
     // The server said dark, so the banner shows; only the line that needs a
     // finite start is omitted. An unparsable start must not hide the signal
     // (the incident this banner exists for) and must not render "NaN".
@@ -122,7 +122,7 @@ describe('DarkTeamBanner', () => {
     }
   });
 
-  it('an unreadable answer body degrades to failed — stale state is never kept (blind seat P2)', async () => {
+  it('an unreadable answer body degrades to failed — stale state is never kept', async () => {
     // An error page's JSON, a schema change: anything that is not a known kind.
     fetchMock.mockResolvedValue({ ok: false, json: () => Promise.resolve({ error: 'internal' }) });
     const m = mount();
@@ -154,7 +154,7 @@ describe('DarkTeamBanner', () => {
     m.unmount();
   });
 
-  it('an ok payload that fails shape validation never reaches the layout — it degrades to failed, no crash (blind seat P3)', async () => {
+  it('an ok payload that fails shape validation never reaches the layout — it degrades to failed, no crash', async () => {
     // wakeStats would throw on a missing `workers` inside a $derived on the
     // shared App layout, breaking every App page.
     for (const value of [null, { appId: 'app-1', dark: true, episodeStart: null, windowSeconds: 1800 }]) {
@@ -188,7 +188,7 @@ describe('DarkTeamBanner', () => {
     m.unmount();
   });
 
-  it('a failed poll never hides an open episode: the red banner holds until an ok or hidden answer (local seat P3)', async () => {
+  it('a failed poll never hides an open episode: the red banner holds until an ok or hidden answer', async () => {
     fetchMock.mockResolvedValueOnce(body({ kind: 'ok', value: openEpisode() })).mockResolvedValueOnce(body({ kind: 'failed' }));
     const m = mount();
     await settle();
@@ -245,6 +245,14 @@ describe('DarkTeamBanner', () => {
     await vi.advanceTimersByTimeAsync(DARK_TEAM_BANNER_REFRESH_MS);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(banner()).toBeNull();
+    m.unmount();
+  });
+
+  it('encodes the appId in the poll URL: a ref with a slash, space or query chars cannot reshape the path', async () => {
+    fetchMock.mockResolvedValue(body({ kind: 'ok', value: health() }));
+    const m = mountComponent(DarkTeamBanner, { appId: 'a/b c?x=1#f' });
+    await settle();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/app/apps/a%2Fb%20c%3Fx%3D1%23f/team-health');
     m.unmount();
   });
 
