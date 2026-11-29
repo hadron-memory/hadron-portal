@@ -124,11 +124,11 @@ describe('TableFrame (#1021)', () => {
   it('closes its own bottom edge when the body is empty, and stays attached to a table otherwise (portal#2710 F2)', () => {
     const attached = mountFrame();
     expect(attached.q('table-header').className).toContain('border-b-0');
-    expect(attached.q('table-header').className).not.toContain('rounded-b-lg');
+    expect(attached.q('table-header').className).toContain('rounded-t-lg');
     const empty = mountFrame({ bodyEmpty: true });
     const cls = empty.q('table-header').className;
     expect(cls).not.toContain('border-b-0');
-    expect(cls).toMatch(/(^|\s)border-b(\s|$)/);
-    expect(cls).toContain('rounded-b-lg');
+    expect(cls).toMatch(/(^|\s)rounded-lg(\s|$)/);
+    expect(cls).not.toContain('rounded-t-lg');
   });
 });
