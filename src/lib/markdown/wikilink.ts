@@ -189,17 +189,22 @@ function escapeHtml(value: string): string {
  * Marks never apply inside a code span.
  */
 export function renderLabelMarks(label: string): string {
-  return label
-    .split(/(`[^`\n]+`)/)
-    .map((part, i) => {
-      if (i % 2 === 1) return `<code>${escapeHtml(part.slice(1, -1))}</code>`;
-      return escapeHtml(part)
-        .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<strong>$1</strong>')
-        .replace(/~~(?=\S)([^~]*?\S)~~/g, '<del>$1</del>')
-        .replace(/\*(?=\S)([^*]*?\S)\*/g, '<em>$1</em>')
-        .replace(/(^|[^\w])_(?=\S)([^_]*?\S)_(?!\w)/g, '$1<em>$2</em>');
-    })
-    .join('');
+  // Code spans are lifted out first, as escaped `<code>` held behind a placeholder, so a mark can open before one
+  // and close after it. NUL cannot occur in the label (it is stripped), so a placeholder never collides with text.
+  const codes: string[] = [];
+  const masked = label
+    .replace(/\u0000/g, '')
+    .replace(/`([^`\n]+)`/g, (_m, code: string) => {
+      codes.push(`<code>${escapeHtml(code)}</code>`);
+      return `\u0000${codes.length - 1}\u0000`;
+    });
+  return escapeHtml(masked)
+    .replace(/\*\*\*(?=\S)((?:[^*]|\*(?!\*\*))*?\S)\*\*\*/g, '<strong><em>$1</em></strong>')
+    .replace(/\*\*(?=\S)((?:[^*]|\*(?!\*))*?\S)\*\*/g, '<strong>$1</strong>')
+    .replace(/~~(?=\S)((?:[^~]|~(?!~))*?\S)~~/g, '<del>$1</del>')
+    .replace(/\*(?=\S)([^*]*?\S)\*/g, '<em>$1</em>')
+    .replace(/(^|[^\w])_(?=\S)([^_]*?\S)_(?!\w)/g, '$1<em>$2</em>')
+    .replace(/\u0000(\d+)\u0000/g, (_m, i: string) => codes[Number(i)]);
 }
 
 /** Strings shown to the reader — routed through the i18n boundary by callers. */
