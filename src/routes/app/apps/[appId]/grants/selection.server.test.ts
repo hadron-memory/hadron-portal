@@ -204,6 +204,7 @@ describe("readSelection: the selection's own state (portal#2650)", () => {
       const spy = warn();
       serve(null);
       await read();
+      expect(sent("ReadGrantSigningSelection")).toHaveLength(1);
       expect(spy).not.toHaveBeenCalled();
       spy.mockRestore();
     });
