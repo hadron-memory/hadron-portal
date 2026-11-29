@@ -173,19 +173,51 @@ describe('Tree', () => {
     window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
     return mount();
   }
+  // portal#2685: a tree page is the server's segments page: rows carry hasNode, the page carries the cursor
+  // for the next one and how many node rows it consumed.
+  const seg = (loc: string, name: string) => ({ id: `segment:${MEM}:${loc}`, loc, name, description: null, nodeType: '', tags: [], memoryId: MEM, hasNode: false });
+  const page = (rows: Array<Record<string, unknown>>, more: string | null = null) => ({
+    rows: rows.map((r) => ({ hasNode: true, ...r })),
+    hasMore: more !== null,
+    endCursor: more,
+    nodeConsumed: rows.filter((r) => r.hasNode !== false).length,
+  });
+  const top = (nodeOffset = 0, after: string | null = null) => `children?parent=&nodeOffset=${nodeOffset}${after === null ? '' : `&after=${after}`}`;
+  const under = (loc: string) => `children?parent=${encodeURIComponent(loc)}&nodeOffset=0`;
 
-  it('reads only the top level on open, with the node-less-branch limit and a Table link', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: range(0, 20), hasMore: true }];
+  it('reads only the top level on open, says node-less branches are listed and marked, and links to the Table', async () => {
+    replies[top()] = [page(range(0, 20), 'c1')];
     const m = await mountTree();
-    expect(fetched).toEqual(['children?parent=&offset=0']);
-    expect(m.target.querySelector('[data-testid="tree-limit"]')?.textContent).toMatch(/may leave out a branch that has none/);
+    expect(fetched).toEqual([top()]);
+    expect(m.target.querySelector('[data-testid="tree-limit"]')?.textContent).toMatch(/Branches without a node of their own are listed and marked/);
     expect(btn(m, /Open the Table/)).toBeTruthy();
     expect(text(m)).toContain('Node 0');
   });
 
+  it('a node-less branch is marked, is not a link, and still expands', async () => {
+    replies[top()] = [page([node(0), seg('ghost', 'ghost')])];
+    replies[under('ghost')] = [page([node(9, { loc: 'ghost:kid', name: 'Ghost kid' })])];
+    const m = await mountTree();
+    expect(m.target.querySelectorAll('[data-testid="tree-node"]')).toHaveLength(1);
+    const branch = m.target.querySelector('[data-testid="tree-branch"]')!;
+    expect(branch.textContent).toBe('ghost');
+    expect(branch.closest('a')).toBeNull();
+    expect(m.target.querySelector('[data-testid="tree-branch-mark"]')?.textContent).toBe('no node');
+    const expands = [...m.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')];
+    await click(expands[1]);
+    expect(text(m)).toContain('Ghost kid');
+  });
+
+  it('shows the rows in the server order, however the names sort', async () => {
+    replies[top()] = [page([node(0, { name: 'Zed' }), seg('mid', 'mid'), node(2, { name: 'Alpha' })])];
+    const m = await mountTree();
+    const labels = [...m.target.querySelectorAll('[data-testid="tree-node"], [data-testid="tree-branch"]')].map((e) => e.textContent?.trim());
+    expect(labels).toEqual(['Zed', 'mid', 'Alpha']);
+  });
+
   it('a loc that names an Object.prototype member opens like any other and does not wedge the Tree', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: [node(0, { loc: 'constructor', name: 'Ctor' }), node(1, { loc: '__proto__', name: 'Proto' })], hasMore: false }];
-    replies['children?parent=constructor&offset=0'] = [{ rows: [node(5, { loc: 'constructor:k', name: 'CtorKid' })], hasMore: false }];
+    replies[top()] = [page([node(0, { loc: 'constructor', name: 'Ctor' }), node(1, { loc: '__proto__', name: 'Proto' })])];
+    replies[under('constructor')] = [page([node(5, { loc: 'constructor:k', name: 'CtorKid' })])];
     const m = await mountTree();
     const expand = () => m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!;
     await click(expand());
@@ -195,15 +227,15 @@ describe('Tree', () => {
   });
 
   it('a Tree row links to its own memory, an inherited one to its base memory', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: [node(0), node(1, { memoryId: 'mem-base', memory: null })], hasMore: false }];
+    replies[top()] = [page([node(0), node(1, { memoryId: 'mem-base', memory: null })])];
     const m = await mountTree();
     const hrefs = [...m.target.querySelectorAll('[data-testid="tree-node"]')].map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual([`/app/memories/${MEM}/nodes/n0`, '/app/memories/mem-base/nodes/n1']);
   });
 
   it('expanding a folder reads that folder once; collapse and re-expand reads nothing more', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: range(0, 3), hasMore: false }];
-    replies[`children?parent=${encodeURIComponent('a:n0000')}&offset=0`] = [{ rows: [node(100, { loc: 'a:n0000:c1', name: 'Child 1' })], hasMore: false }];
+    replies[top()] = [page(range(0, 3))];
+    replies[under('a:n0000')] = [page([node(100, { loc: 'a:n0000:c1', name: 'Child 1' })])];
     const m = await mountTree();
     const expand = () => m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]');
     await click(expand()!);
@@ -216,9 +248,9 @@ describe('Tree', () => {
   });
 
   it('a folder with no children says so; a failed folder keeps the rows and retries the same page', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: range(0, 2), hasMore: false }];
-    replies[`children?parent=${encodeURIComponent('a:n0000')}&offset=0`] = [{ rows: [], hasMore: false }];
-    replies[`children?parent=${encodeURIComponent('a:n0001')}&offset=0`] = ['fail', { rows: [node(7, { loc: 'a:n0001:k', name: 'Kid' })], hasMore: false }];
+    replies[top()] = [page(range(0, 2))];
+    replies[under('a:n0000')] = [page([])];
+    replies[under('a:n0001')] = ['fail', page([node(7, { loc: 'a:n0001:k', name: 'Kid' })])];
     const m = await mountTree();
     const expands = () => [...m.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')];
     await click(expands()[0]);
@@ -230,18 +262,38 @@ describe('Tree', () => {
     expect(text(m)).toContain('Kid');
   });
 
-  it('Load more nodes at a level reads the next offset and dedupes a repeated row', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: range(0, 20), hasMore: true }];
-    replies['children?parent=&offset=20'] = [{ rows: [node(19), ...range(20, 2)], hasMore: false }];
+  it('Load more follows the cursor and the node offset, and dedupes a repeated row', async () => {
+    replies[top()] = [page(range(0, 20), 'c1')];
+    replies[top(20, 'c1')] = [page([node(19), ...range(20, 2)])];
     const m = await mountTree();
     await click(btn(m, /Load more nodes/));
-    expect(fetched).toEqual(['children?parent=&offset=0', 'children?parent=&offset=20']);
+    expect(fetched).toEqual([top(), top(20, 'c1')]);
     expect(m.target.querySelectorAll('[data-testid="tree-node"]')).toHaveLength(22);
   });
 
+  it('a parent with more than 20 branches shows every one, node-less ones included', async () => {
+    const mixed = (from: number, n: number) => Array.from({ length: n }, (_, i) => ((from + i) % 3 === 0 ? seg(`s${from + i}`, `seg ${from + i}`) : node(from + i)));
+    replies[top()] = [page(mixed(0, 20), 'c1')];
+    replies[top(13, 'c1')] = [page(mixed(20, 20), 'c2')];
+    replies[top(26, 'c2')] = [page(mixed(40, 5))];
+    const m = await mountTree();
+    const scroller = m.target.querySelector<HTMLElement>('[data-testid="tree-scroller"]')!;
+    const toEnd = () => { Object.defineProperty(scroller, 'scrollTop', { value: 1e9, configurable: true }); scroller.dispatchEvent(new Event('scroll')); flushSync(); };
+    toEnd();
+    await click(btn(m, /Load more nodes/));
+    toEnd();
+    await click(btn(m, /Load more nodes/));
+    toEnd();
+    // every page was asked from the cursor and node offset the one before returned: nothing was skipped
+    expect(fetched).toEqual([top(), top(13, 'c1'), top(26, 'c2')]);
+    expect(btn(m, /Load more nodes/)).toBeUndefined();
+    const ul = m.target.querySelector<HTMLElement>('[data-testid="tree-list"]')!;
+    expect(parseInt(ul.style.height, 10)).toBe(45 * 32);
+  });
+
   it('keeps the DOM bounded as pages accumulate (windowed rows)', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: range(0, 20), hasMore: true }];
-    for (let p = 1; p <= 40; p++) replies[`children?parent=&offset=${p * 20}`] = [{ rows: range(p * 20, 20), hasMore: p < 40 }];
+    replies[top()] = [page(range(0, 20), 'c1')];
+    for (let p = 1; p <= 40; p++) replies[top(p * 20, `c${p}`)] = [page(range(p * 20, 20), p < 40 ? `c${p + 1}` : null)];
     const m = await mountTree();
     const scroller = m.target.querySelector<HTMLElement>('[data-testid="tree-scroller"]')!;
     const toEnd = () => { Object.defineProperty(scroller, 'scrollTop', { value: 1e9, configurable: true }); scroller.dispatchEvent(new Event('scroll')); flushSync(); };
@@ -257,14 +309,14 @@ describe('Tree', () => {
   });
 
   it('an empty top level says "no matching or visible nodes"', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: [], hasMore: false }];
+    replies[top()] = [page([])];
     const m = await mountTree();
     expect(text(m)).toMatch(/No matching or visible nodes/);
     expect(text(m)).not.toMatch(/memory is empty/i);
   });
 
   it('labels an inherited row and a root (empty-loc) node', async () => {
-    replies['children?parent=&offset=0'] = [{ rows: [node(0, { loc: '', name: '' }), node(1, { memoryId: 'mem-base' })], hasMore: false }];
+    replies[top()] = [page([node(0, { loc: '', name: '' }), node(1, { memoryId: 'mem-base' })])];
     const m = await mountTree();
     expect(text(m)).toContain('(root node)');
     expect(text(m)).toContain('inherited');

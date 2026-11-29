@@ -5,7 +5,7 @@
  * failure, never an empty page.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MEMORY_SCOPE_QUERY, NODES_PAGE_QUERY, NODES_SEARCH_PAGE_QUERY, NODE_CHILDREN_QUERY } from '$lib/server/queries';
+import { MEMORY_SCOPE_QUERY, NODES_PAGE_QUERY, NODES_SEARCH_PAGE_QUERY, NODE_CHILDREN_QUERY, LOC_SEGMENTS_QUERY } from '$lib/server/queries';
 import { fakeFindNodesChildren } from '$lib/test/fakeFindNodesChildren';
 
 const mockRequest = vi.fn();
@@ -14,6 +14,26 @@ vi.mock('$lib/server/api', () => ({ gqlClient: () => ({ request: mockRequest }) 
 const MEM = 'mem-1';
 const rows = (n: number, memoryId = MEM) =>
   Array.from({ length: n }, (_, i) => ({ id: `n${i}`, loc: `a:n${String(i).padStart(3, '0')}`, name: `N${i}`, memoryId }));
+
+// portal#2685: the server's memoryLocSegments over the fixture: the next segment under the parent, in
+// sibling order (node-backed first), a segment with no node at the loc itself marked hasNode:false.
+// The cursor is the offset into that list, as an opaque string.
+function fakeSegments(tree: ReturnType<typeof rows>, vars: Record<string, unknown>) {
+  const parent = vars.parentLoc as string;
+  const under = tree.filter((n) => parent === '' || n.loc.startsWith(`${parent}:`));
+  const names = new Map<string, boolean>();
+  for (const n of under) {
+    const rest = parent === '' ? n.loc : n.loc.slice(parent.length + 1);
+    const seg = rest.split(':')[0];
+    names.set(seg, (names.get(seg) ?? false) || !rest.includes(':'));
+  }
+  const all = [...names].map(([segment, hasNode]) => ({ segment, hasNode, memoryId: MEM }));
+  const start = vars.after ? Number(vars.after) : 0;
+  const limit = Math.min(200, (vars.limit as number) ?? 20);
+  const items = all.slice(start, start + limit);
+  const hasMore = start + limit < all.length;
+  return { memoryLocSegments: { hasMore, endCursor: hasMore ? String(start + limit) : null, items } };
+}
 
 type Opts = { readable?: boolean; tree?: ReturnType<typeof rows>; fail?: boolean };
 function serve({ readable = true, tree = rows(45), fail = false }: Opts = {}) {
@@ -26,6 +46,7 @@ function serve({ readable = true, tree = rows(45), fail = false }: Opts = {}) {
       return { findNodes: { hits: tree.slice(off, off + lim).map((node) => ({ node })) } };
     }
     if (doc === NODE_CHILDREN_QUERY) return fakeFindNodesChildren(tree, MEM)(vars);
+    if (doc === LOC_SEGMENTS_QUERY) return fakeSegments(tree, vars!);
     throw new Error(`unexpected document ${doc.slice(0, 40)}`);
   });
 }
@@ -49,14 +70,17 @@ const docs = () => mockRequest.mock.calls.map(([d]) => d);
 describe.each(['page', 'children'] as const)('GET nodes/%s', (door) => {
   it('refuses with no token, before any read', async () => {
     serve();
-    const r = await call(door, '?offset=0', null);
+    const r = await call(door, `?${param}=0`, null);
     expect(r.status).toBe(401);
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
-  it.each(['', '?offset=', '?offset=-1', '?offset=1.5', '?offset=abc', '?offset=1&offset=2', '?offset=2147483648'])(
+  const param = door === 'page' ? 'offset' : 'nodeOffset';
+  it.each(['', `?${param}=`, `?${param}=-1`, `?${param}=1.5`, `?${param}=abc`, `?${param}=1&${param}=2`, `?${param}=2147483648`])(
     'a bad offset (%s) is a 400 before any read',
     async (search) => {
+      // the tree's offset is optional (absent = 0), so only the page door refuses none
+      if (door === 'children' && search === '') return;
       serve();
       const r = await call(door, search);
       expect(r.status).toBe(400);
@@ -67,43 +91,98 @@ describe.each(['page', 'children'] as const)('GET nodes/%s', (door) => {
 
   it('reads at the largest GraphQL Int offset', async () => {
     serve();
-    expect((await call(door, '?offset=2147483647')).status).toBe(200);
+    expect((await call(door, `?${param}=2147483647`)).status).toBe(200);
   });
 
   it('an unreadable or concealed memory answers the SAME empty page an empty one does', async () => {
     serve({ readable: false });
-    const hidden = await call(door, '?offset=0');
+    const hidden = await call(door, `?${param}=0`);
     serve({ tree: [] });
-    const empty = await call(door, '?offset=0');
+    const empty = await call(door, `?${param}=0`);
     expect(hidden.status).toBe(200);
-    expect(hidden.body).toEqual({ rows: [], hasMore: false });
+    expect(hidden.body).toEqual(door === 'page' ? { rows: [], hasMore: false } : { rows: [], hasMore: false, endCursor: null, nodeConsumed: 0 });
     expect(hidden.body).toEqual(empty.body);
     // and it never read nodes for the unreadable one
     serve({ readable: false });
     mockRequest.mockClear();
-    await call(door, '?offset=0');
+    await call(door, `?${param}=0`);
     expect(docs()).toEqual([MEMORY_SCOPE_QUERY]);
   });
 
   it('a failed read is a retryable failure, not an empty page', async () => {
     serve({ fail: true });
-    const r = await call(door, '?offset=0');
+    const r = await call(door, `?${param}=0`);
     expect(r.body).toEqual({ failed: true });
     expect(r.body.rows).toBeUndefined();
   });
 
   it('answers no-store', async () => {
     serve();
-    expect((await call(door, '?offset=0')).cache).toBe('no-store');
+    expect((await call(door, `?${param}=0`)).cache).toBe('no-store');
   });
 
   it('resolves the route ref with the viewer and pins the RESOLVED id, not the URL value', async () => {
     serve();
-    await call(door, '?offset=0', 'tok', 'hrn:mem:acme.com:m');
+    await call(door, `?${param}=0`, 'tok', 'hrn:mem:acme.com:m');
     const scope = mockRequest.mock.calls.find(([d]) => d === MEMORY_SCOPE_QUERY)!;
     expect(scope[1]).toEqual({ ref: 'hrn:mem:acme.com:m' });
-    const read = mockRequest.mock.calls.find(([d]) => d === NODES_PAGE_QUERY || d === NODE_CHILDREN_QUERY)!;
+    const read = mockRequest.mock.calls.find(([d]) => d === NODES_PAGE_QUERY || d === LOC_SEGMENTS_QUERY)!;
     expect(read[1]).toMatchObject({ memoryId: MEM });
+  });
+});
+
+describe('GET nodes/children (portal#2685)', () => {
+  const kids = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `n${i}`, loc: `a:n${String(i).padStart(3, '0')}`, name: `N${i}`, memoryId: MEM }));
+
+  it('lists a node-less branch as hasNode:false, in the server order, with the node data joined by loc', async () => {
+    serve({ tree: [{ id: 'x', loc: 'a', name: 'A', memoryId: MEM }, { id: 'y', loc: 'ghost:deep', name: 'Deep', memoryId: MEM }] });
+    const r = await call('children', '?parent=');
+    expect(r.body.rows.map((x: { loc: string; hasNode: boolean; id: string }) => [x.loc, x.hasNode])).toEqual([['a', true], ['ghost', false]]);
+    expect(r.body.rows[0].id).toBe('x');
+    expect(r.body.rows[1].id).toBe('segment:mem-1:ghost');
+    expect(r.body.nodeConsumed).toBe(1);
+  });
+
+  it('reads the server cursor page by page and asks childrenOf only for the node-backed rows, from the offset', async () => {
+    serve({ tree: kids(45) });
+    const first = await call('children', '?parent=a');
+    expect(first.body.rows).toHaveLength(20);
+    expect(first.body.hasMore).toBe(true);
+    expect(first.body.endCursor).toBe('20');
+    const second = await call('children', `?parent=a&nodeOffset=${first.body.nodeConsumed}&after=${first.body.endCursor}`);
+    const read = mockRequest.mock.calls.filter(([d]) => d === NODE_CHILDREN_QUERY).at(-1)!;
+    expect(read[1]).toMatchObject({ childrenOf: 'a', limit: 20, offset: 20 });
+    expect(second.body.rows.map((x: { name: string }) => x.name)[0]).toBe('N20');
+    const third = await call('children', `?parent=a&nodeOffset=40&after=${second.body.endCursor}`);
+    expect(third.body.rows).toHaveLength(5);
+    expect(third.body).toMatchObject({ hasMore: false, endCursor: null });
+  });
+
+  it('a hasNode segment with no node in the children read is kept as a branch, not dropped or thrown on', async () => {
+    mockRequest.mockImplementation(async (doc: string) => {
+      if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } };
+      if (doc === LOC_SEGMENTS_QUERY) return { memoryLocSegments: { hasMore: false, endCursor: null, items: [{ segment: 'a', hasNode: true, memoryId: MEM }] } };
+      if (doc === NODE_CHILDREN_QUERY) return { findNodes: { hits: [] } };
+      throw new Error('unexpected');
+    });
+    const r = await call('children', '?parent=');
+    expect(r.body.rows).toHaveLength(1);
+    expect(r.body.rows[0]).toMatchObject({ loc: 'a', name: 'a', hasNode: false });
+  });
+
+  it('adds no node-type filter of its own and reads no children when nothing is node-backed', async () => {
+    serve({ tree: [{ id: 'y', loc: 'ghost:deep', name: 'Deep', memoryId: MEM }] });
+    await call('children', '?parent=');
+    const seg = mockRequest.mock.calls.find(([d]) => d === LOC_SEGMENTS_QUERY)!;
+    expect(seg[1]).toEqual({ memoryId: MEM, parentLoc: '', limit: 20, after: null });
+    expect(docs()).not.toContain(NODE_CHILDREN_QUERY);
+  });
+
+  it.each(['?after=', '?after=a&after=b', `?after=${'x'.repeat(2049)}`])('a bad cursor (%s) is a 400 before any read', async (search) => {
+    serve();
+    const r = await call('children', search);
+    expect(r.status).toBe(400);
+    expect(mockRequest).not.toHaveBeenCalled();
   });
 });
 
@@ -410,28 +489,30 @@ describe('GET nodes/page regex mode (portal#2706 PR 2)', () => {
   });
 });
 
-describe('GET nodes/children', () => {
-  it('no parent reads the top level (childrenOf "") with 21 rows and no sort', async () => {
+describe('GET nodes/children: the parent argument', () => {
+  it('no parent reads the top level (parentLoc "") at the default page of 20, from the first cursor', async () => {
     serve();
-    const r = await call('children', '?offset=0');
-    const read = mockRequest.mock.calls.find(([d]) => d === NODE_CHILDREN_QUERY)!;
-    expect(read[1]).toEqual({ memoryId: MEM, childrenOf: '', limit: 21, offset: 0 });
+    const r = await call('children', '?nodeOffset=0');
+    const read = mockRequest.mock.calls.find(([d]) => d === LOC_SEGMENTS_QUERY)!;
+    expect(read[1]).toEqual({ memoryId: MEM, parentLoc: '', limit: 20, after: null });
     expect(r.body.rows.length).toBeLessThanOrEqual(20);
   });
 
-  it('a parent loc is only ever the childrenOf argument under the pinned memory', async () => {
-    serve();
-    await call('children', '?parent=a%3Ab&offset=20');
+  it('a parent loc is only ever the parentLoc and childrenOf argument under the pinned memory', async () => {
+    serve({ tree: Array.from({ length: 9 }, (_, i) => ({ id: `k${i}`, loc: `a:b:c${i}`, name: `C${i}`, memoryId: MEM })) });
+    await call('children', '?parent=a%3Ab&nodeOffset=20&after=7');
+    const seg = mockRequest.mock.calls.find(([d]) => d === LOC_SEGMENTS_QUERY)!;
+    expect(seg[1]).toEqual({ memoryId: MEM, parentLoc: 'a:b', limit: 20, after: '7' });
     const read = mockRequest.mock.calls.find(([d]) => d === NODE_CHILDREN_QUERY)!;
-    expect(read[1]).toEqual({ memoryId: MEM, childrenOf: 'a:b', limit: 21, offset: 20 });
+    expect(read[1]).toEqual({ memoryId: MEM, childrenOf: 'a:b', limit: 2, offset: 20 });
   });
 
   it('a malicious parent (another memory urn, repeated, or oversized) cannot widen scope', async () => {
     serve();
-    const urn = await call('children', `?parent=${encodeURIComponent('hrn:node:evil.com:other:x')}&offset=0`);
+    const urn = await call('children', `?parent=${encodeURIComponent('hrn:node:evil.com:other:x')}&nodeOffset=0`);
     expect(urn.status).toBe(200);
-    expect(mockRequest.mock.calls.find(([d]) => d === NODE_CHILDREN_QUERY)![1]).toMatchObject({ memoryId: MEM });
-    expect((await call('children', '?parent=a&parent=b&offset=0')).status).toBe(400);
-    expect((await call('children', `?parent=${'x'.repeat(513)}&offset=0`)).status).toBe(400);
+    expect(mockRequest.mock.calls.find(([d]) => d === LOC_SEGMENTS_QUERY)![1]).toMatchObject({ memoryId: MEM });
+    expect((await call('children', '?parent=a&parent=b&nodeOffset=0')).status).toBe(400);
+    expect((await call('children', `?parent=${'x'.repeat(513)}&nodeOffset=0`)).status).toBe(400);
   });
 });
