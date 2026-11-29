@@ -50,13 +50,23 @@ describe('loadAppTeamHealth', () => {
 });
 
 describe('TEAM_HEALTH_QUERY (counts and ages only)', () => {
-  it('selects the health fields and nothing that could carry message text', () => {
-    // Field tokens, not exact whitespace (a formatter must not be able to
-    // break this pin); whole-word, so a future legitimate field name like
-    // messageCount cannot false-fail it (blind seat P3 on #2718).
-    for (const field of ['appId', 'dark', 'episodeStart', 'windowSeconds', 'workers', 'workerId', 'role', 'oldestWakeAgeSeconds']) {
-      expect(TEAM_HEALTH_QUERY).toContain(field);
+  // An allowlist, not a denylist: a camelCase field like messageText or
+  // lastMessage slips past any word-match regex, but not past "every
+  // identifier in the selection set is one of these".
+  const ALLOWED = new Set(['AppTeamHealth', 'appRef', 'ID', 'teamHealth', 'appId', 'dark', 'episodeStart', 'windowSeconds', 'workers', 'workerId', 'role', 'oldestWakeAgeSeconds', 'query']);
+  const identifiers = (q: string) => q.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
+  const offenders = (q: string) => identifiers(q).filter((id) => !ALLOWED.has(id));
+
+  it('selects only allowlisted health fields — counts and ages, nothing that could carry message text', () => {
+    expect(offenders(TEAM_HEALTH_QUERY)).toEqual([]);
+    for (const field of ['dark', 'episodeStart', 'workers', 'workerId', 'role', 'oldestWakeAgeSeconds']) {
+      expect(identifiers(TEAM_HEALTH_QUERY)).toContain(field);
     }
-    expect(TEAM_HEALTH_QUERY).not.toMatch(/\b(message|prompt|body|content)\b/i);
+  });
+
+  it('the same check catches a camelCase message field the old word-match regex missed', () => {
+    const sneaky = TEAM_HEALTH_QUERY.replace('workerId', 'workerId lastMessage');
+    expect(sneaky).not.toMatch(/\b(message|prompt|body|content)\b/i); // the old pin is blind to it
+    expect(offenders(sneaky)).toEqual(['lastMessage']);
   });
 });

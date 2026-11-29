@@ -33,7 +33,7 @@ describe('wakeStats (counts and ages only, from the server\'s answer)', () => {
   });
 });
 
-describe('isTeamHealth (refuse a malformed payload before it reaches the layout — blind seat P3 on #2718)', () => {
+describe('isTeamHealth (refuse a malformed payload before it reaches the layout)', () => {
   const ok = (over: Record<string, unknown> = {}) => ({
     appId: 'app-1',
     dark: false,
@@ -48,6 +48,12 @@ describe('isTeamHealth (refuse a malformed payload before it reaches the layout 
     expect(isTeamHealth(ok({ dark: true, episodeStart: '2026-11-29T07:00:00Z', workers: [{ workerId: 'w1', role: 'coordinator', oldestWakeAgeSeconds: 900 }] }))).toBe(true);
   });
 
+  it('validates only what the banner derives: dark, episodeStart, workers — a dropped appId or windowSeconds never ambers a read', () => {
+    const { appId: _a, windowSeconds: _w, ...lean } = ok();
+    expect(isTeamHealth(lean)).toBe(true);
+    expect(isTeamHealth(ok({ appId: 7, windowSeconds: '1800' }))).toBe(true);
+  });
+
   it('refuses what wakeStats would throw on, or the template would misrender', () => {
     for (const v of [
       null,
@@ -55,7 +61,6 @@ describe('isTeamHealth (refuse a malformed payload before it reaches the layout 
       {},
       ok({ dark: 'yes' }),
       ok({ episodeStart: 5 }),
-      ok({ windowSeconds: '1800' }),
       ok({ workers: undefined }),
       ok({ workers: [{}] }),
       ok({ workers: [{ workerId: 7, role: null, oldestWakeAgeSeconds: null }] }),
