@@ -163,7 +163,8 @@ describe("readSelection: the selection's own state (portal#2650)", () => {
       throw Error("no other call may be made: " + q.slice(0, 50));
     });
     const failure = await read().then(() => null, (e: unknown) => e);
-    expect(failure).toMatchObject({ status: 403, body: { message: grantError("GRANT_NOT_MANAGER") } });
+    // The gate's own text, as the page's load answers this caller.
+    expect(failure).toMatchObject({ status: 403, body: { message: "This section is available to App managers." } });
     expect(JSON.stringify(failure)).not.toMatch(/sel1|state/);
     expect(sent("ReadGrantSigningSelection")).toHaveLength(0);
   });
