@@ -64,3 +64,82 @@ describe('node Markdown rendering', () => {
     expect(container.querySelector('a.wikilink')?.textContent).toBe('Target');
   });
 });
+
+// #2719: inline marks (emphasis, strong, code, strikethrough) in a Hadron link's authored label, and nothing else.
+describe('marks in wikilink and node-URN link labels (#2719)', () => {
+  const TARGET = 'hrn:node:a.com:m:x';
+  const links = { [TARGET]: { href: '/app/u/hrn%3Anode%3Aa.com%3Am%3Ax', label: 'Fallback *plain*' } };
+  const strings = { unresolvedTitle: 'Unresolved reference: no node at {target}' };
+  const make = (map = links) => createNodeMarkdownRenderer(Marked, map, strings);
+  const dom = (src: string, map = links) => {
+    const c = document.createElement('div');
+    c.innerHTML = renderNodeMarkdown(make(map), src);
+    return c;
+  };
+  const link = (c: HTMLElement) => c.querySelector('a.wikilink') as HTMLAnchorElement;
+
+  it.each([
+    ['[[hrn:node:a.com:m:x|*a*]]', 'em'],
+    ['[[hrn:node:a.com:m:x|_a_]]', 'em'],
+    ['[**a**](hrn:node:a.com:m:x)', 'strong'],
+    ['[[hrn:node:a.com:m:x|`a`]]', 'code'],
+    ['[[hrn:node:a.com:m:x|~~a~~]]', 'del'],
+  ])('%s renders its mark inside the link', (src, tag) => {
+    const a = link(dom(src));
+    expect(a.querySelector(tag)?.textContent).toBe('a');
+    expect(a.textContent).toBe('a');
+  });
+
+  it('marks combine: strong around emphasis, text around them stays', () => {
+    const a = link(dom('[[hrn:node:a.com:m:x|so **bold *and* more** end]]'));
+    expect(a.querySelector('strong em')?.textContent).toBe('and');
+    expect(a.textContent).toBe('so bold and more end');
+  });
+
+  it('inside inline code the marks are literal', () => {
+    const a = link(dom('[[hrn:node:a.com:m:x|`*a*`]]'));
+    expect(a.querySelector('code')?.textContent).toBe('*a*');
+    expect(a.querySelector('em')).toBeNull();
+  });
+
+  it.each([
+    ['[x](https://e.com)'], ['![i](u)'], ['<b>x</b>'], ['<script>alert(1)</script>'], ['<img src=x onerror=alert(1)>'],
+    ['[j](javascript:alert(1))'], ['<https://e.com>'], ['[[hrn:node:a.com:m:y]]'],
+  ])('a label containing %s stays literal text: no nested anchor, image or tag', (inner) => {
+    const c = dom(`[[hrn:node:a.com:m:x|*m* ${inner}]]`);
+    const a = link(c);
+    expect(a.querySelector('em')?.textContent).toBe('m');
+    expect(a.querySelector('a, img, b, script')).toBeNull();
+    expect(c.querySelectorAll('a').length).toBe(1);
+    expect(a.textContent).toBe(`m ${inner}`);
+    expect(c.querySelector('[onerror]')).toBeNull();
+  });
+
+  it('the node-URN form takes the same marks and the same literal rule', () => {
+    const c = dom('[*a* <b>x</b> [y](https://e.com)](hrn:node:a.com:m:x)');
+    const a = link(c);
+    expect(a.querySelector('em')?.textContent).toBe('a');
+    expect(a.querySelector('b')).toBeNull();
+    expect(c.querySelectorAll('a').length).toBe(1);
+  });
+
+  it('the resolved fallback label (no |label) stays plain text', () => {
+    const a = link(dom('[[hrn:node:a.com:m:x]]'));
+    expect(a.textContent).toBe('Fallback *plain*');
+    expect(a.querySelector('em')).toBeNull();
+  });
+
+  it('an unresolved reference shows exactly what was written, marks included as text', () => {
+    const c = dom('[[hrn:node:a.com:m:gone|*a*]]', {});
+    const span = c.querySelector('.wikilink-unresolved') ?? c.querySelector('span.wikilink');
+    expect(span?.textContent).toBe('[[hrn:node:a.com:m:gone|*a*]]');
+    expect(span?.querySelector('em')).toBeNull();
+  });
+
+  it('chat markdown keeps labels plain (out of scope)', async () => {
+    const { renderChatMarkdown } = await import('./chat-markdown');
+    const c = document.createElement('div');
+    c.innerHTML = renderChatMarkdown('[[hrn:node:a.com:m:x|*a*]]');
+    expect(c.querySelector('em')).toBeNull();
+  });
+});
