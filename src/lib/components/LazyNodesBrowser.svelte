@@ -443,7 +443,7 @@
       {/if}
     </div>
     {#if regexOn}
-      <p id={helpId} class="text-xs text-zinc-500" data-testid="nodes-regex-help">{t('nodes-tab.regex-help', 'Press Enter to search with the pattern. Patterns are POSIX regular expressions as PostgreSQL runs them, not JavaScript, so \\d and lookahead may not work. Patterns are limited to {max} characters.', { max: SEARCH_MAX })}</p>
+      <p id={helpId} class="text-xs text-zinc-500" data-testid="nodes-regex-help">{t('nodes-tab.regex-help', 'Press Enter to search with the pattern. Patterns are POSIX regular expressions as PostgreSQL runs them, not JavaScript, and backreferences are refused. Patterns are limited to {max} characters.', { max: SEARCH_MAX })}</p>
       {#if tableStatus === 'invalid'}
         <!-- the reader's own pattern: said once, here beside the box, never echoed, and nothing to retry -->
         <p id={alertId} class="text-sm text-red-500" role="alert">{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}</p>

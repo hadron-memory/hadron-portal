@@ -989,7 +989,7 @@ describe('regex follow-ups (#2711)', () => {
     expect(box.getAttribute('aria-describedby')).toBeNull();
   });
 
-  it('a refused pattern's alert is the very next element after the help, with the box ticked (blind P2-2)', async () => {
+  it('the alert for a refused pattern is the very next element after the help, with the box ticked (blind P2-2)', async () => {
     replies['page?offset=0'] = [found(range(0, 1))];
     replies['page?offset=0&q=a%28&mode=regex'] = [{ invalid: true }];
     const m = await mount();
