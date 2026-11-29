@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Marked } from 'marked';
 import { createNodeMarkdownRenderer, renderNodeMarkdown } from './node-renderer';
-import type { WikilinkMap } from './wikilink';
+import { renderLabelMarks, type WikilinkMap } from './wikilink';
 
 const renderer = createNodeMarkdownRenderer(Marked, {}, {
   unresolvedTitle: 'Unresolved reference: no node at {target}',
@@ -97,6 +97,34 @@ describe('marks in wikilink and node-URN link labels (#2719)', () => {
     expect(a.textContent).toBe('so bold and more end');
   });
 
+  // #2720 BLIND P2: a mark may open before a code span and close after it.
+  it('a mark can wrap an inline code span', () => {
+    const a = link(dom('[[hrn:node:a.com:m:x|**see `foo` now**]]'));
+    expect(a.querySelector('strong code')?.textContent).toBe('foo');
+    expect(a.textContent).toBe('see foo now');
+    const b = link(dom('[[hrn:node:a.com:m:x|*a `b` c*]]'));
+    expect(b.querySelector('em code')?.textContent).toBe('b');
+  });
+
+  it('a triple-star label is strong around emphasis, not misnested', () => {
+    const a = link(dom('[[hrn:node:a.com:m:x|***a***]]'));
+    expect(a.querySelector('strong em')?.textContent).toBe('a');
+  });
+
+  // #2720 SEC10 P3-1: the code-span arm escapes too.
+  it('markup inside a code span is escaped text, not an element', () => {
+    const a = link(dom('[[hrn:node:a.com:m:x|`<b>x</b>`]]'));
+    expect(a.querySelector('code')?.textContent).toBe('<b>x</b>');
+    expect(a.querySelector('b')).toBeNull();
+  });
+
+  it('a long run of unclosed strong delimiters renders in linear time', () => {
+    const label = '**a '.repeat(32000);
+    const start = performance.now();
+    renderLabelMarks(label);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it('inside inline code the marks are literal', () => {
     const a = link(dom('[[hrn:node:a.com:m:x|`*a*`]]'));
     expect(a.querySelector('code')?.textContent).toBe('*a*');
@@ -151,7 +179,8 @@ describe('marks in wikilink and node-URN link labels (#2719)', () => {
   it('chat markdown keeps labels plain (out of scope)', async () => {
     const { renderChatMarkdown } = await import('./chat-markdown');
     const c = document.createElement('div');
-    c.innerHTML = renderChatMarkdown('[[hrn:node:a.com:m:x|*a*]]');
-    expect(c.querySelector('em')).toBeNull();
+    c.innerHTML = renderChatMarkdown('[[hrn:node:a.com:m:x|*a*]] and [**b**](hrn:node:a.com:m:x)');
+    expect(c.querySelector('em, strong')).toBeNull();
+    expect(c.querySelector('a')).not.toBeNull();
   });
 });
