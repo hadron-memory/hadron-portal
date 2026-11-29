@@ -668,7 +668,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     expect((q(m, 'nodes-search') as HTMLInputElement).value).toBe('');
   });
 
-  it('a view that can no longer be read is a retryable error, never "no results"', async () => {
+  it('a view whose read fails is a retryable error, never "no results"', async () => {
     seed('u1', filters([{ id: 'q', value: 'gone' }]));
     replies['page?offset=0&q=gone'] = ['fail', { rows: range(0, 1), hasMore: false }];
     const m = await mountAs('u1');
@@ -716,6 +716,91 @@ describe('saved views on the Nodes tab (#2705)', () => {
     const m = await mountAs('u1');
     expect(text(m)).toContain('Mine');
     expect(text(m)).toMatch(/No nodes match/);
+  });
+
+  // #2713 item 8: the scope=all empty state must name BOTH kinds the scope
+  // searched. The old copy said "Nothing in this memory matches" — true for
+  // every scope, and so for the widest one it understates what came back empty.
+  it('an empty answer under a widened scope says both kinds were searched (a pattern)', async () => {
+    seed('u1', filters([{ id: 'q', value: 'zzz' }, { id: 'scope', value: 'all' }]));
+    replies['page?offset=0&q=zzz&scope=all'] = [{ rows: [], hasMore: false }];
+    const m = await mountAs('u1');
+    expect(text(m)).toMatch(/No nodes or comments in this memory match/);
+    expect(text(m)).not.toMatch(/Nothing in this memory matches/);
+  });
+
+  it('an empty answer under a widened scope says both kinds were searched (filters)', async () => {
+    seed('u1', filters([{ id: 'scope', value: 'all' }]));
+    replies['page?offset=0&scope=all'] = [{ rows: [], hasMore: false }];
+    const m = await mountAs('u1');
+    expect(text(m)).toMatch(/No nodes or comments in this memory match/);
+    expect(text(m)).not.toMatch(/Nothing in this memory matches/);
+  });
+
+  // #2713 item 3: a view is edited with the same controls it was built from,
+  // so an applied view has to SHOW there — a reader must see what is running.
+  it('an applied view\'s types, tags, changed, mine and scope show in the filter controls', async () => {
+    seed('u1', filters([
+      { id: 'q', value: 'auth' },
+      { id: 'types', value: ['info', 'reference'] },
+      { id: 'tags', value: ['alpha'] },
+      { id: 'changed', value: '7d' },
+      { id: 'mine', value: true },
+      { id: 'scope', value: 'all' },
+    ]));
+    replies['page?offset=0&q=auth&type=info&type=reference&tag=alpha&changed=7d&mine=1&scope=all'] = [{ rows: range(0, 1), hasMore: false }];
+    const m = await mountAs('u1');
+    expect(fetched).toEqual(['page?offset=0&q=auth&type=info&type=reference&tag=alpha&changed=7d&mine=1&scope=all']);
+    const pressed = [...m.target.querySelectorAll('[data-testid^="nodes-type-"]')]
+      .filter((b) => b.getAttribute('aria-pressed') === 'true')
+      .map((b) => b.getAttribute('data-testid'));
+    expect(pressed.sort()).toEqual(['nodes-type-info', 'nodes-type-reference']);
+    expect((q(m, 'nodes-mine') as HTMLInputElement).checked).toBe(true);
+    expect((q(m, 'nodes-changed') as HTMLSelectElement).value).toBe('7d');
+    expect((q(m, 'nodes-scope-select') as HTMLSelectElement).value).toBe('all');
+    expect([...m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')].some((c) => (c.textContent ?? '').includes('alpha'))).toBe(true);
+  });
+
+  // #2713 item 4: the save direction as one flow — set criteria with the
+  // controls, save them as a view, and a fresh mount applies them again.
+  it('a view saved from the controls applies again after a reload', async () => {
+    replies['page?offset=0'] = [{ rows: range(0, 3), hasMore: false }];
+    replies['page?offset=0&type=info'] = [{ rows: range(10, 3), hasMore: false }];
+    const m = await mountAs('u1'); // no stored view: the plain first read
+    await click(q(m, 'nodes-type-info') as unknown as HTMLButtonElement);
+    expect(fetched).toEqual(['page?offset=0', 'page?offset=0&type=info']);
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('My weekly');
+    await click(btn(m, /^\+ New view$/));
+    prompt.mockRestore();
+    expect(text(m)).toContain('My weekly'); // the strip adopted it live
+    const records = JSON.parse(window.localStorage.getItem(`hadron:views:v1:nodes-tab:u1:${MEM}`) ?? '[]') as Array<{ name: string; view: { columnFilters: Array<{ id: string; value: unknown }> } }>;
+    expect(records).toHaveLength(1);
+    expect(records[0].name).toBe('My weekly');
+    expect(records[0].view.columnFilters).toContainEqual({ id: 'types', value: ['info'] });
+    const before = fetched.length;
+    const m2 = await mountAs('u1');
+    expect(fetched.slice(before)).toEqual(['page?offset=0&type=info']);
+    expect(m2.target.querySelector('[data-testid="nodes-type-info"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(text(m2)).toContain('My weekly');
+  });
+
+  // #2713 item 10: the keyed branch resets scroll by remounting; in the views
+  // branch the list always stays mounted, so a new search has to land back at
+  // the top by itself. jsdom keeps a set scrollTop (no layout clamping), so
+  // the number is observable.
+  it('a new search in the views branch lands scrolled back at the top', async () => {
+    replies['page?offset=0'] = [{ rows: range(0, 60), hasMore: false }];
+    replies['page?offset=0&q=zz'] = [{ rows: range(100, 60), hasMore: false }];
+    const m = await mountAs('u1');
+    const scroller = () => m.target.querySelector('[data-testid="lazy-nodes-browser"] .overflow-auto') as HTMLElement | null;
+    expect(scroller()).toBeTruthy();
+    scroller()!.scrollTop = 500;
+    expect(scroller()!.scrollTop).toBe(500);
+    const box = q(m, 'nodes-search') as HTMLInputElement;
+    box.value = 'zz'; box.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(340); flushSync();
+    expect(scroller()).toBeTruthy();
+    expect(scroller()!.scrollTop).toBe(0);
   });
 
   it('ViewTabs\' async init resolving after unmount starts no read; a mounted one does (both directions)', async () => {
