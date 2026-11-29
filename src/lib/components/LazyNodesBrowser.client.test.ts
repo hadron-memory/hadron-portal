@@ -19,6 +19,16 @@ function useFakeClock() {
   beforeEach(() => { vi.useFakeTimers(); fakeClock = true; });
   afterEach(() => { fakeClock = false; vi.useRealTimers(); });
 }
+// captureUnhandledRejections holds its window open on the REAL clock, so the fake one steps aside for it and returns.
+async function captureRejections(fn: () => Promise<void>): Promise<unknown[]> {
+  const wasFake = fakeClock;
+  const caught = await captureUnhandledRejections(async () => {
+    await fn();
+    if (wasFake) { vi.useRealTimers(); fakeClock = false; }
+  });
+  if (wasFake) { vi.useFakeTimers(); fakeClock = true; }
+  return caught;
+}
 
 const MEM = 'mem-1';
 const node = (i: number, extra: Record<string, unknown> = {}) => ({
@@ -335,6 +345,7 @@ describe('Tree', () => {
 });
 
 describe('content search (#2693)', () => {
+  useFakeClock();
   const box = (m: Mounted<Record<string, unknown>>) => m.target.querySelector('[data-testid="nodes-search"]') as HTMLInputElement;
   const type = async (m: Mounted<Record<string, unknown>>, v: string, settle = 340) => {
     const el = box(m);
@@ -419,7 +430,7 @@ describe('content search (#2693)', () => {
     let release!: (r: Response) => void;
     replies['page?offset=0'] = [found(range(0, 1))];
     replies['page?offset=0&q=gone'] = [new Promise<Response>((r) => { release = r; }) as never];
-    const rejections = await captureUnhandledRejections(async () => {
+    const rejections = await captureRejections(async () => {
       const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM } as never) as Mounted<Record<string, unknown>>;
       await wait(5);
       flushSync();
@@ -445,6 +456,7 @@ describe('content search (#2693)', () => {
 });
 
 describe('filters and sort (#2693 step 1)', () => {
+  useFakeClock();
   const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
   const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
   const pick = async (el: HTMLSelectElement, value: string) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
@@ -567,6 +579,7 @@ describe('filters and sort (#2693 step 1)', () => {
 });
 
 describe('status line and tag box (#2696 blind P2, P3s)', () => {
+  useFakeClock();
   const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
   const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
   const CAVEAT = /apply to the rows loaded so far/;
@@ -641,6 +654,7 @@ describe('status line and tag box (#2696 blind P2, P3s)', () => {
 });
 
 describe('a filter change while page 2 is in flight (#2693 amended gate)', () => {
+  useFakeClock();
   it('resets to offset 0 and the old page 2 is never appended to the new list', async () => {
     let releaseOld!: (r: Response) => void;
     replies['page?offset=0'] = [{ rows: range(0, 50), hasMore: true }];
@@ -664,7 +678,7 @@ describe('teardown', () => {
   it('a memory switch (unmount) with a read in flight leaves no rejection and no later read', async () => {
     let release!: (r: Response) => void;
     replies['page?offset=0'] = [new Promise<Response>((r) => { release = r; }) as never];
-    const rejections = await captureUnhandledRejections(async () => {
+    const rejections = await captureRejections(async () => {
       const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM } as never) as Mounted<Record<string, unknown>>;
       await tick();
       m.unmount();
@@ -677,6 +691,7 @@ describe('teardown', () => {
 });
 
 describe('saved views on the Nodes tab (#2705)', () => {
+  useFakeClock();
   const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
   async function mountAs(viewerId: string) {
     const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM, viewerId } as never) as Mounted<Record<string, unknown>>;
@@ -756,7 +771,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
       { id: 'v1', name: 'Odd', isDefault: true, createdAt: 't', updatedAt: 't', view: { ...filters([]), columnFilters: [null, 7, { id: 'q', value: 'x' }], sorting: 'nope' } },
     ]));
     replies['page?offset=0&q=x'] = [{ rows: range(0, 1), hasMore: false }];
-    const rejections = await captureUnhandledRejections(async () => { await mountAs('u1'); });
+    const rejections = await captureRejections(async () => { await mountAs('u1'); });
     expect(rejections).toEqual([]);
     expect(fetched).toEqual(['page?offset=0&q=x']);
   });
@@ -874,7 +889,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     seed('u1', filters([{ id: 'q', value: 'late' }]));
     replies['page?offset=0&q=late'] = [{ rows: range(0, 1), hasMore: false }, { rows: range(0, 1), hasMore: false }];
     replies['page?offset=0'] = [{ rows: range(0, 1), hasMore: false }];
-    const rejections = await captureUnhandledRejections(async () => {
+    const rejections = await captureRejections(async () => {
       const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM, viewerId: 'u1' } as never) as Mounted<Record<string, unknown>>;
       m.unmount(); // before the strip's awaited storage read resumes
       await wait(30);
@@ -915,7 +930,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     } as Storage;
     vi.stubGlobal('localStorage', fake);
     try {
-      return await captureUnhandledRejections(async () => { await run(); });
+      return await captureRejections(async () => { await run(); });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -946,6 +961,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
 });
 
 describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
+  useFakeClock();
   const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
   const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
   const pick = async (el: HTMLSelectElement, value: string) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
@@ -1106,6 +1122,7 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
 });
 
 describe('regex follow-ups (#2711)', () => {
+  useFakeClock();
   const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
   const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
   const pick = async (el: HTMLSelectElement, value: string) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
@@ -1389,7 +1406,8 @@ describe('Nodes tab follow-ups (#2702)', () => {
   it('the box and the door share one refusal rule', async () => {
     const { isRefusedTag } = await import('$lib/nodes-tab-views');
     const { parsePageQuery } = await import('$lib/server/nodes-tab-pages');
-    for (const tag of ['ok', 'a b', 'bad\u0000', 'tab\t', 'del\u007f', 'x'.repeat(100), 'x'.repeat(101)]) {
+    // both trim before judging, so the rule is compared on the trimmed value
+    for (const tag of ['ok', 'a b', 'bad\u0000', 'in\tside', 'del\u007f', 'x'.repeat(100), 'x'.repeat(101)]) {
       const door = parsePageQuery(new URL(`http://x/page?offset=0&tag=${encodeURIComponent(tag)}`), null) !== null;
       expect(!isRefusedTag(tag), JSON.stringify(tag)).toBe(door);
     }
@@ -1466,7 +1484,7 @@ describe('Nodes tab follow-ups (#2702)', () => {
         else resolve(new Response(JSON.stringify(found([node(9, { name: 'Fast hit' })])), { status: 200 }));
       });
     });
-    const rejections = await captureUnhandledRejections(async () => {
+    const rejections = await captureRejections(async () => {
       const m = await mount();
       const box = q(m, 'nodes-search') as HTMLInputElement;
       box.value = 'slow';
@@ -1481,8 +1499,6 @@ describe('Nodes tab follow-ups (#2702)', () => {
       expect(signals[0].aborted).toBe(true);
       expect(text(m)).toContain('Fast hit');
       expect(text(m)).not.toMatch(/Could not load this page/);
-      vi.useRealTimers();
-      fakeClock = false;
     });
     expect(rejections).toEqual([]);
   });

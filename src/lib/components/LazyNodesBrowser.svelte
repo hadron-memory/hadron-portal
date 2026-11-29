@@ -7,8 +7,7 @@
   // partial page. Those controls are not offered here; the Table's own column
   // sort and paging apply to the rows loaded so far, and say so.
   import { onDestroy, onMount } from 'svelte';
-  import { NODE_TYPES, isHiddenNodeType } from '$lib/node-types';
-  import { SvelteMap } from 'svelte/reactivity';
+    import { SvelteMap } from 'svelte/reactivity';
   import NodeList from './NodeList.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import ViewToggle from '$lib/components/ViewToggle.svelte';
@@ -18,7 +17,7 @@
   import type { SavedView } from '$lib/table/savedView';
   import { localStorageViewStore } from '$lib/table/localStorageViewStore';
   import { resolveInitialView } from '$lib/table/viewStore';
-  import { FILTER_MAX, SEARCH_MAX, TAG_MAX, criteriaToServerView, nodesListKey, viewToCriteria } from '$lib/nodes-tab-views';
+  import { FILTERABLE_NODE_TYPES, FILTER_MAX, SEARCH_MAX, TAG_MAX, criteriaToServerView, isRefusedTag, nodesListKey, viewToCriteria } from '$lib/nodes-tab-views';
 
   // portal#2705: `viewerId` scopes the saved views (browser storage is per profile, not per person);
   // with no id there is no strip, never a shared key.
@@ -48,8 +47,8 @@
 
   let pane = $state<'tree' | 'table'>('table');
   let rowHeight = $state(ROW_HEIGHT_FINE);
-  // One controller for everything in flight; destroy (a memory switch re-keys this component) aborts it.
-  const controller = new AbortController();
+  // One controller for the tree and its resolve path (the table has tableCtl); destroy (a memory switch re-keys this component) aborts it.
+  const treeCtl = new AbortController();
   let alive = true;
   // portal#2693: the Table's own controller, replaced when the search changes so an answer to an
   // older search is aborted, and (guarded again by identity below) never applied.
@@ -57,7 +56,7 @@
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => {
     alive = false;
-    controller.abort();
+    treeCtl.abort();
     tableCtl.abort();
     clearTimeout(searchTimer);
   });
@@ -78,7 +77,7 @@
     if (f.status === 'loading') return;
     f.status = 'loading';
     const cursor = { after: f.after, nodeOffset: f.nodeOffset };
-    const page = await readTreePage(memoryId, parent, cursor, controller.signal);
+    const page = await readTreePage(memoryId, parent, cursor, treeCtl.signal);
     if (!alive) return;
     if (!page) {
       f.status = 'failed';
@@ -159,8 +158,8 @@
   // nodes/page door); none is ever a filter over the rows loaded so far. `typed` is the search box,
   // `criteria` what the list currently answers (NO_CRITERIA = the plain paged list).
   const SEARCH_DEBOUNCE_MS = 300;
-  // The same list the door allow-lists (visible types only), derived from the one shared source.
-  const TYPE_CHOICES: readonly string[] = NODE_TYPES.filter((n) => !isHiddenNodeType(n));
+  // The same list the door allow-lists (visible types only), from the one shared source.
+  const TYPE_CHOICES: readonly string[] = FILTERABLE_NODE_TYPES;
   const typeLabel = (type: string) =>
     ({
       info: t('nodes-tab.type-info', 'Info'),
@@ -170,9 +169,9 @@
       chat: t('nodes-tab.type-chat', 'Chat'),
       abstract: t('nodes-tab.type-abstract', 'Abstract'),
     })[type] ?? type;
-  // The door refuses control characters in a tag (a 400 a Retry could never fix), so the box does too.
-  // eslint-disable-next-line no-control-regex
-  const TAG_REFUSED = /[\u0000-\u001f\u007f]/;
+  // The door refuses a tag with a control character (a 400 a Retry could never fix), so the box does too,
+  // by the same rule (isRefusedTag), and says so instead of dropping the tag.
+  let tagRefused = $state(false);
   let typed = $state('');
   let tagDraft = $state('');
   // portal#2706: the search box holds a pattern, not words. A pattern runs only on Enter (never as you type).
@@ -182,6 +181,10 @@
   const alertId = `nodes-regex-alert-${uid}`;
   let criteria = $state<TableCriteria>(NO_CRITERIA);
   const narrowed = $derived(hasCriteria(criteria));
+  // portal#2702: a sort changes the order and filters nothing, so it must not say it searched or filtered.
+  const sortOnly = $derived(
+    criteria.sort !== '' && criteria.q === '' && criteria.types.length === 0 && criteria.tags.length === 0 && criteria.changed === '' && !criteria.mine && criteria.scope === '',
+  );
 
   function setCriteria(patch: Partial<TableCriteria>) {
     const next = { ...criteria, ...patch };
@@ -213,6 +216,7 @@
       // The checkbox mirrors the view's flag, so an applied pattern view is not shown as plain words.
       regexOn = next.regex;
       tagDraft = '';
+      tagRefused = false;
       setCriteria(next);
       // An empty-criteria view changes nothing, yet the list still has to be read once.
       ensureLoaded();
@@ -246,7 +250,8 @@
   function addTag() {
     const tag = tagDraft.trim();
     tagDraft = '';
-    if (tag === '' || TAG_REFUSED.test(tag) || criteria.tags.includes(tag) || criteria.tags.length >= FILTER_MAX) return;
+    tagRefused = isRefusedTag(tag);
+    if (tag === '' || tagRefused || criteria.tags.includes(tag) || criteria.tags.length >= FILTER_MAX) return;
     setCriteria({ tags: [...criteria.tags, tag] });
   }
 
@@ -254,6 +259,7 @@
     clearTimeout(searchTimer);
     typed = '';
     tagDraft = '';
+    tagRefused = false;
     regexOn = false;
     setCriteria(NO_CRITERIA);
   }
@@ -284,7 +290,7 @@
   // What an empty answer says: what was searched (the scope), and never the pattern (a regex is not echoed).
   const emptyText = $derived.by(() => {
     const { q, regex, scope } = criteria;
-    if (!narrowed) return t('nodes-tab.none', 'No matching or visible nodes.');
+    if (!narrowed || sortOnly) return t('nodes-tab.none', 'No matching or visible nodes.');
     if (q !== '' && regex) {
       // Never the pattern: it is the reader's own text and a regex is not echoed.
       if (scope === 'comments') return t('nodes-tab.regex-none-comments', 'No comments in this memory match that pattern.');
@@ -451,7 +457,7 @@
         aria-invalid={tableStatus === 'invalid' ? 'true' : undefined}
         bind:value={typed}
         oninput={onSearchInput}
-        onkeydown={(e) => { if (e.key === 'Enter') submitSearch(); }}
+        onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) submitSearch(); }}
       />
       <label class="inline-flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400 pointer-coarse:min-h-11">
         <input type="checkbox" data-testid="nodes-regex" checked={regexOn} onchange={(e) => setRegex(e.currentTarget.checked)} />
@@ -530,10 +536,12 @@
         aria-label={t('nodes-tab.tag-label', 'Filter by a tag')}
         maxlength={TAG_MAX}
         bind:value={tagDraft}
-        onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag(); } }}
+        oninput={() => { tagRefused = false; }}
+        onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addTag(); } }}
       />
       <button type="button" data-testid="nodes-tag-add" class="rounded-md px-2 py-1 text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-3" disabled={tagDraft.trim() === ''} onclick={addTag}>{t('nodes-tab.tag-add', 'Add')}</button>
       {#if criteria.tags.length >= FILTER_MAX}<span class="text-xs text-zinc-500" data-testid="nodes-tag-limit">{t('nodes-tab.tag-limit', 'Tag limit reached')}</span>{/if}
+      {#if tagRefused}<span class="text-xs text-red-500" role="alert" data-testid="nodes-tag-refused">{t('nodes-tab.tag-refused', 'A tag cannot contain control characters or be longer than {max} characters.', { max: TAG_MAX })}</span>{/if}
       {#each criteria.tags as tag (tag)}
         <span class="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300" data-testid="nodes-tag-chip">
           {tag}
@@ -552,13 +560,19 @@
           {regexStatusLine}
         {:else if criteria.q !== ''}
           {tableHasMore ? t('nodes-tab.search-more', 'Searched the whole memory for “{q}”; more matches are available.', { q: criteria.q }) : t('nodes-tab.search-all', 'Searched the whole memory for “{q}”; these are all the matches.', { q: criteria.q })}
+        {:else if sortOnly}
+          {tableHasMore ? t('nodes-tab.sort-more', 'Sorted the whole memory; more rows are available.') : t('nodes-tab.sort-all', 'Sorted the whole memory; these are all the rows.')}
         {:else}
           {tableHasMore ? t('nodes-tab.filter-more', 'Filtered the whole memory; more matches are available.') : t('nodes-tab.filter-all', 'Filtered the whole memory; these are all the matches.')}
         {/if}
+      {:else if sortOnly && tableStatus === 'loading'}
+        {t('nodes-tab.sorting', 'Sorting the whole memory…')}
       {:else if narrowed && tableStatus === 'loading'}
         {t('nodes-tab.searching', 'Searching the whole memory…')}
       {:else if narrowed && tableStatus !== 'done'}
         <!-- failed: the alert below says so; the plain-list caveat does not apply to a server search -->
+      {:else if narrowed}
+        <!-- an empty narrowed answer: the no-match line above says it; "End of the list." beside it would contradict it -->
       {:else if tableStatus === 'done' && !tableHasMore}
         {t('nodes-tab.table-end', 'End of the list.')}
       {:else}
