@@ -262,8 +262,6 @@ describe('Content tab Preview (#2689)', () => {
       const { target } = await previewOf('x');
       const note = target.querySelector('[data-testid="content-preview-note"]')!;
       expect(note.textContent).toBe('Preview of your draft, not saved');
-      expect(target.querySelector('[data-testid="content-preview-note"]')).not.toBeNull();
-      await openSourceWith(target, 'x'); // no-op when already in preview; the note is preview-only
       buttonNamed(target, 'Back to source')!.click();
       await settle();
       expect(target.querySelector('[data-testid="content-preview-note"]')).toBeNull();

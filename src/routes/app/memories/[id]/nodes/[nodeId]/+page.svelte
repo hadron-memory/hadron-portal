@@ -523,13 +523,16 @@
     if (!parts.body.trim() && !parts.frontmatter) return { empty: true as const };
     try {
       return { empty: false as const, frontmatter: parts.frontmatter, html: renderMarkdown(parts.body) };
-    } catch {
+    } catch (err) {
+      console.warn('node content preview failed to render', err);
       return { failed: true as const };
     }
   });
   $effect(() => {
-    if (!showSource) previewing = false;
+    // Also when the node turns write-locked mid-preview: the toggle is gone then.
+    if (!showSource || writeLocked) previewing = false;
   });
+  const CONTENT_EDITOR_ID = 'node-content-editor';
   async function leavePreview() {
     previewing = false;
     await tick();
@@ -3647,7 +3650,9 @@
                `100vh - 18rem` pushed Save below the fold. The textarea scrolls
                internally; `resize-none` because a manual drag would be undone
                by the next measurement. -->
+          <div id={CONTENT_EDITOR_ID}>
           {#if previewing && draftPreview}
+            <p data-testid="content-preview-note" role="status" class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{t('node.content.preview.note', 'Preview of your draft, not saved')}</p>
             <div data-testid="content-preview" use:fillViewport={contentSaveRow} class="overflow-y-auto">
               {#if 'failed' in draftPreview}
                 <p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{t('node.content.preview.failed', "Couldn't render this preview")}</p>
@@ -3676,13 +3681,15 @@
             bind:this={contentTextarea}
           ></textarea>
           {/if}
+          </div>
           <div bind:this={contentSaveRow} class="mt-2 flex flex-wrap items-center justify-end gap-2">
             {#if !writeLocked}
             <button
               type="button"
               data-testid="content-preview-toggle"
+              aria-controls={CONTENT_EDITOR_ID}
               onclick={() => (previewing ? leavePreview() : (previewing = true))}
-              class="mr-auto rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              class="mr-auto rounded-md border border-zinc-300 px-3 py-2 text-sm pointer-coarse:min-h-11 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
             >{previewing ? t('node.content.preview.back', 'Back to source') : t('node.content.preview', 'Preview')}</button>
             {/if}
             {#if contentConflict}
