@@ -1660,6 +1660,27 @@ describe('App key scope grant dialog (portal#1487)', () => {
     expect(hostGroup(dialog)).toBeNull();
   });
 
+  // #2688 item 4: grant:read joins the closed list. It carries no host — only
+  // host:operate opens the host group — and the dialog explains what it reads:
+  // the memories the App holds a read grant for, named memories only (a form
+  // (a) grant never reaches a key).
+  it('offers grant:read with its explanation and no host field', async () => {
+    const panel = await mountKeys();
+    const dialog = await openGrant(panel);
+    expect([...scopeSelect(dialog).options].map((o) => o.value)).toEqual([
+      'attention:deliver', 'host:operate', 'grant:read',
+    ]);
+    await chooseScope(dialog, 'grant:read');
+    expect(hostGroup(dialog)).toBeNull();
+    const help = document.getElementById('grant-scope-read-help')!;
+    expect(help.textContent).toContain('this key reads the memories the App holds a read grant for');
+    expect(help.textContent).toContain('named memories only');
+    // The picker names the standing help; attention:deliver hides it again.
+    expect(scopeSelect(dialog).getAttribute('aria-describedby')).toContain('grant-scope-read-help');
+    await chooseScope(dialog, 'attention:deliver');
+    expect(document.getElementById('grant-scope-read-help')).toBeNull();
+  });
+
   it('the host group names its help by id, and the alert too once a refusal shows (#1487 review: aria wiring)', async () => {
     const panel = await mountKeys();
     const dialog = await openGrant(panel);
@@ -2192,6 +2213,17 @@ describe('App key scope revoke dialog (portal#2319)', () => {
     expect(dialog.querySelector('label[for="revoke-scope"]')!.textContent?.trim()).toBe('Scope');
     // Two held scopes, both offered, once each.
     expect([...picker(dialog).options].map((o) => o.value)).toEqual(['attention:deliver', 'host:operate']);
+  });
+
+  // #2688 item 4: a key holding grant:read can lose it here — the picker
+  // lists only what the key holds, so grant:read appears exactly when it is held.
+  it('offers a held grant:read in the picker', async () => {
+    const { target } = await mountKeys({ kind: 'ok', byKey: { k1: [
+      { scope: 'grant:read', hostId: null, grantedAt: 'x' },
+    ] } });
+    const dialog = await openRevoke(target);
+    expect([...picker(dialog).options].map((o) => o.value)).toEqual(['grant:read']);
+    expect(new FormData(revokeForm(dialog)).get('scope')).toBe('grant:read');
   });
 
   it('refuses nothing locally: a refusal is the server’s sentence in the one alert region the picker names', async () => {

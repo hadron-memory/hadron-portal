@@ -1101,6 +1101,20 @@ describe('revokeKeyScope action', () => {
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
+  // #2688 item 4: revokeAppKeyScope takes grant:read off a key the same way —
+  // the scope string alone, no host.
+  it('revokes grant:read with the scope string alone', async () => {
+    mockRequest.mockResolvedValueOnce({ revokeAppKeyScope: { id: 'key-1' } });
+    const result = await runAction('revokeKeyScope', { keyId: 'key-1', scope: 'grant:read' });
+    expect(result).toMatchObject({
+      form: { message: { type: 'success', text: 'Scope revoked.' } },
+    });
+    expect(mockRequest.mock.calls[0]).toEqual([
+      REVOKE_APP_KEY_SCOPE_MUTATION,
+      { id: 'key-1', scope: 'grant:read' },
+    ]);
+  });
+
   it('refuses a missing key before any request', async () => {
     const result = (await runAction('revokeKeyScope', { keyId: '  ', scope: 'host:operate' })) as { status: number };
     expect(result.status).toBe(400);
@@ -1176,6 +1190,26 @@ describe('grantKeyScope action', () => {
     expect(mockRequest.mock.calls[0]).toEqual([
       GRANT_APP_KEY_SCOPE_MUTATION,
       { id: 'key-1', scope: 'host:operate', hostId: 'h-1' },
+    ]);
+  });
+
+  // #2688 item 4: grant:read joins the closed list, and like attention:deliver
+  // it carries no host — the scope reaches the App's named-memory read grants,
+  // never one host. The server would refuse a host argument (BAD_USER_INPUT).
+  it('grants grant:read with no host variable at all', async () => {
+    mockRequest.mockResolvedValueOnce({ grantAppKeyScope: { id: 'key-1' } });
+    const result = await runAction('grantKeyScope', { keyId: 'key-1', scope: 'grant:read' });
+
+    expect(result).toMatchObject({
+      form: {
+        valid: true,
+        data: { _kind: 'grantKeyScope', keyId: 'key-1', scope: 'grant:read' },
+        message: { type: 'success', text: 'Scope granted.' },
+      },
+    });
+    expect(mockRequest.mock.calls[0]).toEqual([
+      GRANT_APP_KEY_SCOPE_MUTATION,
+      { id: 'key-1', scope: 'grant:read' },
     ]);
   });
 

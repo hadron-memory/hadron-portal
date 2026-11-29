@@ -197,6 +197,301 @@ describe("grant page search", () => {
   });
 });
 
+const pickableMemories = [
+  {
+    id: "mem-a",
+    name: "Design notes",
+    loc: "design",
+    urn: "hrn:mem:example.test:design",
+  },
+  {
+    id: "mem-b",
+    name: "Handbook",
+    loc: "handbook",
+    urn: "hrn:mem:example.test:handbook",
+  },
+];
+
+describe("ask for read access (#2688)", () => {
+  const askSetup = (over: Partial<ReturnType<typeof grantsFixture>> = {}) => {
+    mounted = mountComponent(Page, {
+      data: { ...grantsFixture(), memories: { kind: "ok" as const, value: pickableMemories }, ...over },
+      form: null,
+    } as never);
+    flushSync();
+    return mounted.target.querySelector<HTMLFormElement>(
+      'form[action*="/askRead"]',
+    )!;
+  };
+  it("a successful ask restores the form's choice after kit resets it", async () => {
+    const form = askSetup();
+    // kit's success path runs form.reset() inside update({ reset: true });
+    // the bind:group handler then nulls the choice (no radio carries a
+    // checked default), so the pipeline's reset must put it back — or the
+    // Ask button sits enabled with no form picked.
+    const update = vi.fn(
+      async (o?: { reset?: boolean; invalidateAll?: boolean }) => {
+        if (o?.reset) form.reset();
+      },
+    );
+    await (
+      await beginEnhanced(form, { update })
+    )({
+      type: "success",
+      status: 200,
+      data: {
+        grant: { ...fixtureGrant, action: "memory.read", holderKind: "APP" },
+        operation: "askRead",
+        appId: "app-example",
+      },
+    });
+    flushSync();
+    const org = form.querySelector<HTMLInputElement>(
+      'input[name="form"][value="org"]',
+    )!;
+    const memories = form.querySelector<HTMLInputElement>(
+      'input[name="form"][value="memories"]',
+    )!;
+    expect(org.checked).toBe(true);
+    expect(memories.checked).toBe(false);
+    expect(form.querySelectorAll('input[name="memoryId"]').length).toBe(0);
+  });
+  it("offers both forms with who signs and what each reaches", () => {
+    const form = askSetup();
+    const text = mounted!.target.textContent!;
+    expect(form.querySelector<HTMLInputElement>('input[name="form"][value="org"]')).toBeTruthy();
+    expect(form.querySelector<HTMLInputElement>('input[name="form"][value="memories"]')).toBeTruthy();
+    expect(text).toContain("The organization’s knowledge");
+    expect(text).toContain(
+      "A live admin or owner of the organization signs it. It reaches this App’s runs only, never its keys.",
+    );
+    expect(text).toContain("Specific memories");
+    // Delta (a): the one-signer rule rides the radio's help text, and the
+    // picker's note says it again while the memories are chosen.
+    expect(text).toContain(
+      "One person who manages every memory named signs it.",
+    );
+  });
+  it("offers no organization form on a personal App", () => {
+    const form = askSetup({
+      app: { ...grantsFixture().app, organizationId: null },
+    });
+    expect(
+      form.querySelector<HTMLInputElement>('input[name="form"][value="org"]'),
+    ).toBeNull();
+    expect(
+      (form.querySelector<HTMLInputElement>('input[name="form"][value="memories"]') as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+  });
+  it("picks memories through the shared picker and posts one field per pick", () => {
+    const form = askSetup();
+    const memories = form.querySelector<HTMLInputElement>('input[name="form"][value="memories"]')!;
+    memories.click();
+    flushSync();
+    const ask = [...form.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Choose memories"),
+    )!;
+    expect((ask as HTMLButtonElement).disabled).toBe(false);
+    ask.click();
+    flushSync();
+    const select = (name: string) =>
+      [...document.querySelectorAll("button")].find((b) =>
+        b.getAttribute("aria-label")?.includes(name),
+      ) as HTMLButtonElement;
+    select("Design notes").click();
+    select("Handbook").click();
+    flushSync();
+    // The picker says the one-signer rule itself (delta a).
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "One person must manage every memory named.",
+    );
+    (
+      [...document.querySelectorAll("button")].find((b) =>
+        b.textContent === "Done",
+      ) as HTMLButtonElement
+    ).click();
+    flushSync();
+    const ids = [
+      ...form.querySelectorAll<HTMLInputElement>('input[name="memoryId"]'),
+    ].map((i) => i.value);
+    expect(ids).toEqual(["mem-a", "mem-b"]);
+    expect(form.textContent).toContain("Design notes");
+    expect(form.querySelector('[title="hrn:mem:example.test:design"]')).not.toBeNull();
+    // A picked memory can be taken back off the ask.
+    (
+      [...form.querySelectorAll("button")].find((b) =>
+        b.getAttribute("aria-label") === "Remove Design notes",
+      ) as HTMLButtonElement
+    ).click();
+    flushSync();
+    expect(
+      [...form.querySelectorAll<HTMLInputElement>('input[name="memoryId"]')].map((i) => i.value),
+    ).toEqual(["mem-b"]);
+  });
+  it("keeps Ask disabled until the memories form names one", () => {
+    const form = askSetup();
+    const submit = [...form.querySelectorAll("button")].find((b) =>
+      b.textContent === "Ask",
+    ) as HTMLButtonElement;
+    // The organization form is a complete choice on its own.
+    expect(submit.disabled).toBe(false);
+    form.querySelector<HTMLInputElement>('input[name="form"][value="memories"]')!.click();
+    flushSync();
+    expect(submit.disabled).toBe(true);
+    // The Choose button opens the picker; the row Select adds the memory.
+    ([...form.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Choose memories"),
+    ) as HTMLButtonElement).click();
+    flushSync();
+    ([...document.querySelectorAll("button")]
+      .find((b) => b.getAttribute("aria-label")?.includes("Design notes"))!
+    ).click();
+    flushSync();
+    expect(submit.disabled).toBe(false);
+  });
+  it("shows the ask refusal beside the ask form, not only at the page top", () => {
+    // `form` is a mount prop (the harness has no setForm): mount with the
+    // refusal already on it, the state an enhance callback lands in. The
+    // inline alert region is mounted even before any refusal: a failure is
+    // announced as a content change inside a region that stays put, never by
+    // inserting a populated one
+    // (hrn:node:hadronmemory.com:hadron-portal:review:live-region-persistent-not-conditionally-mounted).
+    const bare = askSetup();
+    const bareInline = [...bare.querySelectorAll("p[role='alert']")];
+    expect(bareInline.length).toBeGreaterThan(0);
+    expect(
+      bareInline.map((p) => p.textContent).join("\n"),
+    ).not.toContain("One of the memories named");
+    // One mounted page at a time: the harness tears down only the last
+    // `mounted`, and a leaked DataTable keeps observing into the next test.
+    mounted!.unmount();
+    mounted = mountComponent(Page, {
+      data: { ...grantsFixture(), memories: { kind: "ok" as const, value: pickableMemories } },
+      form: {
+        error: "One of the memories named is not allowed for this grant.",
+        operation: "askRead",
+        appId: "app-example",
+      },
+    } as never);
+    flushSync();
+    const form = mounted.target.querySelector<HTMLFormElement>(
+      'form[action*="/askRead"]',
+    )!;
+    const outside = [...mounted.target.querySelectorAll("p[role='alert']")].filter(
+      (p) => !form.contains(p),
+    );
+    expect(outside.map((p) => p.textContent).join("\n")).not.toContain(
+      "One of the memories named",
+    );
+    const inline = [...form.querySelectorAll("p[role='alert']")].find((p) =>
+      p.textContent?.includes("One of the memories named"),
+    );
+    expect(inline).toBeTruthy();
+    // The region count does not change with the refusal's arrival.
+    expect(form.querySelectorAll("p[role='alert']").length).toBe(
+      bareInline.length,
+    );
+  });
+  it("announces a failed ask only under the ask form, never twice", async () => {
+    const form = askSetup();
+    await (
+      await beginEnhanced(form, { update: vi.fn(async () => {}) })
+    )({ type: "error", status: 500, error: { message: "unreachable" } } as never);
+    flushSync();
+    const fixed = "The grant request could not be completed. Refresh before trying again.";
+    expect(form.textContent).toContain(fixed);
+    const createForm = mounted!.target.querySelector<HTMLFormElement>(
+      'form[action*="/create"]',
+    )!;
+    expect(
+      [...createForm.querySelectorAll("p[role='alert']")].map((p) => p.textContent).join("\n"),
+    ).not.toContain(fixed);
+  });
+});
+
+describe("memory.read rows (#2688)", () => {
+  const readGrant = (values: unknown, id: string) =>
+    ({
+      ...fixtureGrant,
+      id,
+      holderKind: "APP",
+      holderId: "app-example",
+      action: "memory.read",
+      values,
+    }) as typeof fixtureGrant;
+  it("renders the organization form as words and the named memories as chips", () => {
+    mounted = mountComponent(Page, {
+      data: {
+        ...grantsFixture(),
+        grants: {
+          items: [
+            readGrant({ memory: "org-example" }, "g-org"),
+            readGrant({ memory: ["mem-a", "mem-b"] }, "g-mem"),
+            readGrant({ memory: "mem-c" }, "g-one"),
+          ],
+          total: 3,
+        },
+        holders: {
+          "APP:app-example": {
+            id: "app-example",
+            name: "Documentation team",
+            urn: "hrn:app:example.test:team",
+          },
+        },
+        nodes: {
+          "mem-a": { id: "mem-a", name: "Design notes", urn: "hrn:mem:example.test:design" },
+          "mem-b": null,
+          "mem-c": { id: "mem-c", name: "Handbook", urn: "hrn:mem:example.test:handbook" },
+        },
+      },
+      form: null,
+    } as never);
+    flushSync();
+    const rows = [...mounted!.target.querySelectorAll("tbody tr")];
+    expect(rows[0].textContent).toContain("The organization’s knowledge");
+    expect(rows[1].textContent).toContain("Design notes");
+    // The Urn chip renders segmented; the full URN is the value span's title.
+    expect(rows[1].querySelector('[title="hrn:mem:example.test:design"]')).not.toBeNull();
+    // An unreadable named memory never gets an invented URN.
+    expect(rows[1].textContent).toContain("Memory unavailable");
+    expect(rows[1].querySelector('[title="hrn:mem:example.test:mem-b"]')).toBeNull();
+    expect(rows[1].textContent).toContain("Documentation team");
+    expect(rows[2].textContent).toContain("Handbook");
+  });
+  it("finds a memory.read row by a named memory's name", () => {
+    mounted = mountComponent(Page, {
+      data: {
+        ...grantsFixture(),
+        grants: { items: [readGrant({ memory: ["mem-a"] }, "g-mem")], total: 1 },
+        holders: {
+          "APP:app-example": {
+            id: "app-example",
+            name: "Documentation team",
+            urn: "hrn:app:example.test:team",
+          },
+        },
+        nodes: { "mem-a": { id: "mem-a", name: "Design notes", urn: "hrn:mem:example.test:design" } },
+      },
+      form: null,
+    } as never);
+    flushSync();
+    const root = mounted!.target;
+    const toggle = [...root.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Search, views"),
+    )!;
+    toggle.click();
+    flushSync();
+    const input = root.querySelector<HTMLInputElement>(
+      'input[aria-label="Search grants on this page"]',
+    )!;
+    input.value = "Design notes";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    expect(root.querySelectorAll("tbody tr")).toHaveLength(1);
+  });
+});
+
 describe("returned grant rows survive table filtering", () => {
   it("keeps the revoked timestamp after the row unmounts and remounts", async () => {
     setup();

@@ -171,7 +171,6 @@ describe("one-grant manager approval handoff", () => {
     "GRANT_NOT_PENDING",
     "GRANT_EXPIRED",
     "GRANT_TERMS_UNREPRESENTABLE",
-    "FORBIDDEN",
   ])(
     "keeps the server words for the allowed request refusal %s",
     async (code) => {
@@ -191,6 +190,26 @@ describe("one-grant manager approval handoff", () => {
       });
     },
   );
+  // #2688 item 2: a signer outside the form's rule gets FORBIDDEN, shown as
+  // "you can't sign this" — fixed copy at the door, never an error page, and
+  // never the bare server word.
+  it("shows the fixed you-can't-sign copy for FORBIDDEN", async () => {
+    request.mockImplementation(async (q: string) => {
+      if (q.includes("query AppGrantsApp")) return { app };
+      if (q.includes("query AppGrantsPage"))
+        return { appGrants: { items: [fixtureGrant], total: 21 } };
+      throw refusal("FORBIDDEN", "Exact server refusal FORBIDDEN");
+    });
+    const r = await run();
+    expect(r).toMatchObject({
+      status: 400,
+      data: {
+        error: "You can’t sign this.",
+        operation: "approve",
+        appId: app.id,
+      },
+    });
+  });
   it.each(["INTERNAL_SERVER_ERROR", "UNKNOWN"])(
     "suppresses unknown/infrastructure prose %s",
     async (code) => {

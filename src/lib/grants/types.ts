@@ -88,6 +88,16 @@ export function grantReasonLimitMessage(): string {
   );
 }
 
+// #2688: one message for every bad target of a memory.read ask. The server
+// never says which case applied (hadron-server#5411), and neither does the
+// portal: no class list, no naming the memory that failed.
+export function grantAskValuesError(): string {
+  return t(
+    "grants.ask.error.values",
+    "One of the memories named is not allowed for this grant.",
+  );
+}
+
 // Missing USER wording depends on THIS grant's first-end stamp, not another
 // grant for the same person. Identity reads may still be deduplicated.
 export function grantHolderKey(grant: Grant): string {

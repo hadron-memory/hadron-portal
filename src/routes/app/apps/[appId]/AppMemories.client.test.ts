@@ -28,6 +28,28 @@ it('a success identifies and links the created memory, and keeps the form open t
  }finally{m.unmount();}
 });
 
+// #2688 item 5: where attached memories are listed, the copy says attaching
+// gives no read — a run or a key reads a memory only through a read grant the
+// App holds. The Inactive badge keeps meaning "would this link count".
+it('says attaching gives no read beside the attached-memory list',async()=>{
+ const rows=[
+  {id:'m1',urn:'hrn:mem:acme.com:m1',name:'First',class:'knowledge',appId:null,link:{active:true}},
+ ];
+ const m=mountComponent(AppMemories as never,await listProps(rows));
+ try{await tick(2);
+ const section=m.target.querySelector('section')!;
+ expect(section.textContent).toContain('Attaching a memory does not give this App read access.');
+ expect(section.textContent).toContain('A run or a key reads it only through a read grant');
+ // The empty state says it too: an empty list is still the place a reader
+ // lands before attaching anything.
+ m.unmount();
+ const empty=mountComponent(AppMemories as never,await listProps([]));
+ try{await tick(2);
+  expect(empty.target.querySelector('section')!.textContent).toContain('Attaching a memory does not give this App read access.');
+ }finally{empty.unmount();}
+ }finally{m.unmount();}
+});
+
 // portal#2366 (BLIND F2 of #2363): the test above MOUNTS with a success result
 // already present, so it never crosses the transition. This one starts from a
 // form, drives the recorded enhanced submit, hands it the

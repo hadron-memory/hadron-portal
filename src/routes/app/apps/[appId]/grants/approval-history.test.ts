@@ -85,7 +85,7 @@ describe("grant approval history identities and facts", () => {
       if (q.includes("query GrantSubjectNode")) return { node: null };
       throw Error("unexpected");
     });
-    const r = await readGrantPage({ request } as never, "app-example", 0);
+    const r = await readGrantPage({ request } as never, { id: "app-example", organizationId: null }, 0);
     expect(r.actors?.["USER:person-one"]).toEqual(person);
     expect(
       request.mock.calls.filter(([q]) => q.includes("query GrantHolderUser")),

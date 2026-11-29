@@ -22,7 +22,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
         appId: app.id,
         viewerId: locals.user.id,
         offset,
-        ...(await readGrantPage(client, app.id, offset)),
+        ...(await readGrantPage(client, app, offset)),
       },
       { headers },
     );

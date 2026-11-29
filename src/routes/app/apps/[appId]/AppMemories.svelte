@@ -183,6 +183,10 @@
       {/snippet}
     </DataTable>
   {/if}
+  <!-- #2688 item 5 (hadron-server#5411): attaching is not reading. The
+       Inactive badge on a row still says whether the link would count; a run
+       or a key reads the memory only through a read grant the App holds. -->
+  <p class="text-xs text-zinc-500 dark:text-zinc-400">{t('app.memory.attach-gives-no-read', 'Attaching a memory does not give this App read access. A run or a key reads it only through a read grant the App holds.')}</p>
   <!-- The outcome of adding an existing memory, beside the list it changed. -->
   <LiveOutcome failed={(lastOutcome === 'own' ? $ownMessage : lastOutcome === 'detach' ? $detachMessage : $message)?.type === 'error'}>
     {#if lastOutcome === 'own' && $ownMessage}
