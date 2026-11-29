@@ -94,3 +94,12 @@ describe('the pin holds one origin contract (portal#2417, #2722)', () => {
     expect(safeCeremonyUrl('https://hadron.example:8443/secret-changes/r1', 'https://hadron.example:8443')).toBe('https://hadron.example:8443/secret-changes/r1');
   });
 });
+
+describe('request state', () => {
+  it('only open is actionable; every state has plain copy', () => {
+    expect(isOpenState('open')).toBe(true);
+    for (const s of ['completed', 'expired', 'withdrawn', 'stale']) expect(isOpenState(s)).toBe(false);
+    for (const s of ['open', 'completed', 'expired', 'withdrawn', 'stale']) expect(requestStateText(s)).not.toBe('');
+    expect(requestStateText('weird')).toBe('weird');
+  });
+});
