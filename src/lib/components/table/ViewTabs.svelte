@@ -33,11 +33,18 @@
     bordered?: boolean;
     /** Extra classes for the root strip (e.g. `min-w-0 flex-1` to share a row). */
     class?: string;
-    /** Fired once, when the strip's initial view resolution settles: `true`
-     *  when a stored view was applied, `false` when init ended without one
-     *  (nothing stored, storage that degraded to no views, or an apply that
-     *  threw). An owner that skipped its own first read on the promise of a
-     *  view (#2713 item 9) restores that read on `false`. */
+    /** Fired once per mount, when the strip's initial view resolution settles:
+     *  `true` when a stored view was applied, `false` when init ended without
+     *  one (nothing stored, storage that degraded to no views, or an apply
+     *  that threw — `activeId != null` is exactly "a view was applied":
+     *  viewController.init sets it only AFTER applyView returns, so a thrown
+     *  apply leaves it null and rejects init, which run() catches and this
+     *  still fires `false`). It can fire after the strip has unmounted (the
+     *  promise outlives the component), so an owner whose `false` has side
+     *  effects guards them at the sink — LazyNodesBrowser's handler checks
+     *  its own `alive`, pinned by its client tests. An owner that skipped
+     *  its own first read on the promise of a view (#2713 item 9) restores
+     *  that read on `false`. */
     oninit?: (applied: boolean) => void;
   } = $props();
 

@@ -570,7 +570,10 @@
       <!-- No re-key here: TanStack's autoResetPageIndex returns to page one when the rows change (pinned in the client test).
            The strip must outlive an empty answer (a view that finds nothing still has to be switched away from),
            so the list is always mounted; the page above says "no match" once. Scroll-to-top needs no re-key either:
-           setCriteria empties the rows for the swap, and the fresh table that lands mounts its scroller at zero. -->
+           the new read is awaited, so the swap always passes through the rows-empty branch once, and that render
+           tears the table block — with its scroll container — down; the rows that land mount a fresh container
+           at zero. The NodeList component itself never remounts (that is the point of no-re-key); only its
+           table block does. -->
       <NodeList
         nodes={tableView}
         hideSearch

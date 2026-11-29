@@ -825,8 +825,11 @@ describe('saved views on the Nodes tab (#2705)', () => {
     await click(q(m, 'nodes-type-info') as unknown as HTMLButtonElement);
     expect(fetched).toEqual(['page?offset=0', 'page?offset=0&type=info']);
     const prompt = vi.spyOn(window, 'prompt').mockReturnValue('My weekly');
-    await click(btn(m, /^\+ New view$/));
-    prompt.mockRestore();
+    try {
+      await click(btn(m, /^\+ New view$/));
+    } finally {
+      prompt.mockRestore(); // on failure too — a leaked spy poisons every later test
+    }
     expect(text(m)).toContain('My weekly'); // the strip adopted it live
     const records = JSON.parse(window.localStorage.getItem(viewRecordsKey(nodesListKey('u1', MEM))) ?? '[]') as Array<{ name: string; view: { columnFilters: Array<{ id: string; value: unknown }> } }>;
     expect(records).toHaveLength(1);
@@ -872,6 +875,64 @@ describe('saved views on the Nodes tab (#2705)', () => {
     // the mounted direction: the same record applies when the component is alive
     await mountAs('u1');
     expect(fetched.filter((f) => f.includes('q=late'))).toHaveLength(1);
+  });
+
+  // #2713 item 9, the floor's own pins. The post-unmount test above cannot pin
+  // the floor: its seeded view still resolves for the strip, so oninit fires
+  // `true` and `!applied` short-circuits before `alive` is read. To degrade
+  // ONLY the strip's init, throw on its records read: the strip mounts deepest,
+  // so its init reads the store first; the owner's startWithViews then reads
+  // the same key later in the same mount, still sees the seeded view, promises
+  // it, and skips the plain first read. readRecords swallows the throw to "no
+  // views", the strip's init settles without applying, and the floor is the
+  // only reader left. (The whole `localStorage` global has to be stubbed for
+  // this — jsdom's Storage is a Proxy that serves its own builtin methods, so
+  // an own-property `getItem` patch is silently ignored. The store reads
+  // `globalThis.localStorage` dynamically, so the stub reaches both readers.)
+  const withStripRecordsReadThrowing = async (run: () => Promise<unknown>) => {
+    const real = window.localStorage;
+    const recordsKey = viewRecordsKey(nodesListKey('u1', MEM));
+    let recordsReads = 0;
+    const fake = {
+      getItem: (k: string) => {
+        if (k === recordsKey && ++recordsReads === 1) throw new Error('storage blip');
+        return real.getItem(k);
+      },
+      setItem: (k: string, v: string) => real.setItem(k, v),
+      removeItem: (k: string) => real.removeItem(k),
+      clear: () => real.clear(),
+      key: (i: number) => real.key(i),
+      get length() { return real.length; },
+    } as Storage;
+    vi.stubGlobal('localStorage', fake);
+    try {
+      return await captureUnhandledRejections(async () => { await run(); });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  };
+
+  it('the floor: init settling without a view, after startWithViews promised one, still reads the plain list once', async () => {
+    seed('u1', filters([]));
+    replies['page?offset=0'] = [{ rows: range(0, 2), hasMore: false }];
+    const rejections = await withStripRecordsReadThrowing(() => mountAs('u1'));
+    expect(rejections).toEqual([]);
+    // exactly one read, the plain one — startWithViews still skipped its own
+    expect(fetched).toEqual(['page?offset=0']);
+  });
+
+  it('the floor settling after unmount starts no read — its alive guard is the pin', async () => {
+    seed('u1', filters([{ id: 'q', value: 'gone' }]));
+    replies['page?offset=0'] = [{ rows: range(0, 1), hasMore: false }];
+    const rejections = await withStripRecordsReadThrowing(async () => {
+      const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM, viewerId: 'u1' } as never) as Mounted<Record<string, unknown>>;
+      m.unmount(); // before either awaited storage read resumes
+      await wait(30);
+    });
+    expect(rejections).toEqual([]);
+    // startWithViews is dead (alive), the strip applied nothing (degraded), and
+    // the floor's settlement must be dead too — nothing may start a fetch.
+    expect(fetched).toEqual([]);
   });
 });
 

@@ -48,9 +48,10 @@
     /** portal#2705: the owner's server-run search, as the two slices a saved view can hold.
      *  The apply takes no `initial` distinction: the one owner that runs a server search
      *  (LazyNodesBrowser) treats mount-apply and select-apply identically — same criteria,
-     *  same read — so the parameter was never forwarded to anything (#2713 item 1). Owners
-     *  that DO distinguish initial applies (AppRunsTable's navigation guards) build their
-     *  own `meta.applyServerView`, which keeps the two-argument contract. */
+     *  same read — so the option only ever reached the meta forward and was dropped there
+     *  (#2713 item 1). Owners that DO distinguish initial applies (AppRunsTable's
+     *  navigation guards) build their own `meta.applyServerView`, which keeps the
+     *  two-argument contract. */
     serverView?: { get: () => Pick<SavedView, 'sorting' | 'columnFilters'>; apply: (view: SavedView) => void };
     /** #2713 item 9: forwarded to the ViewTabs strip, fired once its initial view
      *  resolution settles — `true` when a stored view was applied. An owner that
@@ -235,7 +236,9 @@
     // The latch is the invariant (#2713 item 6): the PRESENCE of `serverView` is
     // decided once, under untrack, at table creation — a view arriving on a later
     // render never gets server slices, and one that was present never loses them.
-    // (Its VALUE stays live through these closures; only the presence is latched.)
+    // (Its VALUE stays live through these closures; only the presence is latched.
+    // The `!` in them is TypeScript narrowing that same live prop, not a second
+    // latch — at runtime the closure simply reads whatever the prop holds now.)
     // The only owner (LazyNodesBrowser) passes it synchronously with `listKey`, so
     // mount-time is decision time and the latch never bites; any future owner must
     // do the same or state its timing in its own comment.
