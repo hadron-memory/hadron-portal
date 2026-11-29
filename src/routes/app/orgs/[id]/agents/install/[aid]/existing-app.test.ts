@@ -28,6 +28,12 @@ describe('#1003 install into an existing App', () => {
     request.mockResolvedValueOnce({ installAgentIntoApp: { grantRequests: report } });
     expect(await install()).toMatchObject({ form: { message: { type: 'success', grantAppId: 'app-1', grantRequests: report } } });
   });
+  it('confirms the install and leaves a malformed report unavailable', async () => {
+    request.mockResolvedValueOnce({ installAgentIntoApp: { grantRequests: { written: [], alreadyPending: [], skipped: [{ requestNodeId: 'node-1', reason: '' }] } } });
+    const result = await install() as { form: { message: { type: string; grantRequests?: unknown; grantAppId: string } } };
+    expect(result.form.message).toMatchObject({ type: 'success', grantAppId: 'app-1' });
+    expect(result.form.message.grantRequests).toBeUndefined();
+  });
   it('refuses an app outside the refreshed org list', async () => {
     expect(await install('foreign-app')).toMatchObject({ status: 400 });
     expect(request).not.toHaveBeenCalled();

@@ -11,7 +11,7 @@ describe('install report presentation', () => {
       alreadyPending: [{ requestNodeId: 'node-b', grantId: 'grant-b' }],
       skipped: ['NO_ACTION', 'ACTION_NOT_REGISTERED', 'VALUES_INVALID', 'TERMS_INVALID', 'NOT_ALLOWED', 'REQUEST_UNREADABLE', 'FUTURE_REASON'].map((reason) => ({ requestNodeId: 'node-c', reason })),
     } } }).body;
-    for (const expected of ['pending signature', 'node-a', 'grant-a', 'node-b', 'grant-b', 'node-c', 'NO_ACTION', 'ACTION_NOT_REGISTERED', 'VALUES_INVALID', 'TERMS_INVALID', 'NOT_ALLOWED', 'REQUEST_UNREADABLE', 'FUTURE_REASON', 'allow nothing']) expect(body).toContain(expected);
+    for (const expected of ['Written — pending signature', 'Already pending signature', 'node-a', 'grant-a', 'node-b', 'grant-b', 'node-c', 'NO_ACTION', 'ACTION_NOT_REGISTERED', 'VALUES_INVALID', 'TERMS_INVALID', 'NOT_ALLOWED', 'REQUEST_UNREADABLE', 'FUTURE_REASON', 'allow nothing']) expect(body).toContain(expected);
     expect(body).toContain('/app/apps/app-1/grants');
   });
   it('states when the report is empty', () => {
