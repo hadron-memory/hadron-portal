@@ -311,6 +311,26 @@ function checkInput(source: string) {
 }
 
 describe('findInputKeyMismatches (#2609)', () => {
+  // #2657 item 1 — two silent skips. Both used to `continue` with nothing reported.
+  it('reports a spread beside the input as skipped, and still checks the readable input', () => {
+    const r = checkInput('client.request(WRITE_MUTATION, { ...rest, input: { memoryId: "m" } });');
+    expect(r.failures).toHaveLength(1);
+    expect(r.skipped).toHaveLength(1);
+    expect(r.skipped[0]).toMatch(/WRITE_MUTATION.*variables have keys the gate cannot read/);
+  });
+
+  it('reports an input that only a spread could supply as skipped, not as absent', () => {
+    const r = checkInput('client.request(WRITE_MUTATION, { ...vars });');
+    expect(r.failures).toEqual([]);
+    expect(r.checked).toBe(0);
+    expect(r.skipped.some((s: string) => /\$input.*spread/.test(s))).toBe(true);
+  });
+
+  it('does not report an input that a fully readable object leaves out', () => {
+    const r = checkInput('client.request(WRITE_MUTATION, {});');
+    expect(r.skipped).toEqual([]);
+  });
+
   it('accepts an input whose keys the type declares, and counts it as read', () => {
     const r = checkInput('client.request(WRITE_MUTATION, { input: { memoryRef: "m", loc: "l", tags: [] } });');
     expect(r.failures).toEqual([]);
@@ -395,5 +415,47 @@ describe('findInputKeyMismatches (#2609)', () => {
     expect(r.failures).toEqual([]);
     expect(r.checked).toBe(0);
     expect(r.skipped).toHaveLength(1);
+  });
+});
+
+// #2657 item 3 — the paths the first gate tests never walked.
+describe('findInputKeyMismatches: chooser path and list-typed inputs (#2657)', () => {
+  const schema = buildSchema(`
+    input WriteInput { ref: ID, memoryRef: ID, loc: String }
+    type Query { x: Int }
+    type Mutation { updateNode(input: WriteInput!): Int, writeMany(inputs: [WriteInput!]!): Int }
+  `);
+  const docs = [
+    { name: 'UPDATE_NODE_MUTATION', file: 'q.ts', line: 1, body: 'mutation UpdateNode($input: WriteInput!) { updateNode(input: $input) }' },
+    { name: 'WRITE_MANY_MUTATION', file: 'q.ts', line: 2, body: 'mutation WriteMany($inputs: [WriteInput!]!) { writeMany(inputs: $inputs) }' },
+  ];
+  const decl = declaredVariables(docs, (d: { body: string }) => d.body);
+  const run = (source: string) => {
+    const file = join(dir, `chooser-input-${Math.abs(hash(source))}.ts`);
+    writeFileSync(file, source);
+    return findInputKeyMismatches([file], decl, schema, dir);
+  };
+
+  it('reads the input keys of a node write that goes through nodeUpdateDocument', () => {
+    const ok = run('await client.request(nodeUpdateDocument(node, input), { input: { ref: "n", loc: "l" } });');
+    expect(ok.failures).toEqual([]);
+    expect(ok.checked).toBe(1);
+    const bad = run('const input = { memoryId: "m" };\nawait client.request(nodeUpdateDocument(node, input), { input });');
+    expect(bad.failures).toHaveLength(1);
+    expect(bad.failures[0].name).toBe('UPDATE_NODE_MUTATION');
+    expect(bad.failures[0].errors[0]).toMatch(/passes "memoryId".*did you mean "memoryRef"/);
+  });
+
+  it('reads every element of a list-typed input variable', () => {
+    const literal = run('client.request(WRITE_MANY_MUTATION, { inputs: [{ ref: "a" }, { memoryId: "m" }] });');
+    expect(literal.checked).toBe(2);
+    expect(literal.failures[0].errors[0]).toMatch(/\$inputs\[1\] passes "memoryId"/);
+    const mapped = run('client.request(WRITE_MANY_MUTATION, { inputs: rows.map((r) => ({ memoryId: r })) });');
+    expect(mapped.failures[0].errors[0]).toMatch(/\$inputs\[\] passes "memoryId"/);
+  });
+
+  it('reports a list input it cannot read as skipped', () => {
+    const r = run('client.request(WRITE_MANY_MUTATION, { inputs: built });');
+    expect(r.skipped[0]).toMatch(/list of WriteInput not statically readable/);
   });
 });
