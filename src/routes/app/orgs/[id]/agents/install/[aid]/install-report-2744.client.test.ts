@@ -4,7 +4,7 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { emptyRegions, regionHolding } from '$lib/test/liveRegionPin';
-import { submitEnhanced, submitEnhancedWithResult, resetKitAppliedResults } from '$lib/test/stubs/app-forms';
+import { beginEnhanced, submitEnhanced, submitEnhancedWithResult, resetKitAppliedResults } from '$lib/test/stubs/app-forms';
 import Page from './+page.svelte';
 import { installAgentSchema, installExistingAppSchema } from './schema';
 
@@ -33,7 +33,7 @@ async function pick(root: HTMLElement, name: string) {
   const choose = button(root, 'Choose an App') ?? button(root, 'Change App');
   choose.click(); await tick();
   const row = [...root.querySelectorAll('[role="dialog"] li, [role="dialog"] tr')].find((r) => r.textContent?.includes(name))!;
-  (row.querySelector('button') as HTMLButtonElement).click(); await tick();
+  [...row.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Select')!.click(); await tick();
 }
 const install = async (root: HTMLElement, data: { existingAppForm: Record<string, unknown> }, message: Record<string, unknown>) => {
   const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
@@ -76,7 +76,21 @@ it('item 5: starting a later install retires the previous report', async () => {
 it('item 5: a result that arrives after the App was changed is not shown against the new App', async () => {
   const { root, data } = await open();
   await pick(root, 'Team app');
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  const deliver = await beginEnhanced(form);
   await pick(root, 'Other app');
+  await deliver({ type: 'success', status: 200, data: { form: { ...data.existingAppForm, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: report } } } });
+  await tick(3);
+  expect(root.textContent).not.toContain('node-w');
+});
+
+it('item 6: two installs in a row each show their own report, the second replacing the first', async () => {
+  const { root, data } = await open();
+  await pick(root, 'Team app');
   await install(root, data, { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: report });
+  expect(root.textContent).toContain('node-w');
+  const second = { written: [], alreadyPending: [{ requestNodeId: 'node-second', grantId: 'grant-second' }], skipped: [] };
+  await install(root, data, { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: second });
+  expect(root.textContent).toContain('node-second');
   expect(root.textContent).not.toContain('node-w');
 });

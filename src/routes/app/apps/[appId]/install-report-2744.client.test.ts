@@ -3,7 +3,7 @@ import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { setStubPage } from '$lib/test/stubs/app-stores';
 import { emptyRegions, regionHolding } from '$lib/test/liveRegionPin';
-import { submitEnhancedWithResult, resetKitAppliedResults } from '$lib/test/stubs/app-forms';
+import { beginEnhanced, submitEnhancedWithResult, resetKitAppliedResults } from '$lib/test/stubs/app-forms';
 import Page from './+page.svelte';
 import { pageData } from './app-page.fixture';
 
@@ -71,4 +71,24 @@ it('item 7: the unavailable notice carries its own link to the App grants, apart
   await tick(3);
   const region = regionHolding(root, 'grant request report is unavailable');
   expect(region.querySelector('a[href="/app/apps/a1/grants"]')).not.toBeNull();
+});
+
+it('item 6: two installs in a row each show their own report, the second replacing the first', async () => {
+  const { root, data } = await open();
+  await post(root, data, { type: 'success', text: 'Agent linked.', grantAppId: 'a1', grantRequests: report });
+  expect(root.textContent).toContain('node-w');
+  const second = { written: [], alreadyPending: [{ requestNodeId: 'node-second', grantId: 'grant-second' }], skipped: [] };
+  await post(root, data, { type: 'success', text: 'Agent linked.', grantAppId: 'a1', grantRequests: second });
+  await tick(3);
+  expect(root.textContent).toContain('node-second');
+  expect(root.textContent).not.toContain('node-w');
+});
+
+it('item 5: starting another install retires the previous report before the answer arrives', async () => {
+  const { root, data } = await open();
+  await post(root, data, { type: 'success', text: 'Agent linked.', grantAppId: 'a1', grantRequests: report });
+  expect(root.textContent).toContain('node-w');
+  await beginEnhanced(addForm(root));
+  await tick(2);
+  expect(root.textContent).not.toContain('node-w');
 });

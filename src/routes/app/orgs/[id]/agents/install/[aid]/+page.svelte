@@ -1,5 +1,6 @@
 <script lang="ts">
   import InstallGrantReport from '$lib/components/InstallGrantReport.svelte';
+  import { installReportSummary } from '$lib/grants/install-report';
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
   import { untrack } from 'svelte';
@@ -56,7 +57,12 @@
   const initialExisting = untrack(() => submittedForm(form, 'installExistingApp') as typeof data.existingAppForm | null ?? data.existingAppForm);
   const { form: existingForm, errors: existingErrors, message: existingMessage, submitting: existingSubmitting, enhance: existingEnhance } = superForm(initialExisting, {
     validators: zod4Client(installExistingAppSchema), resetForm: false, clearOnSubmit: 'none',
+    // portal#2744: a later install starts from no report.
+    onSubmit: () => { existingMessage.set(undefined); destinationMoved = false; },
   });
+  // The report belongs to the App it was made for: one answered after another App was chosen is not shown.
+  let destinationMoved = $state(false);
+  const existingOutcome = $derived(!destinationMoved && $existingMessage?.type === 'success' && $existingMessage.grantAppId ? $existingMessage : null);
   let existing = $state(untrack(() => !!submittedForm(form, 'installExistingApp')));
   let pickerOpen = $state(false);
   const apps = $derived(data.existingApps ?? []);
@@ -107,14 +113,19 @@
     </div>
   {/if}
 
-  {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
-    <InstallGrantReport report={$existingMessage.grantRequests} appId={$existingMessage.grantAppId} />
-  {/if}
+  <!-- portal#2744: the outcome is spoken in a status region that exists empty before the response; the table follows it. -->
   <div role="status">
-    {#if $existingMessage?.type === 'success' && $existingMessage.grantAppId && !$existingMessage.grantRequests}
-      <p>{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent($existingMessage.grantAppId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
+    {#if existingOutcome}
+      {#if existingOutcome.grantRequests}
+        <p>{installReportSummary(existingOutcome.grantRequests)}</p>
+      {:else}
+        <p>{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent(existingOutcome.grantAppId ?? '')}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
+      {/if}
     {/if}
   </div>
+  {#if existingOutcome?.grantRequests && existingOutcome.grantAppId}
+    <InstallGrantReport report={existingOutcome.grantRequests} appId={existingOutcome.grantAppId} />
+  {/if}
 
   <div role="group" class="flex gap-2" aria-label={t('install.destination', 'Install destination')}>
     <button type="button" aria-pressed={!existing} onclick={() => existing = false} class="rounded-md border px-3 py-2 text-sm {!existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.new-app', 'New app')}</button>
@@ -139,7 +150,7 @@
       </LiveOutcome>
       <button type="submit" disabled={!selectedApp || data.existingAppsFailed || $existingSubmitting} class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{$existingSubmitting ? t('install.submitting', 'Installing...') : t('install.submit', 'Install')}</button>
     </form>
-    <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { $existingForm.appId = app.id; }} />
+    <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { if ($existingForm.appId !== app.id) { existingMessage.set(undefined); destinationMoved = true; } $existingForm.appId = app.id; }} />
   </div>
   <div hidden={existing}>
   <div class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
