@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { EMPTY_CELL, cellText } from './empty-cell';
 
 describe('cellText (#2603): one empty-value rendering for apps and orgs table cells', () => {
@@ -20,30 +22,41 @@ describe('cellText (#2603): one empty-value rendering for apps and orgs table ce
   });
 });
 
-// The generic fallback cell of each apps/orgs table must go through cellText,
-// never print the raw value (a blank for '' and null).
-const FILES = [
-  'apps/+page.svelte',
-  'apps/[appId]/+page.svelte',
-  'apps/[appId]/AppChannelsBody.svelte',
-  'orgs/+page.svelte',
-  'orgs/[id]/apps/+page.svelte',
-  'orgs/[id]/agents/+page.svelte',
-  'orgs/[id]/memories/+page.svelte',
-  'orgs/[id]/channels/+page.svelte',
-  'orgs/[id]/sessions/+page.svelte',
-  'orgs/[id]/runs/+page.svelte',
-  'orgs/[id]/boot-prompt-signing/+page.svelte',
-];
+// Every apps and orgs route file that reads a cell value must go through
+// cellText; the scan is whitespace-tolerant and independent of the markup
+// around the call, and it covers every .svelte file under the two trees.
+const ROUTES = fileURLToPath(new URL('../routes/app/', import.meta.url));
+
+function svelteFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = join(dir, e.name);
+    return e.isDirectory() ? svelteFiles(p) : e.name.endsWith('.svelte') ? [p] : [];
+  });
+}
+
+const FILES = [...svelteFiles(join(ROUTES, 'apps')), ...svelteFiles(join(ROUTES, 'orgs'))]
+  .filter((p) => /\bcell\s*\.\s*getValue\s*\(/.test(readFileSync(p, 'utf8')))
+  .sort();
 
 describe('apps and orgs table cells use the shared empty rendering (#2603)', () => {
-  for (const f of FILES) {
-    it(`${f} has no raw cell.getValue() text node`, () => {
-      const src = readFileSync(`src/routes/app/${f}`, 'utf8');
-      expect(src).toContain("from '$lib/empty-cell'");
-      expect(src).not.toMatch(/>\{(?:f \? f\(cell\.getValue\(\)\) : )?\(?cell\.getValue\(\)\)?\}</);
-      expect(src).not.toMatch(/cell\.getValue\(\) \?\? '—'/);
-      expect(src).not.toMatch(/String\(\(f \? f\(cell\.getValue\(\)\) : cell\.getValue\(\)\) \?\? ''\)/);
+  it('finds the table files it is meant to guard', () => {
+    expect(FILES.length).toBeGreaterThanOrEqual(11);
+  });
+
+  for (const file of FILES) {
+    it(`${file.slice(ROUTES.length)} reads cell values only through cellText`, () => {
+      const src = readFileSync(file, 'utf8');
+      expect(src).toMatch(/from\s+'\$lib\/empty-cell'/);
+      // A tooltip may read the raw value; nothing else may.
+      const rest = src
+        .replace(/cellText\(\s*cell\s*\.\s*getValue\s*\(\s*\)/g, '')
+        .replace(/title=\{\s*String\(\s*cell\s*\.\s*getValue\s*\(\s*\)[^}]*\}/g, '');
+      expect(rest).not.toMatch(/\bcell\s*\.\s*getValue\s*\(/);
     });
   }
+
+  it('the apps list description and agent cells dash through cellText, not || (#2603)', () => {
+    const src = readFileSync(join(ROUTES, 'apps/+page.svelte'), 'utf8');
+    expect(src).not.toMatch(/\|\|\s*'—'/);
+  });
 });
