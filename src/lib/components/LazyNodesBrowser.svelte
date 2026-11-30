@@ -172,6 +172,9 @@
   // The door refuses a tag with a control character (a 400 a Retry could never fix), so the box does too,
   // by the same rule (isRefusedTag), and says so instead of dropping the tag.
   let tagRefused = $state(false);
+  // portal#2763 item 2: a duplicate names the box's own answer (the chip is already there);
+  // it is said, never dropped silently.
+  let tagDuplicate = $state(false);
   let typed = $state('');
   let tagDraft = $state('');
   // portal#2706: the search box holds a pattern, not words. A pattern runs only on Enter (never as you type).
@@ -179,6 +182,9 @@
   const uid = $props.id();
   const helpId = `nodes-regex-help-${uid}`;
   const alertId = `nodes-regex-alert-${uid}`;
+  // portal#2763 item 2: the tag box's own refusal and duplicate messages, each tied to the input.
+  const tagAlertId = `nodes-tag-alert-${uid}`;
+  const tagDupId = `nodes-tag-dup-${uid}`;
   let criteria = $state<TableCriteria>(NO_CRITERIA);
   const narrowed = $derived(hasCriteria(criteria));
   // portal#2702: a sort changes the order and filters nothing, so it must not say it searched or filtered.
@@ -215,13 +221,27 @@
       regexOn = next.regex;
       tagDraft = '';
       tagRefused = false;
+      tagDuplicate = false;
       setCriteria(next);
       // An empty-criteria view changes nothing, yet the list still has to be read once.
       ensureLoaded();
     },
   };
 
-  function onSearchInput() {
+  // portal#2763 item 3: an input event mid-composition is the IME working, not a query — the
+  // debounce stays out until the composition ends (Enter already refused to submit one).
+  // Chrome's final input still says isComposing, so compositionend schedules the read there;
+  // Safari's final input says it is not and this branch runs. Either engine ends with one read.
+  function onSearchInput(e: Event) {
+    if ((e as InputEvent).isComposing) return;
+    scheduleSearch();
+  }
+
+  function onCompositionEnd() {
+    scheduleSearch();
+  }
+
+  function scheduleSearch() {
     clearTimeout(searchTimer);
     if (regexOn) return;
     searchTimer = setTimeout(() => setCriteria({ q: typed.trim() }), SEARCH_DEBOUNCE_MS);
@@ -249,7 +269,8 @@
     const tag = tagDraft.trim();
     tagDraft = '';
     tagRefused = isRefusedTag(tag);
-    if (tag === '' || tagRefused || criteria.tags.includes(tag) || criteria.tags.length >= FILTER_MAX) return;
+    tagDuplicate = !tagRefused && tag !== '' && criteria.tags.includes(tag);
+    if (tag === '' || tagRefused || tagDuplicate || criteria.tags.length >= FILTER_MAX) return;
     setCriteria({ tags: [...criteria.tags, tag] });
   }
 
@@ -258,6 +279,7 @@
     typed = '';
     tagDraft = '';
     tagRefused = false;
+    tagDuplicate = false;
     regexOn = false;
     setCriteria(NO_CRITERIA);
   }
@@ -455,6 +477,7 @@
         aria-invalid={tableStatus === 'invalid' ? 'true' : undefined}
         bind:value={typed}
         oninput={onSearchInput}
+        oncompositionend={onCompositionEnd}
         onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) submitSearch(); }}
       />
       <label class="inline-flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400 pointer-coarse:min-h-11">
@@ -533,13 +556,16 @@
         placeholder={t('nodes-tab.tag-placeholder', 'Filter by tag')}
         aria-label={t('nodes-tab.tag-label', 'Filter by a tag')}
         maxlength={TAG_MAX}
+        aria-invalid={(tagRefused || tagDuplicate) ? 'true' : undefined}
+        aria-describedby={tagRefused ? tagAlertId : tagDuplicate ? tagDupId : undefined}
         bind:value={tagDraft}
-        oninput={() => { tagRefused = false; }}
+        oninput={() => { tagRefused = false; tagDuplicate = false; }}
         onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); addTag(); } }}
       />
       <button type="button" data-testid="nodes-tag-add" class="rounded-md px-2 py-1 text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-3" disabled={tagDraft.trim() === ''} onclick={addTag}>{t('nodes-tab.tag-add', 'Add')}</button>
       {#if criteria.tags.length >= FILTER_MAX}<span class="text-xs text-zinc-500" data-testid="nodes-tag-limit">{t('nodes-tab.tag-limit', 'Tag limit reached')}</span>{/if}
-      {#if tagRefused}<span class="text-xs text-red-500" role="alert" data-testid="nodes-tag-refused">{t('nodes-tab.tag-refused', 'A tag cannot contain control characters or be longer than {max} characters.', { max: TAG_MAX })}</span>{/if}
+      {#if tagRefused}<span id={tagAlertId} class="text-xs text-red-500" role="alert" data-testid="nodes-tag-refused">{t('nodes-tab.tag-refused', 'A tag cannot contain control characters or be longer than {max} characters.', { max: TAG_MAX })}</span>{/if}
+      {#if tagDuplicate}<span id={tagDupId} class="text-xs text-red-500" role="alert" data-testid="nodes-tag-duplicate">{t('nodes-tab.tag-duplicate', 'That tag is already applied.')}</span>{/if}
       {#each criteria.tags as tag (tag)}
         <span class="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300" data-testid="nodes-tag-chip">
           {tag}
