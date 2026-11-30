@@ -8,7 +8,7 @@
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
-  import { tick, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import SelectApp from '$lib/components/SelectApp.svelte';
@@ -67,12 +67,17 @@
   let inFlightDestinations = $state<Set<string>>(new Set());
   const destinationKey = (appId: string) => JSON.stringify([org.id, agent.id, appId]);
   let existingRefreshFailed = $state<InstallDestination | null>(null);
-  const resultGenerations = new WeakMap<object, number>();
+  const resultGenerations = new WeakMap<object, { generation: number; destination: InstallDestination | null }>();
+  let refreshSequence = 0;
+  let disposed = false;
+  onDestroy(() => { disposed = true; refreshSequence += 1; });
   const errorGenerations = new WeakMap<object, number>();
   const existingRequests = new WeakMap<HTMLFormElement, { generation: number; destination: InstallDestination | null; key: string | null }>();
   let completedElsewhere = $state<InstallOutcome[]>([]);
   function retireReport() {
     existingGeneration += 1;
+    refreshSequence += 1;
+    existingRefreshFailed = null;
     existingMessage.set(undefined);
   }
   const initialExisting = untrack(() => submittedForm(form, 'installExistingApp') as typeof data.existingAppForm | null ?? data.existingAppForm);
@@ -93,10 +98,6 @@
       const request = existingRequests.get(formElement);
       if (request && result.type === 'error') errorGenerations.set(result, request.generation);
       const confirmed = request?.destination && result.type === 'success' && result.data?.form?.message?.type === 'success' && result.data.form.message.grantAppId === request.destination.appId;
-      if (request && request.generation === existingGeneration && confirmed) {
-        const refreshed = await refreshWithDeadline(invalidateAll);
-        if (!refreshed && request.generation === existingGeneration) existingRefreshFailed = request.destination;
-      }
       if (request?.key) {
         const remaining = new Set(inFlightDestinations);
         remaining.delete(request.key);
@@ -134,12 +135,25 @@
     },
     // Defensive recheck: a destination can change between Superforms callbacks.
     onUpdate: ({ form, formElement, cancel }) => {
-      const generation = existingRequests.get(formElement)?.generation;
-      if (generation !== existingGeneration) cancel();
-      else resultGenerations.set(form, generation);
+      const request = existingRequests.get(formElement);
+      if (!request || request.generation !== existingGeneration) cancel();
+      else resultGenerations.set(form, request);
     },
     onUpdated: ({ form }) => {
-      if (resultGenerations.get(form) === existingGeneration) pendingGeneration = null;
+      const request = resultGenerations.get(form);
+      if (!request || request.generation !== existingGeneration) return;
+      pendingGeneration = null;
+      const destination = request.destination;
+      if (destination && form.message?.type === 'success' && form.message.grantAppId === destination.appId) {
+        const sequence = ++refreshSequence;
+        const current = () => !disposed && sequence === refreshSequence && request.generation === existingGeneration;
+        // Paint the confirmed result first; the refresh can outlive this form visit.
+        void tick().then(() => {
+          if (!current()) return;
+          void refreshWithDeadline(invalidateAll, () => { if (current()) existingRefreshFailed = destination; })
+            .then((refreshed) => { if (current()) existingRefreshFailed = refreshed ? null : destination; });
+        });
+      }
     },
     onError: ({ result }) => {
       if (errorGenerations.get(result) !== existingGeneration) return;
@@ -161,6 +175,8 @@
     lastTarget = target;
     untrack(() => {
       existingGeneration += 1;
+      refreshSequence += 1;
+      existingRefreshFailed = null;
       existingForm.set({ ...data.existingAppForm.data });
       existingMessage.set(undefined);
       existingErrors.set({});

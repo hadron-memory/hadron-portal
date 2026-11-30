@@ -1,12 +1,14 @@
-/** A completed install must remain visible even if the subsequent page refresh hangs. */
-export async function refreshWithDeadline(refresh: () => Promise<void>, timeoutMs = 10_000): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+/** Notify on a slow refresh, but keep observing it so a late success clears the warning. */
+export async function refreshWithDeadline(refresh: () => Promise<void>, onTimeout: () => void, timeoutMs = 10_000): Promise<boolean> {
+  const timer = setTimeout(onTimeout, timeoutMs);
   try {
-    return await Promise.race([
-      Promise.resolve().then(refresh).then(() => true, () => false),
-      new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); }),
-    ]);
+    await refresh();
+    return true;
+  } catch {
+    // Do not log the exception: transport errors can contain request credentials.
+    console.warn('The install page refresh failed.');
+    return false;
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
