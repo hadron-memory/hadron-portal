@@ -254,7 +254,7 @@
       {:else}
         <a class="underline" href={`/app/apps/${encodeURIComponent(completed.appId)}?tab=agents`}>{t('install.report.agents-link', 'Check App agents')}</a>
       {/if}
-      <button type="button" class="ml-3 underline" aria-label={dismissLabel(completed)} onclick={(event) => { const focused = document.activeElement === event.currentTarget; completedElsewhere = completedElsewhere.filter((item) => item.requestId !== completed.requestId); if (focused) void restoreFocus(); }}>{t('common.dismiss', 'Dismiss')}</button>
+      <button type="button" class="ml-3 min-h-11 min-w-11 underline" aria-label={dismissLabel(completed)} onclick={(event) => { const focused = document.activeElement === event.currentTarget; completedElsewhere = completedElsewhere.filter((item) => item.requestId !== completed.requestId); if (focused) void restoreFocus(); }}>{t('common.dismiss', 'Dismiss')}</button>
     </div>
   {/each}
   </LiveRegion>

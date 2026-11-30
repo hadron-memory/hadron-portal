@@ -647,7 +647,7 @@ describe('#2783 dismissals, focus return and warning treatment', () => {
     await submitEnhancedWithResult(form, answerFor('app-1')); await tick(10);
     const other = find(root, 'New app'); other.focus();
     root.querySelector<HTMLButtonElement>('[data-testid="install-refresh-dismiss"]')!.click(); await tick(5);
-    expect(document.activeElement).not.toBe(find(root, 'Change App'));
+    expect(document.activeElement).toBe(other);
   });
 
   it('names each late-outcome dismissal for its own destination and returns focus', async () => {
@@ -687,5 +687,43 @@ describe('#2783 dismissals, focus return and warning treatment', () => {
       expect(alert.textContent).toContain('Helper was installed in Team app, but the page has not refreshed.');
       expect(alert.querySelectorAll('p')).toHaveLength(1);
     } finally { vi.useRealTimers(); }
+  });
+
+  const lateCards = async (root: HTMLElement) => {
+    const form = await pickTeam(root);
+    const first = await submitEnhancedDeferred(form);
+    find(root, 'Change App').click(); await tick();
+    root.querySelector<HTMLButtonElement>('[aria-label="Select Other app"]')!.click(); await tick();
+    const second = await submitEnhancedDeferred(root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!);
+    find(root, 'Change App').click(); await tick();
+    root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+    await first.finish(answerFor('app-1')); await second.finish(answerFor('app-2')); await tick(5);
+    const card = (appId: string) => root.querySelector<HTMLAnchorElement>(`a[href="/app/apps/${appId}/grants"]`)!.closest('div.rounded-lg') as HTMLElement;
+    const dismissOf = (c: HTMLElement) => [...c.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === 'Dismiss')!;
+    return { card, dismissOf };
+  };
+
+  it('keeps two late-outcome cards apart: each has its own label and dismissing one leaves the other', async () => {
+    const root = await open(); const { card, dismissOf } = await lateCards(root);
+    expect(dismissOf(card('app-1')).getAttribute('aria-label')).toBe('Dismiss notice: Helper in Team app');
+    expect(dismissOf(card('app-2')).getAttribute('aria-label')).toBe('Dismiss notice: Helper in Other app');
+    expect(root.querySelectorAll('a[href$="/grants"]')).toHaveLength(2);
+    dismissOf(card('app-1')).click(); await tick(5);
+    expect(root.querySelector('a[href="/app/apps/app-1/grants"]')).toBeNull();
+    expect(root.querySelector('a[href="/app/apps/app-2/grants"]')).not.toBeNull();
+  });
+
+  it('does not move focus when an unfocused late-outcome dismissal is activated', async () => {
+    const root = await open(); const { card, dismissOf } = await lateCards(root);
+    const other = find(root, 'New app'); other.focus();
+    dismissOf(card('app-1')).click(); await tick(5);
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('returns focus to the New app toggle when a focused late-outcome dismissal is used in New app mode', async () => {
+    const root = await open(); const { card, dismissOf } = await lateCards(root);
+    find(root, 'New app').click(); await tick();
+    const dismiss = dismissOf(card('app-1')); dismiss.focus(); dismiss.click(); await tick(5);
+    expect(document.activeElement).toBe(find(root, 'New app'));
   });
 });
