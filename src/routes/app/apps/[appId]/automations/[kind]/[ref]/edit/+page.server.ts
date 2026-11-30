@@ -1,11 +1,11 @@
 import { error, fail } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
 import { loadTasksApp } from '$lib/server/agent-tasks';
-import { loadSchedules, updateSchedule } from '$lib/server/automation-schedule';
+import { loadScheduleAgentChoice, loadSchedules, updateSchedule } from '$lib/server/automation-schedule';
 import { loadAutomationApproval } from '$lib/server/automation-approval';
 import { loadNodeMemories } from '$lib/server/node-memories';
 import { updateScheduleInput } from '$lib/automation/schedule-write';
-import { parseTimingForm } from '$lib/automation/schedule-form';
+import { parseAgentForm, parseTimingForm } from '$lib/automation/schedule-form';
 import { refusalText } from '$lib/automation/schedule-refusal';
 import { approvalHref } from '$lib/automation/approval';
 import { timingFromSchedule, wallTimeIn } from '$lib/automation/schedule-timing';
@@ -41,11 +41,13 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     ref: params.ref,
     schedule,
     timing: timingFromSchedule(schedule),
+    // portal#1926: the Agents to pick from, only for an App with several installed; null otherwise.
+    agents: await loadScheduleAgentChoice(client, app.id),
     nodeMemories: loadNodeMemories(client, 'edit-schedule'),
   };
 };
 
-type Field = 'entry' | 'name' | 'when' | 'hours' | 'time' | 'days' | 'date';
+type Field = 'entry' | 'agent' | 'name' | 'when' | 'hours' | 'time' | 'days' | 'date';
 const failed = (status: number, field: Field, message: string) => fail(status, { failure: { field, message } });
 
 export const actions: Actions = {
@@ -80,11 +82,20 @@ export const actions: Actions = {
       }
     }
 
-    const input = updateScheduleInput(stored, { name, entryNodeUrn, timing });
+    // portal#1926: an Agent is sent only when chosen and different from the stored one (see schedule-write.ts).
+    const agent = parseAgentForm(form, await loadScheduleAgentChoice(client, app.id), false);
+    if (!agent.ok) return failed(400, 'agent', agent.message);
+
+    const input = updateScheduleInput(stored, { name, entryNodeUrn, timing, agentRef: agent.agentRef });
     if (Object.keys(input).length === 0) return { nothingToChange: true as const };
 
     const result = await updateSchedule(client, stored.id, input);
-    if (!result.ok) return failed(result.reason === 'forbidden' ? 403 : result.reason === 'not-found' ? 404 : 400, 'name', refusalText('edit', result.reason, stored.userId !== null));
+    if (!result.ok) {
+      const status = result.reason === 'forbidden' ? 403 : result.reason === 'not-found' ? 404 : 400;
+      // The Agent refusals belong under the Agent picker; every other refusal keeps its place.
+      const field = result.reason === 'agent-required' || result.reason === 'no-agent-installed' ? 'agent' : 'name';
+      return failed(status, field, refusalText('edit', result.reason, stored.userId !== null));
+    }
 
     // Whether the edit left it needing approval is the server's answer, never a guess here.
     const approval = await loadAutomationApproval(client, 'SCHEDULE', stored.id);

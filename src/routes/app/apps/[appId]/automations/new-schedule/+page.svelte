@@ -87,15 +87,16 @@
   <form method="POST" bind:this={formEl} oninput={changed} onchange={changed} use:enhance={() => { submitting = true; return async ({ update }) => { await update({ reset: false }); submitting = false; }; }} class="space-y-6">
     <ScheduleForm
       mode="create"
-      initial={{ name: '', entryNodeUrn: '', entryName: null, timing: null, timezone: null }}
+      initial={{ name: '', entryNodeUrn: '', entryName: null, timing: null, timezone: null, agentId: null }}
       nodeMemories={data.nodeMemories}
+      agents={data.agents}
       failure={form?.failure ?? null}
       submitLabel={t('app.automations.new.submit', 'Create')}
       {submitting}
       canSubmit={canCreate}
       onpick={changed}
     >
-      {#snippet preview()}<SchedulePreview {view} />{/snippet}
+      {#snippet preview()}<SchedulePreview {view} withAgent={!!data.agents} />{/snippet}
     </ScheduleForm>
   </form>
 </div>

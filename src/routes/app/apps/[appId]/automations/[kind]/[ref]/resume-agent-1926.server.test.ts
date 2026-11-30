@@ -1,5 +1,5 @@
 /**
- * portal#1926 (V71, cor:agt:040:10) — re-enabling a legacy schedule that has no Agent in an App with several is refused by
+ * portal#1926 (V71, hrn:node:hadronmemory.com:specs:cor:agt:040:10) — re-enabling a legacy schedule that has no Agent in an App with several is refused by
  * the server until an edit names one. The page says so in plain words and points at the edit page's Agent picker; a
  * resume that the server accepts, and every prior refusal, are unchanged.
  */

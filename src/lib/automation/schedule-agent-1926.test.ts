@@ -3,7 +3,7 @@ import { createScheduleInput, previewScheduleInput, updateScheduleInput, type St
 import { refusalText } from './schedule-refusal';
 
 /**
- * portal#1926 (hadron-server#3911, cor:agt:040:10): which Agent a schedule runs. What the portal SENDS: `agentRef` on
+ * portal#1926 (hadron-server#3911, hrn:node:hadronmemory.com:specs:cor:agt:040:10): which Agent a schedule runs. What the portal SENDS: `agentRef` on
  * create and preview only when an Agent was chosen, and on an edit only when the choice differs from the stored one,
  * so an unrelated edit never re-captures the approval pin.
  */

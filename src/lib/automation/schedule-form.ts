@@ -45,3 +45,19 @@ export function parseTimingForm(form: FormData, zone: string): TimingParse {
       return bad('when', t('app.automations.form.err.when', 'Pick when it should run.'));
   }
 }
+
+/**
+ * portal#1926 — the Agent a posted form names, judged against the roster the SERVER read, never the form's own claim
+ * of it. With no picker (`choice` null: none or one installed Agent) nothing is sent, even if a body carries one, and
+ * the server's own default or refusal decides. With a picker the posted id must be one of the offered Agents; a create
+ * needs one (`required`), an edit may leave it alone.
+ */
+export type AgentParse = { ok: true; agentRef?: string } | { ok: false; message: string };
+
+export function parseAgentForm(form: FormData, choice: ReadonlyArray<{ id: string }> | null, required: boolean): AgentParse {
+  if (!choice) return { ok: true };
+  const posted = String(form.get('agentRef') ?? '').trim();
+  if (!posted) return required ? { ok: false, message: t('app.automations.form.err.agent', 'Choose which Agent runs this.') } : { ok: true };
+  if (!choice.some((a) => a.id === posted)) return { ok: false, message: t('app.automations.form.err.agent-unknown', 'That Agent is not installed in this App. Choose another.') };
+  return { ok: true, agentRef: posted };
+}

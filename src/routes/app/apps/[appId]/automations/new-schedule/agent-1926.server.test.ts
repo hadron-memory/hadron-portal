@@ -1,5 +1,5 @@
 /**
- * portal#1926 — creating a schedule in an App with 0, 1 or several installed Agents (cor:agt:040:10, V70). With several
+ * portal#1926 — creating a schedule in an App with 0, 1 or several installed Agents (hrn:node:hadronmemory.com:specs:cor:agt:040:10, V70). With several
  * the choice is required and goes out as agentRef; with none or one the portal sends none and the server decides.
  * The roster is read by the action itself, never taken from the form.
  */

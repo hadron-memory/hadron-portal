@@ -54,9 +54,19 @@ describe('choosing', () => {
     await tick(3);
     expect(agentField(t)!.value).toBe('a2');
     expect(section(t)!.textContent).toContain('Beta');
-    expect(section(t)!.textContent).toContain('hrn:agent:acme.com:beta');
+    // The Urn chip splits the URN into segments; read it with the gaps closed.
+    expect(section(t)!.textContent!.replace(/\s+/g, '')).toContain('hrn:agent:acme.com:beta');
     expect(choose(t)!.textContent).toContain('Change…');
     expect(onpick).toHaveBeenCalled();
+  });
+});
+
+describe('create', () => {
+  it('an Agent id that is not in this App\'s roster (the App changed under the form) is none chosen, not "cannot read"', async () => {
+    const t = await show({ agents: [A, B], initial: { ...initial, agentId: 'from-another-app' } });
+    expect(section(t)!.textContent).toContain('None chosen');
+    expect(section(t)!.textContent).not.toMatch(/cannot read/i);
+    expect(agentField(t)!.value).toBe('');
   });
 });
 
