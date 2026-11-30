@@ -19,6 +19,8 @@ import OrgMemoryNew from './orgs/[id]/memories/new/+page.svelte';
 import { createMemorySchema } from './orgs/[id]/memories/new/schema';
 import OrgAgentNew from './orgs/[id]/agents/new/+page.svelte';
 import { createAgentSchema } from './orgs/[id]/agents/new/schema';
+import Chatbot from './orgs/[id]/create-chatbot/+page.svelte';
+import { createChatbotSchema } from './orgs/[id]/create-chatbot/schema';
 
 const mounted: Array<Mounted<Record<string, unknown>>> = [];
 afterEach(() => {
@@ -30,11 +32,12 @@ const org = { id: 'o1', name: 'Acme', urn: 'hrn:org:acme.com' };
 const networkFailure = () => ({ type: 'error', status: 500, error: new TypeError('Failed to fetch') }) as never;
 
 const pages = [
-  ['new organization', OrgNew, createOrganizationSchema, {}, /organization/i, /organizations list/i],
-  ['new personal memory', MemoryNew, createPersonalMemorySchema, {}, /memory/i, /memories list/i],
-  ['new personal agent', AgentNew, createPersonalAgentSchema, {}, /agent/i, /agents list/i],
-  ['new org memory', OrgMemoryNew, createMemorySchema, { org }, /memory/i, /memories list/i],
-  ['new org agent', OrgAgentNew, createAgentSchema, { org }, /agent/i, /agents list/i],
+  ['new organization', OrgNew, createOrganizationSchema, {}, 'the organization was created', 'your organizations list'],
+  ['new personal memory', MemoryNew, createPersonalMemorySchema, {}, 'your memory was created', 'your memories list'],
+  ['new personal agent', AgentNew, createPersonalAgentSchema, {}, 'your agent was created', 'your agents list'],
+  ['new org memory', OrgMemoryNew, createMemorySchema, { org }, 'the memory was created', "the organization's memories list"],
+  ['new org agent', OrgAgentNew, createAgentSchema, { org }, 'the agent was created', "the organization's agents list"],
+  ['create chatbot', Chatbot, createChatbotSchema, { org }, 'the chatbot agent was created', "the organization's agents list"],
 ] as const;
 
 describe('a create form whose POST fails at the network layer', () => {
@@ -49,8 +52,7 @@ describe('a create form whose POST fails at the network layer', () => {
       await tick(3);
       expect(thrown).toEqual([]);
       expect(m.target.textContent).toMatch(/couldn't confirm/i);
-      expect(m.target.textContent).toMatch(what);
-      expect(m.target.textContent).toMatch(checkIn);
+      expect(m.target.textContent).toContain(`${what}. Check ${checkIn} before you try again`);
       expect(m.target.textContent).toMatch(/before you try again/i);
       expect(m.target.textContent).not.toContain('Failed to fetch');
       expect((await submitEnhanced(form)).cancelled).toBe(false);
