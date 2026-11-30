@@ -191,6 +191,11 @@ describe('clipping() sees variant and important forms of a non-wrapping class', 
     '[text-overflow:ellipsis]',
     '[&:hover]:truncate',
     '[@media(min-width:640px)]:whitespace-nowrap',
+    // #2796 blind F4: a line clamp hides every line past the count.
+    'line-clamp-3',
+    'sm:line-clamp-[2]',
+    // #2796 blind F7: a stray `]` must not hide the variant colon after it.
+    'a]:truncate',
   ])(
     'flags %s',
     (token) => {
@@ -261,6 +266,21 @@ describe('bannerClasses() reads the element that renders {actionError}', () => {
     ['a spread', '<div class="break-words" {...rest}>{actionError}</div>'],
   ])('refuses %s, which it cannot read statically', (_, fixture) => {
     expect(() => bannerClasses(fixture)).toThrow(/cannot read the banner's classes statically/);
+  });
+
+  // #2796 blind F1: a component or <svelte:element> parent decides its own markup,
+  // so reading a plain element further out would judge the wrong box.
+  it.each([
+    ['a component', '<div class="truncate"><Alert class="break-words">{actionError}</Alert></div>'],
+    ['a svelte:element', '<div class="truncate"><svelte:element this="p">{actionError}</svelte:element></div>'],
+  ])('refuses %s as the parent', (_, fixture) => {
+    expect(() => bannerClasses(fixture)).toThrow(/cannot read the banner's classes statically/);
+  });
+
+  // #2796 blind F2: only a rendered {actionError} is the banner's text.
+  it('ignores {actionError} in an attribute', () => {
+    const fixture = '<div class="break-words" title={actionError}>{actionError}</div>';
+    expect(bannerClasses(fixture)).toEqual(['break-words']);
   });
 
   it('refuses a second {actionError}, which would make the target ambiguous', () => {
