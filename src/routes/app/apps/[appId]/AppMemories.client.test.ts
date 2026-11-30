@@ -2,7 +2,7 @@ import {describe,it,expect,vi} from 'vitest';
 import {superValidate} from 'sveltekit-superforms/server';
 import {zod4} from 'sveltekit-superforms/adapters';
 import {mountComponent,tick} from '$lib/test/mountComponent';
-import {submitEnhancedWithResult,resetKitAppliedResults} from '$lib/test/stubs/app-forms';
+import {submitEnhanced,submitEnhancedWithResult,resetKitAppliedResults} from '$lib/test/stubs/app-forms';
 import {viewStorageErrorText} from '$lib/test/viewStorageErrorText';
 import {viewStorageErrorMessages} from '$lib/table/viewStore';
 import {savedViewsStrings} from '$lib/i18n/saved-views-strings';
@@ -532,6 +532,44 @@ describe('the outcome region follows the latest submission',()=>{
   await send('?/attachMemory',attachForm,'failure',404,{type:'error',text:'That memory couldn’t be found.'});
   expect(m.target.textContent).toContain('couldn’t be found');
   expect(m.target.textContent).not.toContain('Only whoever made the attachment');
+  }finally{m.unmount();resetKitAppliedResults();}
+ });
+});
+
+// portal#2691: a POST that never reaches the server (kit hands the enhance callback `{type:'error', error}` for a
+// rejected fetch) must say so, and must not leave the attach form "submitting" for the page's lifetime.
+describe('an attach POST that fails at the network layer',()=>{
+ const networkFailure=()=>({type:'error',status:500,error:new TypeError('Failed to fetch')}) as never;
+ const mountAttach=async()=>{
+  const attachForm=await superValidate({memoryId:'m9'},zod4(attachAppMemorySchema),{id:'attachAppMemory:a',errors:false});
+  const detachForm=await superValidate({},zod4(detachAppMemorySchema),{id:'detachAppMemory:a',errors:false});
+  const ownForm=await superValidate({memoryClass:'personal',agentId:'ag'},zod4(createOwnAppMemorySchema),{id:'createOwnAppMemory:a',errors:false});
+  const m=mountComponent(AppMemories as never,{memories:[],appId:'a',agentId:'ag',hasAgent:true,canCreate:true,attachForm,detachForm,ownForm,result:null} as never);
+  await tick();
+  return {m,form:m.target.querySelector<HTMLFormElement>('form[action="?/attachMemory"]')!};
+ };
+ it('shows the attach-failed outcome in the alert region and rethrows nothing',async()=>{
+  const {m,form}=await mountAttach();
+  try{
+  const alertRegion=m.target.querySelector('[role=alert]')!;
+  expect(alertRegion.textContent!.trim()).toBe('');
+  const thrown:unknown[]=[];
+  await submitEnhancedWithResult(form,networkFailure()).catch(e=>thrown.push(e));
+  await tick(3);
+  expect(thrown).toEqual([]);
+  expect(m.target.querySelector('[role=alert]')).toBe(alertRegion);
+  expect(alertRegion.textContent).toContain('Could not add the memory. Please try again.');
+  expect(alertRegion.textContent).not.toContain('Failed to fetch');
+  }finally{m.unmount();resetKitAppliedResults();}
+ });
+ it('lets the next pick submit: the form is not left submitting',async()=>{
+  const {m,form}=await mountAttach();
+  try{
+  await submitEnhancedWithResult(form,networkFailure()).catch(()=>{});
+  await tick(3);
+  // superforms cancels a submit made while the previous one is still "submitting" (multipleSubmits: prevent)
+  const {cancelled}=await submitEnhanced(form);
+  expect(cancelled).toBe(false);
   }finally{m.unmount();resetKitAppliedResults();}
  });
 });
