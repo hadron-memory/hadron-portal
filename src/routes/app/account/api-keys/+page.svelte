@@ -17,6 +17,7 @@
   Constitution Principle III; no hardcoded copy.
 -->
 <script lang="ts">
+  import { cellText } from '$lib/empty-cell';
   import { onDestroy, tick, untrack } from 'svelte';
   import { invalidateAll } from '$app/navigation';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
@@ -518,7 +519,7 @@
             <noscript><a href={confirmDeleteHref(key.id)} class="text-xs text-red-600 underline">{i18n.deleteRowLink(key.keyPreview)}</a></noscript>
           {:else}
             {@const f = fmt[cell.column.id]}
-            <div class="truncate">{f ? f(cell.getValue()) : cell.getValue()}</div>
+            <div class="truncate">{cellText(cell.getValue(), f)}</div>
           {/if}
         {/snippet}
       </DataTable>

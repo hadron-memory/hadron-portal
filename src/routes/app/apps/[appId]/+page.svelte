@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { EMPTY_CELL, cellText } from '$lib/empty-cell';
+  import { EMPTY_CELL, cellText, cellTitle } from '$lib/empty-cell';
   import InstallGrantReport from '$lib/components/InstallGrantReport.svelte';
   import { installReportSummary } from '$lib/grants/install-report';
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
@@ -4150,7 +4150,7 @@
                 />
               {/if}
             {:else}
-              <div class="truncate" title={String(cell.getValue() ?? '')}>{cellText(cell.getValue())}</div>
+              <div class="truncate" title={cellTitle(cell.getValue())}>{cellText(cell.getValue())}</div>
             {/if}
           {/snippet}
         </DataTable>
@@ -4264,7 +4264,7 @@
                 compact
               />
             {:else}
-              <div class="truncate" title={String(cell.getValue() ?? '')}>{cellText(cell.getValue())}</div>
+              <div class="truncate" title={cellTitle(cell.getValue())}>{cellText(cell.getValue())}</div>
             {/if}
           {/snippet}
         </DataTable>

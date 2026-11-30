@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cellText } from '$lib/empty-cell';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   // #375 — "Check access": declares its two fields and renders the
   // effectiveAccess result (capability matrix + grants), mirroring the CLI's
@@ -190,9 +191,9 @@
           {#snippet cell(cell)}
             {#if cell.column.id === 'source'}
               <!-- portal#2492: a grant source, role and via have no break opportunity, so they wrap anywhere inside the cell. -->
-              <span class="block min-w-0 max-w-full [overflow-wrap:anywhere] font-mono text-xs">{cell.getValue()}</span>
+              <span class="block min-w-0 max-w-full [overflow-wrap:anywhere] font-mono text-xs">{cellText(cell.getValue())}</span>
             {:else}
-              <span class="block min-w-0 max-w-full [overflow-wrap:anywhere]">{String(cell.getValue() ?? '—')}</span>
+              <span class="block min-w-0 max-w-full [overflow-wrap:anywhere]">{cellText(cell.getValue())}</span>
             {/if}
           {/snippet}
         </DataTable>

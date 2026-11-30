@@ -8,7 +8,7 @@
   cells, so neither wraps the other.
 -->
 <script lang="ts">
-  import { cellText } from '$lib/empty-cell';
+  import { cellText, cellTitle } from '$lib/empty-cell';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import TabRow from '$lib/components/TabRow.svelte';
   import type { PortalColumnDef } from '$lib/table/features';
@@ -454,7 +454,7 @@
               />
             {/if}
           {:else}
-            <div class="truncate" title={String(cell.getValue() ?? '')}>{cellText(cell.getValue())}</div>
+            <div class="truncate" title={cellTitle(cell.getValue())}>{cellText(cell.getValue())}</div>
           {/if}
         {/snippet}
       </DataTable>
