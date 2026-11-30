@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import { superForm } from 'sveltekit-superforms';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import Breadcrumb from '$lib/components/Breadcrumb.svelte';
   import Urn from '$lib/components/Urn.svelte';
@@ -22,7 +23,16 @@
     validationMethod: 'oninput',
     clearOnSubmit: 'none',
     resetForm: false,
+    // portal#2751: a clone may have gone through, so the copy sends the person to the list of the organization they chose, where it would appear, before a second submit.
+    onError: (event?: unknown): void => postFailureOnError((): MessageSink => message, cloneFailureText())(event),
   });
+
+  // The clone lands in the chosen target organization, not the source's, so the copy names that one. Read at failure time.
+  function cloneFailureText(): string {
+    const target = targets.find((x) => x.id === $values.target);
+    const checkIn = target ? t('form.agent-clone.check-in-target', "{org}'s agents list", { org: target.name }) : t('form.agent-clone.check-in', "the chosen organization's agents list");
+    return postFailureText({ kind: 'create', what: t('form.agent-clone.unconfirmed', 'the clone'), checkIn });
+  }
 
   let pickerOpen = $state(false);
 
