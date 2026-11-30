@@ -1,0 +1,82 @@
+/**
+ * portal#1926 — the Agent picker on the schedule form, in a real DOM. It exists only when the page hands the form the
+ * Agents of an App with several installed; the choice rides in one hidden field, and an Agent the reader cannot read
+ * (or one that is not offered) posts no id at all, so an unrelated edit sends no agentRef.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
+import ScheduleForm from './ScheduleForm.svelte';
+
+vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn(), beforeNavigate: () => {} }));
+vi.mock('$app/environment', () => ({ browser: true, dev: false, building: false, version: 'test' }));
+
+let mounted: Mounted<Record<string, unknown>> | null = null;
+afterEach(() => { mounted?.unmount(); mounted = null; vi.restoreAllMocks(); });
+
+const A = { id: 'a1', name: 'Alpha', urn: 'hrn:agent:acme.com:alpha' };
+const B = { id: 'a2', name: 'Beta', urn: 'hrn:agent:acme.com:beta' };
+const initial = { name: '', entryNodeUrn: '', entryName: null, timing: null, timezone: null, agentId: null };
+const base = { nodeMemories: { kind: 'ok', value: [] }, submitLabel: 'Create', mode: 'create' };
+async function show(props: Record<string, unknown>) {
+  const m = mountComponent(ScheduleForm as never, { ...base, initial, ...props } as never) as Mounted<Record<string, unknown>>;
+  mounted = m;
+  await tick(3);
+  return m.target;
+}
+const agentField = (t: HTMLElement) => t.querySelector<HTMLInputElement>('[name="agentRef"]');
+const section = (t: HTMLElement) => t.querySelector('[data-testid="schedule-form-agent"]');
+const choose = (t: HTMLElement) => t.querySelector<HTMLButtonElement>('[data-testid="schedule-form-agent-choose"]');
+
+describe('the picker is only for an App with several Agents', () => {
+  it.each([[null], [undefined]])('agents %s: no Agent section and no agentRef field', async (agents) => {
+    const t = await show({ agents });
+    expect(section(t)).toBeNull();
+    expect(agentField(t)).toBeNull();
+  });
+  it('several: a titled section with "None chosen", a Choose… button and an empty agentRef', async () => {
+    const t = await show({ agents: [A, B] });
+    expect(section(t)!.textContent).toContain('Agent');
+    expect(section(t)!.textContent).toContain('None chosen');
+    expect(choose(t)!.textContent).toContain('Choose…');
+    expect(agentField(t)!.value).toBe('');
+  });
+});
+
+describe('choosing', () => {
+  it('picking an Agent in the dialog posts its id, shows its name with its URN, and tells the page', async () => {
+    const onpick = vi.fn();
+    const t = await show({ agents: [A, B], onpick });
+    click(choose(t));
+    const row = document.body.querySelector<HTMLButtonElement>('button[aria-label*="Beta"]');
+    expect(row).not.toBeNull();
+    click(row);
+    await tick(3);
+    expect(agentField(t)!.value).toBe('a2');
+    expect(section(t)!.textContent).toContain('Beta');
+    expect(section(t)!.textContent).toContain('hrn:agent:acme.com:beta');
+    expect(choose(t)!.textContent).toContain('Change…');
+    expect(onpick).toHaveBeenCalled();
+  });
+});
+
+describe('edit', () => {
+  const edit = { mode: 'edit', submitLabel: 'Save' };
+  it('seeds the stored Agent: its id posts unchanged and the button says Change…', async () => {
+    const t = await show({ ...edit, agents: [A, B], initial: { ...initial, name: 'Digest', agentId: 'a1' } });
+    expect(agentField(t)!.value).toBe('a1');
+    expect(section(t)!.textContent).toContain('Alpha');
+    expect(choose(t)!.textContent).toContain('Change…');
+  });
+  it('a legacy schedule with no Agent shows None chosen and posts no id: a rename is not an Agent change', async () => {
+    const t = await show({ ...edit, agents: [A, B], initial: { ...initial, name: 'Digest', agentId: null } });
+    expect(section(t)!.textContent).toContain('None chosen');
+    expect(agentField(t)!.value).toBe('');
+  });
+  it('a stored Agent the reader cannot read is said so and posts no id', async () => {
+    const t = await show({ ...edit, agents: [A, B], initial: { ...initial, name: 'Digest', agentId: 'hidden-agent' } });
+    expect(section(t)!.textContent).toMatch(/cannot read/i);
+    expect(agentField(t)!.value).toBe('');
+  });
+});
+function click(el: Element | null) { (el as HTMLElement).click(); flushSync(); }
