@@ -112,11 +112,11 @@ describe('node detail schema-conformance badge (#2837)', () => {
     expect(target.textContent).not.toContain('socket hang up');
   });
 
-  it('never scans for a reader who is neither owner nor org admin', async () => {
+  // Eden, 2026-11-30: the server's read gate decides, so every reader gets the badge.
+  it('badges the node for a reader who is neither owner nor org admin', async () => {
+    answer = () => report({ totalFindings: 1, findings: [f('SCHEMA', 'leaf-pk', 'missing field')] });
     const { target } = await mountPage('MEMBER');
-    expect(scans()).toHaveLength(0);
-    expect(badge(target)).toBeNull();
-    expect(unknownNote(target)).toBeNull();
+    expect(badge(target)?.textContent).toContain('missing field');
   });
 
   it.each([

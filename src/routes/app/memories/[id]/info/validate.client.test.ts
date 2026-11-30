@@ -37,10 +37,11 @@ describe('memory Info Validate (#2837)', () => {
     expect(q(target, 'validation-verdict')).toBeNull();
   });
 
-  it('offers nothing to a reader who is neither owner nor org admin', async () => {
+  // Eden, 2026-11-30: the server serves validateMemory to any reader (its node-content
+  // read gate), so the portal offers it to everyone who reaches the page.
+  it('offers the action to a reader who is neither owner nor org admin', async () => {
     const { target } = await mountOn(null, 'MEMBER');
-    expect(formOf(target)).toBeNull();
-    expect(q(target, 'memory-validation')).toBeNull();
+    expect(formOf(target)?.querySelector('button')?.textContent?.trim()).toBe('Validate');
   });
 
   it('says healthy only on ok', async () => {
