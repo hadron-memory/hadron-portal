@@ -62,10 +62,12 @@
   type InstallDestination = { generation: number; appId: string; appName: string; appUrn: string | null; agentName: string; agentUrn: string };
   type InstallOutcome = InstallDestination & { confirmed: boolean };
   let pendingGeneration = $state<number | null>(null);
+  let inFlightDestinations = $state<Set<string>>(new Set());
+  const destinationKey = (appId: string) => JSON.stringify([org.id, agent.id, appId]);
   let existingRefreshFailed = $state(false);
   const resultGenerations = new WeakMap<object, number>();
   const errorGenerations = new WeakMap<object, number>();
-  const existingRequests = new WeakMap<HTMLFormElement, { generation: number; destination: InstallDestination | null }>();
+  const existingRequests = new WeakMap<HTMLFormElement, { generation: number; destination: InstallDestination | null; key: string | null }>();
   let completedElsewhere = $state<InstallOutcome[]>([]);
   function retireReport() {
     existingGeneration += 1;
@@ -76,13 +78,16 @@
   const { form: existingForm, errors: existingErrors, message: existingMessage, enhance: existingEnhance } = superForm(initialExisting, {
     validators: zod4Client(installExistingAppSchema), resetForm: false, clearOnSubmit: 'none',
     applyAction: false, invalidateAll: false,
-    onSubmit: ({ formElement, formData }) => {
+    onSubmit: ({ formElement, formData, cancel }) => {
+      const appId = String(formData.get('appId') ?? '');
+      const key = appId ? destinationKey(appId) : null;
+      if (key && inFlightDestinations.has(key)) { cancel(); return; }
+      if (key) inFlightDestinations = new Set([...inFlightDestinations, key]);
       existingMessage.set(undefined);
       existingRefreshFailed = false;
       pendingGeneration = existingGeneration;
-      const appId = String(formData.get('appId') ?? '');
       const app = apps.find((item) => item.id === appId);
-      existingRequests.set(formElement, { generation: existingGeneration, destination: appId ? { generation: existingGeneration, appId, appName: app?.name ?? appId, appUrn: app?.urn ?? null, agentName: agent.name, agentUrn: agent.urn } : null });
+      existingRequests.set(formElement, { generation: existingGeneration, destination: appId ? { generation: existingGeneration, appId, appName: app?.name ?? appId, appUrn: app?.urn ?? null, agentName: agent.name, agentUrn: agent.urn } : null, key });
     },
     onResult: async ({ formElement, cancel, result }) => {
       const request = existingRequests.get(formElement);
@@ -94,6 +99,21 @@
         } catch {
           if (request.generation === existingGeneration) existingRefreshFailed = true;
         }
+      }
+      if (request?.key) {
+        const remaining = new Set(inFlightDestinations);
+        remaining.delete(request.key);
+        inFlightDestinations = remaining;
+      }
+      // Superforms throws before onUpdated when an action omits its validation form.
+      // Treat that response as unknown and release the current form instead of leaving it pending.
+      const returnedForm = (result.type === 'success' || result.type === 'failure') ? result.data?.form : null;
+      if (request?.generation === existingGeneration && (result.type === 'success' || result.type === 'failure') &&
+          (!returnedForm || typeof returnedForm !== 'object' || returnedForm.id !== initialExisting.id || typeof returnedForm.valid !== 'boolean' || !('errors' in returnedForm))) {
+        pendingGeneration = null;
+        existingMessage.set({ type: 'error', text: t('install.existing.unconfirmed', 'The install could not be confirmed. Reload the page to check before trying again.') });
+        cancel();
+        return;
       }
       if (!request || request.generation !== existingGeneration) {
         const destination = request?.destination;
@@ -226,7 +246,7 @@
       <LiveOutcome failed={$existingMessage?.type === 'error'}>
         {#if $existingMessage}<p class="text-sm {$existingMessage.type === 'error' ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-300'}">{$existingMessage.text}</p>{/if}
       </LiveOutcome>
-      <button type="submit" disabled={!selectedApp || data.existingAppsFailed || pendingGeneration === existingGeneration} class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{pendingGeneration === existingGeneration ? t('install.submitting', 'Installing...') : t('install.submit', 'Install')}</button>
+      <button type="submit" disabled={!selectedApp || data.existingAppsFailed || (pendingGeneration === existingGeneration || (!!selectedApp && inFlightDestinations.has(destinationKey(selectedApp.id))))} class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{(pendingGeneration === existingGeneration || (!!selectedApp && inFlightDestinations.has(destinationKey(selectedApp.id)))) ? t('install.submitting', 'Installing...') : t('install.submit', 'Install')}</button>
     </form>
     {/key}
     <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { if (app.id !== $existingForm.appId) retireReport(); $existingForm.appId = app.id; }} />

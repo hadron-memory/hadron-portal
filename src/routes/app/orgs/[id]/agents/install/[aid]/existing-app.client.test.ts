@@ -10,7 +10,7 @@ import Page from './+page.svelte';
 import { installAgentSchema, installExistingAppSchema } from './schema';
 let props: Record<string, unknown>;
 let mounted: Mounted<Record<string, unknown>> | null = null;
-afterEach(() => { mounted?.unmount(); mounted = null; resetNavigationCalls(); });
+afterEach(() => { mounted?.unmount(); mounted = null; resetNavigationCalls(); resetKitAppliedResults(); });
 const find = (root: HTMLElement, label: string) => [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label)!;
 async function open(failed = false) {
   const data = {
@@ -363,5 +363,34 @@ it('keeps B pending when a stale transport error from A arrives', async () => {
   expect(root.textContent).toContain('The install of Helper in Team app could not be confirmed.');
   const base = (props.data as { existingAppForm: Record<string, unknown> }).existingAppForm;
   await second.finish({ type: 'failure', status: 400, data: { form: { ...base, data: { _kind: 'installExistingApp', appId: 'app-2' }, message: { type: 'error', text: 'Refused.' } } } }); await tick(3);
+  expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
+});
+
+it('A remains blocked after A to B to A while its install is in flight', async () => {
+  const root = await open(); find(root, 'Existing app').click(); await tick();
+  find(root, 'Choose an App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const first = await submitEnhancedDeferred(root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!);
+  find(root, 'Change App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Other app"]')!.click(); await tick();
+  const b = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  expect(b.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
+  find(root, 'Change App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const again = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  expect(again.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+  const base = (props.data as { existingAppForm: Record<string, unknown> }).existingAppForm;
+  await first.finish({ type: 'failure', status: 400, data: { form: { ...base, data: { _kind: 'installExistingApp', appId: 'app-1' }, message: { type: 'error', text: 'Refused.' } } } });
+  await tick(3);
+  expect(again.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
+});
+
+it.each([{}, { form: {} }, { form: { id: 'wrong-form', valid: true, errors: {} } }])('re-enables and reports an unconfirmed result when the action returns an unusable form', async (data) => {
+  const root = await open(); find(root, 'Existing app').click(); await tick();
+  find(root, 'Choose an App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  await submitEnhancedWithRawResult(form, { type: 'success', status: 200, data }); await tick(3);
+  expect(root.textContent).toContain('The install could not be confirmed.');
   expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
 });
