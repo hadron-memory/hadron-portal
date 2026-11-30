@@ -33,7 +33,9 @@
  * What this cannot see. The classes are a proxy for the rendered box, not a
  * 390px render. It does not read styles from outside this component (layouts,
  * `app.css`, the markup of a component the banner sits in), CSS rules nested
- * inside another rule, or the expression part of an ancestor's class.
+ * inside another rule, a rule that selects the banner by anything but one of
+ * its classes (a tag, an id, an attribute, `:global(...)`), or the expression
+ * part of an ancestor's class.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -68,6 +70,7 @@ const NON_WRAPPING = [
   '[white-space:nowrap]',
   '[white-space:pre]',
   '[text-wrap:nowrap]',
+  '[text-wrap-mode:nowrap]',
   // Clip the end of a line.
   'truncate',
   'text-ellipsis',
@@ -76,6 +79,7 @@ const NON_WRAPPING = [
   '[text-overflow:clip]',
   // Pin the width.
   'shrink-0',
+  '[flex-shrink:0]',
   // Reset overflow-wrap, which undoes a wrap class beside it.
   'break-normal',
   'wrap-normal',
@@ -95,10 +99,11 @@ const INHERITED_NON_WRAPPING = [
   '[white-space:nowrap]',
   '[white-space:pre]',
   '[text-wrap:nowrap]',
+  '[text-wrap-mode:nowrap]',
 ];
 
 /** A line clamp (`line-clamp-3`, `line-clamp-[2]`) hides every line past its count, its own and those inside it. */
-const LINE_CLAMP = /^line-clamp-(?:\d+|\[[^\]]+\])$/;
+const LINE_CLAMP = /^(?:line-clamp-(?:\d+|\[[^\]]+\])|\[(?:-webkit-)?line-clamp:(?!none\])[^\]]+\])$/;
 
 /**
  * The variant given to a style-block utility that applies only sometimes
@@ -185,6 +190,8 @@ type Banner = {
   ancestors: AstNode[];
   /** The component's `<style>` block, or null. */
   css: AstNode | null;
+  /** Whether the tag sits in a `{#snippet}`, whose ancestors are decided where it is rendered. */
+  inSnippet: boolean;
 };
 
 /**
@@ -194,8 +201,9 @@ type Banner = {
  */
 function findBanner(componentSource: string): Banner {
   const ast = parse(componentSource, { modern: true }) as unknown as { fragment: AstNode; css: AstNode | null };
-  const hits: AstNode[][] = [];
+  const hits: Array<{ path: AstNode[]; inSnippet: boolean }> = [];
   const openElements: AstNode[] = [];
+  let snippetDepth = 0;
   const visit = (value: unknown) => {
     if (!value || typeof value !== 'object') return;
     if (Array.isArray(value)) {
@@ -204,17 +212,20 @@ function findBanner(componentSource: string): Banner {
     }
     const node = value as AstNode;
     if ((node.type === 'ExpressionTag' || node.type === 'HtmlTag') && readsActionError(node.expression)) {
-      if (openElements.length > 0) hits.push([...openElements]);
+      if (openElements.length > 0) hits.push({ path: [...openElements], inSnippet: snippetDepth > 0 });
       return;
     }
     // Anything with attributes is element-like: a plain element, a component,
     // <svelte:element> and the other special elements. Blocks such as {#if}
     // have none, so the banner may sit inside one.
     const elementLike = Array.isArray(node.attributes);
+    const snippet = node.type === 'SnippetBlock';
     if (elementLike) openElements.push(node);
+    if (snippet) snippetDepth++;
     for (const [key, child] of Object.entries(node)) {
       if (key !== 'parent' && key !== 'metadata' && key !== 'attributes') visit(child);
     }
+    if (snippet) snippetDepth--;
     if (elementLike) openElements.pop();
   };
   visit(ast.fragment);
@@ -226,8 +237,8 @@ function findBanner(componentSource: string): Banner {
         'if the page renamed the variable, update this test',
     );
   }
-  const path = hits[0];
-  return { element: path[path.length - 1], ancestors: path.slice(0, -1), css: ast.css };
+  const { path, inSnippet } = hits[0];
+  return { element: path[path.length - 1], ancestors: path.slice(0, -1), css: ast.css, inSnippet };
 }
 
 /**
@@ -243,7 +254,9 @@ function styleClasses(css: AstNode | null, classNames: string[]): string[] {
     for (const node of nodes) {
       if (node.type === 'Atrule') {
         const block = node.block as AstNode | null;
-        if (block) readRules(block.children as AstNode[], true);
+        // A cascade layer always applies; any other at-rule (@media, @supports,
+        // @container) applies only sometimes.
+        if (block) readRules(block.children as AstNode[], underAtRule || node.name !== 'layer');
         continue;
       }
       if (node.type !== 'Rule') continue;
@@ -262,8 +275,10 @@ function styleClasses(css: AstNode | null, classNames: string[]): string[] {
         if (item.type === 'Atrule' && item.name === 'apply') {
           for (const utility of String(item.prelude).split(/\s+/).filter(Boolean)) found.push(prefix + utility);
         } else if (item.type === 'Declaration') {
-          const value = String(item.value).replace(/\s*!important$/, '').trim().replace(/\s+/g, '_');
-          found.push(`${prefix}[${item.property}:${value}]`);
+          // CSS property names and keywords are case-insensitive.
+          const property = String(item.property).toLowerCase();
+          const value = String(item.value).toLowerCase().replace(/\s*!important$/, '').trim().replace(/\s+/g, '_');
+          found.push(`${prefix}[${property}:${value}]`);
         }
       }
     }
@@ -299,30 +314,43 @@ function bannerClasses(componentSource: string): string[] {
   return [...classes, ...styleClasses(css, classes)];
 }
 
-/** The class tokens in the static text parts of a class value. */
+/**
+ * The whole class tokens in the static text parts of a class value. A fragment
+ * glued to an expression (`whitespace-{mode}`) is not a whole class, so it is
+ * dropped rather than read as one.
+ */
 function tokens(parts: AstNode[]): string[] {
+  const EXPRESSION = '\u0000';
   return parts
-    .filter((part) => part.type === 'Text')
-    .map((part) => part.data as string)
-    .join(' ')
+    .map((part) => (part.type === 'Text' ? (part.data as string) : EXPRESSION))
+    .join('')
     .split(/\s+/)
-    .filter(Boolean);
+    .filter((token) => token && !token.includes(EXPRESSION));
 }
 
 /**
  * The classes on the banner's ancestors in this component that would stop it
  * wrapping: an inherited `white-space` or a line clamp, with any variant.
- * Only plain elements are read, and only the static text of their class
- * attribute (see the file header for what this cannot see).
+ *
+ * Plain elements and `<svelte:element>` are read: the static text of the class
+ * attribute, and the class a `class:` directive may add. A spread on one is
+ * refused, as is a banner in a `{#snippet}`, whose ancestors are wherever it
+ * is rendered. A component ancestor is not read (see the file header).
  */
 function inheritedClipping(componentSource: string): string[] {
-  const { ancestors, css } = findBanner(componentSource);
+  const { ancestors, css, inSnippet } = findBanner(componentSource);
+  if (inSnippet) refuse('it sits in a {#snippet}, so its ancestors are wherever the snippet is rendered');
   return ancestors
-    .filter((ancestor) => ancestor.type === 'RegularElement')
+    .filter((ancestor) => ancestor.type === 'RegularElement' || ancestor.type === 'SvelteElement')
     .flatMap((ancestor) => {
-      const classAttribute = (ancestor.attributes as AstNode[]).find((a) => a.type === 'Attribute' && a.name === 'class');
+      const attributes = ancestor.attributes as AstNode[];
+      if (attributes.some((a) => a.type === 'SpreadAttribute')) refuse('a spread on an ancestor can set class');
+      const classAttribute = attributes.find((a) => a.type === 'Attribute' && a.name === 'class');
       const value = classAttribute?.value;
-      const classes = Array.isArray(value) ? tokens(value as AstNode[]) : [];
+      const classes = [
+        ...(Array.isArray(value) ? tokens(value as AstNode[]) : []),
+        ...attributes.filter((a) => a.type === 'ClassDirective').map((a) => a.name as string),
+      ];
       return [...classes, ...styleClasses(css, classes)];
     })
     .filter((c) => {
@@ -592,6 +620,7 @@ describe('inheritedClipping() sees an ancestor that stops the banner wrapping', 
     expect(inheritedClipping(fixture)).toEqual([]);
   });
 });
+
 describe('the pin reads what a style block or an ancestor can do to the banner', () => {
   it.each([
     ['a webkit clamp', '.banner { -webkit-line-clamp: 2; }', '[-webkit-line-clamp:2]'],
