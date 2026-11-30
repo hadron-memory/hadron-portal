@@ -64,7 +64,7 @@ import {
   nodeUpdateFlowSchema,
   nodeUpdateMetaSchema,
   nodeVerifySchema,
-  parseValidatedEdges,
+  parseValidatedEdgeChange,
   parseValidatedFlowRows,
   isFullyQualifiedNodeUrnInput,
 } from './schema';
@@ -1647,7 +1647,7 @@ export const actions: Actions = {
       nodeUpdateEdgesFormAdapter,
     );
     if (!form.valid) return fail(400, { form });
-    const change = parseValidatedEdges(form.data.edges);
+    const change = parseValidatedEdgeChange(form.data.edges);
 
     const client = gqlClient(locals.token);
     // Counted across the whole save so a failure can say how far it got.
@@ -1665,17 +1665,27 @@ export const actions: Actions = {
       const outgoing = node.outgoingEdges ?? [];
       const own = new Set(outgoing.map((e) => e.id));
       const removals = [...new Set(change.remove)].filter((id) => own.has(id));
+      // An edge being removed in this same request does not count as existing, so
+      // removing one and adding the same target and name back recreates it. An
+      // empty name and no name are the same edge.
+      const nameOf = (name: string | null | undefined) => name || null;
+      const keyOf = (targetId: string, name: string | null | undefined) => JSON.stringify([targetId, nameOf(name)]);
       const existing = new Set(
-        outgoing.filter((e) => e.target).map((e) => JSON.stringify([e.target!.id, e.name ?? null])),
+        outgoing.filter((e) => e.target && !removals.includes(e.id)).map((e) => keyOf(e.target!.id, e.name)),
       );
-      const additions = change.add.filter((e) => !existing.has(JSON.stringify([e.targetId, e.name ?? null])));
+      const additions = change.add.filter((e) => {
+        const key = keyOf(e.targetId, e.name);
+        if (existing.has(key)) return false;
+        existing.add(key); // the same add twice in one request makes one edge
+        return true;
+      });
       total = removals.length + additions.length;
       for (const edgeRef of removals) {
         await client.request(DELETE_EDGE_MUTATION, { edgeRef });
         applied += 1;
       }
       for (const e of additions) {
-        await client.request(CREATE_EDGE_MUTATION, { sourceRef: node.id, targetRef: e.targetId, name: e.name });
+        await client.request(CREATE_EDGE_MUTATION, { sourceRef: node.id, targetRef: e.targetId, name: e.name || null });
         applied += 1;
       }
       return message(form, { type: 'success', text: t('node.edges.saved', 'Edges saved.') });

@@ -9,7 +9,7 @@ import {
 import { formatUrn, hasSchemePrefix, parseUrn, splitNodeUrn } from '$lib/urn/parse-urn';
 import { cleanLocInput } from '$lib/urn/clean-loc-input';
 
-type ParsedEdges = { add: Array<{ targetId: string; name: string | null }>; remove: string[] };
+type EdgeChange = { add: Array<{ targetId: string; name: string | null }>; remove: string[] };
 
 function normalizedLoc(value: string, ctx: z.RefinementCtx): string {
   if (!value) return '';
@@ -77,7 +77,7 @@ function normalizedFlowRows(value: string): { ok: true; rows: ExtractionRow[] } 
 
 // portal#2800: the Edges editor submits a delta, `{ add: [{ targetId, name }], remove: [edgeId] }`,
 // never the whole outgoing set (see $lib/edge-delta).
-function normalizedEdges(value: string): { ok: true; edges: ParsedEdges } | { ok: false; message: string } {
+function normalizedEdgeChange(value: string): { ok: true; edges: EdgeChange } | { ok: false; message: string } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(value);
@@ -91,7 +91,7 @@ function normalizedEdges(value: string): { ok: true; edges: ParsedEdges } | { ok
   if (!Array.isArray(add) || !Array.isArray(remove)) {
     return { ok: false, message: 'Edges must be a change with add and remove lists' };
   }
-  const added: ParsedEdges['add'] = [];
+  const added: EdgeChange['add'] = [];
   for (const edge of add) {
     if (edge === null || typeof edge !== 'object' || Array.isArray(edge)) {
       return { ok: false, message: 'Edges must contain objects' };
@@ -120,8 +120,8 @@ export function parseValidatedFlowRows(value: string): ExtractionRow[] {
   return parsed.rows;
 }
 
-export function parseValidatedEdges(value: string): ParsedEdges {
-  const parsed = normalizedEdges(value);
+export function parseValidatedEdgeChange(value: string): EdgeChange {
+  const parsed = normalizedEdgeChange(value);
   if (!parsed.ok) {
     throw new Error(`Validated edges failed to parse: ${parsed.message}`);
   }
@@ -244,7 +244,7 @@ export const nodeUpdateFlowSchema = z.object({
 export const nodeUpdateEdgesSchema = z.object({
   _kind: z.literal('updateEdges').default('updateEdges'),
   edges: z.string().default('{"add":[],"remove":[]}').superRefine((value, ctx) => {
-    const parsed = normalizedEdges(value);
+    const parsed = normalizedEdgeChange(value);
     if (!parsed.ok) ctx.addIssue({ code: 'custom', message: parsed.message });
   }),
 });

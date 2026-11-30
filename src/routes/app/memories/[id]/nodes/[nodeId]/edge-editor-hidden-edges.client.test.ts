@@ -13,6 +13,7 @@ import { flushSync } from 'svelte';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { setStubPage } from '$lib/test/stubs/app-stores';
+import { submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
 import { NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, RECOVERY_EDGES_QUERY } from '$lib/server/queries';
 import { COMMENT_THREADS_QUERY, NODE_COMMENT_SUMMARY_QUERY, SELF_MEMORY_ACCESS_QUERY } from '$lib/server/comments';
 // Static imports: the page is large (see form-ids.client.test.ts).
@@ -185,6 +186,35 @@ describe('the Edges editor with edges it cannot show (portal#2800)', () => {
     byText(target, 'button', '+ Add')!.click();
     await settle();
     expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'renamed' }], remove: ['e-live'] });
+  });
+});
+
+// A save that fails part-way leaves the editor open on a stale baseline: the edge it removed may already be gone,
+// so removing it and adding it back must send both, not cancel to nothing.
+describe('the editor after a failed save', () => {
+  it('sends a removal and its re-add together instead of cancelling them', async () => {
+    const { target } = await mountPage('?tab=references');
+    editButton(target).click();
+    await settle();
+    byText(target, 'button', 'Remove')!.click();
+    await settle();
+    // The form action answers with a failure. The page then stays open on its old baseline.
+    await submitEnhancedWithResult(
+      target.querySelector<HTMLFormElement>('form[action="?/updateEdges"]')!,
+      { type: 'failure', status: 500, data: { form: { id: 'edges', valid: true, posted: true, errors: {}, data: { _kind: 'updateEdges', edges: '{"add":[],"remove":[]}' }, message: { type: 'error', text: '1 of 2 changes saved. boom' } } } },
+    );
+    await settle();
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(new Response(JSON.stringify({ found: true, node: { id: LIVE.id, loc: LIVE.loc, name: LIVE.name } }), { status: 200 }));
+    const input = target.querySelector<HTMLInputElement>('#newEdgeTarget')!;
+    input.value = 'live';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const name = target.querySelector<HTMLInputElement>('#newEdgeName')!;
+    name.value = 'cites';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    byText(target, 'button', '+ Add')!.click();
+    await settle();
+    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }], remove: ['e-live'] });
   });
 });
 

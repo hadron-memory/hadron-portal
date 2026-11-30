@@ -1876,6 +1876,9 @@
   const hiddenOutgoingCount = $derived(node.outgoingEdges.filter((e) => !e.target).length);
   // The edges the editor opened with: the baseline the submitted change is computed against.
   let editedBaseline = $state<EditableEdge[]>([]);
+  // A save that failed part-way leaves the baseline stale: an edge the editor removed
+  // may already be gone, so a re-add must not be cancelled against it.
+  let saveFailed = $state(false);
 
   function startEditEdges() {
     editableEdges = node.outgoingEdges
@@ -1887,7 +1890,8 @@
         targetLoc: e.target!.loc,
         name: e.name ?? '',
       }));
-    editedBaseline = editableEdges;
+    editedBaseline = editableEdges.map((e) => ({ ...e }));
+    saveFailed = false;
     newEdgeTargetQuery = '';
     newEdgeName = '';
     addEdgeError = null;
@@ -1962,7 +1966,7 @@
   }
 
   let addEdgeError = $state<string | null>(null);
-  const editableEdgesJson = $derived(JSON.stringify(edgeDelta(editedBaseline, editableEdges)));
+  const editableEdgesJson = $derived(JSON.stringify(edgeDelta(editedBaseline, editableEdges, { cancelReadd: !saveFailed })));
   const initialEdgesForm = untrack(() => submittedForm<NodeUpdateEdgesForm>(form, 'updateEdges') as NodeUpdateEdgesSuperform | null ?? data.edgesForm);
   const {
     form: edgesFormData,
@@ -1977,7 +1981,8 @@
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     onResult: ({ result }) => {
-      if (result.type !== 'failure') editingEdges = false;
+      if (result.type === 'failure') saveFailed = true;
+      else editingEdges = false;
     },
   });
 

@@ -21,17 +21,23 @@ export interface EdgeDelta {
 
 const keyOf = (e: { targetId: string; name: string }) => JSON.stringify([e.targetId, e.name]);
 
-export function edgeDelta(baseline: EdgeDraft[], current: EdgeDraft[]): EdgeDelta {
+export function edgeDelta(
+  baseline: EdgeDraft[],
+  current: EdgeDraft[],
+  options: { cancelReadd?: boolean } = {},
+): EdgeDelta {
   const kept = new Set(current.map((e) => e.edgeId).filter((id): id is string => !!id));
   const removed = baseline.filter((e) => e.edgeId && !kept.has(e.edgeId));
   const added = current.filter((e) => !e.edgeId);
   // Removing an edge and adding the same target and name back is no change, so
   // it neither deletes the edge nor loses what the edge carries (its condition
-  // and priority). One for one, so duplicates cancel singly.
+  // and priority). One for one, so duplicates cancel singly. A caller turns this
+  // off once a save has failed part-way: the baseline is then stale, an edge it
+  // removed may already be gone, and cancelling would send nothing.
   const cancelled = new Set<string>();
   const stillAdded: EdgeDraft[] = [];
   for (const a of added) {
-    const match = removed.find((r) => !cancelled.has(r.edgeId!) && keyOf(r) === keyOf(a));
+    const match = options.cancelReadd === false ? undefined : removed.find((r) => !cancelled.has(r.edgeId!) && keyOf(r) === keyOf(a));
     if (match) cancelled.add(match.edgeId!);
     else stillAdded.push(a);
   }
