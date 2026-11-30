@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { PortalColumnDef } from '$lib/table/features';
   import { pickerStrings } from '$lib/i18n/picker-strings';
-  import { selectMemoryStrings as sm } from '$lib/i18n/select-memory-strings';
+  import { selectMemoryStrings as memoryStrings } from '$lib/i18n/select-memory-strings';
   import { onDestroy, untrack } from 'svelte';
   import { focusTrap } from '$lib/a11y/focus-trap';
   import { consumeEscapeAtDialog, dialogEscapeFallback } from '$lib/a11y/dialog-escape';
@@ -152,9 +152,9 @@
   const remotePageCount = $derived(remote ? Math.max(1, Math.ceil(remote.total / remote.pageSize)) : 0);
 
   const footerSummary = $derived.by(() => {
-    const results = sm.results(filteredRowCount);
-    if (remote) return remote.error ? '' : rows.length > 0 ? sm.summary(results, sm.page(remotePage + 1, remotePageCount)) : results;
-    return rows.length > 0 && pageIndex >= 0 && pageCount > 0 ? sm.summary(results, sm.page(pageIndex + 1, pageCount)) : results;
+    const results = memoryStrings.results(filteredRowCount);
+    if (remote) return remote.error ? '' : rows.length > 0 ? memoryStrings.summary(results, memoryStrings.page(remotePage + 1, remotePageCount)) : results;
+    return rows.length > 0 && pageIndex >= 0 && pageCount > 0 ? memoryStrings.summary(results, memoryStrings.page(pageIndex + 1, pageCount)) : results;
   });
 
   function select(memory: Memory) {
@@ -223,7 +223,7 @@
       </div>
 
       <!-- Table -->
-      <div class="flex-1 overflow-auto" aria-busy={remote?.loading ? 'true' : undefined}>
+      <div class="flex-1 overflow-auto">
         {#if remote}
           <!-- Persistent regions: the status and the refusal are announced as content that changes inside them (portal#2344). -->
           <LiveRegion>{#if remote.loading && rows.length === 0}<p class="px-4 py-8 text-center text-sm text-zinc-500">{t('select-memory.loading', 'Loading…')}</p>{/if}</LiveRegion>
@@ -231,8 +231,10 @@
         {/if}
         {#if !(remote?.error || (remote?.loading && rows.length === 0))}
         {#if rows.length === 0}
-          <div class="px-4 py-8 text-center text-sm text-zinc-500">{sm.empty()}</div>
+          <div class="px-4 py-8 text-center text-sm text-zinc-500">{memoryStrings.empty()}</div>
         {:else}
+          <!-- aria-busy marks only the rows being replaced: the live regions above stay outside it so "Loading…" and refusals are still announced. -->
+          <div aria-busy={remote?.loading ? 'true' : undefined}>
           <table class="w-full table-fixed border-collapse text-sm sm:table-auto">
             <thead>
               <tr class="text-left text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
@@ -287,6 +289,7 @@
               {/each}
             </tbody>
           </table>
+          </div>
         {/if}
         {/if}
       </div>
@@ -302,7 +305,7 @@
             disabled={remote ? remote.loading || remotePage <= 0 : !table.getCanPreviousPage()}
             class="rounded border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
           >
-            {sm.previous()}
+            {memoryStrings.previous()}
           </button>
           <button
             type="button"
@@ -310,7 +313,7 @@
             disabled={remote ? remote.loading || remotePage + 1 >= remotePageCount : !table.getCanNextPage()}
             class="rounded border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
           >
-            {sm.next()}
+            {memoryStrings.next()}
           </button>
         </div>
         <!-- #1600 item 3: keyboard help; a touch device has no Esc. -->

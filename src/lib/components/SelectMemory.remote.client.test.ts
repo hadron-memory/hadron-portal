@@ -8,6 +8,7 @@ import { mountComponent, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import SelectMemory from './SelectMemory.svelte';
 import { clearDictionary, dictionary } from '$lib/test/i18n-dictionary';
+import { resultsIn } from '$lib/i18n/select-memory-strings';
 
 vi.mock('$lib/i18n/t', async (importOriginal) =>
   (await import('$lib/test/i18n-dictionary')).withDictionary(await importOriginal()));
@@ -86,6 +87,17 @@ describe('SelectMemory remote: what a screen reader is told', () => {
     props.remote = { ...remote, loading: false }; flushSync();
     expect(region()?.getAttribute('aria-busy') ?? 'false').not.toBe('true');
   });
+  it('keeps every live region outside the aria-busy subtree, so loading is still announced', () => {
+    open({ loading: true });
+    const busy = dialog().querySelector('[aria-busy="true"]')!;
+    expect(busy).toBeTruthy();
+    expect(busy.querySelector('[role=status]')).toBeNull();
+  });
+  it('still announces Loading… on a first load with no rows', () => {
+    open({ loading: true }, { memories: [] });
+    expect(dialog().querySelector('[aria-busy="true"]')?.querySelector('[role=status]') ?? null).toBeNull();
+    expect(Array.from(dialog().querySelectorAll('[role=status]')).some((r) => r.textContent?.includes('Loading'))).toBe(true);
+  });
   it('announces the page in a status region that stays mounted as the page changes', () => {
     const { props, remote } = open();
     const region = Array.from(dialog().querySelectorAll('[role=status]')).find((r) => r.textContent?.includes('Page 1 of 3'))!;
@@ -108,20 +120,33 @@ describe('SelectMemory remote: the footer and the empty state go through t()', (
     open({ total: 1 }, { memories: [memories[0]] });
     expect(footerText()).toContain('1 result · Page 1 of 1');
   });
-  it('shows a locale entry for every footer string and the empty state', () => {
-    dictionary['select-memory.results-one'] = '{n} Treffer';
+  it('shows a locale entry for the count, page, summary order and buttons', () => {
     dictionary['select-memory.results-other'] = '{n} Treffer';
     dictionary['select-memory.page'] = 'Seite {page} von {pages}';
+    dictionary['select-memory.summary'] = '{page} — {results}';
     dictionary['select-memory.previous'] = '← Zurück';
     dictionary['select-memory.next'] = 'Weiter →';
-    dictionary['select-memory.empty'] = 'Keine Speicher gefunden.';
     open();
-    expect(footerText()).toContain('25 Treffer · Seite 1 von 3');
+    expect(footerText()).toContain('Seite 1 von 3 — 25 Treffer');
     expect(footerText()).toContain('← Zurück');
     expect(footerText()).toContain('Weiter →');
-    mounted.pop()!.unmount();
+  });
+  it('shows a locale entry for the empty state', () => {
+    dictionary['select-memory.empty'] = 'Keine Speicher gefunden.';
     open({ total: 0 }, { memories: [] });
     expect(dialog().textContent).toContain('Keine Speicher gefunden.');
+  });
+  it('the count takes the plural category of the locale it is asked for, not English', () => {
+    dictionary['select-memory.results-few'] = '{n} wyniki';
+    dictionary['select-memory.results-many'] = '{n} wyników';
+    dictionary['select-memory.results-one'] = '{n} wynik';
+    expect(resultsIn('pl', 3)).toBe('3 wyniki');
+    expect(resultsIn('pl', 5)).toBe('5 wyników');
+    expect(resultsIn('pl', 1)).toBe('1 wynik');
+    // An untranslated category falls back to English for n, whatever the locale's own rules say.
+    clearDictionary();
+    expect(resultsIn('pl', 3)).toBe('3 results');
+    expect(resultsIn('pl', 1)).toBe('1 result');
   });
   it('local mode shares the same strings', () => {
     dictionary['select-memory.previous'] = '← Zurück';
@@ -129,5 +154,6 @@ describe('SelectMemory remote: the footer and the empty state go through t()', (
     mounted.push(mountComponent(SelectMemory as never, props as never) as Mounted<Record<string, unknown>>);
     flushSync();
     expect(footerText()).toContain('← Zurück');
+    expect(dialog().querySelector('.border-t [role=status]')).toBeNull();
   });
 });

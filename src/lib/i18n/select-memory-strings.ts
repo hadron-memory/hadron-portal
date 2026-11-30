@@ -5,6 +5,9 @@
  */
 import { t } from './t';
 
+// t() has no active-locale API yet, so the shipped copy is written in English and `results` asks for English's
+// categories (the chat row's message count does the same). `resultsIn` takes the locale so the day a loader
+// exposes one, the call site passes it and no id changes; the test drives it with Polish.
 const COPY_LOCALE = 'en';
 
 export function resultsIn(locale: string, n: number): string {
