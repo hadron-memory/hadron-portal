@@ -19,6 +19,8 @@
 <script lang="ts">
   import { cellText } from '$lib/empty-cell';
   import { onDestroy, tick, untrack } from 'svelte';
+  import { focusTrap } from '$lib/a11y/focus-trap';
+  import { consumeEscapeAtDialog, dialogEscapeFallback, type DialogEscapeOptions } from '$lib/a11y/dialog-escape';
   import { invalidateAll } from '$app/navigation';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -297,6 +299,12 @@
     confirmPreview = '';
     revokeFormData.update((current) => ({ ...current, id: '' }), { taint: false });
   }
+  // Escape is consumed at the dialog's own layer (hrn:node:hadronmemory.com:hadron-portal:review:a-modal-consumes-escape-at-its-own-layer);
+  // as in ApiKeyDeleteDialog, it does not dismiss a pending write.
+  const revokeEscape: DialogEscapeOptions = {
+    close: closeConfirm,
+    suppressed: () => $revokeSubmitting,
+  };
 
   // Epoch milliseconds (or null when absent/unparseable) so the date columns sort
   // by instant rather than by the raw wire string. The `DateTime` scalar only
@@ -542,13 +550,18 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="revoke-dialog-title"
+    aria-describedby="revoke-dialog-body"
     data-testid="revoke-confirm"
+    tabindex="-1"
+    use:focusTrap
+    use:dialogEscapeFallback={revokeEscape}
+    onkeydown={(event) => consumeEscapeAtDialog(event, revokeEscape)}
   >
     <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-zinc-900">
       <h2 id="revoke-dialog-title" class="mb-2 text-lg font-semibold text-zinc-900 dark:text-white">
         {i18n.revokeConfirmTitle()}
       </h2>
-      <p class="mb-4 text-sm text-zinc-600 dark:text-zinc-400">{i18n.revokeConfirmBody()}</p>
+      <p id="revoke-dialog-body" class="mb-4 text-sm text-zinc-600 dark:text-zinc-400">{i18n.revokeConfirmBody()}</p>
       <p class="mb-4 text-xs text-zinc-500 dark:text-zinc-500">
         {i18n.revokeConfirmKeyPrefix()} <span class="font-mono">…{confirmPreview}</span>
       </p>
