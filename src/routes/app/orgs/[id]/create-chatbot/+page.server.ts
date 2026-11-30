@@ -7,13 +7,32 @@ import { requireNonConsumer } from '$lib/server/guards';
 import {
   CREATE_MEMORY_MUTATION,
   CREATE_AGENT_MUTATION,
+  DELETE_MEMORY_MUTATION,
   ADD_MEMORY_TO_AGENT_MUTATION,
   ORG_CHROME_QUERY,
 } from '$lib/server/queries';
 import type { Organization, Memory } from '$lib/types';
 import type { Actions, PageServerLoad } from './$types';
 import { createChatbotSchema } from './schema';
+import { t } from '$lib/i18n/t';
 import { limitMessage, limitRefusal } from '$lib/server/limit-refusal';
+
+// Best effort: delete what the failed submit created, newest first. A delete
+// the server refuses is reported by slug, never swallowed.
+async function rollBackMemories(
+  client: ReturnType<typeof gqlClient>,
+  created: { id: string; slug: string }[],
+): Promise<string[]> {
+  const left: string[] = [];
+  for (const m of [...created].reverse()) {
+    try {
+      await client.request(DELETE_MEMORY_MUTATION, { ref: m.id });
+    } catch {
+      left.push(m.slug);
+    }
+  }
+  return left;
+}
 
 const createChatbotFormAdapter = zod4(createChatbotSchema);
 
@@ -51,6 +70,11 @@ export const actions: Actions = {
     const knowledgeMemorySlug = form.data.knowledgeMemorySlug;
     const systemMemorySlug = form.data.systemMemorySlug;
 
+    // #2661: the memories this submit has created so far, so a refused later
+    // step can take them back (or name them when it cannot). Once the agent
+    // exists the memories belong to it, and nothing is rolled back.
+    const created: { id: string; slug: string }[] = [];
+    let createdAgentId: string | null = null;
     try {
       const systemDisplayName = `${agentName} System`;
 
@@ -74,6 +98,7 @@ export const actions: Actions = {
         visibility: 'ORGANIZATION',
       });
       const systemMemoryId = systemResult.createMemory.id;
+      created.push({ id: systemMemoryId, slug: systemMemorySlug });
 
       // 2. Optionally create the knowledge memory (read-only domain content)
       let knowledgeMemoryId: string | null = null;
@@ -86,6 +111,7 @@ export const actions: Actions = {
           visibility: memoryVisibility,
         });
         knowledgeMemoryId = knowledgeResult.createMemory.id;
+        created.push({ id: knowledgeMemoryId, slug: knowledgeMemorySlug });
       }
 
       // 3. Create the agent
@@ -99,6 +125,7 @@ export const actions: Actions = {
         visibility,
       });
       const agentId = agentResult.createAgent.id;
+      createdAgentId = agentId;
 
       // 4. Add the knowledge memory to the agent if included.
       // Note: the system memory is NOT added as a memory item — it is
@@ -209,9 +236,38 @@ export const actions: Actions = {
       redirect(303, `/app/agents/${agentId}`);
     } catch (e: unknown) {
       if (isRedirect(e)) throw e;
+      // The agent exists, so the user can see it: say so, and where it is,
+      // rather than showing a bare refusal that reads as "nothing happened".
+      if (createdAgentId) {
+        // A limit refusal keeps its own wording, status and link (as before
+        // the agent existed); the partial-creation note wraps either reason.
+        const limit = limitRefusal(e);
+        const base = limit
+          ? limitMessage(limit)
+          : { type: 'error' as const, text: extractGqlError(e, 'Failed to finish setting up the chatbot', []) };
+        return message(form, {
+          ...base,
+          text: t(
+            'create-chatbot.partial',
+            '{name} was created, but setting it up did not finish. {reason} Open it at /app/agents/{id} to continue.',
+            { name: agentName, reason: base.text, id: createdAgentId },
+          ),
+        }, { status: limit?.status ?? 500 });
+      }
+      const leftBehind = await rollBackMemories(client, created);
       const limit = limitRefusal(e);
       if (limit) return message(form, limitMessage(limit), { status: limit.status });
       const msg = extractGqlError(e, 'Failed to create chatbot agent', ["AGENT_URN_TAKEN"]);
+      if (leftBehind.length) {
+        return message(form, {
+          type: 'error',
+          text: t(
+            'create-chatbot.left-behind',
+            '{reason} These memories were created and could not be removed: {slugs}.',
+            { reason: msg, slugs: leftBehind.join(', ') },
+          ),
+        }, { status: 500 });
+      }
       if (extractGqlErrorCode(e) === 'AGENT_URN_TAKEN' || /agent with URN/i.test(gqlErrorTextForBranching(e, ['AGENT_URN_TAKEN']))) return setError(form, 'agentSlug', msg, { status: 409 });
       // #2660: a taken memory slug is a coded CONFLICT naming the URN; put it on the field whose slug it names.
       const taken = takenMemoryUrnText(e);

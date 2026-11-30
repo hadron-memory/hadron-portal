@@ -1,7 +1,7 @@
 import type { gqlClient } from '$lib/server/api';
 import { MEMORY_SCOPE_QUERY, NODES_PAGE_QUERY, NODES_SEARCH_PAGE_QUERY } from '$lib/server/queries';
 import { CHILDREN_PAGE_SIZE, readSegmentsPage, type TreeRow } from '$lib/server/node-children';
-import { NODE_TYPES, isHiddenNodeType } from '$lib/node-types';
+import { FILTERABLE_NODE_TYPES, isRefusedTag } from '$lib/nodes-tab-views';
 import type { MemoryNode } from '$lib/types';
 
 /**
@@ -48,9 +48,8 @@ export function parseCursor(url: URL): string | null | undefined {
 
 /** What the Nodes tab may filter and sort by: every value is an allow-list entry or a capped shape, never passed through. */
 export const FILTER_LIST_MAX = 20;
-export const TAG_MAX_LENGTH = 100;
-/** The types the tab lists (hidden ones are not offered: see isHiddenNodeType). */
-export const FILTERABLE_NODE_TYPES: readonly string[] = NODE_TYPES.filter((n) => !isHiddenNodeType(n));
+/** The types the tab lists; defined once in nodes-tab-views, shared with the buttons. */
+export { FILTERABLE_NODE_TYPES };
 export const CHANGED_WINDOWS = { '24h': 1, '7d': 7, '30d': 30 } as const;
 /** portal#2706: which kinds of node a read returns. Absent (or 'content') is the default, content only; never passed through. */
 export const SCOPES = { comments: 'COMMENTS', all: 'ALL' } as const;
@@ -102,8 +101,7 @@ export function parsePageQuery(url: URL, viewerId: string | null, now = Date.now
   if (types.length > FILTER_LIST_MAX || !types.every((v) => FILTERABLE_NODE_TYPES.includes(v))) return null;
   if (types.length) out.nodeTypes = types;
   const tags = [...new Set(url.searchParams.getAll('tag').map((v) => v.trim()).filter((v) => v !== ''))];
-  // eslint-disable-next-line no-control-regex
-  if (tags.length > FILTER_LIST_MAX || !tags.every((v) => v.length <= TAG_MAX_LENGTH && !/[\u0000-\u001f\u007f]/.test(v))) return null;
+  if (tags.length > FILTER_LIST_MAX || tags.some(isRefusedTag)) return null;
   if (tags.length) out.tags = tags;
   const sort = one(url, 'sort');
   if (sort === null || (sort !== undefined && !Object.hasOwn(SORTS, sort))) return null;

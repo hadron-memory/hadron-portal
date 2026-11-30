@@ -4,6 +4,7 @@
 // bounded nodes/page door is asked. Access is the server's, re-run with the viewer's token.
 import type { SavedView } from '$lib/table/savedView';
 import { NO_CRITERIA, type TableCriteria } from '$lib/nodes-tab-client';
+import { NODE_TYPES, isHiddenNodeType } from '$lib/node-types';
 
 export const SEARCH_MAX = 200;
 export const TAG_MAX = 100;
@@ -16,6 +17,12 @@ const SCOPES: readonly TableCriteria['scope'][] = ['', 'comments', 'all'];
 const SORTS: readonly TableCriteria['sort'][] = ['', 'loc', 'updated', 'relevance'];
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/** The types the tab lists (hidden ones are not offered: see isHiddenNodeType). One source for the buttons and the door. */
+export const FILTERABLE_NODE_TYPES: readonly string[] = NODE_TYPES.filter((n) => !isHiddenNodeType(n));
+
+/** portal#2702: a tag the nodes/page door answers with a 400 (control character, or longer than TAG_MAX). The box and the door share this one rule. */
+export const isRefusedTag = (tag: string): boolean => tag.length > TAG_MAX || CONTROL.test(tag);
 
 /** The list key scopes the stored views: the viewer AND the memory, so two people on one browser never share. */
 export const nodesListKey = (viewerId: string, memoryId: string): string =>

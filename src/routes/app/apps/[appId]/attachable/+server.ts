@@ -12,6 +12,7 @@ import type { RequestHandler } from './$types';
 
 export type AttachableRead = { kind: 'ok'; memories: AttachableMemory[]; total: number } | { kind: 'failed'; code: AttachableFailure };
 
+// The portal's own bound (no spec caps the query length), counted in code points so a cut never splits a surrogate pair.
 const QUERY_MAX = 200;
 const OFFSET_MAX = 100_000;
 export const GET: RequestHandler = async ({ locals, params, url }) => {
@@ -19,7 +20,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
   if (!locals.token || !locals.user?.id) return json({ kind: 'failed', code: 'UNAUTHENTICATED' } satisfies AttachableRead, { status: 401, headers });
   const n = Number(url.searchParams.get('offset'));
   const offset = Number.isFinite(n) ? Math.min(OFFSET_MAX, Math.max(0, Math.floor(n))) : 0;
-  const query = (url.searchParams.get('q') ?? '').slice(0, QUERY_MAX);
+  const query = Array.from(url.searchParams.get('q') ?? '').slice(0, QUERY_MAX).join('');
   const page = await readAttachableMemoriesPage(gqlClient(locals.token), params.appId, { query, offset, limit: ATTACHABLE_PAGE_SIZE });
   return json((page.ok ? { kind: 'ok', memories: page.memories, total: page.total } : { kind: 'failed', code: page.code }) satisfies AttachableRead, { headers });
 };

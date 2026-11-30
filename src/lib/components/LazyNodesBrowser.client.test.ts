@@ -5,11 +5,39 @@
  * (a memory switch re-keys the component) that leaves nothing in flight.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { captureUnhandledRejections, mountComponent, tick, wait, type Mounted } from '$lib/test/mountComponent';
+import { captureUnhandledRejections, mountComponent, tick, wait as realWait, type Mounted } from '$lib/test/mountComponent';
 import { flushSync } from 'svelte';
 import LazyNodesBrowser from './LazyNodesBrowser.svelte';
 import { VIEW_STORAGE_PREFIX, viewRecordsKey } from '$lib/table/localStorageViewStore';
 import { nodesListKey } from '$lib/nodes-tab-views';
+
+// portal#2702: the debounce and Enter waits run on a fake clock, so a CI stall can never fire a timer mid-burst.
+// `wait` advances the fake clock when a describe turned it on (useFakeClock) and is the real one otherwise.
+let fakeClock = false;
+const wait = (ms = 0): Promise<void> => (fakeClock ? vi.advanceTimersByTimeAsync(ms).then(() => undefined) : realWait(ms));
+function useFakeClock() {
+  beforeEach(() => { vi.useFakeTimers(); fakeClock = true; });
+  afterEach(() => { fakeClock = false; vi.useRealTimers(); });
+}
+// captureUnhandledRejections holds its window open on the REAL clock, so the fake one steps aside for it and returns.
+// Switching clocks discards every pending fake timer, so a timer that outlived `fn` (a debounce that survived unmount)
+// would vanish before the window opened and the "no later read" pins would pass for nothing: a leak fails here, loudly.
+async function captureRejections(fn: () => Promise<void>): Promise<unknown[]> {
+  const wasFake = fakeClock;
+  try {
+    return await captureUnhandledRejections(async () => {
+      await fn();
+      if (wasFake) {
+        const leaked = vi.getTimerCount();
+        vi.useRealTimers();
+        fakeClock = false;
+        expect(leaked, 'fake timers still pending when the clock was handed back').toBe(0);
+      }
+    });
+  } finally {
+    if (wasFake) { vi.useFakeTimers(); fakeClock = true; }
+  }
+}
 
 const MEM = 'mem-1';
 const node = (i: number, extra: Record<string, unknown> = {}) => ({
@@ -326,6 +354,7 @@ describe('Tree', () => {
 });
 
 describe('content search (#2693)', () => {
+  useFakeClock();
   const box = (m: Mounted<Record<string, unknown>>) => m.target.querySelector('[data-testid="nodes-search"]') as HTMLInputElement;
   const type = async (m: Mounted<Record<string, unknown>>, v: string, settle = 340) => {
     const el = box(m);
@@ -410,7 +439,7 @@ describe('content search (#2693)', () => {
     let release!: (r: Response) => void;
     replies['page?offset=0'] = [found(range(0, 1))];
     replies['page?offset=0&q=gone'] = [new Promise<Response>((r) => { release = r; }) as never];
-    const rejections = await captureUnhandledRejections(async () => {
+    const rejections = await captureRejections(async () => {
       const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM } as never) as Mounted<Record<string, unknown>>;
       await wait(5);
       flushSync();
@@ -436,6 +465,7 @@ describe('content search (#2693)', () => {
 });
 
 describe('filters and sort (#2693 step 1)', () => {
+  useFakeClock();
   const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
   const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
   const pick = async (el: HTMLSelectElement, value: string) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
@@ -558,6 +588,7 @@ describe('filters and sort (#2693 step 1)', () => {
 });
 
 describe('status line and tag box (#2696 blind P2, P3s)', () => {
+  useFakeClock();
   const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
   const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
   const CAVEAT = /apply to the rows loaded so far/;
@@ -632,6 +663,7 @@ describe('status line and tag box (#2696 blind P2, P3s)', () => {
 });
 
 describe('a filter change while page 2 is in flight (#2693 amended gate)', () => {
+  useFakeClock();
   it('resets to offset 0 and the old page 2 is never appended to the new list', async () => {
     let releaseOld!: (r: Response) => void;
     replies['page?offset=0'] = [{ rows: range(0, 50), hasMore: true }];
@@ -655,7 +687,7 @@ describe('teardown', () => {
   it('a memory switch (unmount) with a read in flight leaves no rejection and no later read', async () => {
     let release!: (r: Response) => void;
     replies['page?offset=0'] = [new Promise<Response>((r) => { release = r; }) as never];
-    const rejections = await captureUnhandledRejections(async () => {
+    const rejections = await captureRejections(async () => {
       const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM } as never) as Mounted<Record<string, unknown>>;
       await tick();
       m.unmount();
@@ -668,6 +700,7 @@ describe('teardown', () => {
 });
 
 describe('saved views on the Nodes tab (#2705)', () => {
+  useFakeClock();
   const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
   async function mountAs(viewerId: string) {
     const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM, viewerId } as never) as Mounted<Record<string, unknown>>;
@@ -747,7 +780,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
       { id: 'v1', name: 'Odd', isDefault: true, createdAt: 't', updatedAt: 't', view: { ...filters([]), columnFilters: [null, 7, { id: 'q', value: 'x' }], sorting: 'nope' } },
     ]));
     replies['page?offset=0&q=x'] = [{ rows: range(0, 1), hasMore: false }];
-    const rejections = await captureUnhandledRejections(async () => { await mountAs('u1'); });
+    const rejections = await captureRejections(async () => { await mountAs('u1'); });
     expect(rejections).toEqual([]);
     expect(fetched).toEqual(['page?offset=0&q=x']);
   });
@@ -865,7 +898,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     seed('u1', filters([{ id: 'q', value: 'late' }]));
     replies['page?offset=0&q=late'] = [{ rows: range(0, 1), hasMore: false }, { rows: range(0, 1), hasMore: false }];
     replies['page?offset=0'] = [{ rows: range(0, 1), hasMore: false }];
-    const rejections = await captureUnhandledRejections(async () => {
+    const rejections = await captureRejections(async () => {
       const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM, viewerId: 'u1' } as never) as Mounted<Record<string, unknown>>;
       m.unmount(); // before the strip's awaited storage read resumes
       await wait(30);
@@ -906,7 +939,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     } as Storage;
     vi.stubGlobal('localStorage', fake);
     try {
-      return await captureUnhandledRejections(async () => { await run(); });
+      return await captureRejections(async () => { await run(); });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -937,6 +970,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
 });
 
 describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
+  useFakeClock();
   const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
   const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
   const pick = async (el: HTMLSelectElement, value: string) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
@@ -1097,6 +1131,7 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
 });
 
 describe('regex follow-ups (#2711)', () => {
+  useFakeClock();
   const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
   const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
   const pick = async (el: HTMLSelectElement, value: string) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
@@ -1302,5 +1337,205 @@ describe('regex follow-ups (#2711)', () => {
     flushSync();
     expect(text(m)).toContain('Fresh answer');
     expect(m.target.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
+describe('Nodes tab follow-ups (#2702)', () => {
+  useFakeClock();
+  const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
+  const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+  const pick = async (el: HTMLSelectElement, value: string) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
+  const enter = (el: HTMLElement, init: KeyboardEventInit = {}) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...init }));
+
+  // N1: a sort changes the order, it filters nothing and searches nothing.
+  it('a sort alone says it sorted the whole memory, never that it searched or filtered it', async () => {
+    replies['page?offset=0'] = [found(range(0, 2))];
+    replies['page?offset=0&sort=loc'] = [found(range(0, 2), true)];
+    const m = await mount();
+    await pick(q(m, 'nodes-sort') as HTMLSelectElement, 'loc');
+    const line = q(m, 'table-partial').textContent ?? '';
+    expect(line).toMatch(/Sorted the whole memory/);
+    expect(line).not.toMatch(/Filtered|Searched|Searching/);
+  });
+
+  it('a sort alone says it is sorting while the read is in flight', async () => {
+    replies['page?offset=0'] = [found(range(0, 2))];
+    replies['page?offset=0&sort=loc'] = [new Promise<Response>(() => {}) as never];
+    const m = await mount();
+    await pick(q(m, 'nodes-sort') as HTMLSelectElement, 'loc');
+    const line = q(m, 'table-partial').textContent ?? '';
+    expect(line).toMatch(/Sorting the whole memory/);
+    expect(line).not.toMatch(/Searching/);
+  });
+
+  it('a sort plus a filter still says it filtered', async () => {
+    replies['page?offset=0'] = [found(range(0, 2))];
+    replies['page?offset=0&type=data&sort=loc'] = [found(range(0, 1))];
+    const m = await mount();
+    await pick(q(m, 'nodes-sort') as HTMLSelectElement, 'loc');
+    await click(q(m, 'nodes-type-data') as HTMLButtonElement);
+    expect(q(m, 'table-partial').textContent).toMatch(/Filtered the whole memory/);
+  });
+
+  it('a sort alone over an empty memory says there is nothing, with no sort line', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&sort=loc'] = [found([])];
+    const m = await mount();
+    await pick(q(m, 'nodes-sort') as HTMLSelectElement, 'loc');
+    expect(text(m)).toMatch(/No matching or visible nodes/);
+    expect(q(m, 'table-partial').textContent).not.toMatch(/Sorted|Sorting|End of the list/);
+  });
+
+  it('a sort alone says these are all the rows when there is no more', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&sort=loc'] = [found(range(0, 2), false)];
+    const m = await mount();
+    await pick(q(m, 'nodes-sort') as HTMLSelectElement, 'loc');
+    expect(q(m, 'table-partial').textContent).toMatch(/Sorted the whole memory; these are all the rows/);
+  });
+
+  // N2: an empty narrowed answer already says "no match"; "End of the list." beside it contradicts it.
+  it('an empty narrowed result shows the no-match line and not "End of the list."', async () => {
+    replies['page?offset=0'] = [found(range(0, 2))];
+    replies['page?offset=0&type=data'] = [found([])];
+    const m = await mount();
+    await click(q(m, 'nodes-type-data') as HTMLButtonElement);
+    expect(text(m)).toMatch(/No nodes in this memory match these filters/);
+    expect(text(m)).not.toMatch(/End of the list/);
+  });
+
+  it('the plain list still ends with "End of the list."', async () => {
+    replies['page?offset=0'] = [found(range(0, 2))];
+    const m = await mount();
+    expect(q(m, 'table-partial').textContent).toMatch(/End of the list/);
+  });
+
+  // N3: the box and the door refuse the same tags, and the box says so instead of dropping the tag silently.
+  it('a refused tag is explained in the box, and the message goes when the next tag is typed', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    const m = await mount();
+    const input = q(m, 'nodes-tag-input') as HTMLInputElement;
+    input.value = 'bad\u0000tag';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(input);
+    await wait(5);
+    flushSync();
+    expect(q(m, 'nodes-tag-refused')?.textContent).toMatch(/cannot contain control characters/);
+    expect(fetched).toEqual(['page?offset=0']);
+    input.value = 'good';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(5);
+    flushSync();
+    expect(q(m, 'nodes-tag-refused')).toBeNull();
+  });
+
+  it('the box and the door share one refusal rule', async () => {
+    const { isRefusedTag } = await import('$lib/nodes-tab-views');
+    const { parsePageQuery } = await import('$lib/server/nodes-tab-pages');
+    // both trim before judging, so the rule is compared on the trimmed value
+    for (const tag of ['ok', 'a b', 'bad\u0000', 'in\tside', 'del\u007f', 'x'.repeat(100), 'x'.repeat(101)]) {
+      const door = parsePageQuery(new URL(`http://x/page?offset=0&tag=${encodeURIComponent(tag)}`), null) !== null;
+      expect(!isRefusedTag(tag), JSON.stringify(tag)).toBe(door);
+    }
+  });
+
+  // N4: the buttons offer exactly the shared list (the door re-exports the same binding, so equality with it proves nothing).
+  it('the type buttons render exactly the shared FILTERABLE_NODE_TYPES', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    const m = await mount();
+    const { FILTERABLE_NODE_TYPES } = await import('$lib/nodes-tab-views');
+    const offered = [...m.target.querySelectorAll('[data-testid^="nodes-type-"]')].map((b) => b.getAttribute('data-testid')!.replace('nodes-type-', ''));
+    expect(FILTERABLE_NODE_TYPES.length).toBeGreaterThan(0);
+    expect(offered).toEqual([...FILTERABLE_NODE_TYPES]);
+  });
+
+  // N6: Enter that confirms an IME composition is not a submit.
+  it('Enter while composing (IME) neither searches nor adds a tag', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    const m = await mount();
+    const box = q(m, 'nodes-search') as HTMLInputElement;
+    box.value = 'にほん';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(box, { isComposing: true });
+    const tag = q(m, 'nodes-tag-input') as HTMLInputElement;
+    tag.value = 'タグ';
+    tag.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(tag, { isComposing: true });
+    await wait(5);
+    flushSync();
+    expect(fetched).toEqual(['page?offset=0']);
+    expect(m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')).toHaveLength(0);
+    // Safari confirms a composition with an Enter whose isComposing is already false and keyCode is 229
+    enter(box, { keyCode: 229 });
+    enter(tag, { keyCode: 229 });
+    await wait(5);
+    flushSync();
+    expect(fetched).toEqual(['page?offset=0']);
+    expect(m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')).toHaveLength(0);
+    enter(box);
+    await wait(5);
+    flushSync();
+    expect(fetched.slice(-1)).toEqual([expect.stringContaining('q=')]);
+  });
+
+  // item 3, ruled by the project manager: Clear stays in the search row and resets every filter.
+  it('Clear resets types, tags, changed, mine and sort in one step (the search text and the regex box are pinned by the Clear tests above)', async () => {
+    replies['page?offset=0'] = [found(range(0, 2)), found(range(0, 2))];
+    replies['page?offset=0&type=data'] = [found(range(0, 1))];
+    replies['page?offset=0&type=data&tag=t1'] = [found(range(0, 1))];
+    replies['page?offset=0&type=data&tag=t1&changed=7d'] = [found(range(0, 1))];
+    replies['page?offset=0&type=data&tag=t1&changed=7d&mine=1'] = [found(range(0, 1))];
+    replies['page?offset=0&type=data&tag=t1&changed=7d&mine=1&sort=loc'] = [found(range(0, 1))];
+    const m = await mount();
+    await click(q(m, 'nodes-type-data') as HTMLButtonElement);
+    const tag = q(m, 'nodes-tag-input') as HTMLInputElement;
+    tag.value = 't1';
+    tag.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(tag);
+    await wait(5);
+    flushSync();
+    await pick(q(m, 'nodes-changed') as HTMLSelectElement, '7d');
+    await click(q(m, 'nodes-mine') as HTMLButtonElement);
+    await pick(q(m, 'nodes-sort') as HTMLSelectElement, 'loc');
+    await click(q(m, 'nodes-search-clear') as HTMLButtonElement);
+    expect(fetched.slice(-1)).toEqual(['page?offset=0']);
+    expect(q(m, 'nodes-type-data').getAttribute('aria-pressed')).toBe('false');
+    expect(m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')).toHaveLength(0);
+    expect((q(m, 'nodes-changed') as HTMLSelectElement).value).toBe('');
+    expect((q(m, 'nodes-sort') as HTMLSelectElement).value).toBe('');
+    expect((q(m, 'nodes-mine') as HTMLInputElement).checked).toBe(false);
+    expect(q(m, 'nodes-search-clear')).toBeNull();
+  });
+
+  // readPage's abort handling, pinned directly: a fetch that rejects when its signal aborts.
+  it('a search replaced while in flight aborts the old read; the abort is neither an error nor a failed state', async () => {
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal('fetch', (url: string, init?: { signal?: AbortSignal }) => {
+      fetched.push(key(url));
+      if (key(url) === 'page?offset=0') return Promise.resolve(new Response(JSON.stringify(found(range(0, 1))), { status: 200 }));
+      const signal = init!.signal!;
+      signals.push(signal);
+      return new Promise<Response>((resolve, reject) => {
+        if (key(url).includes('q=slow')) signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        else resolve(new Response(JSON.stringify(found([node(9, { name: 'Fast hit' })])), { status: 200 }));
+      });
+    });
+    const rejections = await captureRejections(async () => {
+      const m = await mount();
+      const box = q(m, 'nodes-search') as HTMLInputElement;
+      box.value = 'slow';
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      enter(box);
+      await wait(5);
+      box.value = 'fast';
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      enter(box);
+      await wait(5);
+      flushSync();
+      expect(signals[0].aborted).toBe(true);
+      expect(text(m)).toContain('Fast hit');
+      expect(text(m)).not.toMatch(/Could not load this page/);
+    });
+    expect(rejections).toEqual([]);
   });
 });
