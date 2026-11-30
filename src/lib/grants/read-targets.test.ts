@@ -159,4 +159,11 @@ describe("readSubjectRefPlan", () => {
       skipped: new Set(),
     });
   });
+  it("answers null for non-object rows instead of throwing (#2750 item 2)", () => {
+    // A row that is itself null throws on the first property access today; a
+    // number or string row boxes safely. The plan's totality claim covers both.
+    const rows = [null, 42, "junk", undefined, readGrant("mem-1")] as unknown as Grant[];
+    expect(() => plan(rows)).not.toThrow();
+    expect(plan(rows)).toEqual({ nodeRefs: [], memoryIds: ["mem-1"], skipped: new Set() });
+  });
 });
