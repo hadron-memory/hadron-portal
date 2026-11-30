@@ -1,0 +1,59 @@
+/**
+ * portal#2823 — an error banner under `src/routes/app` pairs a light base with `dark:` variants,
+ * the same pairing as the invite banner (portal#1398) and the Sharing page (portal#2802). The
+ * dark-only trio `border-red-800 bg-red-950 text-red-300` renders as a dark maroon box on a
+ * light page, so no route may carry any of its three classes without the `dark:` prefix.
+ *
+ * One guard over the whole tree rather than a pin per banner: the same trio had spread to 48
+ * banners in 20 files, and a per-banner pin guards only the banner it was written for.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ROUTES_APP = __dirname;
+const DARK_ONLY = ['border-red-800', 'bg-red-950', 'text-red-300'] as const;
+
+/** Every line of `source` that carries a dark-only red class with no variant prefix (`dark:`, `hover:`...). */
+function darkOnlyRedClasses(source: string): { line: number; token: string }[] {
+  const hits: { line: number; token: string }[] = [];
+  source.split('\n').forEach((text, index) => {
+    for (const token of DARK_ONLY) {
+      // A leading `:` means a variant prefix, and `-` or a word character means a longer class name.
+      if (new RegExp(`(?<![\\w:-])${token}(?![\\w-])`).test(text)) hits.push({ line: index + 1, token });
+    }
+  });
+  return hits;
+}
+
+function svelteFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return svelteFiles(path);
+    return entry.name.endsWith('.svelte') ? [path] : [];
+  });
+}
+
+describe('#2823 error banners carry a light-theme base', () => {
+  it('flags the dark-only trio and nothing that pairs a light base with dark: variants', () => {
+    const dark = '<div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">x</div>';
+    expect(darkOnlyRedClasses(dark).map((hit) => hit.token)).toEqual(['border-red-800', 'bg-red-950', 'text-red-300']);
+
+    const paired = '<div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">x</div>';
+    expect(darkOnlyRedClasses(paired)).toEqual([]);
+
+    // A variant-prefixed use (a button hover, for example) is not a dark-only banner.
+    expect(darkOnlyRedClasses('<button class="hover:bg-red-950 dark:text-red-300">x</button>')).toEqual([]);
+    expect(darkOnlyRedClasses('<p class="bg-red-9500">x</p>')).toEqual([]);
+  });
+
+  it('finds no dark-only error banner in any route under src/routes/app', () => {
+    const files = svelteFiles(ROUTES_APP);
+    // A scan that silently found nothing would pass for the wrong reason.
+    expect(files.length).toBeGreaterThan(50);
+    const offenders = files.flatMap((file) =>
+      darkOnlyRedClasses(readFileSync(file, 'utf8')).map((hit) => `${relative(ROUTES_APP, file)}:${hit.line} ${hit.token}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+});
