@@ -62,6 +62,7 @@
   let pendingGeneration = $state<number | null>(null);
   let existingRefreshFailed = $state(false);
   const resultGenerations = new WeakMap<object, number>();
+  const errorGenerations = new WeakMap<object, number>();
   const existingRequests = new WeakMap<HTMLFormElement, { generation: number; destination: InstallDestination | null }>();
   let completedElsewhere = $state<InstallOutcome[]>([]);
   const initialExisting = untrack(() => submittedForm(form, 'installExistingApp') as typeof data.existingAppForm | null ?? data.existingAppForm);
@@ -78,7 +79,9 @@
     },
     onResult: async ({ formElement, cancel, result }) => {
       const request = existingRequests.get(formElement);
-      if (request && request.generation === existingGeneration && result.type === 'success') {
+      if (request && result.type === 'error') errorGenerations.set(result, request.generation);
+      const confirmed = request?.destination && result.type === 'success' && result.data?.form?.message?.type === 'success' && result.data.form.message.grantAppId === request.destination.appId;
+      if (request && request.generation === existingGeneration && confirmed) {
         try {
           await invalidateAll();
         } catch {
@@ -88,13 +91,21 @@
       if (!request || request.generation !== existingGeneration) {
         const destination = request?.destination;
         if (destination) {
-          const confirmed = result.type === 'success' && result.data?.form?.message?.type === 'success' && result.data.form.message.grantAppId === destination.appId;
-          completedElsewhere = [...completedElsewhere, { ...destination, confirmed }];
+          completedElsewhere = [...completedElsewhere, { ...destination, confirmed: !!confirmed }];
         }
         cancel();
       } else if (result.type === 'redirect') {
         pendingGeneration = null;
-        await applyAction(result);
+        try {
+          await applyAction(result);
+        } catch {
+          if (request?.generation === existingGeneration) {
+            existingMessage.set({ type: 'error', text: t('install.existing.unconfirmed', 'The install could not be confirmed. Reload the page to check before trying again.') });
+          } else if (request?.destination) {
+            completedElsewhere = [...completedElsewhere, { ...request.destination, confirmed: false }];
+          }
+          cancel();
+        }
       }
     },
     onUpdate: ({ form, formElement, cancel }) => {
@@ -105,7 +116,8 @@
     onUpdated: ({ form }) => {
       if (resultGenerations.get(form) === existingGeneration) pendingGeneration = null;
     },
-    onError: () => {
+    onError: ({ result }) => {
+      if (errorGenerations.get(result) !== existingGeneration) return;
       pendingGeneration = null;
       existingMessage.set({ type: 'error', text: t('install.existing.unconfirmed', 'The install could not be confirmed. Reload the page to check before trying again.') });
     },

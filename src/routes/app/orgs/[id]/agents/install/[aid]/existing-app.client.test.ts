@@ -319,3 +319,49 @@ it('preserves a confirmed success when refreshing page data fails', async () => 
   expect(root.textContent).toContain('No grant requests were reported.');
   expect(root.textContent).not.toContain('The install could not be confirmed.');
 });
+
+it('does not claim completion or refresh for a success-shaped response carrying an error message', async () => {
+  const root = await open(); find(root, 'Existing app').click(); await tick();
+  find(root, 'Choose an App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  const base = (props.data as { existingAppForm: Record<string, unknown> }).existingAppForm;
+  resetNavigationCalls();
+  navigationHooks.onInvalidateAll = () => { throw new Error('reload failed'); };
+  await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: { ...base, data: { _kind: 'installExistingApp', appId: 'app-1' }, message: { type: 'error', text: 'Install refused.' } } } }); await tick(3);
+  expect(navigationCalls.filter((call) => call.fn === 'invalidateAll')).toHaveLength(0);
+  expect(root.textContent).not.toContain('The install completed, but the page could not refresh.');
+  expect(form.textContent).toContain('Install refused.');
+});
+
+it.each(['success', 'failure'] as const)('re-enables Install after a current %s response', async (type) => {
+  const root = await open(); find(root, 'Existing app').click(); await tick();
+  find(root, 'Choose an App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  const pending = await submitEnhancedDeferred(form); await tick();
+  expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+  const base = (props.data as { existingAppForm: Record<string, unknown> }).existingAppForm;
+  const message = type === 'success' ? { type: 'success', text: 'Installed.', grantAppId: 'app-1' } : { type: 'error', text: 'Refused.' };
+  await pending.finish({ type, status: type === 'success' ? 200 : 400, data: { form: { ...base, data: { _kind: 'installExistingApp', appId: 'app-1' }, message } } }); await tick(3);
+  expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
+  expect(form.textContent).toContain(type === 'success' ? 'Installed.' : 'Refused.');
+});
+
+it('keeps B pending when a stale transport error from A arrives', async () => {
+  const root = await open(); find(root, 'Existing app').click(); await tick();
+  find(root, 'Choose an App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const first = await submitEnhancedDeferred(root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!);
+  find(root, 'Change App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Other app"]')!.click(); await tick();
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  const second = await submitEnhancedDeferred(form); await tick();
+  await first.finish({ type: 'error', status: 500, error: new Error('transport') } as never); await tick(3);
+  expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+  expect(form.textContent).not.toContain('The install could not be confirmed.');
+  expect(root.textContent).toContain('The install of Helper in Team app could not be confirmed.');
+  const base = (props.data as { existingAppForm: Record<string, unknown> }).existingAppForm;
+  await second.finish({ type: 'failure', status: 400, data: { form: { ...base, data: { _kind: 'installExistingApp', appId: 'app-2' }, message: { type: 'error', text: 'Refused.' } } } }); await tick(3);
+  expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
+});
