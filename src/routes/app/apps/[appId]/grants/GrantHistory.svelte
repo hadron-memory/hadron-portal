@@ -32,9 +32,8 @@
   {#each refs as actor (actor.kind + ":" + actor.id)}
     {@const person = actors[actor.kind + ":" + actor.id]}
     <div class="min-w-0">
-      <span>{actor.labels.join(" / ")}: </span><span
-        >{person?.name ?? actor.id}</span
-      >
+      <p class="text-xs text-zinc-500 dark:text-zinc-400">{actor.labels.join(" / ")}</p>
+      <p>{person?.name ?? actor.id}</p>
       {#if person?.urn && !(holder?.urn === person.urn && grant.holderKind === actor.kind && grant.holderId === actor.id)}<div
         >
           <Urn value={person.urn} linked />
