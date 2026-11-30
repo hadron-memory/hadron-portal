@@ -27,7 +27,13 @@ const stub = (name) => resolve('src/lib/test/stubs', name);
 const server = await createServer({
   configFile: false,
   cacheDir: 'node_modules/.vite-members-panel-urn-layout',
-  optimizeDeps: { entries: ['src/lib/test/fixtures/members-panel-urn-layout-harness.ts'], exclude: ['sveltekit-superforms'] },
+  // portal#2818: `@sveltejs/kit` is imported only by the excluded superforms, which the entry scan does
+  // not look inside: without `include` a cold cacheDir finds it mid-mount, re-optimises and reloads.
+  optimizeDeps: {
+    entries: ['src/lib/test/fixtures/members-panel-urn-layout-harness.ts'],
+    exclude: ['sveltekit-superforms'],
+    include: ['@sveltejs/kit'],
+  },
   server: { host: '127.0.0.1', port: 0 },
   resolve: { alias: {
     $lib: resolve('src/lib'),
