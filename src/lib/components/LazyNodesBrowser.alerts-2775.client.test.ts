@@ -136,6 +136,20 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
     expect(m.target.textContent).toContain('Kid');
   });
 
+  it('announces a failed top-level tree read with the generic message', async () => {
+    window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
+    let resolveRead!: (response: Response) => void;
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { resolveRead = resolve; }));
+    const m = await mount();
+    const alert = region(m, 'tree-failed')!;
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert.textContent?.trim()).toBe('');
+    resolveRead(json(FAIL));
+    await settle();
+    expect(region(m, 'tree-failed')).toBe(alert);
+    expect(alert.textContent?.trim()).toBe('Could not load this page.');
+  });
+
   it('names each failed folder and re-announces a failed retry in the same region', async () => {
     window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
     const seg = (rows: Array<Record<string, unknown>>) => ({ rows, hasMore: false, endCursor: null, nodeConsumed: rows.length });
@@ -144,16 +158,20 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
     replies['children?parent=a%3An0001&nodeOffset=0'] = [FAIL];
     const m = await mount();
     const alert = region(m, 'tree-failed')!;
-    await click(m.target.querySelectorAll('button[aria-label="Expand"]')[0]);
-    await click(m.target.querySelectorAll('button[aria-label="Expand"]')[0]);
+    const folderRow = (loc: string) => [...m.target.querySelectorAll<HTMLAnchorElement>('[data-testid="tree-node"]')]
+      .find((anchor) => anchor.title === loc)?.closest('li');
+    await click(folderRow('a:n0000')?.querySelector('button[aria-label="Expand"]'));
+    await click(folderRow('a:n0001')?.querySelector('button[aria-label="Expand"]'));
     expect([...alert.querySelectorAll('span')].map((s) => s.textContent?.trim())).toEqual([
       'Could not load folder a:n0000.', 'Could not load folder a:n0001.',
     ]);
-    await click(m.target.querySelectorAll('button[aria-label="Collapse"]')[1]);
+    await click(folderRow('a:n0001')?.querySelector('button[aria-label="Collapse"]'));
     expect(alert.textContent).toContain('a:n0000');
     expect(alert.textContent).not.toContain('a:n0001');
-    const retry = [...m.target.querySelectorAll('button')].find((b) => /Retry/.test(b.textContent ?? ''))!;
-    retry.click();
+    // The failed status row immediately follows the expanded folder row.
+    const retry = folderRow('a:n0000')?.nextElementSibling?.querySelector('button');
+    expect(retry?.textContent).toMatch(/Retry/);
+    retry!.click();
     flushSync();
     expect(region(m, 'tree-failed')).toBe(alert);
     expect(alert.textContent?.trim()).toBe('');
