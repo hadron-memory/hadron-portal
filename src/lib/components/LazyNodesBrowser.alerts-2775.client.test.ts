@@ -150,7 +150,7 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
     const m = await mount();
     const alert = region(m, 'tree-failed')!;
     expect(fetchRoot).toHaveBeenCalledTimes(1);
-    expect(key(String(fetchRoot.mock.calls[0][0]))).toBe('children?parent=&nodeOffset=0');
+    expect(String(fetchRoot.mock.calls[0][0])).toBe('/app/memories/mem-1/nodes/children?parent=&nodeOffset=0');
     expect(alert.getAttribute('role')).toBe('alert');
     expect(alert.textContent?.trim()).toBe('');
     resolveRead(json(FAIL));
@@ -160,7 +160,7 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
     const retry = [...m.target.querySelectorAll('[data-testid="tree-list"] button')].find((b) => /Retry/.test(b.textContent ?? ''));
     await click(retry);
     expect(fetchRoot).toHaveBeenCalledTimes(2);
-    expect(key(String(fetchRoot.mock.calls[1][0]))).toBe('children?parent=&nodeOffset=0');
+    expect(String(fetchRoot.mock.calls[1][0])).toBe('/app/memories/mem-1/nodes/children?parent=&nodeOffset=0');
     expect(region(m, 'tree-failed')).toBe(alert);
     expect(alert.textContent?.trim()).toBe('');
     expect(m.target.textContent).toContain('Node 4');
