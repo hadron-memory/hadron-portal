@@ -41,6 +41,6 @@ export function skipReasonLabel(code: string): string {
 /** The one-line, truthful announcement of an install's report: pending is never called active. */
 export function installReportSummary(report: InstallGrantReport): string {
   const { written, alreadyPending, skipped } = report;
-  if (written.length + alreadyPending.length + skipped.length === 0) return t('install.report.summary.none', 'Agent installed. No grant requests were reported.');
-  return t('install.report.summary', 'Agent installed. Grant requests: {written} written, pending signature; {pending} already pending signature; {skipped} skipped.', { written: written.length, pending: alreadyPending.length, skipped: skipped.length });
+  if (written.length + alreadyPending.length + skipped.length === 0) return t('install.report.summary.none', 'No grant requests were reported.');
+  return t('install.report.summary', 'Grant requests: {written} written, pending signature; {pending} already pending signature; {skipped} skipped.', { written: written.length, pending: alreadyPending.length, skipped: skipped.length });
 }

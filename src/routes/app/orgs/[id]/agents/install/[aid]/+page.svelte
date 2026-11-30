@@ -48,6 +48,8 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    // portal#2744: a new App is another destination, so an existing-App report does not stay on screen.
+    onSubmit: () => retireReport(),
   });
   const nameError = $derived($installErrors.name?.[0] ?? null);
   const urnError = $derived($installErrors.urn?.[0] ?? null);
@@ -62,6 +64,7 @@
   });
   // The report belongs to the App it was made for: one answered after another App was chosen is not shown.
   let destinationMoved = $state(false);
+  function retireReport() { existingMessage.set(undefined); destinationMoved = true; }
   const existingOutcome = $derived(!destinationMoved && $existingMessage?.type === 'success' && $existingMessage.grantAppId ? $existingMessage : null);
   let existing = $state(untrack(() => !!submittedForm(form, 'installExistingApp')));
   let pickerOpen = $state(false);
@@ -128,8 +131,8 @@
   {/if}
 
   <div role="group" class="flex gap-2" aria-label={t('install.destination', 'Install destination')}>
-    <button type="button" aria-pressed={!existing} onclick={() => existing = false} class="rounded-md border px-3 py-2 text-sm {!existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.new-app', 'New app')}</button>
-    <button type="button" aria-pressed={existing} onclick={() => existing = true} class="rounded-md border px-3 py-2 text-sm {existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.existing-app', 'Existing app')}</button>
+    <button type="button" aria-pressed={!existing} onclick={() => { if (existing) retireReport(); existing = false; }} class="rounded-md border px-3 py-2 text-sm {!existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.new-app', 'New app')}</button>
+    <button type="button" aria-pressed={existing} onclick={() => { if (!existing) retireReport(); existing = true; }} class="rounded-md border px-3 py-2 text-sm {existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.existing-app', 'Existing app')}</button>
   </div>
   <div hidden={!existing} class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
     <form method="POST" action="?/installExisting" use:existingEnhance novalidate class="space-y-4">
@@ -150,7 +153,7 @@
       </LiveOutcome>
       <button type="submit" disabled={!selectedApp || data.existingAppsFailed || $existingSubmitting} class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{$existingSubmitting ? t('install.submitting', 'Installing...') : t('install.submit', 'Install')}</button>
     </form>
-    <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { if ($existingForm.appId !== app.id) { existingMessage.set(undefined); destinationMoved = true; } $existingForm.appId = app.id; }} />
+    <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { if ($existingForm.appId !== app.id) retireReport(); $existingForm.appId = app.id; }} />
   </div>
   <div hidden={existing}>
   <div class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">

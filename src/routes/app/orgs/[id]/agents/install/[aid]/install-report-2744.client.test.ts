@@ -94,3 +94,25 @@ it('item 6: two installs in a row each show their own report, the second replaci
   expect(root.textContent).toContain('node-second');
   expect(root.textContent).not.toContain('node-w');
 });
+
+it('item 5: switching to New app retires an existing-App report, and back again does not revive it', async () => {
+  const { root, data } = await open();
+  await pick(root, 'Team app');
+  await install(root, data, { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: report });
+  expect(root.textContent).toContain('node-w');
+  button(root, 'New app').click(); await tick();
+  expect(root.textContent).not.toContain('node-w');
+  button(root, 'Existing app').click(); await tick();
+  expect(root.textContent).not.toContain('node-w');
+});
+
+it('item 5: installing into a new App retires an existing-App report', async () => {
+  const { root, data } = await open();
+  await pick(root, 'Team app');
+  await install(root, data, { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: report });
+  expect(root.textContent).toContain('node-w');
+  const newForm = [...root.querySelectorAll<HTMLFormElement>('form')].find((f) => !f.action.includes('installExisting') && f.querySelector('[name="name"]'))!;
+  await submitEnhanced(newForm);
+  await tick(2);
+  expect(root.textContent).not.toContain('node-w');
+});
