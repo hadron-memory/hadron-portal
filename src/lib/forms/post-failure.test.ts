@@ -4,7 +4,7 @@
  * nothing is shown), so every form names its own `onError`; this is the shared one.
  */
 import { describe, expect, it } from 'vitest';
-import { postFailureOnError, postFailureText } from './post-failure';
+import { postFailureOnError, postFailureText, unconfirmedPostText } from './post-failure';
 
 const transport = { result: { type: 'error', error: new TypeError('Failed to fetch: https://edge.example/x') } };
 
@@ -40,7 +40,7 @@ describe('postFailureOnError', () => {
     const seen: unknown[] = [];
     const onError = postFailureOnError(() => ({ set: (m) => seen.push(m) }), 'Own copy.');
     expect(() => onError(transport as never)).not.toThrow();
-    expect(seen).toEqual([{ type: 'error', text: 'Own copy.' }]);
+    expect(seen).toEqual([{ type: 'error', text: 'Own copy.', unconfirmed: true }]);
   });
 
   it('never shows the transport error\u2019s text', () => {
@@ -48,5 +48,17 @@ describe('postFailureOnError', () => {
     postFailureOnError(() => ({ set: (m) => seen.push(m) }), 'Own copy.')(transport as never);
     expect(JSON.stringify(seen)).not.toContain('Failed to fetch');
     expect(JSON.stringify(seen)).not.toContain('edge.example');
+  });
+});
+
+describe('unconfirmedPostText', () => {
+  it('returns the text of an unconfirmed message', () => {
+    expect(unconfirmedPostText({ type: 'error', text: 'Own copy.', unconfirmed: true })).toBe('Own copy.');
+  });
+
+  it('is null for an answered failure, a success and an empty message, so scopedActionError keeps those', () => {
+    expect(unconfirmedPostText({ type: 'error', text: 'The server said no.' })).toBeNull();
+    expect(unconfirmedPostText({ type: 'success', text: 'Saved.', unconfirmed: true } as never)).toBeNull();
+    expect(unconfirmedPostText(null)).toBeNull();
   });
 });

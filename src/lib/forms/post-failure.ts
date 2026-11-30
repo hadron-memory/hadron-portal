@@ -38,6 +38,16 @@ export type MessageSink = { set: (message: App.Superforms.Message) => void };
  */
 export function postFailureOnError(message: () => MessageSink, text: string) {
   return (_event?: unknown): void => {
-    message().set({ type: 'error', text });
+    message().set({ type: 'error', text, unconfirmed: true });
   };
+}
+
+/**
+ * The text of a message `postFailureOnError` set, or null for anything else. A page that reads its message only
+ * through `scopedActionError` shows nothing for a POST that got no answer (no action result was submitted), so it
+ * falls back to this. It matches only the unconfirmed marker, so an answered failure stays with
+ * `scopedActionError`'s scoping and is never shown twice.
+ */
+export function unconfirmedPostText(message: App.Superforms.Message | null | undefined): string | null {
+  return message?.type === 'error' && message.unconfirmed ? message.text : null;
 }

@@ -20,6 +20,7 @@
   import { scopedActionError } from '$lib/forms/scoped-message';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { t } from '$lib/i18n/t';
+  import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { canEditShares, canSeeShares as maySeeShares } from '$lib/memory/can-manage-shares';
   import { type SearchUser, searchUsersPage, userLabel } from '$lib/users/search-user';
   import type { PageData, ActionData } from './$types';
@@ -160,6 +161,8 @@
     enhance: createEnhance,
   } = superForm<CreateShareForm, App.Superforms.Message, CreateShareForm>(initialCreateForm, {
     validators: zod4Client(createShareSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => createMessage, postFailureText({ kind: 'create', what: t('form.share-grant.unconfirmed', 'the grant'), checkIn: t('form.share-grant.unconfirmed.check', 'the people listed on this page') })),
     validationMethod: 'oninput',
     clearOnSubmit: 'none',
     onResult: ({ result }) => {
@@ -173,7 +176,7 @@
     },
   });
   const createError = $derived(
-    scopedActionError<CreateShareForm>(form, 'createShare', $createMessage, $createErrors, ['granteeRef', 'role', '_kind']),
+    scopedActionError<CreateShareForm>(form, 'createShare', $createMessage, $createErrors, ['granteeRef', 'role', '_kind']) ?? unconfirmedPostText($createMessage),
   );
 
   // ── Change role / revoke ─────────────────────────────────────────────────
@@ -186,16 +189,26 @@
   );
   const { submitting: roleSubmitting, message: roleMessage, enhance: roleEnhance } = superForm<
     UpdateShareRoleForm, App.Superforms.Message, UpdateShareRoleForm
-  >(initialRoleForm, { validators: zod4Client(updateShareRoleSchema), clearOnSubmit: 'none' });
-  const roleError = $derived(scopedActionError<UpdateShareRoleForm>(form, 'updateShareRole', $roleMessage));
+  >(initialRoleForm, {
+    validators: zod4Client(updateShareRoleSchema),
+    clearOnSubmit: 'none',
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => roleMessage, postFailureText({ kind: 'change', what: t('form.share-role.unconfirmed', 'the role was changed') })),
+  });
+  const roleError = $derived(scopedActionError<UpdateShareRoleForm>(form, 'updateShareRole', $roleMessage) ?? unconfirmedPostText($roleMessage));
 
   const initialRevokeForm = untrack(
     () => (submittedForm<RevokeShareForm>(form, 'revokeShare') as RevokeShareSuperform | null) ?? data.revokeForm,
   );
   const { submitting: revokeSubmitting, message: revokeMessage, enhance: revokeEnhance } = superForm<
     RevokeShareForm, App.Superforms.Message, RevokeShareForm
-  >(initialRevokeForm, { validators: zod4Client(revokeShareSchema), clearOnSubmit: 'none' });
-  const revokeError = $derived(scopedActionError<RevokeShareForm>(form, 'revokeShare', $revokeMessage));
+  >(initialRevokeForm, {
+    validators: zod4Client(revokeShareSchema),
+    clearOnSubmit: 'none',
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => revokeMessage, postFailureText({ kind: 'change', what: t('form.share-revoke.unconfirmed', 'access was removed') })),
+  });
+  const revokeError = $derived(scopedActionError<RevokeShareForm>(form, 'revokeShare', $revokeMessage) ?? unconfirmedPostText($revokeMessage));
 
   // Revoking removes someone's access to a memory and is not undoable from
   // here — it takes a second click, keyed on the grantee so one open confirm
