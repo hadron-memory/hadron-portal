@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { InstallGrantReport } from '$lib/grants/install-report';
+  import { skipReasonLabel, type InstallGrantReport } from '$lib/grants/install-report';
   import DataTable from '$lib/components/table/DataTable.svelte';
   import { createSvelteTable } from '$lib/table/createSvelteTable.svelte';
   import type { PortalColumnDef } from '$lib/table/features';
@@ -18,14 +18,14 @@
 </script>
 <section class="space-y-3 rounded-lg border border-zinc-300 p-4 dark:border-zinc-700" aria-label={t('install.report.title', 'Grant requests')}>
   <h2 class="font-semibold">{t('install.report.title', 'Grant requests')}</h2>
-  <p class="text-sm">{t('install.report.pending-help', 'Requests allow nothing until a person signs the pending grants. Skipped requests remain readable in the agent’s memory.')}</p>
+  <p class="text-sm">{t('install.report.pending-help', 'Requests allow nothing until a person signs the pending grants. Skipped requests remain in the agent’s memory.')}</p>
   <a class="text-indigo-700 underline dark:text-indigo-300" href={`/app/apps/${encodeURIComponent(appId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a>
   {#if rows.length === 0}
     <p>{t('install.report.empty', 'No grant requests were reported.')}</p>
   {:else}
-    <DataTable {table} listKey="install-grant-report" searchPlaceholder={t('install.report.search', 'Search grant requests')} searchAriaLabel={t('install.report.search-label', 'Search grant requests')} bounded>
+    <DataTable {table} listKey="install-grant-report" searchPlaceholder={t('install.report.search', 'Search grant requests')} searchAriaLabel={t('install.report.search-label', 'Search grant requests')} contentHeight>
       {#snippet cell(_cell, row)}
-        <div class="space-y-1 break-all"><p>{row.status}</p><p>{t('install.report.request', 'Request node')}: {row.requestNodeId}</p>{#if row.grantId}<p>{t('install.report.grant', 'Grant')}: {row.grantId}</p>{/if}{#if row.reason}<p>{t('install.report.reason', 'Reason')}: {row.reason}</p>{/if}</div>
+        <div class="space-y-1 break-all"><p>{row.status}</p><p>{t('install.report.request', 'Request node')}: {row.requestNodeId}</p>{#if row.grantId}<p>{t('install.report.grant', 'Grant')}: {row.grantId}</p>{/if}{#if row.reason}<p>{t('install.report.reason', 'Reason')}: {skipReasonLabel(row.reason)} <span class="font-mono text-xs">({row.reason})</span></p>{/if}</div>
       {/snippet}
     </DataTable>
   {/if}

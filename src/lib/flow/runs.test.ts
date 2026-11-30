@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { AppRun } from './runs';
 import {
   RUN_STATUSES,
   defaultRunRecordUrn,
@@ -17,6 +18,43 @@ import {
   statusChipClass,
   visibleEnvelope,
 } from './runs';
+
+describe('AppRun.organizationId (#2745)', () => {
+  const base = {
+    id: 'run-1',
+    appId: 'app-1',
+    agentId: null,
+    userId: null,
+    triggerKind: 'MANUAL',
+    triggerId: null,
+    entryNodeUrn: 'hrn:node:acme.com:flows:entry',
+    eventData: null,
+    policy: null,
+    budgetTokens: null,
+    budgetActions: null,
+    status: 'COMPLETED',
+    curNodeUrn: null,
+    parentRunId: null,
+    failure: null,
+    timeoutMs: null,
+    attempts: 1,
+    startedAt: null,
+    finishedAt: null,
+    createdAt: '2026-11-01T00:00:00Z',
+    createdBy: null,
+  } satisfies Omit<AppRun, 'organizationId'>;
+
+  // Null means a person owns the run's App — never "no owner": exactly one of
+  // organizationId and ownerUserId is set server-side (hrn:node:hadronmemory.com:specs:cor:dmo:050:12). The
+  // portal does not select ownerUserId today; showing a run's owner needs it
+  // (separate issue). Typed fixtures for both ownerships must typecheck.
+  it('carries null for a user-owned App and a string for an organization-owned one', () => {
+    const personOwned: AppRun = { ...base, organizationId: null };
+    const orgOwned: AppRun = { ...base, organizationId: 'org-1' };
+    expect(personOwned.organizationId).toBeNull();
+    expect(orgOwned.organizationId).toBe('org-1');
+  });
+});
 
 describe('parseApiDate', () => {
   it('parses epoch-millis strings (the spec-040 wire format) and ISO', () => {

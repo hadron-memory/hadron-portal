@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildSchema } from 'graphql';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 // @ts-expect-error — plain .mjs helper, no type declarations by design.
-import { MIN_MARKED_DOCUMENTS, ROOT, collectCommentTerminated, collectPortalDocuments, collectUnmarkedDocuments, extractDocuments, findArgVariableMismatches, findCommentTerminatedDocuments, findInvalid, findUnmarkedDocuments, resolveInterpolations } from './validate-graphql.mjs';
+import { MAX_INPUT_KEY_SKIPPED } from './check-graphql-callers.mjs';
+import { MIN_MARKED_DOCUMENTS, ROOT, collectCommentTerminated, collectPortalDocuments, collectUnmarkedDocuments, extractDocuments, findArgVariableMismatches, findCommentTerminatedDocuments, findInvalid, findUnmarkedDocuments, main, resolveInterpolations } from './validate-graphql.mjs';
 
 const schema = buildSchema(readFileSync(join(ROOT, 'schema', 'schema.graphql'), 'utf8'));
 
@@ -736,5 +737,88 @@ describe('collectUnmarkedDocuments — the repository as it stands', () => {
    */
   it('sees the corpus it claims to', () => {
     expect(marked).toBeGreaterThanOrEqual(MIN_MARKED_DOCUMENTS);
+  });
+});
+
+/**
+ * #2657 — the input-key gate reaches `gql:validate`'s exit code and JSON report,
+ * and its skipped count has a ceiling. These drive the real `main` over a
+ * fixture tree, because a unit test of `findInputKeyMismatches` alone would stay
+ * green if the result were never folded into the run.
+ */
+describe('gql:validate and the input-key gate (#2657)', () => {
+  const FIXTURE_SDL = `
+    input WriteInput { ref: ID, memoryRef: ID }
+    type Query { x: Int }
+    type Mutation { write(input: WriteInput!): Int }
+  `;
+  const DOC = 'export const WRITE_MUTATION = /* GraphQL */ `mutation Write($input: WriteInput!) { write(input: $input) }`;\n';
+
+  function run(caller: string, opts: { maxInputKeySkipped?: number } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), 'gql-main-'));
+    try {
+      mkdirSync(join(dir, 'src', 'lib', 'server'), { recursive: true });
+      writeFileSync(join(dir, 'schema.graphql'), FIXTURE_SDL);
+      writeFileSync(join(dir, 'src', 'lib', 'server', 'queries.ts'), DOC);
+      writeFileSync(join(dir, 'src', 'lib', 'server', 'caller.ts'), caller);
+      let out = '';
+      const log = vi.spyOn(console, 'log').mockImplementation((m: string) => void (out += m));
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const code = main(['--json', '--schema', join(dir, 'schema.graphql')], {
+          srcDir: join(dir, 'src'),
+          minMarked: 1,
+          findDoors: () => ({ routed: 0, failures: [] }),
+          ...opts,
+        });
+        return { code, report: JSON.parse(out) };
+      } finally {
+        log.mockRestore();
+        err.mockRestore();
+        warn.mockRestore();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  const GOOD = 'client.request(WRITE_MUTATION, { input: { memoryRef: "m" } });\n';
+  const STALE = 'client.request(WRITE_MUTATION, { input: { memoryId: "m" } });\n';
+  const UNREADABLE = 'client.request(WRITE_MUTATION, { input: built });\n';
+
+  it('passes a clean fixture, so the failures below are the caller file and nothing else', () => {
+    const { code, report } = run(GOOD, { maxInputKeySkipped: 0 });
+    expect(report.callerFailures).toEqual([]);
+    expect(report.inputObjects).toBe(1);
+    // The walk read the fixture tree, not the real src/: one marked document, not hundreds.
+    expect(report.markedDocuments).toBe(1);
+    expect(code).toBe(0);
+  });
+
+  it('fails the run on a stale input key, and names it in the JSON report', () => {
+    const { code, report } = run(STALE);
+    expect(code).toBe(1);
+    expect(report.callerMismatches).toBe(1);
+    expect(report.callerFailures[0].errors[0]).toMatch(/\$input passes "memoryId".*did you mean "memoryRef"/);
+  });
+
+  it('fails the run when the skipped count is not the committed one, over or under', () => {
+    const over = run(UNREADABLE, { maxInputKeySkipped: 0 });
+    expect(over.report.inputKeySkipped).toBe(1);
+    expect(over.report.skipRatchetFailures).toHaveLength(1);
+    expect(over.report.skipRatchetFailures[0]).toMatch(/could not read 1 inputs, over the committed 0/);
+    expect(over.code).toBe(1);
+    const under = run(UNREADABLE, { maxInputKeySkipped: 2 });
+    expect(under.report.skipRatchetFailures[0]).toMatch(/under the committed 2.*Lower the number/);
+    expect(under.code).toBe(1);
+    const at = run(UNREADABLE, { maxInputKeySkipped: 1 });
+    expect(at.report.skipRatchetFailures).toEqual([]);
+    expect(at.code).toBe(0);
+  });
+
+  it('defaults the ceiling to the committed constant', () => {
+    const { report } = run(GOOD, { maxInputKeySkipped: undefined });
+    expect(report.inputKeySkippedMax).toBe(MAX_INPUT_KEY_SKIPPED);
   });
 });

@@ -35,10 +35,19 @@ describe('memory settings: the slug of an App personal or private memory', () =>
     const t = await mountEdit({ class: cls, appId: 'app-1' });
     expect(t.querySelector('form#graph-settings')).not.toBeNull();
     expect(slugInput(t)).toBeNull();
-    expect(presentFlag(t)).toBeNull();
+    expect(presentFlag(t)?.value).toBe('');
     expect(t.querySelector('#displayName')).not.toBeNull();
     expect(t.textContent?.replace(/\s+/g, '')).toContain('hrn:mem:owner:mine');
     expect(t.textContent).toContain('keeps its address');
+  });
+
+  // #2703 item 2 (ground rule 3): one title per section. The block's visible title is the URN label; the chip's `label`
+  // prop only feeds the copy buttons' names, where it read "Copy URN URN".
+  it('names the copy buttons of the fixed-slug URN "Copy URN", without a repeated label', async () => {
+    const t = await mountEdit({ class: 'personal', appId: 'app-1' });
+    const names = [...t.querySelectorAll('button[aria-label^="Copy"]')].map((b) => b.getAttribute('aria-label'));
+    expect(names).toContain('Copy URN');
+    expect(names.filter((n) => /URN URN/.test(n ?? ''))).toEqual([]);
   });
 
   it.each([
@@ -51,5 +60,16 @@ describe('memory settings: the slug of an App personal or private memory', () =>
     expect(slugInput(t)).not.toBeNull();
     expect(presentFlag(t)?.value).toBe('true');
     expect(t.textContent).not.toContain('keeps its address');
+  });
+
+  // #2703 item 1, the `openEdit` site. The hidden flag carries the form's own value, which openEdit sets, so it is
+  // what the editor would submit: '' for a fixed slug (no input to validate), 'true' otherwise.
+  it.each([
+    ['a fixed slug (personal memory with an App)', { class: 'personal', appId: 'app-1' }, ''],
+    ['an editable slug (knowledge memory with an App)', { class: 'knowledge', appId: 'app-1' }, 'true'],
+    ['an editable slug (personal memory without an App)', { class: 'personal', appId: null }, 'true'],
+  ] as const)('openEdit sets urnSlugPresent for %s', async (_label, over, expected) => {
+    const t = await mountEdit(over as Partial<Memory>);
+    expect(presentFlag(t)?.value).toBe(expected);
   });
 });

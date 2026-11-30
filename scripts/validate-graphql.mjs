@@ -25,7 +25,7 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { buildSchema, parse, validate, visit, specifiedRules, GraphQLError } from 'graphql';
-import { declaredVariables, findCallerMismatches, findInputKeyMismatches } from './check-graphql-callers.mjs';
+import { MAX_INPUT_KEY_SKIPPED, declaredVariables, findCallerMismatches, findInputKeyMismatches, inputKeySkipRatchet } from './check-graphql-callers.mjs';
 import { findDoorViolations } from './check-node-write-doors.mjs';
 
 export const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -553,7 +553,17 @@ export function collectPortalDocuments(srcDir = SRC_DIR) {
   return documents;
 }
 
-function main(argv) {
+/**
+ * `opts` exists so a test can drive the whole gate over a fixture tree: `srcDir`
+ * (default `src/`), `minMarked` (default MIN_MARKED_DOCUMENTS) and
+ * `maxInputKeySkipped` (default MAX_INPUT_KEY_SKIPPED) and `findDoors` (the node-write door check,
+ * which is hard-wired to the real corpus and so is stubbed for a fixture tree).
+ */
+export function main(argv, opts = {}) {
+  const srcDir = opts.srcDir ?? SRC_DIR;
+  const minMarked = opts.minMarked ?? MIN_MARKED_DOCUMENTS;
+  const maxInputKeySkipped = opts.maxInputKeySkipped ?? MAX_INPUT_KEY_SKIPPED;
+  const findDoors = opts.findDoors ?? findDoorViolations;
   const asJson = argv.includes('--json');
   const schemaFlag = argv.indexOf('--schema');
   // `--schema` with no path (or followed by another flag) would otherwise throw
@@ -576,7 +586,7 @@ function main(argv) {
     return 1;
   }
 
-  const documents = collectPortalDocuments();
+  const documents = collectPortalDocuments(srcDir);
   const byName = new Map(documents.map((doc) => [doc.name, doc]));
   const failures = findInvalid(schema, documents);
 
@@ -584,27 +594,30 @@ function main(argv) {
   // keeps the document valid while every stale caller breaks at runtime. See
   // check-graphql-callers.mjs.
   const declared = declaredVariables(documents, (doc) => resolveInterpolations(doc, byName));
-  const callers = findCallerMismatches(sourceFiles(SRC_DIR), declared, ROOT);
+  const callers = findCallerMismatches(sourceFiles(srcDir), declared, ROOT);
   // #2609: the keys INSIDE an input-object variable (a node write's `input`), which the check above
   // never reads. Folded into `callers` so a stale key fails the same way a stale variable does.
-  const inputKeys = findInputKeyMismatches(sourceFiles(SRC_DIR), declared, schema, ROOT);
+  const inputKeys = findInputKeyMismatches(sourceFiles(srcDir), declared, schema, ROOT);
   callers.failures.push(...inputKeys.failures);
   callers.skipped.push(...inputKeys.skipped);
+  // #2657: an input the gate stopped being able to read is lost coverage, and a
+  // warning nobody reads does not stop it. A ratchet: the count may only fall.
+  const skipRatchet = inputKeySkipRatchet(inputKeys.skipped.length, maxInputKeySkipped);
   const naming = findArgVariableMismatches(documents, (doc) => resolveInterpolations(doc, byName));
   // #751: the precondition extractDocuments assumes — no nested backtick in a
   // GraphQL body. Checked FIRST in the report because a comment-terminated
   // document truncates everything after it, so the other checks are reasoning
   // about a document the author never wrote.
-  const terminated = collectCommentTerminated();
+  const terminated = collectCommentTerminated(srcDir);
   // #872: a document with no `/* GraphQL */` marker is extracted by nothing, so
   // every check above is silently blind to it — including the document COUNT,
   // which is what makes the blindness look like health.
-  const { unmarked, marked } = collectUnmarkedDocuments();
+  const { unmarked, marked } = collectUnmarkedDocuments(srcDir);
   const markedShortfall =
-    marked < MIN_MARKED_DOCUMENTS
+    marked < minMarked
       ? [
           `the walk found ${marked} marked documents, expected at least ` +
-            `${MIN_MARKED_DOCUMENTS} — it is not seeing the corpus, which is not ` +
+            `${minMarked} — it is not seeing the corpus, which is not ` +
             'the same as the corpus being clean.',
         ]
       : [];
@@ -612,7 +625,7 @@ function main(argv) {
   // rather than as its own workflow because it needs the same document map, and
   // because a governed refusal IS a schema-contract failure — it is the server
   // telling the portal it called the wrong operation.
-  const doors = findDoorViolations(sourceFiles(SRC_DIR), ROOT, (name) => {
+  const doors = findDoors(sourceFiles(srcDir), ROOT, (name) => {
     const doc = byName.get(name);
     return doc === undefined ? undefined : resolveInterpolations(doc, byName);
   });
@@ -627,6 +640,9 @@ function main(argv) {
           failures: failures.map(({ name, file, line, errors }) => ({ name, file, line, errors })),
           callSites: callers.checked,
           inputObjects: inputKeys.checked,
+          inputKeySkipped: inputKeys.skipped.length,
+          inputKeySkippedMax: maxInputKeySkipped,
+          skipRatchetFailures: skipRatchet,
           callerMismatches: callers.failures.length,
           callerFailures: callers.failures,
           callerSkipped: callers.skipped,
@@ -670,7 +686,7 @@ function main(argv) {
               'see it. Bind it to a `const NAME = /* GraphQL */ `…`` (#880).',
       );
     }
-    for (const violation of [...markedShortfall, ...doors.failures]) console.error(`✗ ${violation}`);
+    for (const violation of [...markedShortfall, ...skipRatchet, ...doors.failures]) console.error(`✗ ${violation}`);
     // Never let a skipped call site read as a passing one.
     for (const skip of callers.skipped) console.warn(`… skipped ${skip}`);
 
@@ -687,7 +703,8 @@ function main(argv) {
       callers.failures.length > 0 ||
       doors.failures.length > 0 ||
       unmarked.length > 0 ||
-      markedShortfall.length > 0
+      markedShortfall.length > 0 ||
+      skipRatchet.length > 0
     ) {
       console.error(`\n✗ ${summary}`);
       if (terminated.length > 0) {
@@ -727,7 +744,8 @@ function main(argv) {
     callers.failures.length > 0 ||
     doors.failures.length > 0 ||
     unmarked.length > 0 ||
-    markedShortfall.length > 0
+    markedShortfall.length > 0 ||
+    skipRatchet.length > 0
     ? 1
     : 0;
 }

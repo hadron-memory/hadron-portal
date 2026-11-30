@@ -9,6 +9,7 @@
   import { type SearchUser, searchUsersPage, userLabel as searchUserLabel } from '$lib/users/search-user';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import type { App, AppMember } from '$lib/types';
   import { addAppMemberSchema, ensureAppMemberSchema, removeAppMemberSchema } from './schema';
 
@@ -92,6 +93,8 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    // portal#2751: adding a member may have gone through, so the copy sends the person to the list first.
+    onError: postFailureOnError((): MessageSink => addMessage, postFailureText({ kind: 'create', what: t('app.members.add-unconfirmed', 'the member'), checkIn: t('app.members.check-in', 'the member list') })),
     onUpdated: ({ form }) => {
       if (form.message?.type === 'success') {
         reseedAddForm(form.data.role);
@@ -126,6 +129,8 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    // portal#2751: the default onError rethrows a POST that never got an answer; say the outcome is unknown.
+    onError: postFailureOnError((): MessageSink => ensureMessage, postFailureText({ kind: 'change', what: t('app.members.ensure-unconfirmed', 'the change was saved') })),
   });
   const ensureActionError = $derived(
     $ensureMessage?.type === 'error'
@@ -147,6 +152,8 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    // portal#2751: the default onError rethrows a POST that never got an answer; say the outcome is unknown.
+    onError: postFailureOnError((): MessageSink => removeMessage, postFailureText({ kind: 'change', what: t('app.members.remove-unconfirmed', 'the member was removed') })),
   });
   const removeActionError = $derived(
     $removeMessage?.type === 'error'

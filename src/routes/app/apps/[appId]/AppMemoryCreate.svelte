@@ -5,6 +5,7 @@
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import Urn from '$lib/components/Urn.svelte';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { submittedForm, failedSubmission } from '$lib/forms/submitted-form';
   import type { AppMemoryMessage } from './app-memories';
   import { createAppMemorySchema } from './schema';
@@ -21,6 +22,8 @@
     return (failedSubmission<Fields>(result, 'createAppMemory') as SuperValidated<Fields, AppMemoryMessage> | null) ?? { ...initial, message: submitted?.message };
   }), {
     validators: zod4Client(createAppMemorySchema), invalidateAll: 'force', resetForm: true,
+    // portal#2751: a create may have gone through, so the copy sends the person to the list before a second submit.
+    onError: postFailureOnError((): MessageSink => message, postFailureText({ kind: 'create', what: t('app.memory.new-unconfirmed', 'the memory'), checkIn: t('app.memory.check-in', 'the memories list') })),
   });
   const inputClass = 'w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-white';
   const noAgentRefusal = $derived($message?.type === 'error' && $message.code === 'AGENT_NOT_INSTALLED');
