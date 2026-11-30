@@ -5,25 +5,18 @@
  * hrn:node:hadronmemory.com:specs:cor:api:280:01 binds both: health is the server's `ok` and never a row count,
  * a skipped check is always shown, informational declarations are shown apart
  * from problems and never hidden, and a capped list says so against the true totals.
+ *
+ * Neither surface gates itself: the server serves validateMemory to anyone who
+ * may read the memory's nodes, and answers everyone else MEMORY_NOT_FOUND.
  */
 import { t } from '$lib/i18n/t';
-import { canEditMemorySettings, type MemorySettingsManageInput } from '$lib/memory/can-access-settings';
 import type { ValidateMemoryResult } from '$lib/vector-health';
 
 /** The server's maximum `limit`; it clamps anything larger. */
 export const VALIDATION_LIMIT = 1000;
 
-/** The one informational kind today (cor:api:280:01); every other kind is a problem. */
+/** The one informational kind today (hrn:node:hadronmemory.com:specs:cor:api:280:01); every other kind is a problem. */
 const DECLARATION_KINDS: readonly string[] = ['INDEX_TRUNCATED'];
-
-/**
- * Who the portal offers validation to: the display mirror of the `updateMemory`
- * gate (memory owner or org ADMIN), as hadron-portal#2837's gate states it. This
- * only hides an affordance; the server decides every call.
- */
-export function canValidateMemory(input: MemorySettingsManageInput): boolean {
-  return canEditMemorySettings(input);
-}
 
 export type ValidationFinding = ValidateMemoryResult['findings'][number];
 

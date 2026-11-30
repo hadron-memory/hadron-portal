@@ -1765,7 +1765,7 @@ export const DELETE_MEMORY_MUTATION = /* GraphQL */ `
 // combined findings, so the portal keeps EMBED_FAILED client-side. Read-only,
 // and a whole-memory scan, so it only runs when the reader asks.
 // hadron-portal#2837 reads the same document for the Info tab's report and the
-// node page's schema badge; `ok` is the health verdict (cor:api:280:01).
+// node page's schema badge; `ok` is the health verdict (hrn:node:hadronmemory.com:specs:cor:api:280:01).
 export const VALIDATE_MEMORY_QUERY = /* GraphQL */ `
   query ValidateMemory($memoryRef: ID!, $limit: Int) {
     validateMemory(memoryRef: $memoryRef, limit: $limit) {

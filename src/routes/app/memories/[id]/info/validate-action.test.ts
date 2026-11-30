@@ -18,7 +18,9 @@ const report = (over: Record<string, unknown> = {}) => ({
 });
 const refusal = (code: string, message: string) => ({ response: { errors: [{ message, extensions: { code } }] } });
 
-beforeEach(() => mockRequest.mockReset());
+beforeEach(() => {
+  mockRequest.mockReset();
+});
 
 describe('memory Info `validate` action (#2837)', () => {
   it('asks once for the route memory at limit 1000, selecting the verdict', async () => {
