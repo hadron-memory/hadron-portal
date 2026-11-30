@@ -4,6 +4,7 @@
   their own section, and a capped list is stated against the true totals.
 -->
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { enhance } from '$app/forms';
   import type { SubmitFunction } from '@sveltejs/kit';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
@@ -22,6 +23,11 @@
   // memory, nor leave its button disabled (the vector-health panel, portal#1465).
   let pending = $state.raw<{ memoryId: string } | null>(null);
   const checking = $derived(pending?.memoryId === memoryId);
+  // Leaving the tab destroys this panel; kit's `update` would still hand the
+  // result to whatever page is showing then.
+  onDestroy(() => {
+    pending = null;
+  });
   const submit: SubmitFunction = () => {
     const mine = { memoryId };
     pending = mine;
@@ -49,9 +55,12 @@
     </button>
   </form>
 
-  {#if error}
-    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{error}</div>
-  {/if}
+  <!-- Always mounted, so a refusal is announced; hidden from the layout while empty. -->
+  <div role="alert" data-testid="validation-error-region" class="empty:hidden">
+    {#if error}
+      <div class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{error}</div>
+    {/if}
+  </div>
 
   <LiveRegion>
     {#if shown}
