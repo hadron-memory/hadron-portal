@@ -417,7 +417,7 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
       warn.mockClear();
       mockRequest.mockImplementation(async (query: string) => {
         if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
-      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
+        if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
         if (query === ORG_SYSTEM_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
         if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) return { memories: { items: [], total: 0 } };
         if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -1000,16 +1000,23 @@ describe("syncAll refused for the owner's limit (#2569, door 20)", () => {
 describe('memories-list load(): the Delete gate (portal#2842)', () => {
   // deleteMemory on an org-owned memory is requireOrgAction('memory.delete'): an org ADMIN/OWNER or a
   // platform admin by default. A CONTRIBUTOR is refused, so the list must not offer them Delete.
-  async function gateFor(role: string | null, roles: string[] = []) {
+  async function gateFor(
+    role: string | null,
+    roles: string[] = [],
+    { impersonation = null as unknown, readError = null as Error | null } = {},
+  ) {
     routeMock([]);
     const base = mockRequest.getMockImplementation()!;
     mockRequest.mockImplementation(async (query: string, vars: unknown) => {
-      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [{ role, user: { id: 'u-me' } }] } };
+      if (query === ORG_VIEWER_ROLE_QUERY) {
+        if (readError) throw readError;
+        return { organization: { members: [{ role, user: { id: 'u-me' } }] } };
+      }
       return base(query, vars);
     });
     const load = await importLoad();
     const e = ev();
-    (e as unknown as { locals: unknown }).locals = { token: 't', user: { id: 'u-me', roles }, impersonation: null };
+    (e as unknown as { locals: unknown }).locals = { token: 't', user: { id: 'u-me', roles }, impersonation };
     return ((await load(e)) as unknown as { canDelete: boolean | null }).canDelete;
   }
 
@@ -1023,5 +1030,17 @@ describe('memories-list load(): the Delete gate (portal#2842)', () => {
   });
   it('a platform admin can whatever the org role', async () => {
     expect(await gateFor('READER', ['OWNER'])).toBe(true);
+  });
+  it('a role read that throws is unknown, so Delete is still offered (#2850)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(await gateFor('READER', [], { readError: new Error('boom') })).toBeNull();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+  it('an impersonated session with a platform role gets no bypass (#2850)', async () => {
+    const impersonation = { sessionId: 's', actorUserId: 'a', orgId: 'org-1' };
+    expect(await gateFor('READER', ['ADMIN'], { impersonation })).toBe(false);
   });
 });
