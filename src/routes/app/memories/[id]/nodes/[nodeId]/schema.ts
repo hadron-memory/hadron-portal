@@ -9,7 +9,7 @@ import {
 import { formatUrn, hasSchemePrefix, parseUrn, splitNodeUrn } from '$lib/urn/parse-urn';
 import { cleanLocInput } from '$lib/urn/clean-loc-input';
 
-type ParsedEdges = Array<{ targetId: string; name?: string | null }>;
+type ParsedEdges = { add: Array<{ targetId: string; name: string | null }>; remove: string[] };
 
 function normalizedLoc(value: string, ctx: z.RefinementCtx): string {
   if (!value) return '';
@@ -75,6 +75,8 @@ function normalizedFlowRows(value: string): { ok: true; rows: ExtractionRow[] } 
   return rowsError ? { ok: false, message: rowsError.message } : { ok: true, rows };
 }
 
+// portal#2800: the Edges editor submits a delta, `{ add: [{ targetId, name }], remove: [edgeId] }`,
+// never the whole outgoing set (see $lib/edge-delta).
 function normalizedEdges(value: string): { ok: true; edges: ParsedEdges } | { ok: false; message: string } {
   let parsed: unknown;
   try {
@@ -82,10 +84,15 @@ function normalizedEdges(value: string): { ok: true; edges: ParsedEdges } | { ok
   } catch {
     return { ok: false, message: 'Invalid edges JSON' };
   }
-  if (!Array.isArray(parsed)) return { ok: false, message: 'Edges must be an array' };
-
-  const edges: ParsedEdges = [];
-  for (const edge of parsed) {
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, message: 'Edges must be a change with add and remove lists' };
+  }
+  const { add, remove } = parsed as Record<string, unknown>;
+  if (!Array.isArray(add) || !Array.isArray(remove)) {
+    return { ok: false, message: 'Edges must be a change with add and remove lists' };
+  }
+  const added: ParsedEdges['add'] = [];
+  for (const edge of add) {
     if (edge === null || typeof edge !== 'object' || Array.isArray(edge)) {
       return { ok: false, message: 'Edges must contain objects' };
     }
@@ -97,9 +104,12 @@ function normalizedEdges(value: string): { ok: true; edges: ParsedEdges } | { ok
     if (name !== undefined && name !== null && typeof name !== 'string') {
       return { ok: false, message: 'Edge names must be text' };
     }
-    edges.push({ targetId, name: name ?? null });
+    added.push({ targetId, name: name ?? null });
   }
-  return { ok: true, edges };
+  if (!remove.every((id) => typeof id === 'string' && id.trim() !== '')) {
+    return { ok: false, message: 'Each removal needs an edge id' };
+  }
+  return { ok: true, edges: { add: added, remove: remove as string[] } };
 }
 
 export function parseValidatedFlowRows(value: string): ExtractionRow[] {
@@ -233,7 +243,7 @@ export const nodeUpdateFlowSchema = z.object({
 // defined discriminator from the wrong action.
 export const nodeUpdateEdgesSchema = z.object({
   _kind: z.literal('updateEdges').default('updateEdges'),
-  edges: z.string().default('[]').superRefine((value, ctx) => {
+  edges: z.string().default('{"add":[],"remove":[]}').superRefine((value, ctx) => {
     const parsed = normalizedEdges(value);
     if (!parsed.ok) ctx.addIssue({ code: 'custom', message: parsed.message });
   }),

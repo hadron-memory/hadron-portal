@@ -577,7 +577,7 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
   const delta = (add: unknown[] = [], remove: string[] = []) => JSON.stringify({ add, remove });
   const EDGE_DOCS = (doc: string) => (doc === CREATE_EDGE_MUTATION ? 'create' : doc === DELETE_EDGE_MUTATION ? 'delete' : doc === NODE_BY_ID_QUERY ? 'read' : doc === UPDATE_NODE_MUTATION ? 'updateNode' : 'other');
 
-  // portal#2800 (cor:api:210:02): a replace-based save would drop an edge the editor never showed, such as one to
+  // portal#2800 (hrn:node:hadronmemory.com:specs:cor:api:210:02): a replace-based save would drop an edge the editor never showed, such as one to
   // a soft-deleted node. The save is one single-edge mutation per change and never updateNode(edges:).
   it('updateEdges: an add is one createEdge from this node, and nothing else is written', async () => {
     mockRequest.mockResolvedValueOnce(EDGE_HOST([]));

@@ -2,11 +2,11 @@
  * portal#2800 — a node with an edge to a deleted node, or into a memory the
  * caller cannot read, still opens the Edges editor. The editor lists only the
  * edges it can show, says the others stay as they are, and submits a DELTA
- * (cor:api:210:02): the edges the person added and the ids they removed, never
+ * (hrn:node:hadronmemory.com:specs:cor:api:210:02): the edges the person added and the ids they removed, never
  * the whole set, so an edge to a soft-deleted node cannot be dropped
- * (cor:dmo:010:04). "Deleted" is said only where the server reported it
+ * (hrn:node:hadronmemory.com:specs:cor:dmo:010:04). "Deleted" is said only where the server reported it
  * (recoveryEdges); every other missing endpoint keeps the masked wording
- * (cor:api:140:03).
+ * (hrn:node:hadronmemory.com:specs:cor:api:140:03).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
@@ -115,7 +115,7 @@ beforeEach(() => {
     if (doc === RECOVERY_EDGES_QUERY) return { recoveryEdges: { items: RECOVERY, total: RECOVERY.length } };
     return base(doc, vars);
   });
-  currentNode = WITH_EDGES;
+  currentNode = WITH_EDGES as never;
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
 });
 afterEach(() => { vi.unstubAllGlobals(); });

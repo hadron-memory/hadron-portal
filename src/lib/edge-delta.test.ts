@@ -2,7 +2,7 @@
  * portal#2800 — the Edges editor saves only what the person changed. The delta
  * is computed against the edges the editor opened with, so an edge the editor
  * never showed (a deleted or unreadable target) can never end up in it
- * (cor:api:210:02: single-edge mutations are the default; cor:dmo:010:04: a
+ * (hrn:node:hadronmemory.com:specs:cor:api:210:02: single-edge mutations are the default; hrn:node:hadronmemory.com:specs:cor:dmo:010:04: a
  * soft delete keeps its edges).
  */
 import { describe, expect, it } from 'vitest';
