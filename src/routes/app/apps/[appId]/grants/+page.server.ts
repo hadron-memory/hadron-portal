@@ -385,13 +385,21 @@ export const actions: Actions = {
       const terms = grantTerms(reason, starts, expires, uses);
       if ("message" in terms) return bad(400, terms.message);
       const colon = holder.indexOf(":");
+      // The input-key gate reads the call site, not the program: an explicit
+      // key list keeps CREATE_GRANT's input readable where `...terms` (whose
+      // own keys are conditional spreads inside grantTerms) was a skip. A key
+      // whose value is undefined serializes exactly like an absent key, so the
+      // wire payload is unchanged.
       const input = {
         appRef: app.id,
         holderKind: holder.slice(0, colon),
         holderRef: holder.slice(colon + 1),
         action,
         values,
-        ...terms,
+        reason: terms.reason,
+        startsAt: terms.startsAt,
+        expiresAt: terms.expiresAt,
+        maxUses: terms.maxUses,
       };
       const { createGrant } = await gqlClient(event.locals.token).request<{
         createGrant: Grant;
@@ -471,7 +479,13 @@ export const actions: Actions = {
           holderRef: app.id,
           action: "memory.read",
           values: { memory },
-          ...terms,
+          // Explicit keys for the gate, same rationale as the create site
+          // above; undefined serializes like absent, so the payload is
+          // unchanged.
+          reason: terms.reason,
+          startsAt: terms.startsAt,
+          expiresAt: terms.expiresAt,
+          maxUses: terms.maxUses,
         },
       });
       return {
