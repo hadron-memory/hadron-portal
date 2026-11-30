@@ -202,3 +202,16 @@ describe('#668 revoke confirm (client)', () => {
     expect(() => unmount()).not.toThrow();
   });
 });
+
+describe('#2789 Shared-by title', () => {
+  it('titles the grantor with the shown name, and a whitespace name with nothing', async () => {
+    const blank = share('u2', 'bo');
+    blank.grantor = { ...blank.grantor, name: '   ' };
+    const view = await mountShare([share('u1', 'al'), blank]);
+    const names = [...view.target.querySelectorAll<HTMLElement>('tbody span.truncate[title]')]
+      .map((el) => [el.textContent?.trim(), el.getAttribute('title')]);
+    expect(names).toContainEqual(['Holger', 'Holger']);
+    expect(names).toContainEqual(['—', '']);
+    view.unmount();
+  });
+});
