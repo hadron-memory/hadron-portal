@@ -394,3 +394,26 @@ it.each([{}, { form: {} }, { form: { id: 'wrong-form', valid: true, errors: {} }
   expect(root.textContent).toContain('The install could not be confirmed.');
   expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
 });
+
+it('announces an empty report once while keeping the report section visible', async () => {
+  const root = await open(); find(root, 'Existing app').click(); await tick();
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  const base = (props.data as { existingAppForm: Record<string, unknown> }).existingAppForm;
+  await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: { ...base, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: { written: [], alreadyPending: [], skipped: [] } } } } }); await tick(3);
+  expect(root.querySelector('section[aria-label="Grant requests"]')).not.toBeNull();
+  expect([...root.querySelectorAll('p')].filter(p => p.textContent?.trim() === 'No grant requests were reported.')).toHaveLength(1);
+});
+
+it('keeps an old agent’s delayed result out of the new agent form', async () => {
+  const root = await open(); find(root, 'Existing app').click(); await tick();
+  find(root, 'Choose an App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const pending = await submitEnhancedDeferred(root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!);
+  const oldData = props.data as Record<string, unknown>;
+  props.data = { ...oldData, agent: { id: 'agent-2', name: 'Other', urn: 'hrn:agent:acme.com:other' } }; await tick(3);
+  const base = (oldData as { existingAppForm: Record<string, unknown> }).existingAppForm;
+  await pending.finish({ type: 'success', status: 200, data: { form: { ...base, data: { _kind: 'installExistingApp', appId: 'app-1' }, message: { type: 'success', text: 'Installed old agent.', grantAppId: 'app-1', grantRequests: { written: [{ requestNodeId: 'old-agent-request', grantId: 'grant-old' }], alreadyPending: [], skipped: [] } } } } }); await tick(3);
+  expect(root.querySelector('h1')?.textContent).toContain('Other');
+  expect(root.textContent).not.toContain('old-agent-request');
+  expect(root.textContent).toContain('Helper was installed in Team app');
+});
