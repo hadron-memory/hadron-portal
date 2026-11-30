@@ -5,7 +5,7 @@ import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { emptyRegions, regionHolding } from '$lib/test/liveRegionPin';
 import { submitEnhancedWithResult, submitEnhancedWithRawResult, submitEnhancedDeferred, resetKitAppliedResults, kitAppliedResults } from '$lib/test/stubs/app-forms';
-import { holdInvalidateAll, navigationCalls, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
+import { holdInvalidateAll, navigationCalls, navigationHooks, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import Page from './+page.svelte';
 import { installAgentSchema, installExistingAppSchema } from './schema';
 let props: Record<string, unknown>;
@@ -304,4 +304,18 @@ it('fences a success when the destination changes during invalidation', async ()
   expect(root.textContent).toContain('Helper was installed in Team app');
   expect(root.textContent).not.toContain('No grant requests were reported.');
   await second.finish({ type: 'failure', status: 400, data: { form: { ...base, message: { type: 'error', text: 'Not installed.' } } } });
+});
+
+
+it('preserves a confirmed success when refreshing page data fails', async () => {
+  const root = await open(); find(root, 'Existing app').click(); await tick();
+  find(root, 'Choose an App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  const base = (props.data as { existingAppForm: Record<string, unknown> }).existingAppForm;
+  navigationHooks.onInvalidateAll = () => { throw new Error('reload failed'); };
+  await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: { ...base, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: { written: [], alreadyPending: [], skipped: [] } } } } }); await tick(3);
+  expect(root.textContent).toContain('The install completed, but the page could not refresh.');
+  expect(root.textContent).toContain('No grant requests were reported.');
+  expect(root.textContent).not.toContain('The install could not be confirmed.');
 });

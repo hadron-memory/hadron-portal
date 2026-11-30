@@ -60,6 +60,7 @@
   type InstallDestination = { generation: number; appId: string; appName: string; appUrn: string | null; agentName: string; agentUrn: string };
   type InstallOutcome = InstallDestination & { confirmed: boolean };
   let pendingGeneration = $state<number | null>(null);
+  let existingRefreshFailed = $state(false);
   const resultGenerations = new WeakMap<object, number>();
   const existingRequests = new WeakMap<HTMLFormElement, { generation: number; destination: InstallDestination | null }>();
   let completedElsewhere = $state<InstallOutcome[]>([]);
@@ -69,6 +70,7 @@
     applyAction: false, invalidateAll: false,
     onSubmit: ({ formElement, formData }) => {
       existingMessage.set(undefined);
+      existingRefreshFailed = false;
       pendingGeneration = existingGeneration;
       const appId = String(formData.get('appId') ?? '');
       const app = apps.find((item) => item.id === appId);
@@ -79,13 +81,8 @@
       if (request && request.generation === existingGeneration && result.type === 'success') {
         try {
           await invalidateAll();
-        } catch (error) {
-          if (request.generation !== existingGeneration) {
-            if (request.destination) completedElsewhere = [...completedElsewhere, { ...request.destination, confirmed: false }];
-            cancel();
-            return;
-          }
-          throw error;
+        } catch {
+          if (request.generation === existingGeneration) existingRefreshFailed = true;
         }
       }
       if (!request || request.generation !== existingGeneration) {
@@ -127,6 +124,7 @@
     untrack(() => {
       existingForm.set({ ...data.existingAppForm.data });
       existingMessage.set(undefined);
+      existingRefreshFailed = false;
       existingErrors.set({});
       existing = false;
       pickerOpen = false;
@@ -164,6 +162,9 @@
     </div>
   {/if}
 
+  {#if existingRefreshFailed}
+    <p role="alert">{t('install.existing.refresh-failed', 'The install completed, but the page could not refresh. Reload to see the latest data.')}</p>
+  {/if}
   {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
     <InstallGrantReport report={$existingMessage.grantRequests} appId={$existingMessage.grantAppId} />
   {/if}
@@ -209,7 +210,7 @@
       <button type="submit" disabled={!selectedApp || data.existingAppsFailed || pendingGeneration === existingGeneration} class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{pendingGeneration === existingGeneration ? t('install.submitting', 'Installing...') : t('install.submit', 'Install')}</button>
     </form>
     {/key}
-    <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { if (app.id !== $existingForm.appId) { existingGeneration += 1; existingMessage.set(undefined); } $existingForm.appId = app.id; }} />
+    <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { if (app.id !== $existingForm.appId) { existingGeneration += 1; existingMessage.set(undefined); existingRefreshFailed = false; } $existingForm.appId = app.id; }} />
   </div>
   <div hidden={existing}>
   <div class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
