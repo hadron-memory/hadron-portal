@@ -424,7 +424,7 @@
     <LiveRegion class="sr-only" data-testid="tree-loading">{#each loadingFolders as loc (loc)}<span class="block">{loc === TOP ? t('nodes-tab.loading', 'Loading…') : t('nodes-tab.loading-folder', 'Loading {loc}…', { loc })}</span>{/each}</LiveRegion>
     <!-- portal#2775 + the portal#1627 live-region law: mounted once, only its content changes. The failed
          row below is windowed in and out of the DOM, so the row shows the text and this region announces it. -->
-    <span class="sr-only" role="alert" data-testid="tree-failed">{#each failedFolders as loc (loc)}<span class="block">{t('nodes-tab.failed', 'Could not load this page.')}</span>{/each}</span>
+    <span class="sr-only" role="alert" data-testid="tree-failed">{#each failedFolders as loc (loc)}<span class="block">{loc === TOP ? t('nodes-tab.failed', 'Could not load this page.') : t('nodes-tab.failed-folder', 'Could not load folder {loc}.', { loc })}</span>{/each}</span>
     <div
       class="max-h-[28rem] overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800"
       data-testid="tree-scroller"
