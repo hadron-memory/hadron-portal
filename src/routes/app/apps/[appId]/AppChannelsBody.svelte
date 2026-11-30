@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cellText } from '$lib/empty-cell';
+  import { cellText, cellTitle } from '$lib/empty-cell';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   // #942: an App's Channels. A table of the Channels in this App's memories, with create / rename / delete through the
   // sanctioned Channel mutations, then the register (who attends which Channel) and the effective view.
@@ -392,7 +392,7 @@
             />
           {/if}
         {:else}
-          <div class="truncate" title={String(cell.getValue() ?? '')}>{cellText(cell.getValue())}</div>
+          <div class="truncate" title={cellTitle(cell.getValue())}>{cellText(cell.getValue())}</div>
         {/if}
       {/snippet}
     </DataTable>
@@ -533,7 +533,7 @@
                         <Urn value={row.channelUrn} type="node" size={8} label={t('app.channels.urn.channel', 'channel')} />
                       </div>
                     {:else}
-                      <div class="truncate" title={String(cell.getValue() ?? '')}>{cellText(cell.getValue())}</div>
+                      <div class="truncate" title={cellTitle(cell.getValue())}>{cellText(cell.getValue())}</div>
                     {/if}
                   {/snippet}
                 </DataTable>

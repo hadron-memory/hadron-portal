@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cellText } from '$lib/empty-cell';
   // #647: "My agents" — the caller's own (org-less, user-owned) agents. Uses the
   // shared TanStack DataTable, mirroring the /app/memories "My memories" list.
   import type { PortalColumnDef } from '$lib/table/features';
@@ -108,9 +109,9 @@
         {:else if cell.column.id === 'visibility'}
           <span class="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{visibilityLabel(row.visibility)}</span>
         {:else if cell.column.id === 'description'}
-          <div class="truncate">{row.description || '—'}</div>
+          <div class="truncate">{cellText(row.description)}</div>
         {:else}
-          <div class="truncate">{cell.getValue()}</div>
+          <div class="truncate">{cellText(cell.getValue())}</div>
         {/if}
       {/snippet}
     </DataTable>

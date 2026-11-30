@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cellText } from '$lib/empty-cell';
+  import { cellText, cellTitle } from '$lib/empty-cell';
   // #323: relocated from /app/usage/sessions. Same chrome conventions as the
   // other org grids — @tanstack/table-core + the Svelte 5 runes adapter
   // (src/lib/table/*), shared chrome in DataTable.svelte. listKey is kept as
@@ -183,7 +183,7 @@
       {#snippet cell(cell, session)}
         {#if cell.column.id === 'worker'}
           {#if session.worker}
-            <div class="flex items-center gap-1.5 truncate" title={String(cell.getValue() ?? '')}>
+            <div class="flex items-center gap-1.5 truncate" title={cellTitle(cell.getValue())}>
               <span class="truncate">{cellText(cell.getValue())}</span>
               <WorkerBadge retired={!!session.worker.retiredAt} size="xs" />
               {#if !session.worker.app}

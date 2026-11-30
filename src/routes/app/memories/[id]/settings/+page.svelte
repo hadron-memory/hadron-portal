@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cellText } from '$lib/empty-cell';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import { formatPortalDate, formatPortalDateTime } from '$lib/format-portal-date';
   import { untrack } from 'svelte';
@@ -1382,7 +1383,7 @@
               {#if cell.column.id === 'handling'}
                 <span class={row.handling === 'REFUSE' ? 'text-red-600' : 'text-zinc-700 dark:text-zinc-300'}>{transferHandlingLabel(row.handling)}</span>
               {:else}
-                {cell.getValue()}
+                {cellText(cell.getValue())}
               {/if}
             {/snippet}
           </DataTable>

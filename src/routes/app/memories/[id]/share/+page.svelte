@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cellText } from '$lib/empty-cell';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import { formatPortalDate } from '$lib/format-portal-date';
   // #668 — the PRINCIPAL side of memory sharing (spec 023 US3). The grantee
@@ -369,7 +370,7 @@
           {:else if cell.column.id === 'granted'}
             <div class="truncate">{fmt.granted?.(row.granted)}</div>
           {:else}
-            <div class="truncate">{cell.getValue()}</div>
+            <div class="truncate">{cellText(cell.getValue())}</div>
           {/if}
         {/snippet}
       </DataTable>
