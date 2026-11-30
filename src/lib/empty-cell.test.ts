@@ -69,12 +69,15 @@ function svelteFiles(dir: string): string[] {
 
 // A cell value read, whatever the receiver (`cell.`, `context.`, or a
 // destructured `getValue`), with or without a type argument (#2789).
-const READ = /\bcell\s*\.\s*getValue\s*\(/;
+const READ = /\bgetValue\s*(?:<[^<>()]*>\s*)?\(/;
 const readsCellValue = (src: string) => READ.test(src);
 /** The source with every read that goes through cellText or cellTitle removed. */
 const withoutSharedReads = (src: string) =>
-  src.replace(/cell(?:Text|Title)\(\s*cell\s*\.\s*getValue\s*\(\s*\)/g, '');
-const importsEmptyCell = (src: string) => /from\s+'\$lib\/empty-cell'/.test(src);
+  src.replace(
+    /\bcell(?:Text|Title)\(\s*(?:[\w$]+\s*\??\.\s*)*getValue\s*(?:<[^<>()]*>\s*)?\(\s*\)/g,
+    '',
+  );
+const importsEmptyCell = (src: string) => /from\s+(['"])\$lib\/empty-cell\1/.test(src);
 
 // Reads that render nothing. Each is the exact expression, so a second read in
 // the same file still fails.

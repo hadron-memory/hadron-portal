@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cellText } from '$lib/empty-cell';
+  import { cellText, cellTitle } from '$lib/empty-cell';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import { formatPortalDate } from '$lib/format-portal-date';
   // #668 — the PRINCIPAL side of memory sharing (spec 023 US3). The grantee
@@ -362,7 +362,7 @@
                  chip truncates itself. No overflow clip (#2413): a clipping
                  ancestor cuts the copy buttons' focus ring. -->
             <div class="flex max-w-full min-w-0 flex-col">
-              <span class="truncate" title={row.grantedBy}>{row.grantedBy}</span>
+              <span class="truncate" title={cellTitle(row.grantedBy)}>{cellText(row.grantedBy)}</span>
               {#if row.grantorUrn}
                 <span class="block max-w-full min-w-0"><Urn value={row.grantorUrn} type="user" size={8} compact /></span>
               {/if}
