@@ -73,6 +73,41 @@ async function mountOnce(page, origin, css, pane) {
   }
 }
 
+// portal#2763 item 2: real typing. A tag the box does not take stays typed, its reason shows under the
+// row, and the reader fixes it in place. A pasted tab is the reachable refusal (maxlength stops length).
+async function tagBoxKeepsDraft(p, label) {
+  const input = p.locator('[data-testid="nodes-tag-input"]');
+  const chips = p.locator('[data-testid="nodes-tag-chip"]');
+  const reasonUnderBox = async (testid) => {
+    const box = await input.boundingBox();
+    const gap = (await p.locator(`[data-testid="${testid}"]`).boundingBox()).y - (box.y + box.height);
+    assert.ok(gap >= 0 && gap <= 16, `${label} tag box: the reason is right under the box (${gap}px)`);
+  };
+  await input.fill('bad\ttag');
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), 'bad\ttag', `${label} tag box: a refused tag stays typed`);
+  const refused = p.locator('[data-testid="nodes-tag-refused"]');
+  assert.match(await refused.innerText(), /control characters/, `${label} tag box: the reason shows`);
+  await reasonUnderBox('nodes-tag-refused');
+  await input.fill('alpha');
+  await input.press('Enter');
+  await chips.first().waitFor();
+  assert.equal(await input.inputValue(), '', `${label} tag box: an accepted tag empties the box`);
+  await input.pressSequentially('alpha');
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), 'alpha', `${label} tag box: a duplicate stays typed`);
+  assert.match(await p.locator('[data-testid="nodes-tag-duplicate"]').innerText(), /already applied/, `${label} tag box: the duplicate is said`);
+  await input.press('End');
+  await input.pressSequentially('-2');
+  await input.press('Enter');
+  assert.equal(await chips.count(), 2, `${label} tag box: the draft fixed in place is added`);
+  // With chips enough to wrap, the reason still sits between the box and the chips.
+  for (let i = 0; i < 12; i++) { await input.fill(`project-tag-${i}`); await input.press('Enter'); }
+  await input.fill('alpha');
+  await input.press('Enter');
+  await reasonUnderBox('nodes-tag-duplicate');
+}
+
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
@@ -107,6 +142,7 @@ try {
           assert.deepEqual(requests, ['page?offset=0', 'page?offset=50', 'page?offset=100', 'page?offset=150', 'page?offset=200', 'page?offset=250'], `${label} table: one read per click`);
           const rows = await p.locator('table tbody tr').count();
           assert.ok(rows <= 60, `${label} table: ${rows} mounted rows after 300 loaded (must stay a page, not the list)`);
+          await tagBoxKeepsDraft(p, label);
         } else {
           await p.waitForSelector('[data-testid="tree-node"]');
           assert.equal(await p.locator('[data-testid="tree-branch"]').count(), 1, `${label} tree: the node-less branch is listed and marked`);
