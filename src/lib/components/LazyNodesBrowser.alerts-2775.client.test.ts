@@ -92,6 +92,23 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
     expect(m.target.textContent).toContain('Node 9');
   });
 
+  it('regex read failure: Retry clears the persistent alert and renders the returned row', async () => {
+    replies['page?offset=0'] = [{ rows: [node(0)], hasMore: false }];
+    replies['page?offset=0&q=needle&mode=regex'] = [FAIL, { rows: [node(8, { name: 'Regex result' })], hasMore: false }];
+    const m = await mount();
+    const check = region(m, 'nodes-regex') as HTMLInputElement;
+    check.checked = true; check.dispatchEvent(new Event('change', { bubbles: true })); await settle();
+    const box = region(m, 'nodes-search') as HTMLInputElement;
+    box.value = 'needle'; box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle();
+    const alert = region(m, 'nodes-table-failed')!;
+    expect(alert.textContent).toMatch(/Could not load this page/);
+    await click(alert.querySelector('button'));
+    expect(region(m, 'nodes-table-failed')).toBe(alert);
+    expect(alert.textContent?.trim()).toBe('');
+    expect(m.target.textContent).toContain('Regex result');
+  });
+
   it('tree mode: the failed-folder alert is mounted empty, names a failed read during it, and is the same element after Retry', async () => {
     window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
     const seg = (cursor: string | null, rows: Array<Record<string, unknown>>) => ({ rows, hasMore: cursor !== null, endCursor: cursor, nodeConsumed: rows.length });
@@ -108,7 +125,7 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
     const expands = () => [...m.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')];
     await click(expands()[1]);
     expect(region(m, 'tree-failed')).toBe(before);
-    expect(before!.textContent).toMatch(/Could not load this page/);
+    expect(before!.textContent).toBe('Could not load folder a:n0001.');
     // the row's own text is visible content, not a second live region
     const rowText = [...m.target.querySelectorAll('[data-testid="tree-list"] span')].find((s) => /Could not load/.test(s.textContent ?? ''));
     expect(rowText?.getAttribute('role')).toBeNull();
@@ -132,16 +149,17 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
     expect([...alert.querySelectorAll('span')].map((s) => s.textContent?.trim())).toEqual([
       'Could not load folder a:n0000.', 'Could not load folder a:n0001.',
     ]);
+    await click(m.target.querySelectorAll('button[aria-label="Collapse"]')[1]);
+    expect(alert.textContent).toContain('a:n0000');
+    expect(alert.textContent).not.toContain('a:n0001');
     const retry = [...m.target.querySelectorAll('button')].find((b) => /Retry/.test(b.textContent ?? ''))!;
     retry.click();
     flushSync();
     expect(region(m, 'tree-failed')).toBe(alert);
-    expect(alert.textContent).not.toContain('a:n0000');
-    expect(alert.textContent).toContain('a:n0001');
+    expect(alert.textContent?.trim()).toBe('');
     await settle();
     expect(region(m, 'tree-failed')).toBe(alert);
     expect(alert.textContent).toContain('Could not load folder a:n0000.');
-    expect(alert.textContent).toContain('Could not load folder a:n0001.');
   });
 
 });
