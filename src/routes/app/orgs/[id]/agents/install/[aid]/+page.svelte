@@ -80,7 +80,7 @@
     existingRefreshFailed = null;
     existingMessage.set(undefined);
   }
-  const initialExisting = untrack(() => submittedForm(form, 'installExistingApp') as typeof data.existingAppForm | null ?? data.existingAppForm);
+  const initialExisting = untrack(() => submittedForm(form, 'installExistingApp') as typeof data.formSeeds.existingAppForm | null ?? data.formSeeds.existingAppForm);
   const { form: existingForm, errors: existingErrors, message: existingMessage, enhance: existingEnhance } = superForm(initialExisting, {
     validators: zod4Client(installExistingAppSchema), resetForm: false, clearOnSubmit: 'none',
     applyAction: false, invalidateAll: false,
@@ -177,7 +177,7 @@
       existingGeneration += 1;
       refreshSequence += 1;
       existingRefreshFailed = null;
-      existingForm.set({ ...data.existingAppForm.data });
+      existingForm.set({ ...data.formSeeds.existingAppForm.data });
       existingMessage.set(undefined);
       existingErrors.set({});
       existing = false;
