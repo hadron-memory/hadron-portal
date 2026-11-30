@@ -54,7 +54,7 @@ export interface AgentTaskRow {
   id: string;
   /** The immutable short handle (`AT3.405`), from server#2579. */
   handle: string;
-  /** portal#2606 (hadron-server#4997, cor:agt:050:01): the server's project marker; never derived from the handle. */
+  /** portal#2606 (hadron-server#4997, hrn:node:hadronmemory.com:specs:cor:agt:050:01): the server's project marker; never derived from the handle. */
   isProject?: boolean;
   parentTaskId: string | null;
   title: string;

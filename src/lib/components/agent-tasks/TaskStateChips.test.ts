@@ -18,7 +18,7 @@ describe('TaskStateChips Blocked chip', () => {
 });
 
 /**
- * portal#2606 (hadron-server#4997, cor:agt:050:01): the marker is the server's `isProject` and
+ * portal#2606 (hadron-server#4997, hrn:node:hadronmemory.com:specs:cor:agt:050:01): the marker is the server's `isProject` and
  * nothing else — a top-level handle, a title or a missing field never invents one.
  */
 const marked = (isProject: boolean | undefined, handle = 'AT3.4') => render(TaskStateChips, { props: { task: { status: 'PENDING', queued: false, waitingOnChildren: false, blocked: false, isProject, handle } as never } }).body;

@@ -138,7 +138,7 @@ describe('clone save: the call (acceptance 2, 3, 5)', () => {
   });
 });
 
-describe('clone save: the project marker (portal#2606, cor:agt:050:02)', () => {
+describe('clone save: the project marker (portal#2606, hrn:node:hadronmemory.com:specs:cor:agt:050:02)', () => {
   const input = () => cloneVars().input;
   it('choosing "A project of its own" on a non-project source sends project: true', async () => {
     request.mockResolvedValue({ cloneAgentTask: { id: 'c1' } });
