@@ -667,3 +667,18 @@ describe('the pin reads what a style block or an ancestor can do to the banner',
     expect(() => inheritedClipping(fixture)).toThrow(/sits in a \{#snippet\}/);
   });
 });
+
+describe('the pin on a keyframes block and a banner outside any element', () => {
+  it('skips the frames of a @keyframes block, which are not selectors', () => {
+    const fixture = [
+      '<div class="break-words banner">{actionError}</div>',
+      '<style>@keyframes spin { from { opacity: 0; } 50% { opacity: 1; } to { white-space: nowrap; } }</style>',
+    ].join('\n');
+    expect(clipping(bannerClasses(fixture))).toEqual([]);
+  });
+
+  it('refuses an {actionError} rendered outside any element', () => {
+    const fixture = '{actionError}<div class="break-words">{actionError}</div>';
+    expect(() => bannerClasses(fixture)).toThrow(/outside any element/);
+  });
+});
