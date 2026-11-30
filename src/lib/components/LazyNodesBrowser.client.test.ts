@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureUnhandledRejections, mountComponent, tick, wait as realWait, type Mounted } from '$lib/test/mountComponent';
+import { announcedAlertText } from '$lib/test/announcedAlertText';
 import { flushSync } from 'svelte';
 import LazyNodesBrowser from './LazyNodesBrowser.svelte';
 import { VIEW_STORAGE_PREFIX, viewRecordsKey } from '$lib/table/localStorageViewStore';
@@ -122,7 +123,7 @@ describe('Table (default)', () => {
     replies['page?offset=50'] = ['fail', { rows: range(50, 3), hasMore: false }];
     const m = await mount();
     await click(btn(m, /Load more nodes/));
-    expect(m.target.querySelector('[role="alert"]')?.textContent).toMatch(/Could not load this page/);
+    expect(announcedAlertText(m.target)).toMatch(/Could not load this page/);
     expect(text(m)).toContain('Node 0');
     await click(btn(m, /Retry/));
     expect(fetched.filter((f) => f === 'page?offset=50')).toHaveLength(2);
@@ -511,7 +512,7 @@ describe('filters and sort (#2693 step 1)', () => {
     replies['page?offset=0&scope=comments'] = ['fail', found([node(9, { name: 'A comment' })])];
     const m = await mount();
     await pick(q(m, 'nodes-scope-select') as HTMLSelectElement, 'comments');
-    expect(m.target.querySelector('[role="alert"]')?.textContent).toContain('Could not load');
+    expect(announcedAlertText(m.target)).toContain('Could not load');
     expect(text(m)).not.toMatch(/No nodes/);
     await click(m.target.querySelector('[role="alert"] button') as HTMLButtonElement);
     expect(fetched.slice(-2)).toEqual(['page?offset=0&scope=comments', 'page?offset=0&scope=comments']);
@@ -760,7 +761,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     seed('u1', filters([{ id: 'q', value: 'gone' }]));
     replies['page?offset=0&q=gone'] = ['fail', { rows: range(0, 1), hasMore: false }];
     const m = await mountAs('u1');
-    expect(m.target.querySelector('[role="alert"]')?.textContent).toMatch(/Could not load/);
+    expect(announcedAlertText(m.target)).toMatch(/Could not load/);
     expect(text(m)).not.toMatch(/No nodes match/);
     await click(btn(m, /^Retry$/));
     expect(fetched.filter((f) => f === 'page?offset=0&q=gone')).toHaveLength(2);
@@ -1025,14 +1026,14 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
     flushSync();
     const alert = m.target.querySelector('[role="alert"]');
     expect(alert?.textContent).toMatch(/not a valid pattern/i);
-    expect(alert?.textContent).not.toContain('SECRET');
+    expect(announcedAlertText(m.target)).not.toContain('SECRET');
     expect(alert?.querySelector('button')).toBeNull();
     expect(text(m)).not.toMatch(/No nodes|No comments|Nothing in this memory/);
     typeIn(m, 'SECRET', true);
     await wait(5);
     flushSync();
     expect(text(m)).toContain('Fixed');
-    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+    expect(announcedAlertText(m.target)).toBeNull();
   });
 
   it('a timed-out regex read is the retryable failure with Retry', async () => {
@@ -1043,7 +1044,7 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
     typeIn(m, 'a.b', true);
     await wait(5);
     flushSync();
-    expect(m.target.querySelector('[role="alert"]')?.textContent).toContain('Could not load');
+    expect(announcedAlertText(m.target)).toContain('Could not load');
     await click(m.target.querySelector('[role="alert"] button') as HTMLButtonElement);
     expect(text(m)).toContain('After retry');
   });
@@ -1073,7 +1074,7 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
     flushSync();
     expect(text(m)).toContain('Fresh answer');
     expect(text(m)).not.toContain('Stale answer');
-    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+    expect(announcedAlertText(m.target)).toBeNull();
   });
 
   it.each([
@@ -1235,7 +1236,7 @@ describe('regex follow-ups (#2711)', () => {
     await withRegex(m);
     await submit(m, 'a(');
     expect((q(m, 'nodes-regex') as HTMLInputElement).checked).toBe(true);
-    expect(m.target.querySelector('[role="alert"]')?.textContent).toMatch(/not a valid pattern/i);
+    expect(announcedAlertText(m.target)).toMatch(/not a valid pattern/i);
     expect(q(m, 'nodes-regex-help').nextElementSibling?.getAttribute('role')).toBe('alert');
   });
 
@@ -1297,22 +1298,22 @@ describe('regex follow-ups (#2711)', () => {
 
   it('Clear empties the regex box and unticks it; the invalid alert clears when regex is turned off (item 12)', async () => {
     replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
-    replies['page?offset=0&q=a%28&mode=regex'] = [{ invalid: true }];
+    replies['page?offset=0&q=a%28&mode=regex'] = [{ invalid: true }, { invalid: true }];
     replies['page?offset=0&q=a%28'] = [found(range(0, 1))];
     const m = await mount();
     await withRegex(m);
     await submit(m, 'a(');
-    expect(m.target.querySelector('[role="alert"]')).toBeTruthy();
+    expect(announcedAlertText(m.target)).toMatch(/not a valid pattern/);
     await toggleRegex(m);
-    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+    expect(announcedAlertText(m.target)).toBeNull();
     await withRegex(m);
     await submit(m, 'a(');
-    expect(m.target.querySelector('[role="alert"]')).toBeTruthy();
+    expect(announcedAlertText(m.target)).toMatch(/not a valid pattern/);
     await click(q(m, 'nodes-search-clear') as HTMLButtonElement);
     expect((q(m, 'nodes-search') as HTMLInputElement).value).toBe('');
     expect((q(m, 'nodes-regex') as HTMLInputElement).checked).toBe(false);
     expect(q(m, 'nodes-regex-help')).toBeNull();
-    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+    expect(announcedAlertText(m.target)).toBeNull();
   });
 
   it.each(['invalid', 'fail'] as const)('a superseded reply that was %s never flips a newer search (item 13)', async (kind) => {
@@ -1331,12 +1332,12 @@ describe('regex follow-ups (#2711)', () => {
     gates[0](new Response(JSON.stringify(kind === 'invalid' ? { invalid: true } : { failed: true }), { status: 200 }));
     await wait(10);
     flushSync();
-    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+    expect(announcedAlertText(m.target)).toBeNull();
     gates[1](new Response(JSON.stringify(found([node(2, { name: 'Fresh answer' })])), { status: 200 }));
     await wait(10);
     flushSync();
     expect(text(m)).toContain('Fresh answer');
-    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+    expect(announcedAlertText(m.target)).toBeNull();
   });
 });
 
@@ -1415,6 +1416,8 @@ describe('Nodes tab follow-ups (#2702)', () => {
     replies['page?offset=0'] = [found(range(0, 1))];
     const m = await mount();
     const input = q(m, 'nodes-tag-input') as HTMLInputElement;
+    // The region is mounted from the start (the portal#1627 law) and says nothing while empty.
+    expect(q(m, 'nodes-tag-refused')?.textContent).toBe('');
     input.value = 'bad\u0000tag';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     enter(input);
@@ -1426,7 +1429,7 @@ describe('Nodes tab follow-ups (#2702)', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await wait(5);
     flushSync();
-    expect(q(m, 'nodes-tag-refused')).toBeNull();
+    expect(q(m, 'nodes-tag-refused')?.textContent).toBe('');
   });
 
   it('the box and the door share one refusal rule', async () => {
@@ -1537,5 +1540,148 @@ describe('Nodes tab follow-ups (#2702)', () => {
       expect(text(m)).not.toMatch(/Could not load this page/);
     });
     expect(rejections).toEqual([]);
+  });
+});
+
+describe('Nodes tab follow-ups (#2763)', () => {
+  useFakeClock();
+  const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
+  const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+  const pick = async (el: HTMLSelectElement, value: string) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
+  const enter = (el: HTMLElement, init: KeyboardEventInit = {}) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...init }));
+  // An IME session's input events carry isComposing; the composition ends with compositionend (Chrome's
+  // final input still says isComposing, Safari's does not — the pin drives both shapes).
+  const composeInput = (el: HTMLInputElement, composing: boolean) =>
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: composing }));
+  const endComposition = (el: HTMLInputElement) => el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+  const toggleRegex = async (m: Mounted<Record<string, unknown>>) => { const c = q(m, 'nodes-regex') as HTMLInputElement; c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
+
+  // Item 1: the two sort-only statuses the #2702 block left unpinned.
+  it('a sort alone whose read fails says it failed, and never that it sorted, filtered or found nothing', async () => {
+    replies['page?offset=0'] = [found(range(0, 2))];
+    replies['page?offset=0&sort=loc'] = ['fail'];
+    const m = await mount();
+    await pick(q(m, 'nodes-sort') as HTMLSelectElement, 'loc');
+    expect(announcedAlertText(m.target)).toMatch(/Could not load this page/);
+    // The channel is reachable: the #2702 pins above match "Sorted the whole memory" on this same line.
+    expect(q(m, 'table-partial').textContent).not.toMatch(/Sorted|Sorting|Filtered|Searched|Searching/);
+    expect(text(m)).not.toMatch(/No matching or visible nodes/);
+  });
+
+  it.each(['comments', 'all'] as const)('a sort plus the %s scope still says it filtered, never that it sorted', async (scope) => {
+    replies['page?offset=0'] = [found(range(0, 2))];
+    replies[`page?offset=0&scope=${scope}&sort=loc`] = [found(range(0, 1))];
+    const m = await mount();
+    await pick(q(m, 'nodes-sort') as HTMLSelectElement, 'loc');
+    await pick(q(m, 'nodes-scope-select') as HTMLSelectElement, scope);
+    const line = q(m, 'table-partial').textContent ?? '';
+    expect(line).toMatch(/Filtered the whole memory/);
+    expect(line).not.toMatch(/Sorted the whole memory|Searched the whole memory|Searching/);
+  });
+
+  // Item 3: the debounce shares the Enter guard's composition blindness no longer.
+  it('input events during an IME composition schedule no read; ending the composition does', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=n%E3%81%82'] = [found(range(0, 1))];
+    const m = await mount();
+    const box = q(m, 'nodes-search') as HTMLInputElement;
+    // A keystroke BEFORE the composition schedules a read; the composition must cancel it,
+    // or the timer fires mid-composition on half-composed text.
+    box.value = 'n';
+    composeInput(box, false);
+    box.value = 'nあ';
+    composeInput(box, true);
+    await wait(310);
+    expect(fetched).toEqual(['page?offset=0']);
+    // Chrome's shape: every input of the session said isComposing, so compositionend is what ends it.
+    endComposition(box);
+    await wait(310);
+    expect(fetched.slice(-1)).toEqual(['page?offset=0&q=n%E3%81%82']);
+  });
+
+  it('a composition that ends in regex mode schedules nothing: the pattern still waits for Enter', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    const m = await mount();
+    await toggleRegex(m);
+    const box = q(m, 'nodes-search') as HTMLInputElement;
+    box.value = 'a.b';
+    composeInput(box, true);
+    endComposition(box);
+    await wait(310);
+    expect(fetched).toEqual(['page?offset=0']);
+  });
+
+  // Item 2, the half that does not wait on the draft ruling: a duplicate must not vanish silently,
+  // and whatever the box refuses is tied to the input it refused.
+  it('a duplicate tag shows a message instead of vanishing, and the message clears on the next input', async () => {
+    replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
+    replies['page?offset=0&tag=x'] = [found(range(0, 1))];
+    const m = await mount();
+    const input = q(m, 'nodes-tag-input') as HTMLInputElement;
+    expect(q(m, 'nodes-tag-duplicate')?.textContent).toBe('');
+    input.value = 'x';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(input);
+    await wait(5);
+    flushSync();
+    expect(m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')).toHaveLength(1);
+    input.value = 'x';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(input);
+    await wait(5);
+    flushSync();
+    expect(q(m, 'nodes-tag-duplicate')?.textContent).toMatch(/already applied/);
+    expect(m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')).toHaveLength(1);
+    // Removing the chip retires the message: the tag is no longer applied, so the box stops saying it is.
+    await click(m.target.querySelector('[data-testid="nodes-tag-chip"] button') as HTMLButtonElement);
+    await wait(5);
+    flushSync();
+    expect(m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')).toHaveLength(0);
+    expect(q(m, 'nodes-tag-duplicate')?.textContent).toBe('');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    input.value = 'y';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(5);
+    flushSync();
+    expect(q(m, 'nodes-tag-duplicate')?.textContent).toBe('');
+  });
+
+  it('the tag input carries aria-invalid and aria-describedby while a message shows, and neither otherwise', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&tag=x'] = [found(range(0, 1))];
+    const m = await mount();
+    const input = q(m, 'nodes-tag-input') as HTMLInputElement;
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    expect(input.getAttribute('aria-describedby')).toBeNull();
+    input.value = 'bad\u0000tag';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(input);
+    await wait(5);
+    flushSync();
+    const refusedId = q(m, 'nodes-tag-refused')?.id ?? '';
+    expect(refusedId).not.toBe('');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(refusedId);
+    input.value = 'x';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(input);
+    await wait(5);
+    flushSync();
+    expect(q(m, 'nodes-tag-refused')?.textContent).toBe('');
+    input.value = 'x';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(input);
+    await wait(5);
+    flushSync();
+    const duplicateId = q(m, 'nodes-tag-duplicate')?.id ?? '';
+    expect(duplicateId).not.toBe('');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(duplicateId);
+    input.value = 'y';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(5);
+    flushSync();
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    expect(input.getAttribute('aria-describedby')).toBeNull();
   });
 });
