@@ -10,7 +10,7 @@ import { announcedAlertText } from '$lib/test/announcedAlertText';
 import { flushSync } from 'svelte';
 import LazyNodesBrowser from './LazyNodesBrowser.svelte';
 import { VIEW_STORAGE_PREFIX, viewRecordsKey } from '$lib/table/localStorageViewStore';
-import { FILTER_MAX, SEARCH_DEBOUNCE_MS, nodesListKey } from '$lib/nodes-tab-views';
+import { FILTER_MAX, SEARCH_DEBOUNCE_MS, TAG_MAX, nodesListKey } from '$lib/nodes-tab-views';
 
 // portal#2702: the debounce and Enter waits run on a fake clock, so a CI stall can never fire a timer mid-burst.
 // `wait` advances the fake clock when a describe turned it on (useFakeClock) and is the real one otherwise.
@@ -835,8 +835,10 @@ describe('saved views on the Nodes tab (#2705)', () => {
       flushSync();
     }
     expect(q(m, testid)?.textContent).toMatch(message);
+    expect(input.value).toBe(second);
     await click(btn(m, /^Mine$/));
     expect(fetched.slice(-1)).toEqual(['page?offset=0&type=info']);
+    expect(input.value).toBe('');
     expect(q(m, testid)?.textContent).toBe('');
     expect(input.getAttribute('aria-invalid')).toBeNull();
     expect(input.getAttribute('aria-describedby')).toBeNull();
@@ -1858,5 +1860,80 @@ describe('Nodes tab follow-ups (#2763)', () => {
     await click(m.target.querySelector('[data-testid="nodes-tag-chip"] button') as HTMLButtonElement);
     expect(q(m, 'nodes-tag-refused').textContent).toBe('');
     expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  // portal#2763 item 2, ruled "keep": a tag the box does not take stays typed, beside the reason.
+  const draft = (m: Mounted<Record<string, unknown>>) => (q(m, 'nodes-tag-input') as HTMLInputElement).value;
+
+  it.each([
+    ['a control character', 'bad\u0009tag'],
+    ['too long', 'a'.repeat(TAG_MAX + 1)],
+  ])('a tag refused for %s stays in the box, and a second Enter changes nothing', async (_why, refused) => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    const m = await mount();
+    await addTag(m, refused);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(draft(m)).toBe(refused);
+      expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain control characters/);
+      expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBe('true');
+      enter(q(m, 'nodes-tag-input') as HTMLInputElement);
+      await wait(5);
+      flushSync();
+    }
+    expect(chips(m)).toEqual([]);
+    expect(fetched).toEqual(['page?offset=0']);
+  });
+
+  it('a duplicate stays in the box as typed, and the Add button keeps it too', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies[tagPage(['x'])] = [found(range(0, 1))];
+    const m = await mount();
+    await addTag(m, 'x');
+    await addTag(m, '  x  ');
+    expect(draft(m)).toBe('  x  ');
+    await click(q(m, 'nodes-tag-add') as HTMLButtonElement);
+    expect(draft(m)).toBe('  x  ');
+    expect(duplicateSays(m)).toMatch(/already applied/);
+    expect(chips(m)).toEqual(['x']);
+  });
+
+  it('at the tag limit a new tag stays in the box, and can be added once a chip is removed', async () => {
+    const tags = Array.from({ length: FILTER_MAX }, (_, i) => `t${i}`);
+    replies['page?offset=0'] = [found(range(0, 1))];
+    for (let i = 1; i <= FILTER_MAX; i++) replies[tagPage(tags.slice(0, i))] = [found(range(0, 1))];
+    replies[tagPage(tags.slice(1))] = [found(range(0, 1))];
+    replies[tagPage([...tags.slice(1), 'extra'])] = [found(range(0, 1))];
+    const m = await mount();
+    for (const tag of tags) await addTag(m, tag);
+    await addTag(m, 'extra');
+    expect(draft(m)).toBe('extra');
+    expect(q(m, 'nodes-tag-limit')).toBeTruthy();
+    await click(m.target.querySelector('[aria-label="Remove tag t0"]') as HTMLButtonElement);
+    expect(draft(m)).toBe('extra');
+    await click(q(m, 'nodes-tag-add') as HTMLButtonElement);
+    expect(chips(m)).toEqual([...tags.slice(1), 'extra']);
+    expect(draft(m)).toBe('');
+  });
+
+  it('an accepted tag leaves the box empty, including one fixed after a refusal', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies[tagPage(['good'])] = [found(range(0, 1))];
+    const m = await mount();
+    await addTag(m, 'bad\u0009tag');
+    await addTag(m, 'good');
+    expect(chips(m)).toEqual(['good']);
+    expect(draft(m)).toBe('');
+    expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('Clear empties a refused draft', async () => {
+    replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
+    replies[tagPage(['x'])] = [found(range(0, 1))];
+    const m = await mount();
+    await addTag(m, 'x');
+    await addTag(m, 'x');
+    expect(draft(m)).toBe('x');
+    await click(q(m, 'nodes-search-clear') as HTMLButtonElement);
+    expect(draft(m)).toBe('');
   });
 });

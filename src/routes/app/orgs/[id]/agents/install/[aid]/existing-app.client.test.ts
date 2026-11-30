@@ -307,6 +307,34 @@ it('fences a success when the destination changes right after it', async () => {
 });
 
 
+// #2819: the generation guards in onResult are the fence for a result that lands
+// after the destination changed. Each guard gets a case that is red without it.
+it.each([
+  ['valid success (the stale-branch guard)', true],
+  ['malformed success (the current-generation guard)', false],
+] as const)('fences a stale %s that arrives after the destination changed', async (_label, valid) => {
+  const root = await open(); find(root, 'Existing app').click(); await tick();
+  find(root, 'Choose an App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const first = await submitEnhancedDeferred(root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!);
+  find(root, 'Change App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Other app"]')!.click(); await tick();
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  const second = await submitEnhancedDeferred(form); await tick();
+  const base = (props.data as { formSeeds: { existingAppForm: Record<string, unknown> } }).formSeeds.existingAppForm;
+  await first.finish(valid
+    ? { type: 'success', status: 200, data: { form: { ...base, data: { _kind: 'installExistingApp', appId: 'app-1' }, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: { written: [], alreadyPending: [], skipped: [] } } } } }
+    : { type: 'success', status: 200, data: {} } as never);
+  await tick(3);
+  // The current destination stays pending and shows nothing from the stale result.
+  expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+  expect(form.textContent).not.toContain('The install could not be confirmed.');
+  expect(form.textContent).not.toContain('No grant requests were reported.');
+  // The stale destination is reported by name, outside the current form.
+  expect(root.textContent).toContain(valid ? 'Helper was installed in Team app' : 'The install of Helper in Team app could not be confirmed.');
+  await second.finish({ type: 'failure', status: 400, data: { form: { ...base, data: { _kind: 'installExistingApp', appId: 'app-2' }, message: { type: 'error', text: 'Refused.' } } } });
+});
+
 it('does not claim completion for a success-shaped response carrying an error message', async () => {
   const root = await open(); find(root, 'Existing app').click(); await tick();
   find(root, 'Choose an App').click(); await tick();

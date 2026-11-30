@@ -34,6 +34,7 @@
   import SelectMemory from '$lib/components/SelectMemory.svelte';
   import { scheduleTypeahead, targetUrnOptions, type TypeaheadNode } from '$lib/memory/node-typeahead';
   import { composeNodeUrn } from '$lib/urn/compose-node-urn';
+  import { edgeDelta } from '$lib/edge-delta';
   import { isOwnershipChainUrn, moveHintGrammar } from '$lib/urn/move-hint-grammar';
   import { cleanLocInput } from '$lib/urn/clean-loc-input';
   import RevisionLabelDialog from '$lib/components/RevisionLabelDialog.svelte';
@@ -1836,10 +1837,14 @@
   const canPostChat = $derived(!!data.canPostChat);
 
   // ── Edge editing ────────────────────────────────────────────────────
-  // Edge editing replaces the full outgoing set via updateNode(edges: [...]).
-  // We keep a local editable copy and commit via the updateEdges action.
+  // portal#2800: the editor keeps a local copy of the outgoing edges it can show
+  // and commits only what changed, via the updateEdges action, which makes one
+  // createEdge / deleteEdge per change (hrn:node:hadronmemory.com:specs:cor:api:210:02). It never replaces the
+  // whole set, so an edge it cannot list is never at risk.
 
   interface EditableEdge {
+    /** Set for an edge that existed when the editor opened; an added edge has none. */
+    edgeId?: string;
     targetId: string;
     targetName: string;
     targetLoc: string;
@@ -1864,22 +1869,29 @@
   let newEdgeName = $state('');
 
   // #656: an outgoing edge whose target sits in a memory the caller can't read
-  // comes back with target === null (server #783), so it carries NO targetId.
-  // updateEdges REPLACES the whole outgoing set, and an edge we can't round-trip
-  // would be silently deleted by any save — so edge editing is blocked while one
-  // is present rather than risking that data loss.
-  const hasUnreadableOutgoing = $derived(node.outgoingEdges.some((e) => !e.target));
+  // comes back with target === null (server #783), and so does one to a deleted
+  // node. The editor does not list either, and a save names only the edges that
+  // changed, so neither is touched. Which one it is comes only from the server's
+  // own report (recoveryEdges, data.deletedEdges); anything else stays masked.
+  const hiddenOutgoingCount = $derived(node.outgoingEdges.filter((e) => !e.target).length);
+  // The edges the editor opened with: the baseline the submitted change is computed against.
+  let editedBaseline = $state<EditableEdge[]>([]);
+  // A save that failed part-way leaves the baseline stale: an edge the editor removed
+  // may already be gone, so a re-add must not be cancelled against it.
+  let saveFailed = $state(false);
 
   function startEditEdges() {
-    if (hasUnreadableOutgoing) return;
     editableEdges = node.outgoingEdges
       .filter((e) => e.target != null)
       .map((e) => ({
+        edgeId: e.id,
         targetId: e.target!.id,
         targetName: e.target!.name ?? e.target!.loc,
         targetLoc: e.target!.loc,
         name: e.name ?? '',
       }));
+    editedBaseline = editableEdges.map((e) => ({ ...e }));
+    saveFailed = false;
     newEdgeTargetQuery = '';
     newEdgeName = '';
     addEdgeError = null;
@@ -1954,9 +1966,7 @@
   }
 
   let addEdgeError = $state<string | null>(null);
-  const editableEdgesJson = $derived(JSON.stringify(
-    editableEdges.map((e) => ({ targetId: e.targetId, name: e.name || null })),
-  ));
+  const editableEdgesJson = $derived(JSON.stringify(edgeDelta(editedBaseline, editableEdges, { cancelReadd: !saveFailed })));
   const initialEdgesForm = untrack(() => submittedForm<NodeUpdateEdgesForm>(form, 'updateEdges') as NodeUpdateEdgesSuperform | null ?? data.edgesForm);
   const {
     form: edgesFormData,
@@ -1971,7 +1981,8 @@
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     onResult: ({ result }) => {
-      if (result.type !== 'failure') editingEdges = false;
+      if (result.type === 'failure') saveFailed = true;
+      else editingEdges = false;
     },
   });
 
@@ -4405,18 +4416,12 @@
       <div class="mb-4 flex items-center justify-between">
         <h3 class="text-xs font-semibold uppercase tracking-wide text-zinc-500">Edges</h3>
         {#if !editingEdges}
-          <button type="button" onclick={startEditEdges} disabled={writeLocked || hasUnreadableOutgoing}
-            title={hasUnreadableOutgoing ? t('node-edges.edit-blocked', 'This node has an edge into a memory you can’t access. Editing would remove it, so edge editing is disabled here.') : undefined}
+          <button type="button" onclick={startEditEdges} disabled={writeLocked}
             class="rounded-md border border-zinc-300 px-3 py-1 text-xs text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800">
             Edit edges
           </button>
         {/if}
       </div>
-      {#if hasUnreadableOutgoing && !editingEdges}
-        <p class="mb-3 text-xs text-zinc-500 dark:text-zinc-400">
-          {t('node-edges.edit-blocked', 'This node has an edge into a memory you can’t access. Editing would remove it, so edge editing is disabled here.')}
-        </p>
-      {/if}
       {#if edgesActionError}
         <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{edgesActionError}</div>
       {/if}
@@ -4494,6 +4499,13 @@
             </div>
           {:else}
             <p class="text-sm text-zinc-400">No outgoing edges.</p>
+          {/if}
+          {#if hiddenOutgoingCount > 0}
+            <p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400" data-testid="edges-hidden-note">
+              {hiddenOutgoingCount === 1
+                ? t('node-edges.hidden-one', '1 other edge isn’t shown here and stays as it is.')
+                : t('node-edges.hidden-many', '{count} other edges aren’t shown here and stay as they are.', { count: hiddenOutgoingCount })}
+            </p>
           {/if}
 
           <!-- Add a new edge -->

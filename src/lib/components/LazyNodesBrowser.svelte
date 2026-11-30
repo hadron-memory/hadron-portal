@@ -270,13 +270,15 @@
     setCriteria({ types: criteria.types.includes(type) ? criteria.types.filter((x) => x !== type) : [...criteria.types, type] });
   }
 
+  // portal#2763 item 2 (ruled "keep"): a tag the box does not take (refused, duplicate, or past the
+  // limit) stays typed beside the reason, so the reader fixes it instead of typing it again.
   function addTag() {
     const tag = tagDraft.trim();
-    tagDraft = '';
     tagRefused = isRefusedTag(tag);
     tagDuplicate = !tagRefused && tag !== '' && criteria.tags.includes(tag);
-    if (tag === '' || tagRefused || tagDuplicate || criteria.tags.length >= FILTER_MAX) return;
-    setCriteria({ tags: [...criteria.tags, tag] });
+    if (tagRefused || tagDuplicate || (tag !== '' && criteria.tags.length >= FILTER_MAX)) return;
+    tagDraft = '';
+    if (tag !== '') setCriteria({ tags: [...criteria.tags, tag] });
   }
 
   function clearSearch() {
@@ -571,12 +573,6 @@
       />
       <button type="button" data-testid="nodes-tag-add" class="rounded-md px-2 py-1 text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-3" disabled={tagDraft.trim() === ''} onclick={addTag}>{t('nodes-tab.tag-add', 'Add')}</button>
       {#if criteria.tags.length >= FILTER_MAX}<span class="text-xs text-zinc-500" data-testid="nodes-tag-limit">{t('nodes-tab.tag-limit', 'Tag limit reached')}</span>{/if}
-      {#each criteria.tags as tag (tag)}
-        <span class="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300" data-testid="nodes-tag-chip">
-          {tag}
-          <button type="button" aria-label={t('nodes-tab.tag-remove', 'Remove tag {tag}', { tag })} class="text-zinc-500 hover:text-zinc-900 dark:hover:text-white pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => { tagRefused = false; tagDuplicate = false; setCriteria({ tags: criteria.tags.filter((x) => x !== tag) }); }}>×</button>
-        </span>
-      {/each}
     </div>
     <!-- portal#2763 item 2 + the portal#1627 live-region law: both refusal regions stay mounted and
          only their content changes — a region inserted into the DOM already populated is not
@@ -584,6 +580,18 @@
          phantom flex item) and drop their margin while empty, so an idle region draws nothing. -->
     <span id={tagRefusedId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-refused">{#if tagRefused}{t('nodes-tab.tag-refused', 'A tag cannot contain control characters or be longer than {max} characters.', { max: TAG_MAX })}{/if}</span>
     <span id={tagDuplicateId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-duplicate">{#if tagDuplicate}{t('nodes-tab.tag-duplicate', 'That tag is already applied.')}{/if}</span>
+    <!-- portal#2763 item 2: the chips come after the two messages, so a reason stays next to the box
+         however many tags are applied. -->
+    {#if criteria.tags.length > 0}
+      <div class="flex flex-wrap items-center gap-2">
+        {#each criteria.tags as tag (tag)}
+          <span class="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300" data-testid="nodes-tag-chip">
+            {tag}
+            <button type="button" aria-label={t('nodes-tab.tag-remove', 'Remove tag {tag}', { tag })} class="text-zinc-500 hover:text-zinc-900 dark:hover:text-white pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => { tagRefused = false; tagDuplicate = false; setCriteria({ tags: criteria.tags.filter((x) => x !== tag) }); }}>×</button>
+          </span>
+        {/each}
+      </div>
+    {/if}
     <LiveRegion data-testid="nodes-tab-none">
       {#if tableStatus === 'done' && tableRows.length === 0}
         <p class="text-sm text-zinc-500">{emptyText}</p>
