@@ -18,7 +18,9 @@ import { readBaseRequirements, requirementsOverride, sameList, str, tagList } fr
  * The parent posts one vocabulary, `cloneParent` beside `cloneParentBase`: `project` (a root
  * source; the server clones it as a project), `none` (a root under AT0 — also the truthful
  * pre-fill when the source's parent has ended or is AT0, since the server puts the clone under
- * AT0 then), or `parent:<id>`. Only a CHANGE names a parent: `parentTaskRef: <id>` for a kept or
+ * AT0 then), or `parent:<id>`. Choosing `project` over a non-project base sends `project: true` (portal#2606); the
+ * marker is never sent as `isProject`, and never as false: a clone of a top-level task stays marked,
+ * and a clone given a parent drops it on the server's own rule. Only a CHANGE names a parent: `parentTaskRef: <id>` for a kept or
  * newly picked one, `parentTaskRef: null` for "No project".
  *
  * Not read here — not copied and not base-diffed: owner, assignee, status, startBy (the action
@@ -75,6 +77,7 @@ export function taskClonePatch(fd: FormData): TaskClonePatch {
     if (now !== str(fd, 'cloneParentBase')) {
       if (now === 'none') input.parentTaskRef = null;
       else if (now.startsWith('parent:')) input.parentTaskRef = now.slice('parent:'.length);
+      else if (now === 'project') input.project = true; // portal#2606: a top-level clone carries the marker
       // 'project' unchanged, or anything else a crafted post sends: no parent is named, and the
       // server applies its own copy rule.
     }

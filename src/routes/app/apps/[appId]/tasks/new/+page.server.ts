@@ -398,6 +398,9 @@ export const actions: Actions = {
     const tags = str(fd, 'tags').split(',').map((x) => x.trim()).filter(Boolean);
     if (tags.length) input.tags = tags;
     input.closeSessionWhenDone = fd.get('closeSessionWhenDone') === 'on';
+    // portal#2606 (hadron-server#4997): a project is a top-level task with the marker; `project: true`
+    // makes both, and the server refuses a contradiction in its own words. Unticked sends nothing.
+    if (fd.get('project') === 'on') input.project = true;
     // portal#1575: the ordered list, when there is one. The server refuses what it won't store, naming the position.
     if (fd.has('references')) {
       const references = readReferences(fd.get('references'));

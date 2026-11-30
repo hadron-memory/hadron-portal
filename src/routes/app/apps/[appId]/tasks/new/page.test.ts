@@ -32,6 +32,18 @@ describe('create page', () => {
     expect(html).toContain('Creates a top-level task. To add subtasks, the task’s assignee creates them.');
   });
 
+  it('portal#2606: offers an unticked "Make this a project" and never an isProject control', () => {
+    const html = page();
+    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*name="project"(?![^>]*checked)/);
+    expect(html).toContain('Make this a project');
+    expect(html).not.toMatch(/name="isProject"/);
+  });
+
+  it('portal#2606: a refused submit that ticked it keeps it ticked', () => {
+    const html = page({ refusal: { kind: 'refused', code: 'BAD_USER_INPUT', message: 'No.' }, values: { title: 'T', project: 'on' } });
+    expect(html).toMatch(/name="project"[^>]*checked/);
+  });
+
   it('offers start-now (default) or the backlog, owner Me, and assignee Nobody', () => {
     const html = page();
     expect(html).toMatch(/<input[^>]*name="start"[^>]*value="now"[^>]*checked/);
@@ -128,6 +140,20 @@ describe('clone page (portal#2161)', () => {
     expect(html).toContain('data-testid="clone-parent"');
     expect(html).toContain('No project');
     expect(html).not.toContain('data-testid="clone-parent-none"');
+  });
+
+  it('portal#2606: a clone of a non-project offers A project of its own, and no ticked box', () => {
+    const html = clonePage();
+    expect(html).toContain('data-testid="clone-parent-project"');
+    expect(html).not.toMatch(/name="project"/);
+    expect(html).not.toMatch(/name="isProject"/);
+  });
+
+  it('portal#2606: a clone of a project offers no way to switch it off in place, only a new parent', () => {
+    const html = page(null, { clone: { ...clone, parent: { choice: 'project', task: null } } });
+    expect(html).toContain('A project of its own');
+    expect(html).not.toContain('data-testid="clone-parent-project"');
+    expect(html).not.toMatch(/name="isProject"/);
   });
 
   it('a kept parent shows its task and handle, and offers No project', () => {

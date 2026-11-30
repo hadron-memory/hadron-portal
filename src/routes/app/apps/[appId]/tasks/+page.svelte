@@ -74,7 +74,7 @@
           return {
             task,
             priority: task.priority ?? undefined,
-            statusText: [taskStateLabel(state, task.status), task.blocked === true ? t('app.tasks.blocked', 'Blocked') : '', task.waitingOnChildren && task.status === 'STARTED' ? waitingOnSubtasksLabel() : '']
+            statusText: [taskStateLabel(state, task.status), task.isProject === true ? t('app.tasks.project', 'Project') : '', task.blocked === true ? t('app.tasks.blocked', 'Blocked') : '', task.waitingOnChildren && task.status === 'STARTED' ? waitingOnSubtasksLabel() : '']
               .filter(Boolean)
               .join(' '),
             title: [task.title, task.source ?? ''].join(' ').trim(),

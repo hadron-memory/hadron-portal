@@ -138,6 +138,35 @@ describe('clone save: the call (acceptance 2, 3, 5)', () => {
   });
 });
 
+describe('clone save: the project marker (portal#2606, hrn:node:hadronmemory.com:specs:cor:agt:050:02)', () => {
+  const input = () => cloneVars().input;
+  it('choosing "A project of its own" on a non-project source sends project: true', async () => {
+    request.mockResolvedValue({ cloneAgentTask: { id: 'c1' } });
+    await post({ cloneParent: 'project' });
+    expect(input()).toMatchObject({ project: true });
+    expect(input()).not.toHaveProperty('parentTaskRef');
+    expect(input()).not.toHaveProperty('isProject');
+  });
+  it('a project source left as it is sends no marker field: the server keeps it top-level and marked', async () => {
+    request.mockResolvedValue({ cloneAgentTask: { id: 'c1' } });
+    await post({ cloneParent: 'project', cloneParentBase: 'project' });
+    expect(input()).not.toHaveProperty('project');
+    expect(input()).not.toHaveProperty('isProject');
+  });
+  it('the portal never sends isProject: false on a clone, even from a crafted post', async () => {
+    request.mockResolvedValue({ cloneAgentTask: { id: 'c1' } });
+    await post({ cloneParent: 'none', isProject: 'false', project: 'false' });
+    expect(input()).not.toHaveProperty('isProject');
+    expect(input()).not.toHaveProperty('project');
+  });
+  it('a refusal of the marker rule renders the server’s text as it comes back', async () => {
+    const message = 'A top-level task is always a project: isProject: false is refused for it.';
+    request.mockRejectedValue(gqlError('BAD_USER_INPUT', message));
+    const out = await post({ cloneParent: 'project' });
+    expect(out.ret!.data).toMatchObject({ refusal: { kind: 'refused', code: 'BAD_USER_INPUT', message } });
+  });
+});
+
 describe('clone save: hidden requirements controls keep the copy (review on #2161)', () => {
   // A source WITH requirements: the form hides the controls on a backlog start or a named
   // assignee, so their fields never post — that must read as "unchanged", never as "emptied".

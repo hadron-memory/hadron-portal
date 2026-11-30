@@ -223,6 +223,22 @@ describe('create action (tasks/new)', () => {
     });
   });
 
+  it('portal#2606: "Make this a project" sends project: true and never isProject', async () => {
+    answer({ createAgentTask: { id: 't9' } });
+    await expect(create({ title: 'T', start: 'now', owner: 'me', assignee: 'nobody', project: 'on' })).rejects.toMatchObject({ status: 303 });
+    const input = (request.mock.calls.find((c) => c[0] === CREATE_AGENT_TASK_MUTATION)![1] as { input: Record<string, unknown> }).input;
+    expect(input.project).toBe(true);
+    expect(input).not.toHaveProperty('isProject');
+  });
+
+  it('portal#2606: unticked sends neither marker field (a plain task under No project)', async () => {
+    answer({ createAgentTask: { id: 't9' } });
+    await expect(create({ title: 'T', start: 'now', owner: 'me', assignee: 'nobody' })).rejects.toMatchObject({ status: 303 });
+    const input = (request.mock.calls.find((c) => c[0] === CREATE_AGENT_TASK_MUTATION)![1] as { input: Record<string, unknown> }).input;
+    expect(input).not.toHaveProperty('project');
+    expect(input).not.toHaveProperty('isProject');
+  });
+
   it('a minimum model tier is sent in the requirements; Any sends none (portal#1523)', async () => {
     answer({ createAgentTask: { id: 't9' } });
     await expect(create({ title: 'T', start: 'now', owner: 'me', assignee: 'nobody', minTier: 'mid' })).rejects.toMatchObject({ status: 303 });

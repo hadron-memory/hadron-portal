@@ -5675,6 +5675,8 @@ const AGENT_TASK_ROW_FIELDS = /* GraphQL */ `
   fragment AgentTaskRowFields on AgentTask {
     id
     handle
+    # portal#2606 (hadron-server#4997): the project marker, set at creation, read-only here.
+    isProject
     parentTaskId
     title
     status
