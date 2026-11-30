@@ -9,7 +9,7 @@
  * banners in 21 files, and a per-banner pin guards only the banner it was written for.
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ROUTES = __dirname;
@@ -35,7 +35,7 @@ function svelteFiles(dir: string): string[] {
   });
 }
 
-describe('#2823 #2828 error banners carry a light-theme base', () => {
+describe('#2823 #2828 #2847 no route uses the dark-only red banner trio', () => {
   it('flags the dark-only trio and nothing that pairs a light base with dark: variants', () => {
     const dark = '<div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">x</div>';
     expect(darkOnlyRedClasses(dark).map((hit) => hit.token)).toEqual(['border-red-800', 'bg-red-950', 'text-red-300']);
@@ -52,6 +52,10 @@ describe('#2823 #2828 error banners carry a light-theme base', () => {
     const files = svelteFiles(ROUTES);
     // A scan that silently found nothing would pass for the wrong reason.
     expect(files.length).toBeGreaterThan(50);
+    // The scan reaches the pages outside routes/app that #2828 widened it for, so narrowing the root back to routes/app fails here.
+    const scanned = files.map((file) => relative(ROUTES, file).split(sep).join('/'));
+    expect(scanned).toContain('contact/+page.svelte');
+    expect(scanned).toContain('invite/[token]/+page.svelte');
     const offenders = files.flatMap((file) =>
       darkOnlyRedClasses(readFileSync(file, 'utf8')).map((hit) => `${relative(ROUTES, file)}:${hit.line} ${hit.token}`),
     );
