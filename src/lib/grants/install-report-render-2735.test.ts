@@ -14,8 +14,8 @@ describe('install report presentation', () => {
     for (const expected of ['Written — pending signature', 'Already pending signature', 'node-a', 'grant-a', 'node-b', 'grant-b', 'node-c', 'NO_ACTION', 'ACTION_NOT_REGISTERED', 'VALUES_INVALID', 'TERMS_INVALID', 'NOT_ALLOWED', 'REQUEST_UNREADABLE', 'FUTURE_REASON', 'allow nothing']) expect(body).toContain(expected);
     expect(body).toContain('/app/apps/app-1/grants');
   });
-  it('states when the report is empty', () => {
-    expect(render(Report, { props: { appId: 'a', report: { written: [], alreadyPending: [], skipped: [] } } }).body).toContain('No grant requests were reported.');
+  it('leaves the empty statement to the install summary, never repeating it in the section', () => {
+    expect(render(Report, { props: { appId: 'a', report: { written: [], alreadyPending: [], skipped: [] } } }).body).not.toContain('No grant requests were reported.');
   });
   it('shows an unreadable requesting agent as its id and omits it when absent', () => {
     const grant = { ...fixtureGrant, requestedByAgentId: 'agent-private' };

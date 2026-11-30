@@ -8,6 +8,7 @@ import { emptyRegions, regionHolding } from '$lib/test/liveRegionPin';
 import { submitEnhancedWithResult, submitEnhancedWithRawResult, submitEnhancedDeferred, resetKitAppliedResults, kitAppliedResults } from '$lib/test/stubs/app-forms';
 import { navigationCalls, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import Page from './+page.svelte';
+import pageSource from './+page.svelte?raw';
 import { installAgentSchema, installExistingAppSchema } from './schema';
 let props: Record<string, unknown>;
 let mounted: Mounted<Record<string, unknown>> | null = null;
@@ -492,6 +493,78 @@ it('keeps the confirmed report and App after the page reloads its fresh form dat
     expect(root.textContent).toContain('retained-request');
     expect(form.querySelector<HTMLInputElement>('input[name="appId"]')?.value).toBe('app-1');
   } finally { resetStubPage(); }
+});
+
+describe('#2783 late-outcome dismissals and focus return', () => {
+  const pickTeam = async (root: HTMLElement) => {
+    find(root, 'Existing app').click(); await tick();
+    find(root, 'Choose an App').click(); await tick();
+    root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+    return root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  };
+  const answerFor = (appId: string) => {
+    const base = (props.data as { formSeeds: { existingAppForm: Record<string, unknown> } }).formSeeds.existingAppForm;
+    return { type: 'success' as const, status: 200, data: { form: { ...base, data: { _kind: 'installExistingApp', appId }, message: { type: 'success', text: 'Agent installed.', grantAppId: appId } } } };
+  };
+
+  it('names each late-outcome dismissal for its own destination and returns focus', async () => {
+    const root = await open(); const form = await pickTeam(root);
+    const pending = await submitEnhancedDeferred(form);
+    find(root, 'Change App').click(); await tick();
+    root.querySelector<HTMLButtonElement>('[aria-label="Select Other app"]')!.click(); await tick();
+    await pending.finish(answerFor('app-1')); await tick(5);
+    const card = root.querySelector<HTMLAnchorElement>('a[href="/app/apps/app-1/grants"]')!.closest('div.rounded-lg')!;
+    const dismiss = [...card.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === 'Dismiss')!;
+    expect(dismiss.getAttribute('aria-label')).toBe('Dismiss notice: Helper in Team app');
+    dismiss.focus(); dismiss.click(); await tick(5);
+    expect(document.activeElement).toBe(find(root, 'Change App'));
+  });
+
+  const lateCards = async (root: HTMLElement) => {
+    const form = await pickTeam(root);
+    const first = await submitEnhancedDeferred(form);
+    find(root, 'Change App').click(); await tick();
+    root.querySelector<HTMLButtonElement>('[aria-label="Select Other app"]')!.click(); await tick();
+    const second = await submitEnhancedDeferred(root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!);
+    find(root, 'Change App').click(); await tick();
+    root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+    await first.finish(answerFor('app-1')); await second.finish(answerFor('app-2')); await tick(5);
+    const card = (appId: string) => root.querySelector<HTMLAnchorElement>(`a[href="/app/apps/${appId}/grants"]`)!.closest('div.rounded-lg') as HTMLElement;
+    const dismissOf = (c: HTMLElement) => [...c.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === 'Dismiss')!;
+    return { card, dismissOf };
+  };
+
+  it('keeps two late-outcome cards apart: each has its own label and dismissing one leaves the other', async () => {
+    const root = await open(); const { card, dismissOf } = await lateCards(root);
+    expect(dismissOf(card('app-1')).getAttribute('aria-label')).toBe('Dismiss notice: Helper in Team app');
+    expect(dismissOf(card('app-2')).getAttribute('aria-label')).toBe('Dismiss notice: Helper in Other app');
+    expect(root.querySelectorAll('a[href$="/grants"]')).toHaveLength(2);
+    dismissOf(card('app-1')).click(); await tick(5);
+    expect(root.querySelector('a[href="/app/apps/app-1/grants"]')).toBeNull();
+    expect(root.querySelector('a[href="/app/apps/app-2/grants"]')).not.toBeNull();
+  });
+
+  // A key collision is not reachable through the UI today (every destination change retires the
+  // generation and the in-flight guard refuses a second submit to one destination), so the key is pinned
+  // at the source: it must be the per-submit request id, never the destination generation or the App id.
+  it('keys late-outcome cards on the per-submit request id', () => {
+    expect(pageSource).toMatch(/\{#each completedElsewhere as completed \(completed\.requestId\)\}/);
+    expect(pageSource).toMatch(/item\.requestId !== completed\.requestId/);
+  });
+
+  it('does not move focus when an unfocused late-outcome dismissal is activated', async () => {
+    const root = await open(); const { card, dismissOf } = await lateCards(root);
+    const other = find(root, 'New app'); other.focus();
+    dismissOf(card('app-1')).click(); await tick(5);
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('returns focus to the New app toggle when a focused late-outcome dismissal is used in New app mode', async () => {
+    const root = await open(); const { card, dismissOf } = await lateCards(root);
+    find(root, 'New app').click(); await tick();
+    const dismiss = dismissOf(card('app-1')); dismiss.focus(); dismiss.click(); await tick(5);
+    expect(document.activeElement).toBe(find(root, 'New app'));
+  });
 });
 
 // #2777: a failed loader refresh makes Kit render the error boundary and unmount this page,
