@@ -37,6 +37,8 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
     expect(h).toContain('One can pass while the other does not');
     expect(h).toContain('data-testid="ai-config-test-run"');
     expect(h).toContain('data-testid="ai-config-test-chat"');
+    expect(h).toContain('>Run</p>');
+    expect(h).toContain('>Chat</p>');
     expect(h).toContain('Works: p / m');
     expect(h).toContain('Failed: the model returned an invalid response.');
   });
@@ -50,6 +52,14 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
     expect(h).toContain('The provider call failed.');
     expect(h).toContain('Failed: the model answered in text instead of using its response tool.');
     expect(h).not.toContain('SECRET_PROVIDER_TEXT');
+  });
+
+  it('Run fails and Chat passes: still reports an incomplete test and preserves both outcomes', () => {
+    const h = html({ ...base, ok: false, error: { code: 'NO_API_KEY', message: 'SECRET', transient: false }, chat: { status: 'PASS' } });
+    expect(h).toContain('Test did not fully pass');
+    expect(h).toContain('This configuration has no key stored.');
+    expect(h).toContain('Passed: the model returned one valid response.');
+    expect(h).not.toContain('SECRET');
   });
 
   it('both pass and single-leg tests do not acquire a failure summary', () => {

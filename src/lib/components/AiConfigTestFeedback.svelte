@@ -7,6 +7,12 @@
 <!-- Two fixed outcome fields, not an entity list: retain the existing feedback card. -->
 <div class="space-y-2" aria-live="polite" data-testid="ai-config-test-feedback">
   {#if result}
+  {#if result.chat && (!result.ok || !result.chat.ok)}
+    <div data-testid="ai-config-test-overall" class="rounded-md border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
+      <p class="font-semibold">{t('ai-config.test.overall-incomplete', 'Test did not fully pass')}</p>
+      <p class="mt-0.5">{t('ai-config.test.legs-explanation', 'Run checks a provider call. Chat checks a tool-calling response. One can pass while the other does not.')}</p>
+    </div>
+  {/if}
   <div data-testid="ai-config-test-run"
     class="rounded-md border px-3 py-2 text-xs {result.ok
       ? 'border-green-300 bg-green-50 text-green-700 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300'
