@@ -1772,7 +1772,7 @@
       if (installAttemptGeneration !== installGeneration) return;
       installAgentMessage.set({
         type: 'error',
-        text: t('app.agents.install.unconfirmed', 'The install could not be confirmed. Reload the page to check before trying again.'),
+        text: t('app.agents.install.unconfirmed', 'The install could not be confirmed. Check this App’s Agents before trying again.'),
       });
     },
     // The refresh is ours, so a rejection after a CONFIRMED install is told
@@ -2988,7 +2988,7 @@
     {/if}
   </div>
   {#if installOutcome?.grantRequests}
-    <InstallGrantReport report={installOutcome.grantRequests} appId={app.id} />
+    <InstallGrantReport report={installOutcome.grantRequests} appId={app.id} hideEmptyMessage />
   {/if}
 
   <!-- #1777: keep the region mounted; only its content changes. -->

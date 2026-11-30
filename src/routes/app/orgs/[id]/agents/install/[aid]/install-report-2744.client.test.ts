@@ -20,7 +20,7 @@ async function open() {
     existingApps: [{ id: 'app-1', name: 'Team app', urn: 'hrn:app:acme.com:team' }, { id: 'app-2', name: 'Other app', urn: 'hrn:app:acme.com:other' }],
     existingAppsFailed: false,
     form: await superValidate({ name: 'Helper', urn: 'helper', appType: 'WORKSTATION' }, zod4(installAgentSchema), { errors: false }),
-    existingAppForm: await superValidate({ appId: '' }, zod4(installExistingAppSchema), { id: 'installExistingApp', errors: false }),
+    formSeeds: { existingAppForm: await superValidate({ appId: '' }, zod4(installExistingAppSchema), { id: 'installExistingApp', errors: false }) },
   };
   const props = reactiveProps<Record<string, unknown>>({ data, form: null });
   mounted = mountComponent(Page as never, props as never) as Mounted<Record<string, unknown>>;
@@ -35,9 +35,9 @@ async function pick(root: HTMLElement, name: string) {
   const row = [...root.querySelectorAll('[role="dialog"] li, [role="dialog"] tr')].find((r) => r.textContent?.includes(name))!;
   [...row.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Select')!.click(); await tick();
 }
-const install = async (root: HTMLElement, data: { existingAppForm: Record<string, unknown> }, message: Record<string, unknown>) => {
+const install = async (root: HTMLElement, data: { formSeeds: { existingAppForm: Record<string, unknown> } }, message: Record<string, unknown>) => {
   const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
-  await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: { ...data.existingAppForm, data: { ...(data.existingAppForm.data as object), appId: 'app-1' }, message } } });
+  await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: { ...data.formSeeds.existingAppForm, data: { ...(data.formSeeds.existingAppForm.data as object), appId: 'app-1' }, message } } });
   await tick(3);
 };
 
@@ -79,7 +79,7 @@ it('item 5: a result that arrives after the App was changed is not shown against
   const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
   const deliver = await beginEnhanced(form);
   await pick(root, 'Other app');
-  await deliver({ type: 'success', status: 200, data: { form: { ...data.existingAppForm, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: report } } } });
+  await deliver({ type: 'success', status: 200, data: { form: { ...data.formSeeds.existingAppForm, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: report } } } });
   await tick(3);
   expect(root.textContent).not.toContain('node-w');
 });

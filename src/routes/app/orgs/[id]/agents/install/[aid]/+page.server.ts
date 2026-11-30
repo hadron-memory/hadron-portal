@@ -148,7 +148,8 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
   }
   return {
     existingApps, existingAppsFailed,
-    existingAppForm: await superValidate({ appId: '' }, zod4(installExistingAppSchema), { id: 'installExistingApp', errors: false }),
+    // Keep this seed nested: Superforms otherwise rebinds it over a confirmed outcome on page invalidation.
+    formSeeds: { existingAppForm: await superValidate({ appId: '' }, zod4(installExistingAppSchema), { id: 'installExistingApp', errors: false }) },
     org,
     agent,
     defaultName,

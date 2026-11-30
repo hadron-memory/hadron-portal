@@ -18,6 +18,14 @@ async function install(appId = 'app-1') {
   catch (e) { return e; }
 }
 describe('#1003 install into an existing App', () => {
+  it('nests the existing-App seed so a page-data refresh cannot rebind the live form', async () => {
+    const { load } = await import('./+page.server');
+    const result = await load({ params: { id: 'org-1', aid: 'agent-1' }, locals: { token: 'tok' }, parent: async () => ({}) } as never);
+    if (!result) throw new Error('Expected install page data');
+    expect(result.formSeeds.existingAppForm.id).toBe('installExistingApp');
+    expect(result.formSeeds.existingAppForm.data.appId).toBe('');
+    expect(Object.values(result).some(value => value && typeof value === 'object' && 'id' in value && value.id === 'installExistingApp')).toBe(false);
+  });
   it('uses the existing install mutation with no App creation or override', async () => {
     expect(await install()).toMatchObject({ form: { message: { type: 'success', grantAppId: 'app-1', grantRequests: { written: [], alreadyPending: [], skipped: [] } } } });
     expect(request).toHaveBeenCalledExactlyOnceWith(INSTALL_AGENT_INTO_APP_MUTATION, { appRef: 'app-1', agentRef: 'agent-1' });

@@ -5,7 +5,7 @@
   import { makeGlobalFilterFn } from '$lib/table/global-filter';
   import type { PortalColumnDef } from '$lib/table/features';
   import { t } from '$lib/i18n/t';
-  let { report, appId }: { report: InstallGrantReport; appId: string } = $props();
+  let { report, appId, hideEmptyMessage = false }: { report: InstallGrantReport; appId: string; hideEmptyMessage?: boolean } = $props();
   type Row = { status: string; requestNodeId: string; grantId?: string; reason?: string };
   const rows = $derived<Row[]>([
     ...report.written.map((r) => ({ ...r, status: t('install.report.written', 'Written — pending signature') })),
@@ -29,7 +29,7 @@
   <p class="text-sm">{t('install.report.pending-help', 'Requests allow nothing until a person signs the pending grants. Skipped requests remain in the agent’s memory.')}</p>
   <a class="text-indigo-700 underline dark:text-indigo-300" href={`/app/apps/${encodeURIComponent(appId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a>
   {#if rows.length === 0}
-    <p>{t('install.report.empty', 'No grant requests were reported.')}</p>
+    {#if !hideEmptyMessage}<p>{t('install.report.empty', 'No grant requests were reported.')}</p>{/if}
   {:else}
     <DataTable {table} bind:globalFilter listKey="install-grant-report" searchPlaceholder={t('install.report.search', 'Search grant requests')} searchAriaLabel={t('install.report.search-label', 'Search grant requests')} contentHeight>
       {#snippet cell(_cell, row)}
