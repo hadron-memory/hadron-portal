@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PortalColumnDef } from '$lib/table/features';
   import { pickerStrings } from '$lib/i18n/picker-strings';
+  import { selectMemoryStrings as sm } from '$lib/i18n/select-memory-strings';
   import { onDestroy, untrack } from 'svelte';
   import { focusTrap } from '$lib/a11y/focus-trap';
   import { consumeEscapeAtDialog, dialogEscapeFallback } from '$lib/a11y/dialog-escape';
@@ -150,6 +151,12 @@
   const filteredRowCount = $derived(remote ? remote.total : table.getFilteredRowModel().rows.length);
   const remotePageCount = $derived(remote ? Math.max(1, Math.ceil(remote.total / remote.pageSize)) : 0);
 
+  const footerSummary = $derived.by(() => {
+    const results = sm.results(filteredRowCount);
+    if (remote) return remote.error ? '' : rows.length > 0 ? sm.summary(results, sm.page(remotePage + 1, remotePageCount)) : results;
+    return rows.length > 0 && pageIndex >= 0 && pageCount > 0 ? sm.summary(results, sm.page(pageIndex + 1, pageCount)) : results;
+  });
+
   function select(memory: Memory) {
     if (addedIds?.has(memory.id) || stale) return;
     onselect(memory);
@@ -216,7 +223,7 @@
       </div>
 
       <!-- Table -->
-      <div class="flex-1 overflow-auto">
+      <div class="flex-1 overflow-auto" aria-busy={remote?.loading ? 'true' : undefined}>
         {#if remote}
           <!-- Persistent regions: the status and the refusal are announced as content that changes inside them (portal#2344). -->
           <LiveRegion>{#if remote.loading && rows.length === 0}<p class="px-4 py-8 text-center text-sm text-zinc-500">{t('select-memory.loading', 'Loading…')}</p>{/if}</LiveRegion>
@@ -224,7 +231,7 @@
         {/if}
         {#if !(remote?.error || (remote?.loading && rows.length === 0))}
         {#if rows.length === 0}
-          <div class="px-4 py-8 text-center text-sm text-zinc-500">No memories found.</div>
+          <div class="px-4 py-8 text-center text-sm text-zinc-500">{sm.empty()}</div>
         {:else}
           <table class="w-full table-fixed border-collapse text-sm sm:table-auto">
             <thead>
@@ -271,7 +278,7 @@
                       onclick={() => select(row.original)}
                       aria-disabled={addedIds?.has(row.original.id) || stale ? 'true' : undefined}
                       aria-label={addedIds?.has(row.original.id) ? t('select-memory.added-named', 'Added {name}', { name: row.original.name }) : pickerStrings.selectNamed(row.original.name)}
-                      class="rounded px-3 py-1 text-xs font-medium pointer-coarse:min-h-11 {addedIds?.has(row.original.id) ? 'border border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300' : 'bg-indigo-500 text-white hover:bg-indigo-600 dark:bg-indigo-600 dark:hover:bg-indigo-700'}"
+                      class="rounded px-3 py-1 text-xs font-medium pointer-coarse:min-h-11 {addedIds?.has(row.original.id) ? 'border border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300' : stale ? 'cursor-not-allowed bg-indigo-500 text-white opacity-50 dark:bg-indigo-600' : 'bg-indigo-500 text-white hover:bg-indigo-600 dark:bg-indigo-600 dark:hover:bg-indigo-700'}"
                     >
                       {addedIds?.has(row.original.id) ? t('select-memory.added', 'Added') : pickerStrings.select()}
                     </button>
@@ -286,13 +293,8 @@
 
       <!-- Footer with pagination -->
       <div class="border-t border-zinc-200 flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-zinc-600 dark:border-zinc-700 dark:text-zinc-400">
-        <div>
-          {remote
-            ? (remote?.error ? '' : rows.length > 0 ? `${filteredRowCount} result${filteredRowCount !== 1 ? 's' : ''} · Page ${remotePage + 1} of ${remotePageCount}` : `${filteredRowCount} result${filteredRowCount !== 1 ? 's' : ''}`)
-            : rows.length > 0 && pageIndex >= 0 && pageCount > 0
-            ? `${filteredRowCount} result${filteredRowCount !== 1 ? 's' : ''} · Page ${pageIndex + 1} of ${pageCount}`
-            : `${filteredRowCount} result${filteredRowCount !== 1 ? 's' : ''}`}
-        </div>
+        <!-- Remote paging changes the page under a screen reader's cursor: announce it. The local picker keeps a plain div. -->
+        {#if remote}<LiveRegion>{footerSummary}</LiveRegion>{:else}<div>{footerSummary}</div>{/if}
         <div class="flex gap-2">
           <button
             type="button"
@@ -300,7 +302,7 @@
             disabled={remote ? remote.loading || remotePage <= 0 : !table.getCanPreviousPage()}
             class="rounded border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
           >
-            ← Previous
+            {sm.previous()}
           </button>
           <button
             type="button"
@@ -308,7 +310,7 @@
             disabled={remote ? remote.loading || remotePage + 1 >= remotePageCount : !table.getCanNextPage()}
             class="rounded border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
           >
-            Next →
+            {sm.next()}
           </button>
         </div>
         <!-- #1600 item 3: keyboard help; a touch device has no Esc. -->
