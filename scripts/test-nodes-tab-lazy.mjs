@@ -106,6 +106,16 @@ async function tagBoxKeepsDraft(p, label) {
   await input.fill('alpha');
   await input.press('Enter');
   await reasonUnderBox('nodes-tag-duplicate');
+  // portal#2820: at the 20-tag limit a new tag says why it is not added, in the same place.
+  for (let i = 12; i < 18; i++) { await input.fill(`project-tag-${i}`); await input.press('Enter'); }
+  assert.equal(await chips.count(), 20, `${label} tag box: twenty tags applied`);
+  await input.fill('one-too-many');
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), 'one-too-many', `${label} tag box: a tag past the limit stays typed`);
+  assert.match(await p.locator('[data-testid="nodes-tag-over-limit"]').innerText(), /at most 20 tags/, `${label} tag box: the limit reason shows`);
+  assert.equal(await input.getAttribute('aria-invalid'), 'true', `${label} tag box: the limit marks the box invalid`);
+  await reasonUnderBox('nodes-tag-over-limit');
+  if (process.env.NODES_TAB_SHOTS) await p.screenshot({ path: `${process.env.NODES_TAB_SHOTS}/tag-limit-${label.replace(/ /g, '-')}.png` });
 }
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 } });

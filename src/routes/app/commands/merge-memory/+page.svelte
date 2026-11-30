@@ -6,6 +6,7 @@
   import { untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import CommandForm from '$lib/components/commands/CommandForm.svelte';
   import type { CommandField, CommandFieldValue } from '$lib/components/commands/command-field';
   import Urn from '$lib/components/Urn.svelte';
@@ -25,6 +26,8 @@
     submitting: commandSubmitting,
     enhance: commandEnhance,
   } = superForm<MergeMemoryForm, App.Superforms.Message, MergeMemoryForm>(initialForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => commandMessage, postFailureText({ kind: 'create', what: t('form.merge-memory.unconfirmed', 'the merge'), checkIn: t('form.merge-memory.unconfirmed.check', 'the target memory') })),
     validators: zod4Client(mergeMemorySchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
