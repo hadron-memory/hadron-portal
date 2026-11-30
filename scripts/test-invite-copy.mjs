@@ -74,11 +74,12 @@ try {
           window.fixture = h.mountInviteCopy(document.getElementById('fixture'), url);
         }, INVITE_URL);
         await page.waitForLoadState('networkidle');
+        // portal#2751: onError is a function, which the browser hands back as an own key set to undefined.
         // #1742 review: the Superforms stub records the page's superForm()
         // arguments. Pin the exact call so seed/options drift in the page
         // fails here loudly instead of passing vacuously.
         assert.deepEqual(await page.evaluate(() => globalThis.__inviteSuperFormCalls), [
-          { seed: {}, options: { validators: {}, validationMethod: 'oninput', scrollToError: 'smooth', autoFocusOnError: 'detect', clearOnSubmit: 'none' } },
+          { seed: {}, options: { validators: {}, validationMethod: 'oninput', scrollToError: 'smooth', autoFocusOnError: 'detect', clearOnSubmit: 'none', onError: undefined } },
         ], `${label}: superForm seed/options match the fixture's assumptions`);
         // Count ALL requests after hydration, not just POST. Copy is local only.
         page.on('request', request => requests.push({ method: request.method(), url: request.url() }));
