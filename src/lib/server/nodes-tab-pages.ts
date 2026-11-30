@@ -1,7 +1,7 @@
 import type { gqlClient } from '$lib/server/api';
 import { MEMORY_SCOPE_QUERY, NODES_PAGE_QUERY, NODES_SEARCH_PAGE_QUERY } from '$lib/server/queries';
 import { CHILDREN_PAGE_SIZE, readSegmentsPage, type TreeRow } from '$lib/server/node-children';
-import { FILTERABLE_NODE_TYPES, TAG_MAX, isRefusedTag } from '$lib/nodes-tab-views';
+import { FILTERABLE_NODE_TYPES, isRefusedTag } from '$lib/nodes-tab-views';
 import type { MemoryNode } from '$lib/types';
 
 /**
@@ -48,7 +48,6 @@ export function parseCursor(url: URL): string | null | undefined {
 
 /** What the Nodes tab may filter and sort by: every value is an allow-list entry or a capped shape, never passed through. */
 export const FILTER_LIST_MAX = 20;
-export const TAG_MAX_LENGTH = TAG_MAX;
 /** The types the tab lists; defined once in nodes-tab-views, shared with the buttons. */
 export { FILTERABLE_NODE_TYPES };
 export const CHANGED_WINDOWS = { '24h': 1, '7d': 7, '30d': 30 } as const;

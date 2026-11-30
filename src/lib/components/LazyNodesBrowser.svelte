@@ -7,7 +7,7 @@
   // partial page. Those controls are not offered here; the Table's own column
   // sort and paging apply to the rows loaded so far, and say so.
   import { onDestroy, onMount } from 'svelte';
-    import { SvelteMap } from 'svelte/reactivity';
+  import { SvelteMap } from 'svelte/reactivity';
   import NodeList from './NodeList.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import ViewToggle from '$lib/components/ViewToggle.svelte';
@@ -182,9 +182,7 @@
   let criteria = $state<TableCriteria>(NO_CRITERIA);
   const narrowed = $derived(hasCriteria(criteria));
   // portal#2702: a sort changes the order and filters nothing, so it must not say it searched or filtered.
-  const sortOnly = $derived(
-    criteria.sort !== '' && criteria.q === '' && criteria.types.length === 0 && criteria.tags.length === 0 && criteria.changed === '' && !criteria.mine && criteria.scope === '',
-  );
+  const sortOnly = $derived(criteria.sort !== '' && !hasCriteria({ ...criteria, sort: '' }));
 
   function setCriteria(patch: Partial<TableCriteria>) {
     const next = { ...criteria, ...patch };
@@ -457,7 +455,7 @@
         aria-invalid={tableStatus === 'invalid' ? 'true' : undefined}
         bind:value={typed}
         oninput={onSearchInput}
-        onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) submitSearch(); }}
+        onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) submitSearch(); }}
       />
       <label class="inline-flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400 pointer-coarse:min-h-11">
         <input type="checkbox" data-testid="nodes-regex" checked={regexOn} onchange={(e) => setRegex(e.currentTarget.checked)} />
@@ -537,7 +535,7 @@
         maxlength={TAG_MAX}
         bind:value={tagDraft}
         oninput={() => { tagRefused = false; }}
-        onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addTag(); } }}
+        onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); addTag(); } }}
       />
       <button type="button" data-testid="nodes-tag-add" class="rounded-md px-2 py-1 text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-3" disabled={tagDraft.trim() === ''} onclick={addTag}>{t('nodes-tab.tag-add', 'Add')}</button>
       {#if criteria.tags.length >= FILTER_MAX}<span class="text-xs text-zinc-500" data-testid="nodes-tag-limit">{t('nodes-tab.tag-limit', 'Tag limit reached')}</span>{/if}

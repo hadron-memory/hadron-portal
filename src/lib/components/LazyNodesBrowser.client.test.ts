@@ -20,14 +20,23 @@ function useFakeClock() {
   afterEach(() => { fakeClock = false; vi.useRealTimers(); });
 }
 // captureUnhandledRejections holds its window open on the REAL clock, so the fake one steps aside for it and returns.
+// Switching clocks discards every pending fake timer, so a timer that outlived `fn` (a debounce that survived unmount)
+// would vanish before the window opened and the "no later read" pins would pass for nothing: a leak fails here, loudly.
 async function captureRejections(fn: () => Promise<void>): Promise<unknown[]> {
   const wasFake = fakeClock;
-  const caught = await captureUnhandledRejections(async () => {
-    await fn();
-    if (wasFake) { vi.useRealTimers(); fakeClock = false; }
-  });
-  if (wasFake) { vi.useFakeTimers(); fakeClock = true; }
-  return caught;
+  try {
+    return await captureUnhandledRejections(async () => {
+      await fn();
+      if (wasFake) {
+        const leaked = vi.getTimerCount();
+        vi.useRealTimers();
+        fakeClock = false;
+        expect(leaked, 'fake timers still pending when the clock was handed back').toBe(0);
+      }
+    });
+  } finally {
+    if (wasFake) { vi.useFakeTimers(); fakeClock = true; }
+  }
 }
 
 const MEM = 'mem-1';
@@ -1368,6 +1377,23 @@ describe('Nodes tab follow-ups (#2702)', () => {
     expect(q(m, 'table-partial').textContent).toMatch(/Filtered the whole memory/);
   });
 
+  it('a sort alone over an empty memory says there is nothing, with no sort line', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&sort=loc'] = [found([])];
+    const m = await mount();
+    await pick(q(m, 'nodes-sort') as HTMLSelectElement, 'loc');
+    expect(text(m)).toMatch(/No matching or visible nodes/);
+    expect(q(m, 'table-partial').textContent).not.toMatch(/Sorted|Sorting|End of the list/);
+  });
+
+  it('a sort alone says these are all the rows when there is no more', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&sort=loc'] = [found(range(0, 2), false)];
+    const m = await mount();
+    await pick(q(m, 'nodes-sort') as HTMLSelectElement, 'loc');
+    expect(q(m, 'table-partial').textContent).toMatch(/Sorted the whole memory; these are all the rows/);
+  });
+
   // N2: an empty narrowed answer already says "no match"; "End of the list." beside it contradicts it.
   it('an empty narrowed result shows the no-match line and not "End of the list."', async () => {
     replies['page?offset=0'] = [found(range(0, 2))];
@@ -1413,11 +1439,14 @@ describe('Nodes tab follow-ups (#2702)', () => {
     }
   });
 
-  // N4: the client does not import server code for the list of types.
-  it('the type list the buttons offer comes from a shared module the door also uses', async () => {
-    const shared = await import('$lib/nodes-tab-views');
-    const server = await import('$lib/server/nodes-tab-pages');
-    expect([...shared.FILTERABLE_NODE_TYPES]).toEqual([...server.FILTERABLE_NODE_TYPES]);
+  // N4: the buttons offer exactly the shared list (the door re-exports the same binding, so equality with it proves nothing).
+  it('the type buttons render exactly the shared FILTERABLE_NODE_TYPES', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    const m = await mount();
+    const { FILTERABLE_NODE_TYPES } = await import('$lib/nodes-tab-views');
+    const offered = [...m.target.querySelectorAll('[data-testid^="nodes-type-"]')].map((b) => b.getAttribute('data-testid')!.replace('nodes-type-', ''));
+    expect(FILTERABLE_NODE_TYPES.length).toBeGreaterThan(0);
+    expect(offered).toEqual([...FILTERABLE_NODE_TYPES]);
   });
 
   // N6: Enter that confirms an IME composition is not a submit.
@@ -1436,6 +1465,13 @@ describe('Nodes tab follow-ups (#2702)', () => {
     flushSync();
     expect(fetched).toEqual(['page?offset=0']);
     expect(m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')).toHaveLength(0);
+    // Safari confirms a composition with an Enter whose isComposing is already false and keyCode is 229
+    enter(box, { keyCode: 229 });
+    enter(tag, { keyCode: 229 });
+    await wait(5);
+    flushSync();
+    expect(fetched).toEqual(['page?offset=0']);
+    expect(m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')).toHaveLength(0);
     enter(box);
     await wait(5);
     flushSync();
@@ -1443,7 +1479,7 @@ describe('Nodes tab follow-ups (#2702)', () => {
   });
 
   // item 3, ruled by the project manager: Clear stays in the search row and resets every filter.
-  it('Clear resets the search, regex, types, tags, changed, mine and sort in one step', async () => {
+  it('Clear resets types, tags, changed, mine and sort in one step (the search text and the regex box are pinned by the Clear tests above)', async () => {
     replies['page?offset=0'] = [found(range(0, 2)), found(range(0, 2))];
     replies['page?offset=0&type=data'] = [found(range(0, 1))];
     replies['page?offset=0&type=data&tag=t1'] = [found(range(0, 1))];
