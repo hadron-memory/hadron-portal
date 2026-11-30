@@ -6,8 +6,9 @@ export const EMPTY_CELL = '—';
  * string show a dash; everything else (including `0` and `false`) shows as is.
  * A formatter, when given, runs first and its empty result dashes too.
  *
- * This is the only place the dash is written: a formatter or accessor returns
- * the empty string for an absent value, so that `cellTitle` stays blank on it.
+ * A formatter or accessor whose result goes through here returns the empty
+ * string for an absent value rather than a dash of its own, so that `cellTitle`
+ * stays blank on it. Some older tables still write their own dash.
  */
 export function cellText(value: unknown, format?: (v: unknown) => unknown): string {
   return cellTitle(value, format) || EMPTY_CELL;

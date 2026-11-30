@@ -95,7 +95,7 @@
   const formatGranted = (value: string | number) => {
     const ms = Number(value);
     const d = new Date(Number.isFinite(ms) && value !== '' ? ms : value);
-    return Number.isNaN(d.getTime()) ? '—' : formatPortalDate(d.toISOString());
+    return Number.isNaN(d.getTime()) ? '' : formatPortalDate(d.toISOString());
   };
 
   let globalFilter = $state('');
@@ -368,7 +368,7 @@
               {/if}
             </div>
           {:else if cell.column.id === 'granted'}
-            <div class="truncate">{fmt.granted?.(row.granted)}</div>
+            <div class="truncate">{cellText(row.granted, fmt.granted)}</div>
           {:else}
             <div class="truncate">{cellText(cell.getValue())}</div>
           {/if}
