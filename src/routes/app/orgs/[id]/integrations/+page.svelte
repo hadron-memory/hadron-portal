@@ -8,6 +8,7 @@
   import { untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
+  import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import AddIntegrationRow from '$lib/components/AddIntegrationRow.svelte';
   import AiServiceConfigSection from '$lib/components/AiServiceConfigSection.svelte';
   import { scopedActionError, scopedActionSuccess } from '$lib/forms/scoped-message';
@@ -94,6 +95,8 @@
     submitting: githubAppSubmitting,
     enhance: githubAppEnhance,
   } = superForm<GithubAppCredentialsForm, App.Superforms.Message, GithubAppCredentialsForm>(initialGithubAppForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => githubAppMessage, postFailureText({ kind: 'change', what: t('form.org-github-app.unconfirmed', 'the GitHub app credentials were saved') })),
     validators: zod4Client(githubAppCredentialsSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -103,7 +106,7 @@
   });
   const githubAppIdError = $derived($githubAppErrors.appId?.[0] ?? null);
   const githubPrivateKeyError = $derived($githubAppErrors.privateKey?.[0] ?? null);
-  const githubAppActionError = $derived(scopedActionError<GithubAppCredentialsForm>(form, 'updateGithubApp', $githubAppMessage));
+  const githubAppActionError = $derived(scopedActionError<GithubAppCredentialsForm>(form, 'updateGithubApp', $githubAppMessage) ?? unconfirmedPostText($githubAppMessage));
   const githubAppActionSuccess = $derived(scopedActionSuccess<GithubAppCredentialsForm>(form, 'updateGithubApp', $githubAppMessage));
 
   const initialGithubInstallationForm = untrack(() => submittedForm<GithubInstallationForm>(form, 'linkGithub') as GithubInstallationSuperform | null ?? data.githubInstallationForm);
@@ -115,6 +118,8 @@
     submitting: githubInstallationSubmitting,
     enhance: githubInstallationEnhance,
   } = superForm<GithubInstallationForm, App.Superforms.Message, GithubInstallationForm>(initialGithubInstallationForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => githubInstallationMessage, postFailureText({ kind: 'change', what: t('form.org-github-link.unconfirmed', 'the GitHub installation was linked') })),
     validators: zod4Client(githubInstallationSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -123,7 +128,7 @@
     onUpdated: afterIntegrationFormUpdate,
   });
   const githubInstallationError = $derived($githubInstallationErrors.installationId?.[0] ?? null);
-  const githubInstallationActionError = $derived(scopedActionError<GithubInstallationForm>(form, 'linkGithub', $githubInstallationMessage));
+  const githubInstallationActionError = $derived(scopedActionError<GithubInstallationForm>(form, 'linkGithub', $githubInstallationMessage) ?? unconfirmedPostText($githubInstallationMessage));
   const githubInstallationActionSuccess = $derived(scopedActionSuccess<GithubInstallationForm>(form, 'linkGithub', $githubInstallationMessage));
 
   const initialUnlinkGithubForm = untrack(() => submittedForm<UnlinkGithubForm>(form, 'unlinkGithub') as UnlinkGithubSuperform | null ?? data.unlinkGithubForm);
@@ -134,6 +139,8 @@
     submitting: unlinkGithubSubmitting,
     enhance: unlinkGithubEnhance,
   } = superForm<UnlinkGithubForm, App.Superforms.Message, UnlinkGithubForm>(initialUnlinkGithubForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => unlinkGithubMessage, postFailureText({ kind: 'change', what: t('form.org-github-unlink.unconfirmed', 'the GitHub installation was unlinked') })),
     validators: zod4Client(unlinkGithubSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -149,6 +156,8 @@
     submitting: connectExchangeSubmitting,
     enhance: connectExchangeEnhance,
   } = superForm<ConnectExchangeForm, App.Superforms.Message, ConnectExchangeForm>(initialConnectExchangeForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => connectExchangeMessage, postFailureText({ kind: 'create', what: t('form.org-exchange-connect.unconfirmed', 'the connection'), checkIn: t('form.org-exchange-connect.unconfirmed.check', 'the connections on this page') })),
     validators: zod4Client(connectExchangeSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -164,6 +173,8 @@
     submitting: testExchangeConnectionSubmitting,
     enhance: testExchangeConnectionEnhance,
   } = superForm<TestExchangeConnectionForm, App.Superforms.Message, TestExchangeConnectionForm>(initialTestExchangeConnectionForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => testExchangeConnectionMessage, postFailureText({ kind: 'change', what: t('form.org-exchange-test.unconfirmed', 'the connection test ran') })),
     validators: zod4Client(testExchangeConnectionSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -179,6 +190,8 @@
     submitting: deleteExchangeConnectionSubmitting,
     enhance: deleteExchangeConnectionEnhance,
   } = superForm<DeleteExchangeConnectionForm, App.Superforms.Message, DeleteExchangeConnectionForm>(initialDeleteExchangeConnectionForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => deleteExchangeConnectionMessage, postFailureText({ kind: 'change', what: t('form.org-exchange-delete.unconfirmed', 'the connection was deleted') })),
     validators: zod4Client(deleteExchangeConnectionSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -195,12 +208,12 @@
     deleteExchangeConnectionForm.update((current) => ({ ...current, connectionId }), { taint: false });
   }
 
-  const unlinkGithubActionError = $derived(scopedActionError<UnlinkGithubForm>(form, 'unlinkGithub', $unlinkGithubMessage, $unlinkGithubErrors));
+  const unlinkGithubActionError = $derived(scopedActionError<UnlinkGithubForm>(form, 'unlinkGithub', $unlinkGithubMessage, $unlinkGithubErrors) ?? unconfirmedPostText($unlinkGithubMessage));
   const unlinkGithubActionSuccess = $derived(scopedActionSuccess<UnlinkGithubForm>(form, 'unlinkGithub', $unlinkGithubMessage));
-  const connectExchangeActionError = $derived(scopedActionError<ConnectExchangeForm>(form, 'connectExchange', $connectExchangeMessage, $connectExchangeErrors));
-  const testExchangeConnectionActionError = $derived(scopedActionError<TestExchangeConnectionForm>(form, 'testExchangeConnection', $testExchangeConnectionMessage, $testExchangeConnectionErrors, ['connectionId', '_kind']));
+  const connectExchangeActionError = $derived(scopedActionError<ConnectExchangeForm>(form, 'connectExchange', $connectExchangeMessage, $connectExchangeErrors) ?? unconfirmedPostText($connectExchangeMessage));
+  const testExchangeConnectionActionError = $derived(scopedActionError<TestExchangeConnectionForm>(form, 'testExchangeConnection', $testExchangeConnectionMessage, $testExchangeConnectionErrors, ['connectionId', '_kind']) ?? unconfirmedPostText($testExchangeConnectionMessage));
   const testExchangeConnectionActionSuccess = $derived(scopedActionSuccess<TestExchangeConnectionForm>(form, 'testExchangeConnection', $testExchangeConnectionMessage));
-  const deleteExchangeConnectionActionError = $derived(scopedActionError<DeleteExchangeConnectionForm>(form, 'deleteExchangeConnection', $deleteExchangeConnectionMessage, $deleteExchangeConnectionErrors, ['connectionId', '_kind']));
+  const deleteExchangeConnectionActionError = $derived(scopedActionError<DeleteExchangeConnectionForm>(form, 'deleteExchangeConnection', $deleteExchangeConnectionMessage, $deleteExchangeConnectionErrors, ['connectionId', '_kind']) ?? unconfirmedPostText($deleteExchangeConnectionMessage));
   const deleteExchangeConnectionActionSuccess = $derived(scopedActionSuccess<DeleteExchangeConnectionForm>(form, 'deleteExchangeConnection', $deleteExchangeConnectionMessage));
 </script>
 
