@@ -33,6 +33,18 @@ describe('GET /app/apps/[appId]/attachable', () => {
     expect(request.mock.calls[0][1]).toEqual({ appRef: 'app-1', query: 'm1', limit: 10, offset: 10 });
   });
 
+  it('trims an over-long query by code point, never splitting a surrogate pair at the cut (#2690)', async () => {
+    request.mockResolvedValue({ attachableMemories: { total: 0, items: [] } });
+    const emoji = '\u{1F600}';
+    await call(signedIn, `?q=${encodeURIComponent('a'.repeat(199) + emoji + 'tail')}`);
+    const sent = request.mock.calls[0][1].query as string;
+    expect(sent).toBe('a'.repeat(199) + emoji);
+    expect(sent.isWellFormed()).toBe(true);
+    await call(signedIn, `?q=${encodeURIComponent(emoji.repeat(300))}`);
+    expect(Array.from(request.mock.calls[1][1].query as string)).toHaveLength(200);
+    expect((request.mock.calls[1][1].query as string).isWellFormed()).toBe(true);
+  });
+
   it('clamps a bad offset to the first page and ignores a limit from the request', async () => {
     request.mockResolvedValue({ attachableMemories: { total: 0, items: [] } });
     await call(signedIn, '?offset=-5&limit=5000');
