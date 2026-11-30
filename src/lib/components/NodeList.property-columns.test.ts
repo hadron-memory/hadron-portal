@@ -10,7 +10,7 @@ const node = (id: string, name: string) =>
 const cell = (body: string, row: string, field: string) => {
   const tr = body.split('<tr').find((r) => r.includes(`>${row}<`))!;
   const m = tr.match(new RegExp(`data-property-column="${field}"[^>]*>([\\s\\S]*?)</td>`));
-  return m ? m[1].replace(/<!--[\s\S]*?-->/g, '').trim() : null;
+  return m ? m[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '').trim() : null;
 };
 
 describe('NodeList property columns (#2838)', () => {

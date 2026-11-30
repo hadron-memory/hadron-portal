@@ -3703,6 +3703,26 @@ export const NODE_COLUMNS_NO_SIGNING_QUERY = /* GraphQL */ `
   }
 `;
 
+// portal#2838: the node list's property columns for a set of nodes, through
+// `nodeBatch` (cap 200 refs). Only `properties`: the typed record, plaintext at
+// rest (hrn:node:hadronmemory.com:specs:cor:dmo:020:05). Never `data`, which is
+// ciphertext on an encrypted memory. Kept out of NODE_FIELDS and every list
+// read on purpose (#518): the list asks for it only while a property column is
+// on, and only for the rows on screen.
+export const NODE_PROPERTIES_QUERY = /* GraphQL */ `
+  query NodeProperties($refs: [ID!]) {
+    nodeBatch(refs: $refs) {
+      nodes {
+        id
+        properties
+      }
+      unavailable
+      omitted
+      truncated
+    }
+  }
+`;
+
 // portal#1433: a node page's breadcrumb needs the id and name of each ANCESTOR
 // of one loc, which used to be a map lookup over the layout's whole node list.
 // One `nodeBatch` of the ancestors' node URNs (at most loc-depth refs; cap 200)

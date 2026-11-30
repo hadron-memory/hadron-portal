@@ -54,7 +54,9 @@ describe('/api/nodes/properties (#2838)', () => {
   });
 
   it('500s with a generic message when the server read fails', async () => {
-    mockRequest.mockRejectedValue(new Error('Cannot query field "x" on type "Node"'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Once, not the persistent form: a persistent rejection leaves a floating tracked promise.
+    mockRequest.mockRejectedValueOnce(new Error('Cannot query field "x" on type "Node"'));
     const res = await POST(ev({ refs: ['a'] }));
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json())).not.toContain('Cannot query field');
