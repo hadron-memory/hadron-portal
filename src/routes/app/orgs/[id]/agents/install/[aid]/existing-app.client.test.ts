@@ -8,6 +8,7 @@ import { emptyRegions, regionHolding } from '$lib/test/liveRegionPin';
 import { submitEnhancedWithResult, submitEnhancedWithRawResult, submitEnhancedDeferred, resetKitAppliedResults, kitAppliedResults } from '$lib/test/stubs/app-forms';
 import { navigationCalls, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import Page from './+page.svelte';
+import pageSource from './+page.svelte?raw';
 import { installAgentSchema, installExistingAppSchema } from './schema';
 let props: Record<string, unknown>;
 let mounted: Mounted<Record<string, unknown>> | null = null;
@@ -541,6 +542,14 @@ describe('#2783 late-outcome dismissals and focus return', () => {
     dismissOf(card('app-1')).click(); await tick(5);
     expect(root.querySelector('a[href="/app/apps/app-1/grants"]')).toBeNull();
     expect(root.querySelector('a[href="/app/apps/app-2/grants"]')).not.toBeNull();
+  });
+
+  // A key collision is not reachable through the UI today (every destination change retires the
+  // generation and the in-flight guard refuses a second submit to one destination), so the key is pinned
+  // at the source: it must be the per-submit request id, never the destination generation or the App id.
+  it('keys late-outcome cards on the per-submit request id', () => {
+    expect(pageSource).toMatch(/\{#each completedElsewhere as completed \(completed\.requestId\)\}/);
+    expect(pageSource).toMatch(/item\.requestId !== completed\.requestId/);
   });
 
   it('does not move focus when an unfocused late-outcome dismissal is activated', async () => {

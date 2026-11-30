@@ -68,7 +68,7 @@
   // Each submit gets its own id, so a late-outcome card never shares a key with another card.
   let requestCounter = 0;
   const unconfirmedText = () => t('install.existing.unconfirmed', 'The install could not be confirmed. Check the App’s Agents before trying again.');
- const errorGenerations = new WeakMap<object, number>();
+  const errorGenerations = new WeakMap<object, number>();
   const existingRequests = new WeakMap<HTMLFormElement, { generation: number; destination: InstallDestination | null; key: string | null }>();
   let completedElsewhere = $state<InstallOutcome[]>([]);
   function retireReport() {
