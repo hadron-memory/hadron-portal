@@ -41,6 +41,8 @@ try {
     });
     const short = await open('short');
     for (const text of ['request-1', 'grant-1', 'request-2', 'grant-2', 'request-3', 'request-4', 'request-5', 'request-6', 'NOT_ALLOWED', 'NO_ACTION', 'TERMS_INVALID', 'REQUEST_UNREADABLE']) assert.ok(await short.getByText(text, { exact: false }).count() >= 1, `${where}: ${text}`);
+    await short.getByText('Written — pending signature', { exact: true }).waitFor({ state: 'visible' });
+    await short.getByText('Already pending signature', { exact: true }).waitFor({ state: 'visible' });
     assert.equal(await short.getByRole('link', { name: 'View grants' }).getAttribute('href'), '/app/apps/app-1/grants');
     assert.equal((await innerScroll(short, 'request-6')).scrolls, false, `${where}: six rows must not scroll inside the report`);
     assert.equal(await noPageOverflow(short), true, `${where}: page overflow (short)`);
@@ -63,6 +65,10 @@ try {
     await next.first().click();
     assert.ok(await long.getByText('long-s8', { exact: false }).count() >= 1, `${where}: the last row is reachable through pagination`);
     assert.equal(await noPageOverflow(long), true, `${where}: page overflow after paging`);
+    await long.getByTestId('table-header-toggle').click();
+    await long.getByRole('textbox', { name: 'Search grant requests' }).fill('long-w1');
+    await long.getByText('Request node: long-w1', { exact: true }).waitFor({ state: 'visible' });
+    await long.getByText('Request node: long-s8', { exact: true }).waitFor({ state: 'hidden' });
     await long.close();
   }
   console.log('Grant report layout passes at 390px and 1280px, light and dark');

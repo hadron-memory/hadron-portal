@@ -92,3 +92,11 @@ it('item 5: starting another install retires the previous report before the answ
   await tick(2);
   expect(root.textContent).not.toContain('node-w');
 });
+
+it('shows one empty outcome while retaining the grant requests section', async () => {
+  const { root, data } = await open();
+  await post(root, data, { type: 'success', text: 'Agent linked.', grantAppId: 'a1', grantRequests: { written: [], alreadyPending: [], skipped: [] } });
+  await tick(3);
+  expect(root.querySelector('section[aria-label="Grant requests"]')).not.toBeNull();
+  expect([...root.querySelectorAll('p')].filter(p => p.textContent?.trim() === 'No grant requests were reported.')).toHaveLength(1);
+});

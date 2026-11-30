@@ -137,7 +137,11 @@ describe('agent requester identity', () => {
     expect(request).toHaveBeenCalledOnce();
     expect(request.mock.calls[0][0]).toContain('agent(ref: $ref)');
     expect(request.mock.calls[0][1]).toEqual({ ref: 'requesting-agent' });
-    expect(render(History, { props: { grant: agentGrant, actors } }).body).toContain('Helper');
+    const html = render(History, { props: { grant: agentGrant, actors } }).body;
+    expect(html).toContain('Requested by agent');
+    expect(html).toContain('Helper');
+    expect(html).toContain('hrn:agent:example.test:helper');
+    expect(html).toContain('/app/u/');
   });
   it.each(['unreadable', 'failure'])('renders the id when the agent is %s', async (mode) => {
     const request = mode === 'unreadable' ? vi.fn().mockResolvedValue({ agent: null }) : vi.fn().mockRejectedValue(new Error('private'));
