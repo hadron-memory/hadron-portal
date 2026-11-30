@@ -32,7 +32,8 @@
  *
  * What this cannot see. The classes are a proxy for the rendered box, not a
  * 390px render. It does not read styles from outside this component (layouts,
- * `app.css`, the markup of a component the banner sits in), CSS rules nested
+ * `app.css`, the markup of a component the banner sits in), an inline `style`
+ * attribute, CSS rules nested
  * inside another rule, a rule that selects the banner by anything but one of
  * its classes (a tag, an id, an attribute, `:global(...)`), or the expression
  * part of an ancestor's class.
@@ -202,6 +203,7 @@ type Banner = {
 function findBanner(componentSource: string): Banner {
   const ast = parse(componentSource, { modern: true }) as unknown as { fragment: AstNode; css: AstNode | null };
   const hits: Array<{ path: AstNode[]; inSnippet: boolean }> = [];
+  let outsideElements = 0;
   const openElements: AstNode[] = [];
   let snippetDepth = 0;
   const visit = (value: unknown) => {
@@ -212,7 +214,8 @@ function findBanner(componentSource: string): Banner {
     }
     const node = value as AstNode;
     if ((node.type === 'ExpressionTag' || node.type === 'HtmlTag') && readsActionError(node.expression)) {
-      if (openElements.length > 0) hits.push({ path: [...openElements], inSnippet: snippetDepth > 0 });
+      if (openElements.length === 0) outsideElements++;
+      else hits.push({ path: [...openElements], inSnippet: snippetDepth > 0 });
       return;
     }
     // Anything with attributes is element-like: a plain element, a component,
@@ -229,6 +232,7 @@ function findBanner(componentSource: string): Banner {
     if (elementLike) openElements.pop();
   };
   visit(ast.fragment);
+  if (outsideElements > 0) refuse('actionError is rendered outside any element, where no class can wrap it');
   if (hits.length !== 1) {
     throw new Error(
       `expected exactly one tag that reads actionError inside an element, found ${hits.length}: ` +
@@ -242,6 +246,13 @@ function findBanner(componentSource: string): Banner {
 }
 
 /**
+ * The CSS AST here is Svelte's own (`parse(..., { modern: true }).css`, checked
+ * on svelte 5.56.4), not css-tree's: a ComplexSelector's children are
+ * RelativeSelectors that each hold `selectors`, an Atrule's `prelude` and a
+ * Declaration's `value` are plain strings, and a `@keyframes` frame is a Rule
+ * whose subject is a TypeSelector (`from`) or a Percentage, so it never
+ * matches a banner class. The style-block pins below fail if that changes.
+ *
  * The utilities that rules in the component's `<style>` block give an element
  * with these classes. `@apply` gives its utilities. A declaration gives its
  * bracketed property (`white-space: nowrap` is `[white-space:nowrap]`). A rule
