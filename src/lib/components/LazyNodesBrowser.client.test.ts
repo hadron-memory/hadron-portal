@@ -1539,3 +1539,134 @@ describe('Nodes tab follow-ups (#2702)', () => {
     expect(rejections).toEqual([]);
   });
 });
+
+describe('Nodes tab follow-ups (#2763)', () => {
+  useFakeClock();
+  const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
+  const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
+  const pick = async (el: HTMLSelectElement, value: string) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
+  const enter = (el: HTMLElement, init: KeyboardEventInit = {}) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...init }));
+  // An IME session's input events carry isComposing; the composition ends with compositionend (Chrome's
+  // final input still says isComposing, Safari's does not — the pin drives both shapes).
+  const composeInput = (el: HTMLInputElement, composing: boolean) =>
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: composing }));
+  const endComposition = (el: HTMLInputElement) => el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+  const toggleRegex = async (m: Mounted<Record<string, unknown>>) => { const c = q(m, 'nodes-regex') as HTMLInputElement; c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
+
+  // Item 1: the two sort-only statuses the #2702 block left unpinned.
+  it('a sort alone whose read fails says it failed, and never that it sorted, filtered or found nothing', async () => {
+    replies['page?offset=0'] = [found(range(0, 2))];
+    replies['page?offset=0&sort=loc'] = ['fail'];
+    const m = await mount();
+    await pick(q(m, 'nodes-sort') as HTMLSelectElement, 'loc');
+    expect(m.target.querySelector('[role="alert"]')?.textContent).toMatch(/Could not load this page/);
+    // The channel is reachable: the #2702 pins above match "Sorted the whole memory" on this same line.
+    expect(q(m, 'table-partial').textContent).not.toMatch(/Sorted|Sorting|Filtered|Searched|Searching/);
+    expect(text(m)).not.toMatch(/No matching or visible nodes/);
+  });
+
+  it.each(['comments', 'all'] as const)('a sort plus the %s scope still says it filtered, never that it sorted', async (scope) => {
+    replies['page?offset=0'] = [found(range(0, 2))];
+    replies[`page?offset=0&scope=${scope}&sort=loc`] = [found(range(0, 1))];
+    const m = await mount();
+    await pick(q(m, 'nodes-sort') as HTMLSelectElement, 'loc');
+    await pick(q(m, 'nodes-scope-select') as HTMLSelectElement, scope);
+    const line = q(m, 'table-partial').textContent ?? '';
+    expect(line).toMatch(/Filtered the whole memory/);
+    expect(line).not.toMatch(/Sorted the whole memory|Searched the whole memory|Searching/);
+  });
+
+  // Item 3: the debounce shares the Enter guard's composition blindness no longer.
+  it('input events during an IME composition schedule no read; ending the composition does', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=%E3%81%82'] = [found(range(0, 1))];
+    const m = await mount();
+    const box = q(m, 'nodes-search') as HTMLInputElement;
+    box.value = 'あ';
+    composeInput(box, true);
+    await wait(310);
+    expect(fetched).toEqual(['page?offset=0']);
+    // Chrome's shape: every input of the session said isComposing, so compositionend is what ends it.
+    endComposition(box);
+    await wait(310);
+    expect(fetched.slice(-1)).toEqual(['page?offset=0&q=%E3%81%82']);
+  });
+
+  it('a composition that ends in regex mode schedules nothing: the pattern still waits for Enter', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    const m = await mount();
+    await toggleRegex(m);
+    const box = q(m, 'nodes-search') as HTMLInputElement;
+    box.value = 'a.b';
+    composeInput(box, true);
+    endComposition(box);
+    await wait(310);
+    expect(fetched).toEqual(['page?offset=0']);
+  });
+
+  // Item 2, the half that does not wait on the draft ruling: a duplicate must not vanish silently,
+  // and whatever the box refuses is tied to the input it refused.
+  it('a duplicate tag shows a message instead of vanishing, and the message clears on the next input', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&tag=x'] = [found(range(0, 1))];
+    const m = await mount();
+    const input = q(m, 'nodes-tag-input') as HTMLInputElement;
+    input.value = 'x';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(input);
+    await wait(5);
+    flushSync();
+    expect(m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')).toHaveLength(1);
+    input.value = 'x';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(input);
+    await wait(5);
+    flushSync();
+    expect(q(m, 'nodes-tag-duplicate')?.textContent).toMatch(/already applied/);
+    expect(m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')).toHaveLength(1);
+    input.value = 'y';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(5);
+    flushSync();
+    expect(q(m, 'nodes-tag-duplicate')).toBeNull();
+  });
+
+  it('the tag input carries aria-invalid and aria-describedby while a message shows, and neither otherwise', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&tag=x'] = [found(range(0, 1))];
+    const m = await mount();
+    const input = q(m, 'nodes-tag-input') as HTMLInputElement;
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    expect(input.getAttribute('aria-describedby')).toBeNull();
+    input.value = 'bad\u0000tag';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(input);
+    await wait(5);
+    flushSync();
+    const refusedId = q(m, 'nodes-tag-refused')?.id ?? '';
+    expect(refusedId).not.toBe('');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(refusedId);
+    input.value = 'x';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(input);
+    await wait(5);
+    flushSync();
+    expect(q(m, 'nodes-tag-refused')).toBeNull();
+    input.value = 'x';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(input);
+    await wait(5);
+    flushSync();
+    const duplicateId = q(m, 'nodes-tag-duplicate')?.id ?? '';
+    expect(duplicateId).not.toBe('');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(duplicateId);
+    input.value = 'y';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await wait(5);
+    flushSync();
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    expect(input.getAttribute('aria-describedby')).toBeNull();
+  });
+});
