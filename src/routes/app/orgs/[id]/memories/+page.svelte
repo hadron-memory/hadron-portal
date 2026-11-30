@@ -10,6 +10,7 @@
   toggleable via the column menu).
 -->
 <script lang="ts">
+  import { cellText } from '$lib/empty-cell';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import TabRow from '$lib/components/TabRow.svelte';
   import { tick, untrack } from 'svelte';
@@ -498,7 +499,7 @@
       />
     {:else}
       {@const f = fmt[cell.column.id]}
-      <div class="truncate">{f ? f(cell.getValue()) : cell.getValue()}</div>
+      <div class="truncate">{cellText(cell.getValue(), f)}</div>
     {/if}
   {/snippet}
 
@@ -521,7 +522,7 @@
         compact
       />
     {:else}
-      <div class="truncate">{cell.getValue()}</div>
+      <div class="truncate">{cellText(cell.getValue())}</div>
     {/if}
   {/snippet}
 

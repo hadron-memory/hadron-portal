@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cellText } from '$lib/empty-cell';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   // #942 — an organization's Channels and its own register rows. The rows set
   // here apply across the org's Apps (an App's own row for the same Channel
@@ -108,7 +109,7 @@
                 {/if}
               </div>
             {:else}
-              <div class="truncate">{cell.getValue()}</div>
+              <div class="truncate">{cellText(cell.getValue())}</div>
             {/if}
           {/snippet}
         </DataTable>

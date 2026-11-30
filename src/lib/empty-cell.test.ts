@@ -41,7 +41,7 @@ describe('apps and orgs table cells use the shared empty rendering (#2603)', () 
       expect(src).toContain("from '$lib/empty-cell'");
       expect(src).not.toMatch(/>\{(?:f \? f\(cell\.getValue\(\)\) : )?\(?cell\.getValue\(\)\)?\}</);
       expect(src).not.toMatch(/cell\.getValue\(\) \?\? '—'/);
-      expect(src).not.toMatch(/\{text\}<\/div>/);
+      expect(src).not.toMatch(/String\(\(f \? f\(cell\.getValue\(\)\) : cell\.getValue\(\)\) \?\? ''\)/);
     });
   }
 });

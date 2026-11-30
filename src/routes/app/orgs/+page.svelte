@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cellText } from '$lib/empty-cell';
   // #798: the org list was a bespoke card grid. Converted to the shared
   // TanStack DataTable, which is the default for every list (CLAUDE.md) —
   // it brings the saved-view tab strip, search, the column toggle, sortable
@@ -174,7 +175,7 @@
           <Urn value={row.urn} type="org" size={8} />
         {:else}
           {@const f = fmt[cell.column.id]}
-          <div class="truncate">{f ? f(cell.getValue()) : cell.getValue()}</div>
+          <div class="truncate">{cellText(cell.getValue(), f)}</div>
         {/if}
       {/snippet}
     </DataTable>
