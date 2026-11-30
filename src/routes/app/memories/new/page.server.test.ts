@@ -87,6 +87,33 @@ describe('personal (org-less) create-memory action (#627)', () => {
     const result = await runCreate({ displayName: 'My notes', slug: 'my-notes', memoryClass: 'personal' });
     expect(result).toMatchObject({ status: 500, data: { form: { message: { type: 'error', text: 'Something went wrong on our side.' } } } });
   });
+
+  // #2660: the server answers a taken slug with a CODED CONFLICT; the uncoded fixture above
+  // cannot reach that branch, which is how the defect shipped green.
+  it('a coded CONFLICT for a taken slug is the slug field error, a 409 (#2660)', async () => {
+    mockRequest.mockRejectedValueOnce({ response: { errors: [{ message: 'A memory with URN "ada:my-notes" already exists', extensions: { code: 'CONFLICT' } }] } });
+    const result = await runCreate({ displayName: 'My notes', slug: 'my-notes', memoryClass: 'personal' });
+    expect(result).toMatchObject({ status: 409, data: { form: { errors: { slug: ['A memory with URN "ada:my-notes" already exists'] } } } });
+  });
+
+  it('a coded CONFLICT that is not a taken memory URN stays the generic banner (#2660)', async () => {
+    mockRequest.mockRejectedValueOnce({ response: { errors: [{ message: 'The memory is locked', extensions: { code: 'CONFLICT' } }] } });
+    const result = await runCreate({ displayName: 'My notes', slug: 'my-notes', memoryClass: 'personal' });
+    expect(result).toMatchObject({ status: 500, data: { form: { message: { type: 'error', text: 'Something went wrong on our side.' } } } });
+  });
+
+  it('a transport Error quoting a memory URN is not a taken slug (#2660)', async () => {
+    mockRequest.mockRejectedValueOnce(new Error('A memory with URN "ada:my-notes" already exists'));
+    const result = await runCreate({ displayName: 'My notes', slug: 'my-notes', memoryClass: 'personal' });
+    expect(result).toMatchObject({ status: 500, data: { form: { errors: {} } } });
+    expect((result as { data: { form: { errors: Record<string, unknown> } } }).data.form.errors.slug).toBeUndefined();
+  });
+
+  it('another coded refusal quoting a memory URN stays the generic banner (#2660)', async () => {
+    mockRequest.mockRejectedValueOnce({ response: { errors: [{ message: 'A memory with URN "ada:my-notes" already exists', extensions: { code: 'INTERNAL_SERVER_ERROR' } }] } });
+    const result = await runCreate({ displayName: 'My notes', slug: 'my-notes', memoryClass: 'personal' });
+    expect(result).toMatchObject({ status: 500, data: { form: { message: { type: 'error', text: 'Something went wrong on our side.' } } } });
+  });
 });
 
 import type { PortalExtension } from '$lib/ext/types';

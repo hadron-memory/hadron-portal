@@ -1,3 +1,4 @@
+import { readInstallGrantReport, type InstallAgentResult } from '$lib/grants/install-report';
 /**
  * 009-install-agent-flow — install form route.
  *
@@ -173,7 +174,8 @@ export const actions: Actions = {
       const apps = await fetchAllItems<AppChoice>(client, ORG_APPS_FOR_REGISTER_QUERY, 'apps', { orgRef: target.org.id });
       const app = apps.find((a) => a.id === form.data.appId);
       if (!app) return setError(form, 'appId', t('install.existing.invalid', 'Choose an App in this organization.'), { status: 400 });
-      await client.request(INSTALL_AGENT_INTO_APP_MUTATION, { appRef: app.id, agentRef: target.agent.id });
+      const result = await client.request<InstallAgentResult>(INSTALL_AGENT_INTO_APP_MUTATION, { appRef: app.id, agentRef: target.agent.id });
+      return message(form, { type: 'success', text: t('install.existing.success', 'Agent installed.'), grantRequests: readInstallGrantReport(result?.installAgentIntoApp?.grantRequests), grantAppId: app.id });
     } catch (err) {
       const code = extractGqlErrorCode(err);
       if (code === 'DUPLICATE_APP_AGENT') return setError(form, 'appId', t('install.existing.duplicate', 'This agent is already installed in that App.'), { status: 409 });
@@ -183,7 +185,6 @@ export const actions: Actions = {
       // No raw ClientError: it includes the request and may carry credentials.
       return message(form, { type: 'error', text: t('install.existing.failed', 'Could not install the agent. Your selection is kept; try again.') }, { status: 503 });
     }
-    redirect(303, `/app/apps/${form.data.appId}`);
   },
   install: async ({ request, params, locals }) => {
     const form = await superValidate<InstallAgentForm>(

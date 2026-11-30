@@ -213,6 +213,46 @@ describe('create chatbot action', () => {
     expect(result).toMatchObject({ status: 409 });
     expect(fieldError(result, 'agentSlug')).toBe('An agent with URN "org:juno" already exists');
   });
+
+  // #2660: a taken memory slug arrives as a CODED CONFLICT; the uncoded fixture above cannot reach it.
+  const failMemory = (slug: string, code: string, message = `A memory with URN "org:${slug}" already exists`) =>
+    mockRequest.mockImplementation(async (query: string, vars: Record<string, unknown>) => {
+      if (query === CREATE_MEMORY_MUTATION && vars.slug === slug) throw { response: { errors: [{ message, extensions: { code } }] } };
+      if (query === CREATE_MEMORY_MUTATION) return { createMemory: { id: 'memory-1' } };
+      if (query === CREATE_AGENT_MUTATION) return { createAgent: { id: 'agent-1' } };
+      return {};
+    });
+
+  it('a coded CONFLICT on the system memory slug is that field error, a 409 (#2660)', async () => {
+    failMemory('juno-system', 'CONFLICT');
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 409 });
+    expect(fieldError(result, 'systemMemorySlug')).toBe('A memory with URN "org:juno-system" already exists');
+    expect(fieldError(result, 'knowledgeMemorySlug')).toBeUndefined();
+  });
+
+  it('a coded CONFLICT on the knowledge memory slug is that field error, a 409 (#2660)', async () => {
+    failMemory('juno-knowledge', 'CONFLICT');
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 409 });
+    expect(fieldError(result, 'knowledgeMemorySlug')).toBe('A memory with URN "org:juno-knowledge" already exists');
+    expect(fieldError(result, 'systemMemorySlug')).toBeUndefined();
+  });
+
+  it('a coded CONFLICT that is not a taken memory URN stays the generic banner (#2660)', async () => {
+    failMemory('juno-system', 'CONFLICT', 'The memory is locked');
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 500 });
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'Something went wrong on our side.' });
+  });
+
+  it('another coded refusal quoting a memory URN stays the generic banner (#2660)', async () => {
+    failMemory('juno-system', 'INTERNAL_SERVER_ERROR');
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 500 });
+    expect(fieldError(result, 'systemMemorySlug')).toBeUndefined();
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'Something went wrong on our side.' });
+  });
 });
 
 describe('create chatbot: a refused later step leaves nothing unseen behind (#2661)', () => {

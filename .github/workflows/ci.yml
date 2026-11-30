@@ -171,6 +171,9 @@ jobs:
       - name: Check live region layout
         run: pnpm test:live-outcome-layout
 
+      - name: Install grant report layout
+        run: pnpm test:install-grant-report-layout
+
       # portal#2367: DataTable fill sizing and document scroll ownership in real Chromium,
       # inside the app shell's own classes, light and dark, phone and desktop.
       - name: Check DataTable fill layout

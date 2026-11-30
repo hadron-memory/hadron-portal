@@ -168,6 +168,24 @@ describe('create-memory action (spec 034)', () => {
     const result = await runCreate({ slug: 'flow-lab', displayName: 'Flow Lab', memoryClass: 'knowledge' });
     expect(result).toMatchObject({ status: 500, data: { form: { message: { type: 'error', text: 'Something went wrong on our side.' } } } });
   });
+
+  it('a coded CONFLICT for a taken slug is the slug field error, a 409 (#2660)', async () => {
+    mockRequest.mockRejectedValueOnce({ response: { errors: [{ message: 'A memory with URN "holger-pers:flow-lab" already exists', extensions: { code: 'CONFLICT' } }] } });
+    const result = await runCreate({ slug: 'flow-lab', displayName: 'Flow Lab', memoryClass: 'knowledge' });
+    expect(result).toMatchObject({ status: 409, data: { form: { errors: { slug: ['A memory with URN "holger-pers:flow-lab" already exists'] } } } });
+  });
+
+  it('a coded CONFLICT that is not a taken memory URN stays the generic banner (#2660)', async () => {
+    mockRequest.mockRejectedValueOnce({ response: { errors: [{ message: 'The memory is locked', extensions: { code: 'CONFLICT' } }] } });
+    const result = await runCreate({ slug: 'flow-lab', displayName: 'Flow Lab', memoryClass: 'knowledge' });
+    expect(result).toMatchObject({ status: 500, data: { form: { message: { type: 'error', text: 'Something went wrong on our side.' } } } });
+  });
+
+  it('another coded refusal quoting a memory URN stays the generic banner (#2660)', async () => {
+    mockRequest.mockRejectedValueOnce({ response: { errors: [{ message: 'A memory with URN "holger-pers:flow-lab" already exists', extensions: { code: 'INTERNAL_SERVER_ERROR' } }] } });
+    const result = await runCreate({ slug: 'flow-lab', displayName: 'Flow Lab', memoryClass: 'knowledge' });
+    expect(result).toMatchObject({ status: 500, data: { form: { message: { type: 'error', text: 'Something went wrong on our side.' } } } });
+  });
 });
 
 import type { PortalExtension } from '$lib/ext/types';

@@ -698,7 +698,7 @@ describe('update action', () => {
 
 describe('addAgent action', () => {
   it('links an agent and preserves explicit training mode', async () => {
-    mockRequest.mockResolvedValueOnce({});
+    mockRequest.mockResolvedValueOnce({ installAgentIntoApp: { grantRequests: { written: [{ requestNodeId: 'node-1', grantId: 'grant-1' }], alreadyPending: [], skipped: [] } } });
     const result = await runAction('addAgent', {
       agentId: 'agent-1',
       trainingMode: 'true',
@@ -707,7 +707,7 @@ describe('addAgent action', () => {
       form: {
         valid: true,
         data: { _kind: 'addAgent', agentId: 'agent-1', trainingMode: 'true' },
-        message: { type: 'success', text: 'Agent linked.' },
+        message: { type: 'success', text: 'Agent linked.', grantAppId: 'app-1', grantRequests: { written: [{ requestNodeId: 'node-1', grantId: 'grant-1' }], alreadyPending: [], skipped: [] } },
       },
     });
     expect(mockRequest.mock.calls[0]).toEqual([

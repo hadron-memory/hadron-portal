@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InstallGrantReport from '$lib/components/InstallGrantReport.svelte';
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
   import { untrack } from 'svelte';
@@ -105,6 +106,15 @@
       <LimitActionLink action={$installMessage?.type === 'error' ? $installMessage.action : null} />
     </div>
   {/if}
+
+  {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
+    <InstallGrantReport report={$existingMessage.grantRequests} appId={$existingMessage.grantAppId} />
+  {/if}
+  <div role="status">
+    {#if $existingMessage?.type === 'success' && $existingMessage.grantAppId && !$existingMessage.grantRequests}
+      <p>{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent($existingMessage.grantAppId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
+    {/if}
+  </div>
 
   <div role="group" class="flex gap-2" aria-label={t('install.destination', 'Install destination')}>
     <button type="button" aria-pressed={!existing} onclick={() => existing = false} class="rounded-md border px-3 py-2 text-sm {!existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.new-app', 'New app')}</button>

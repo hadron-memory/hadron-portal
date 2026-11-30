@@ -2,7 +2,7 @@ import { redirect, fail, isRedirect } from '@sveltejs/kit';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { gqlClient } from '$lib/server/api';
-import { gqlErrorTextForBranching, extractGqlError } from '$lib/server/gqlError';
+import { takenMemoryUrnText, extractGqlError } from '$lib/server/gqlError';
 import { requireNonConsumer } from '$lib/server/guards';
 import { CREATE_MEMORY_MUTATION, ORG_CHROME_QUERY } from '$lib/server/queries';
 import type { Organization } from '$lib/types';
@@ -86,11 +86,10 @@ export const actions: Actions = {
       if (isRedirect(e)) throw e;
       const limit = limitRefusal(e);
       if (limit) return message(form, limitMessage(limit), { status: limit.status });
-      const error = extractGqlError(e, 'Failed to create memory');
-      if (/memory with URN/i.test(gqlErrorTextForBranching(e))) {
-        return setError(form, 'slug', error, { status: 409 });
-      }
-      return message(form, { type: 'error', text: error }, { status: 500 });
+      // #2660: the taken slug is a coded CONFLICT; it belongs on the slug field.
+      const taken = takenMemoryUrnText(e);
+      if (taken) return setError(form, 'slug', taken, { status: 409 });
+      return message(form, { type: 'error', text: extractGqlError(e, 'Failed to create memory') }, { status: 500 });
     }
   },
 };

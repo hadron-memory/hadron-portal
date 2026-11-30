@@ -97,6 +97,17 @@ export function gqlErrorTextForBranching(e: unknown, knownRefusals: readonly str
   return e instanceof Error && !(e instanceof ClientError) ? e.message : '';
 }
 
+/** hadron-portal#2660: `createMemory` refuses a taken slug with the coded `CONFLICT` and the text
+ * `A memory with URN "…" already exists`. `CONFLICT` is not specific to the slug, so the text is
+ * still checked; any other code, or an uncoded failure, is not a taken memory URN. Returns the
+ * server's own sentence (the same intentional text `extractGqlError` shows for a known refusal)
+ * or null. */
+export function takenMemoryUrnText(e: unknown): string | null {
+  if (extractGqlErrorCode(e) !== 'CONFLICT') return null;
+  const text = gqlErrorTextForBranching(e, ['CONFLICT']);
+  return /memory with URN/i.test(text) ? text : null;
+}
+
 /** Explicit loader error body: do not put ids in titles, URLs or logs. */
 export function gqlErrorBody(e: unknown, fallback: string): App.Error {
   const failure = classifyGqlError(e);

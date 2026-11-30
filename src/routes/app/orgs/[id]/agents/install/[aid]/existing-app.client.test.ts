@@ -86,3 +86,16 @@ describe('install message live region', () => {
     } finally { resetKitAppliedResults(); }
   });
 });
+
+  it('announces an unavailable report after a successful install', async () => {
+    const root = await open();
+    find(root, 'Existing app').click(); await tick();
+    const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+    const posted = { ...(props.data as { existingAppForm: Record<string, unknown> }).existingAppForm, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1' } };
+    try {
+      await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: posted } });
+      await tick(3);
+      expect(root.textContent).toContain('The agent was installed, but its grant request report is unavailable.');
+      expect(root.querySelector('a[href="/app/apps/app-1/grants"]')).not.toBeNull();
+    } finally { resetKitAppliedResults(); }
+  });
