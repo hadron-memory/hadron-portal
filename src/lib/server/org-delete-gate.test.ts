@@ -69,8 +69,11 @@ describe('loadOrgDeleteGate: reads the viewer’s own role', () => {
   });
   it('a null member list is unknown, and is not logged as a failed read (#2850)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const data = { organization: { members: null } };
-    expect(await loadOrgDeleteGate(clientReturning(data), 'org-1', locals())).toBeNull();
+    // Deliberately outside the schema (members is [OrgMember!]!): the guard is for a malformed reply.
+    const client = { request: vi.fn().mockResolvedValue({ organization: { members: null } }) };
+    expect(await loadOrgDeleteGate(client as never, 'org-1', locals())).toBeNull();
+    // Positive control: silence counts only if the read ran.
+    expect(client.request).toHaveBeenCalledTimes(1);
     expect(warn).not.toHaveBeenCalled();
   });
 });
