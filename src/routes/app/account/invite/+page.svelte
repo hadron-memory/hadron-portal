@@ -30,8 +30,8 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
-    // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
-    onError: postFailureOnError((): MessageSink => inviteMessage, postFailureText({ kind: 'change', what: t('form.account-invite.unconfirmed', 'your invitation was sent') })),
+    // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that sending again may deliver it twice.
+    onError: postFailureOnError((): MessageSink => inviteMessage, postFailureText({ kind: 'send', what: t('form.account-invite.unconfirmed', 'your invitation was sent') })),
   });
   const hasActionForm = $derived(!!form?.form);
   const prefillEmail = $derived(data.prefillEmail ?? '');

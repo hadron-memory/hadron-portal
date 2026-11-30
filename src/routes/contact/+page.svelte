@@ -23,8 +23,8 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
-    // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
-    onError: postFailureOnError((): MessageSink => contactMessage, postFailureText({ kind: 'change', what: t('form.contact.unconfirmed', 'your message was sent') })),
+    // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that sending again may deliver it twice.
+    onError: postFailureOnError((): MessageSink => contactMessage, postFailureText({ kind: 'send', what: t('form.contact.unconfirmed', 'your message was sent') })),
   });
   const nameError = $derived($contactErrors.name?.[0] ?? null);
   const emailError = $derived($contactErrors.email?.[0] ?? null);

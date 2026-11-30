@@ -15,11 +15,13 @@ import { postFailureStrings } from '$lib/i18n/post-failure-strings';
 
 export type PostFailureCopy =
   | { kind: 'create'; what: string; checkIn: string }
-  | { kind: 'change'; /** The whole clause: "the memory was detached". */ what: string };
+  | { kind: 'change'; /** The whole clause: "the memory was detached". */ what: string }
+  | { kind: 'send'; /** The whole clause: "your message was sent". */ what: string };
 
 /** The message for a POST whose outcome is unknown. A create sends the person to check before a second submit. */
 export function postFailureText(copy: PostFailureCopy): string {
-  return copy.kind === 'create' ? postFailureStrings.create(copy.what, copy.checkIn) : postFailureStrings.change(copy.what);
+  if (copy.kind === 'create') return postFailureStrings.create(copy.what, copy.checkIn);
+  return copy.kind === 'send' ? postFailureStrings.send(copy.what) : postFailureStrings.change(copy.what);
 }
 
 /** The part of a superForm `message` store this helper writes. */
