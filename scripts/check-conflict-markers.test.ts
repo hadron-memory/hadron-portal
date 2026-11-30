@@ -152,7 +152,7 @@ describe('the wiring', () => {
 				'    runs-on: ubuntu-latest',
 				'    steps:',
 				'      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7',
-				'      - name: No tracked file carries a conflict-marker line',
+				'      - name: No tracked text file carries a conflict-marker line',
 				'        run: bash scripts/check-conflict-markers.sh'
 			].join('\n')
 		);
