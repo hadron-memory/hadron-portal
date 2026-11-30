@@ -166,4 +166,35 @@ describe('the Edges editor with edges it cannot show (portal#2800)', () => {
     await settle();
     expect(payload(target)).toEqual({ add: [{ targetId: 'new-pk', name: null }], remove: [] });
   });
+
+  // A rename has no input of its own: it is the removal of the old row and an add with the new name.
+  it('removing an edge and adding its target under a new name submits the old id and the new name', async () => {
+    const { target } = await mountPage('?tab=references');
+    editButton(target).click();
+    await settle();
+    byText(target, 'button', 'Remove')!.click();
+    await settle();
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(new Response(JSON.stringify({ found: true, node: { id: LIVE.id, loc: LIVE.loc, name: LIVE.name } }), { status: 200 }));
+    const input = target.querySelector<HTMLInputElement>('#newEdgeTarget')!;
+    input.value = 'live';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const name = target.querySelector<HTMLInputElement>('#newEdgeName')!;
+    name.value = 'renamed';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    byText(target, 'button', '+ Add')!.click();
+    await settle();
+    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'renamed' }], remove: ['e-live'] });
+  });
+});
+
+// The save reads each outgoing edge's id (to own removals) and name (to dedupe adds) from this query; a mock
+// would not notice if either were dropped from its selection.
+describe('the node read the edge save judges against', () => {
+  it('selects id and name on outgoingEdges', () => {
+    const block = NODE_BY_ID_QUERY.match(/outgoingEdges\s*\{([^}]*)\{?/);
+    expect(block, 'outgoingEdges selection').not.toBeNull();
+    expect(block![1]).toMatch(/\bid\b/);
+    expect(block![1]).toMatch(/\bname\b/);
+  });
 });

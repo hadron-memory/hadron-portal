@@ -45,4 +45,13 @@ describe('edgeDelta', () => {
   it('cancels one for one: two baseline duplicates, one re-added, one stays removed', () => {
     expect(edgeDelta([e('e1', 't1'), e('e2', 't1')], [e(undefined, 't1')])).toEqual({ add: [], remove: ['e2'] });
   });
+
+  // After a save that failed part-way, the editor's baseline no longer matches the node: an edge it
+  // removed may already be gone. Cancelling a re-add against that baseline would send nothing.
+  it('with cancelling off, a removal and a re-add of the same edge are both sent', () => {
+    expect(edgeDelta([e('e1', 't1', 'cites')], [e(undefined, 't1', 'cites')], { cancelReadd: false })).toEqual({
+      add: [{ targetId: 't1', name: 'cites' }],
+      remove: ['e1'],
+    });
+  });
 });

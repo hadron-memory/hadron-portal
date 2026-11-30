@@ -645,6 +645,40 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
     expect(mockRequest).toHaveBeenCalledTimes(1);
   });
 
+  it('updateEdges: removing an edge and adding the same target and name back in one request recreates it', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([{ id: 'e1', name: 'uses', loc: 'src:uses', target: { id: 'pk-t', loc: 't', name: 'T' } }]));
+    mockRequest.mockResolvedValueOnce({ deleteEdge: true });
+    mockRequest.mockResolvedValueOnce({ createEdge: { id: 'e1b' } });
+
+    const actions = await importActions();
+    await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([{ targetId: 'pk-t', name: 'uses' }], ['e1']) } }));
+
+    expect(mockRequest.mock.calls.map((c) => EDGE_DOCS(c[0] as string))).toEqual(['read', 'delete', 'create']);
+  });
+
+  it('updateEdges: the same add twice in one request creates one edge', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([]));
+    mockRequest.mockResolvedValueOnce({ createEdge: { id: 'n1' } });
+
+    const actions = await importActions();
+    await actions.updateEdges(actionEvent({
+      gid: 'mem-A',
+      nodeId: 'pk-3',
+      form: { edges: delta([{ targetId: 'pk-a', name: 'x' }, { targetId: 'pk-a', name: 'x' }]) },
+    }));
+
+    expect(mockRequest.mock.calls.map((c) => EDGE_DOCS(c[0] as string))).toEqual(['read', 'create']);
+  });
+
+  it('updateEdges: an empty name and no name are the same edge', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([{ id: 'e1', name: null, loc: 'src:e1', target: { id: 'pk-t', loc: 't', name: 'T' } }]));
+
+    const actions = await importActions();
+    await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([{ targetId: 'pk-t', name: '' }]) } }));
+
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+
   it('updateEdges: a failure stops at that change and says how many were saved', async () => {
     mockRequest.mockResolvedValueOnce(EDGE_HOST([{ id: 'e1', name: null, loc: 'src:e1', target: { id: 'pk-t', loc: 't', name: 'T' } }]));
     mockRequest.mockResolvedValueOnce({ deleteEdge: true });
