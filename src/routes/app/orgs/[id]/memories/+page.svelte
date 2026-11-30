@@ -498,7 +498,7 @@
       <NodeActionsMenu
         actions={[
           { id: 'edit', label: t('org-memories.action.edit', 'Edit'), href: `/app/memories/${m.id}` },
-          ...(m.section === 'org' ? [{ id: 'delete', label: t('org-memories.action.delete', 'Delete'), danger: true }] : []),
+          ...(m.section === 'org' && data.canDelete !== false ? [{ id: 'delete', label: t('org-memories.action.delete', 'Delete'), danger: true }] : []),
         ]}
         onselect={(id) => { if (id === 'delete') deleteMemory(m); }}
         label={t('org-memories.actions.label', 'Actions for {name}', { name: m.name })}

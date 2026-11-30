@@ -4,6 +4,7 @@ import {
   APP_KEYS_QUERY,
   DELETE_APP_MUTATION,
   ORGANIZATION_QUERY,
+  ORG_VIEWER_ROLE_QUERY,
 } from '$lib/server/queries';
 
 const mockRequest = vi.fn();
@@ -186,5 +187,37 @@ describe('org apps load() — the org comes from the layout, not a second query 
     // And it still asks for what it actually needs, so "no queries at all"
     // cannot pass this.
     expect(mockRequest.mock.calls.filter(([q]) => q === APPS_QUERY)).toHaveLength(1);
+  });
+});
+
+describe('org apps load(): the Delete gate (portal#2842)', () => {
+  // The server's deleteApp gate is requireOwnerOrOrgRole('ADMIN'): an org ADMIN/OWNER or a platform
+  // admin. A CONTRIBUTOR is refused, so the list must not offer them Delete.
+  async function gateFor(role: string | null, user = { id: 'u-me', roles: [] as string[] }) {
+    route();
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (query: string, vars: unknown) => {
+      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [{ role, user: { id: 'u-me' } }] } };
+      return base(query, vars);
+    });
+    const { load } = await importServer();
+    const result = await load({
+      params: { id: 'org-1' },
+      locals: { token: 'tok', user, impersonation: null },
+      parent: async () => ({ org: PARENT_ORG }),
+    } as unknown as Parameters<typeof load>[0]) as { canDelete: boolean | null };
+    return result.canDelete;
+  }
+
+  it('a CONTRIBUTOR and a READER cannot delete', async () => {
+    expect(await gateFor('CONTRIBUTOR')).toBe(false);
+    expect(await gateFor('READER')).toBe(false);
+  });
+  it('an ADMIN and an OWNER can', async () => {
+    expect(await gateFor('ADMIN')).toBe(true);
+    expect(await gateFor('OWNER')).toBe(true);
+  });
+  it('a platform admin can whatever the org role', async () => {
+    expect(await gateFor('READER', { id: 'u-me', roles: ['ADMIN'] })).toBe(true);
   });
 });

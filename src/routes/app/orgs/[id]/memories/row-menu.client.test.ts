@@ -28,7 +28,7 @@ const mem = (id: string, name: string, extra: Record<string, unknown> = {}) => (
   lastSyncedAt: null, vectorIndexEnabled: false, embeddingSource: null, ...extra,
 });
 
-async function mountMemories(initialTab: 'org' | 'subscriptions') {
+async function mountMemories(initialTab: 'org' | 'subscriptions', canDelete?: boolean | null) {
   setStubPage('https://example.test/app/orgs/org-1/memories', { id: 'org-1' });
   const [subscribeForm, deleteForm, syncAllForm, unsubscribeForm] = await Promise.all(
     [orgMemorySubscribeSchema, deleteOrgMemorySchema, syncOrgMemoriesSchema, unsubscribeOrgMemorySchema]
@@ -48,6 +48,7 @@ async function mountMemories(initialTab: 'org' | 'subscriptions') {
       personalMemories: [],
       availableMemories: [],
       initialTab,
+      ...(canDelete === undefined ? {} : { canDelete }),
       subscribeForm, deleteForm, syncAllForm, unsubscribeForm,
     },
     form: null,
@@ -133,3 +134,19 @@ it('portal#2316: the Subscriptions sub-tab renders each subscription as a row of
   expect(rowMenuItems(target, 'Unsubscribe')).toHaveLength(2);
 });
 
+
+describe('org Memories row ⋯ menu: Delete follows the viewer (portal#2842)', () => {
+  it('a viewer who cannot delete is offered no Delete, and still gets Edit', async () => {
+    const target = await mountMemories('org', false);
+    expect(rowMenuItems(target, 'Delete')).toHaveLength(0);
+    expect(rowMenuItems(target, 'Edit')).toHaveLength(3);
+  });
+  it('a viewer who can is offered Delete on the org rows', async () => {
+    const target = await mountMemories('org', true);
+    expect(rowMenuItems(target, 'Delete')).toHaveLength(2);
+  });
+  it('an unknown answer still offers it: the server stays the gate', async () => {
+    const target = await mountMemories('org', null);
+    expect(rowMenuItems(target, 'Delete')).toHaveLength(2);
+  });
+});
