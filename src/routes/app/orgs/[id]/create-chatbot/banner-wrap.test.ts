@@ -19,6 +19,21 @@
  * - The banner element is read from the Svelte AST, not scraped from text.
  *   Anything that makes its classes dynamic is refused loudly instead of read
  *   past.
+ *
+ * And by #2805:
+ * - The banner is found by any tag that reads `actionError`, not only a bare
+ *   `{actionError}`.
+ * - A reset beside the wrap class (`break-normal`) and a clipped end
+ *   (`text-clip`) are flagged.
+ * - Rules in the component's own `<style>` block count: `@apply` adds its
+ *   utilities, and a declaration counts as its bracketed property.
+ * - Ancestors in the component are checked for what they pass down: an
+ *   inherited `white-space`, or a line clamp over everything inside.
+ *
+ * What this cannot see. The classes are a proxy for the rendered box, not a
+ * 390px render. It does not read styles from outside this component (layouts,
+ * `app.css`, the markup of a component the banner sits in), CSS rules nested
+ * inside another rule, or the expression part of an ancestor's class.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -38,27 +53,59 @@ const WRAPPING = [
   '[word-break:break-all]',
 ];
 /**
- * Utilities that stop text wrapping, clip its end, or pin its width.
+ * Utilities that stop text wrapping, clip its end, pin its width, or reset the
+ * wrap class beside them.
  *
  * `overflow-hidden` is not on the list. It hides only what does not fit, and
  * beside a wrapping class everything fits. Without a wrapping class, `wraps()`
  * already fails the banner.
  */
 const NON_WRAPPING = [
+  // Stop wrapping.
+  'whitespace-nowrap',
+  'whitespace-pre',
+  'text-nowrap',
+  '[white-space:nowrap]',
+  '[white-space:pre]',
+  '[text-wrap:nowrap]',
+  // Clip the end of a line.
+  'truncate',
+  'text-ellipsis',
+  'text-clip',
+  '[text-overflow:ellipsis]',
+  '[text-overflow:clip]',
+  // Pin the width.
+  'shrink-0',
+  // Reset overflow-wrap, which undoes a wrap class beside it.
+  'break-normal',
+  'wrap-normal',
+  '[overflow-wrap:normal]',
+];
+
+/**
+ * Utilities that reach the banner from an ancestor. `white-space` and
+ * `text-wrap` are inherited, and `truncate` sets `white-space: nowrap`. The
+ * others on `NON_WRAPPING` act on the ancestor's own box only.
+ */
+const INHERITED_NON_WRAPPING = [
   'whitespace-nowrap',
   'whitespace-pre',
   'text-nowrap',
   'truncate',
-  'text-ellipsis',
-  'shrink-0',
   '[white-space:nowrap]',
   '[white-space:pre]',
   '[text-wrap:nowrap]',
-  '[text-overflow:ellipsis]',
 ];
 
-/** A line clamp (`line-clamp-3`, `line-clamp-[2]`) hides every line past its count. */
+/** A line clamp (`line-clamp-3`, `line-clamp-[2]`) hides every line past its count, its own and those inside it. */
 const LINE_CLAMP = /^line-clamp-(?:\d+|\[[^\]]+\])$/;
+
+/**
+ * The variant given to a style-block utility that applies only sometimes
+ * (behind a pseudo-class, a combinator or an at-rule). Like any variant, it
+ * keeps the utility out of `wraps()` and in `clipping()`.
+ */
+const CONDITIONAL_STYLE = 'style-conditional';
 
 /**
  * Split one class token into its variants and its utility.
@@ -117,12 +164,117 @@ function refuse(why: string): never {
 }
 
 /**
- * Class tokens of the element that renders `{actionError}`, read from the
- * parsed component.
- *
- * The element is the nearest enclosing element of the one rendered
- * `{actionError}` tag, whatever its tag name. An `{actionError}` inside an
+ * Whether an expression reads the `actionError` variable. A property that is
+ * only named `actionError` (`form.actionError`, `{ actionError: x }`) is not a
+ * read of it.
+ */
+function readsActionError(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some(readsActionError);
+  const node = value as AstNode;
+  if (node.type === 'Identifier') return node.name === 'actionError';
+  if (node.type === 'MemberExpression' && !node.computed) return readsActionError(node.object);
+  if (node.type === 'Property' && !node.computed) return readsActionError(node.value);
+  return Object.entries(node).some(([key, child]) => key !== 'metadata' && readsActionError(child));
+}
+
+type Banner = {
+  /** The nearest element-like node around the tag that reads `actionError`. */
+  element: AstNode;
+  /** The element-like nodes around it, outermost first. */
+  ancestors: AstNode[];
+  /** The component's `<style>` block, or null. */
+  css: AstNode | null;
+};
+
+/**
+ * Find the banner: the element around the one rendered tag
+ * (`{...}` or `{@html ...}`) that reads `actionError`. A read inside an
  * attribute is not rendered text, so it is not counted.
+ */
+function findBanner(componentSource: string): Banner {
+  const ast = parse(componentSource, { modern: true }) as unknown as { fragment: AstNode; css: AstNode | null };
+  const hits: AstNode[][] = [];
+  const openElements: AstNode[] = [];
+  const visit = (value: unknown) => {
+    if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+      value.forEach(visit);
+      return;
+    }
+    const node = value as AstNode;
+    if ((node.type === 'ExpressionTag' || node.type === 'HtmlTag') && readsActionError(node.expression)) {
+      if (openElements.length > 0) hits.push([...openElements]);
+      return;
+    }
+    // Anything with attributes is element-like: a plain element, a component,
+    // <svelte:element> and the other special elements. Blocks such as {#if}
+    // have none, so the banner may sit inside one.
+    const elementLike = Array.isArray(node.attributes);
+    if (elementLike) openElements.push(node);
+    for (const [key, child] of Object.entries(node)) {
+      if (key !== 'parent' && key !== 'metadata' && key !== 'attributes') visit(child);
+    }
+    if (elementLike) openElements.pop();
+  };
+  visit(ast.fragment);
+  if (hits.length !== 1) {
+    throw new Error(
+      `expected exactly one tag that reads actionError inside an element, found ${hits.length}: ` +
+        'the banner is the element around the one tag that reads actionError ' +
+        '(such as {actionError}, {actionError.message} or {@html actionError}); ' +
+        'if the page renamed the variable, update this test',
+    );
+  }
+  const path = hits[0];
+  return { element: path[path.length - 1], ancestors: path.slice(0, -1), css: ast.css };
+}
+
+/**
+ * The utilities that rules in the component's `<style>` block give an element
+ * with these classes. `@apply` gives its utilities. A declaration gives its
+ * bracketed property (`white-space: nowrap` is `[white-space:nowrap]`). A rule
+ * that applies only sometimes gives them under the `style-conditional` variant.
+ * A rule nested inside another rule is not read.
+ */
+function styleClasses(css: AstNode | null, classNames: string[]): string[] {
+  const found: string[] = [];
+  const readRules = (nodes: AstNode[], underAtRule: boolean) => {
+    for (const node of nodes) {
+      if (node.type === 'Atrule') {
+        const block = node.block as AstNode | null;
+        if (block) readRules(block.children as AstNode[], true);
+        continue;
+      }
+      if (node.type !== 'Rule') continue;
+      let matched: 'always' | 'sometimes' | null = null;
+      for (const selector of (node.prelude as AstNode).children as AstNode[]) {
+        const compounds = selector.children as AstNode[];
+        const subject = compounds[compounds.length - 1].selectors as AstNode[];
+        if (!subject.some((s) => s.type === 'ClassSelector' && classNames.includes(s.name as string))) continue;
+        const always = !underAtRule && compounds.length === 1 && subject.length === 1;
+        if (always) matched = 'always';
+        else matched ??= 'sometimes';
+      }
+      if (!matched) continue;
+      const prefix = matched === 'always' ? '' : `${CONDITIONAL_STYLE}:`;
+      for (const item of (node.block as AstNode).children as AstNode[]) {
+        if (item.type === 'Atrule' && item.name === 'apply') {
+          for (const utility of String(item.prelude).split(/\s+/).filter(Boolean)) found.push(prefix + utility);
+        } else if (item.type === 'Declaration') {
+          const value = String(item.value).replace(/\s*!important$/, '').trim().replace(/\s+/g, '_');
+          found.push(`${prefix}[${item.property}:${value}]`);
+        }
+      }
+    }
+  };
+  if (css) readRules(css.children as AstNode[], false);
+  return found;
+}
+
+/**
+ * The static class tokens of the banner element, then what its classes get
+ * from the component's `<style>` block.
  *
  * Some cases cannot be judged from the source, so they are refused rather
  * than skipped:
@@ -133,47 +285,50 @@ function refuse(why: string): never {
  * - a spread.
  */
 function bannerClasses(componentSource: string): string[] {
-  const hits: AstNode[] = [];
-  const path: AstNode[] = [];
-  const walk = (node: unknown) => {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      node.forEach(walk);
-      return;
-    }
-    const n = node as AstNode;
-    const expression = n.expression as AstNode | undefined;
-    if (n.type === 'ExpressionTag' && expression?.type === 'Identifier' && expression.name === 'actionError') {
-      const owner = path.at(-1);
-      if (owner) hits.push(owner);
-      return;
-    }
-    // Anything with attributes is element-like: a plain element, a component,
-    // <svelte:element> and the other special elements. Blocks such as {#if}
-    // have none, so the banner may sit inside one.
-    const elementLike = Array.isArray(n.attributes);
-    if (elementLike) path.push(n);
-    for (const [key, value] of Object.entries(n)) {
-      if (key !== 'parent' && key !== 'metadata' && key !== 'attributes') walk(value);
-    }
-    if (elementLike) path.pop();
-  };
-  walk((parse(componentSource, { modern: true }) as unknown as { fragment: unknown }).fragment);
-  if (hits.length !== 1) throw new Error(`expected exactly one {actionError} inside an element, found ${hits.length}`);
-
-  if (hits[0].type !== 'RegularElement') refuse(`its parent is a ${hits[0].type}, not a plain element`);
-  const attributes = hits[0].attributes as AstNode[];
+  const { element, css } = findBanner(componentSource);
+  if (element.type !== 'RegularElement') refuse(`its parent is a ${element.type}, not a plain element`);
+  const attributes = element.attributes as AstNode[];
   if (attributes.some((a) => a.type === 'SpreadAttribute')) refuse('a spread can set class');
   if (attributes.some((a) => a.type === 'ClassDirective')) refuse('a class: directive');
-  const cls = attributes.find((a) => a.type === 'Attribute' && a.name === 'class');
-  if (!cls) refuse('the element has no class attribute');
-  const value = cls.value;
+  const classAttribute = attributes.find((a) => a.type === 'Attribute' && a.name === 'class');
+  if (!classAttribute) refuse('the element has no class attribute');
+  const value = classAttribute.value;
+  if (value === true) refuse('a class attribute with no value');
   if (!Array.isArray(value) || value.some((v: AstNode) => v.type !== 'Text')) refuse('the class value holds an expression');
-  return (value as Array<{ data: string }>)
-    .map((v) => v.data)
-    .join('')
+  const classes = tokens(value as AstNode[]);
+  return [...classes, ...styleClasses(css, classes)];
+}
+
+/** The class tokens in the static text parts of a class value. */
+function tokens(parts: AstNode[]): string[] {
+  return parts
+    .filter((part) => part.type === 'Text')
+    .map((part) => part.data as string)
+    .join(' ')
     .split(/\s+/)
     .filter(Boolean);
+}
+
+/**
+ * The classes on the banner's ancestors in this component that would stop it
+ * wrapping: an inherited `white-space` or a line clamp, with any variant.
+ * Only plain elements are read, and only the static text of their class
+ * attribute (see the file header for what this cannot see).
+ */
+function inheritedClipping(componentSource: string): string[] {
+  const { ancestors, css } = findBanner(componentSource);
+  return ancestors
+    .filter((ancestor) => ancestor.type === 'RegularElement')
+    .flatMap((ancestor) => {
+      const classAttribute = (ancestor.attributes as AstNode[]).find((a) => a.type === 'Attribute' && a.name === 'class');
+      const value = classAttribute?.value;
+      const classes = Array.isArray(value) ? tokens(value as AstNode[]) : [];
+      return [...classes, ...styleClasses(css, classes)];
+    })
+    .filter((c) => {
+      const { utility } = splitToken(c);
+      return INHERITED_NON_WRAPPING.includes(utility) || LINE_CLAMP.test(utility);
+    });
 }
 
 describe('create-chatbot error banner wraps long text', () => {
@@ -182,7 +337,7 @@ describe('create-chatbot error banner wraps long text', () => {
     expect(wraps(classes)).toBe(true);
   });
 
-  it('is not width-pinned or clipped', () => {
+  it('has no class that stops it wrapping, clips its end, pins its width or resets the wrap', () => {
     const classes = bannerClasses(source);
     expect(clipping(classes)).toEqual([]);
   });
@@ -195,14 +350,14 @@ describe('clipping() sees variant and important forms of a non-wrapping class', 
     'sm:whitespace-nowrap',
     '!truncate',
     'md:!shrink-0',
-    // portal#2785 item 1: more spellings of "do not wrap" or "clip the end".
+    // More spellings of "do not wrap" or "clip the end".
     'text-nowrap',
     'whitespace-pre',
     'text-ellipsis',
-    // item 2: Tailwind v4's trailing important marker.
+    // Tailwind v4's trailing important marker.
     'truncate!',
     'max-sm:truncate!',
-    // item 3: colons inside brackets are not variant separators, so a bracketed
+    // Colons inside brackets are not variant separators, so a bracketed
     // property is one utility (split on every colon, it read as `nowrap]`), and a
     // bracketed variant strips whole.
     '[white-space:nowrap]',
@@ -210,10 +365,10 @@ describe('clipping() sees variant and important forms of a non-wrapping class', 
     '[text-overflow:ellipsis]',
     '[&:hover]:truncate',
     '[@media(min-width:640px)]:whitespace-nowrap',
-    // #2796 blind F4: a line clamp hides every line past the count.
+    // A line clamp hides every line past the count.
     'line-clamp-3',
     'sm:line-clamp-[2]',
-    // #2796 blind F7: a stray `]` must not hide the variant colon after it.
+    // A stray `]` must not hide the variant colon after it.
     'a]:truncate',
   ])(
     'flags %s',
@@ -226,7 +381,7 @@ describe('clipping() sees variant and important forms of a non-wrapping class', 
     expect(clipping(['break-words', 'sm:px-4', 'whitespace-pre-wrap', 'text-sm'])).toEqual([]);
   });
 
-  // item 1: `overflow-hidden` only hides what does not fit, and beside a wrapping
+  // `overflow-hidden` only hides what does not fit, and beside a wrapping
   // class everything fits; without one, wraps() already fails the banner. So it is
   // not on the deny list.
   it('leaves overflow-hidden alone', () => {
@@ -243,11 +398,11 @@ describe('wraps() accepts every unconditional spelling of overflow-wrap', () => 
     'break-words',
     'break-all',
     '[overflow-wrap:anywhere]',
-    // portal#2785 item 1: Tailwind v4.1+ names and the arbitrary break-word form.
+    // Tailwind v4.1+ names and the arbitrary break-word form.
     'wrap-anywhere',
     'wrap-break-word',
     '[overflow-wrap:break-word]',
-    // item 2: the important marker either side.
+    // The important marker either side.
     '!break-words',
     'break-words!',
   ])('accepts %s', (token) => {
@@ -287,7 +442,7 @@ describe('bannerClasses() reads the element that renders {actionError}', () => {
     expect(() => bannerClasses(fixture)).toThrow(/cannot read the banner's classes statically/);
   });
 
-  // #2796 blind F1: a component or <svelte:element> parent decides its own markup,
+  // A component or <svelte:element> parent decides its own markup,
   // so reading a plain element further out would judge the wrong box.
   it.each([
     ['a component', '<div class="truncate"><Alert class="break-words">{actionError}</Alert></div>'],
@@ -296,7 +451,7 @@ describe('bannerClasses() reads the element that renders {actionError}', () => {
     expect(() => bannerClasses(fixture)).toThrow(/cannot read the banner's classes statically/);
   });
 
-  // #2796 blind F2: only a rendered {actionError} is the banner's text.
+  // Only a rendered {actionError} is the banner's text.
   it('ignores {actionError} in an attribute', () => {
     const fixture = '<div class="break-words" title={actionError}>{actionError}</div>';
     expect(bannerClasses(fixture)).toEqual(['break-words']);
@@ -304,7 +459,7 @@ describe('bannerClasses() reads the element that renders {actionError}', () => {
 
   it('refuses a second {actionError}, which would make the target ambiguous', () => {
     const fixture = '<div class="break-words">{actionError}</div><p>{actionError}</p>';
-    expect(() => bannerClasses(fixture)).toThrow(/exactly one \{actionError\}/);
+    expect(() => bannerClasses(fixture)).toThrow(/exactly one tag that reads actionError/);
   });
 });
 
@@ -388,17 +543,19 @@ describe('bannerClasses() reads the banner classes in the component style block'
     expect(clipping(bannerClasses(fixture))).toEqual(['[white-space:nowrap]']);
   });
 
-  it('treats a rule behind a pseudo-class or an at-rule as conditional', () => {
-    const fixture = [
-      '<div class="banner">{actionError}</div>',
-      '<style>',
-      '  .banner:hover { @apply break-words; }',
-      '  @media (max-width: 640px) { .banner { @apply truncate; } }',
-      '</style>',
-    ].join('\n');
-    const classes = bannerClasses(fixture);
-    expect(wraps(classes)).toBe(false);
-    expect(clipping(classes)).toHaveLength(1);
+  it.each([
+    ['a pseudo-class', '.banner:hover { @apply break-words; }'],
+    ['a combinator', '.card .banner { @apply break-words; }'],
+    ['a second class', '.banner.open { @apply break-words; }'],
+    ['an at-rule', '@media (min-width: 640px) { .banner { @apply break-words; } }'],
+  ])('does not count a wrap applied behind %s', (_, rule) => {
+    const fixture = `<div class="banner">{actionError}</div><style>${rule}</style>`;
+    expect(wraps(bannerClasses(fixture))).toBe(false);
+  });
+
+  it('flags a clip applied behind an at-rule, under the conditional variant', () => {
+    const fixture = '<div class="break-words banner">{actionError}</div><style>@media (max-width: 640px) { .banner { @apply truncate; } }</style>';
+    expect(clipping(bannerClasses(fixture))).toEqual(['style-conditional:truncate']);
   });
 
   it('ignores a rule for another class', () => {
