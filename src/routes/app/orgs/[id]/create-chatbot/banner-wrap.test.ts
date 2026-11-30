@@ -57,6 +57,9 @@ const NON_WRAPPING = [
   '[text-overflow:ellipsis]',
 ];
 
+/** A line clamp (`line-clamp-3`, `line-clamp-[2]`) hides every line past its count. */
+const LINE_CLAMP = /^line-clamp-(?:\d+|\[[^\]]+\])$/;
+
 /**
  * Split one class token into its variants and its utility.
  *
@@ -73,7 +76,7 @@ function splitToken(token: string): { variants: string[]; utility: string } {
   for (let i = 0; i < token.length; i++) {
     const c = token[i];
     if (c === '[') depth++;
-    else if (c === ']') depth--;
+    else if (c === ']') depth = Math.max(0, depth - 1);
     else if (c === ':' && depth === 0) {
       parts.push(token.slice(from, i));
       from = i + 1;
@@ -89,7 +92,10 @@ function splitToken(token: string): { variants: string[]; utility: string } {
  * Variants are ignored here: `max-sm:truncate` clips at exactly 390px.
  */
 function clipping(classes: string[]): string[] {
-  return classes.filter((c) => NON_WRAPPING.includes(splitToken(c).utility));
+  return classes.filter((c) => {
+    const { utility } = splitToken(c);
+    return NON_WRAPPING.includes(utility) || LINE_CLAMP.test(utility);
+  });
 }
 
 /**
@@ -114,10 +120,17 @@ function refuse(why: string): never {
  * Class tokens of the element that renders `{actionError}`, read from the
  * parsed component.
  *
- * The element is the nearest enclosing element of the one `{actionError}`
- * tag, whatever its tag name. A class that only exists at runtime cannot be
- * judged, so it is refused rather than skipped: a `{...}` class value, a
- * `class:` directive, or a spread.
+ * The element is the nearest enclosing element of the one rendered
+ * `{actionError}` tag, whatever its tag name. An `{actionError}` inside an
+ * attribute is not rendered text, so it is not counted.
+ *
+ * Some cases cannot be judged from the source, so they are refused rather
+ * than skipped:
+ * - the nearest parent is a component or `<svelte:element>`, whose markup is
+ *   decided elsewhere;
+ * - a `{...}` class value;
+ * - a `class:` directive;
+ * - a spread.
  */
 function bannerClasses(componentSource: string): string[] {
   const hits: AstNode[] = [];
@@ -131,18 +144,24 @@ function bannerClasses(componentSource: string): string[] {
     const n = node as AstNode;
     const expression = n.expression as AstNode | undefined;
     if (n.type === 'ExpressionTag' && expression?.type === 'Identifier' && expression.name === 'actionError') {
-      const owner = path.findLast((p) => p.type === 'RegularElement');
+      const owner = path.at(-1);
       if (owner) hits.push(owner);
       return;
     }
-    const element = n.type === 'RegularElement';
-    if (element) path.push(n);
-    for (const [key, value] of Object.entries(n)) if (key !== 'parent' && key !== 'metadata') walk(value);
-    if (element) path.pop();
+    // Anything with attributes is element-like: a plain element, a component,
+    // <svelte:element> and the other special elements. Blocks such as {#if}
+    // have none, so the banner may sit inside one.
+    const elementLike = Array.isArray(n.attributes);
+    if (elementLike) path.push(n);
+    for (const [key, value] of Object.entries(n)) {
+      if (key !== 'parent' && key !== 'metadata' && key !== 'attributes') walk(value);
+    }
+    if (elementLike) path.pop();
   };
   walk((parse(componentSource, { modern: true }) as unknown as { fragment: unknown }).fragment);
   if (hits.length !== 1) throw new Error(`expected exactly one {actionError} inside an element, found ${hits.length}`);
 
+  if (hits[0].type !== 'RegularElement') refuse(`its parent is a ${hits[0].type}, not a plain element`);
   const attributes = hits[0].attributes as AstNode[];
   if (attributes.some((a) => a.type === 'SpreadAttribute')) refuse('a spread can set class');
   if (attributes.some((a) => a.type === 'ClassDirective')) refuse('a class: directive');
@@ -272,7 +291,7 @@ describe('bannerClasses() reads the element that renders {actionError}', () => {
   // so reading a plain element further out would judge the wrong box.
   it.each([
     ['a component', '<div class="truncate"><Alert class="break-words">{actionError}</Alert></div>'],
-    ['a svelte:element', '<div class="truncate"><svelte:element this="p">{actionError}</svelte:element></div>'],
+    ['a svelte:element', '<div class="truncate"><svelte:element this="p" class="break-words">{actionError}</svelte:element></div>'],
   ])('refuses %s as the parent', (_, fixture) => {
     expect(() => bannerClasses(fixture)).toThrow(/cannot read the banner's classes statically/);
   });
