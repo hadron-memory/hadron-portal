@@ -32,6 +32,7 @@
   import ApiKeyDeleteDialog from '$lib/components/ApiKeyDeleteDialog.svelte';
   import { t } from '$lib/i18n/t';
   import { scopedActionError } from '$lib/forms/scoped-message';
+  import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { apiKeysStrings as i18n } from '$lib/i18n/api-keys-strings';
   import type { UserApiKey } from '$lib/types';
@@ -217,6 +218,8 @@
     submitting: createSubmitting,
     enhance: createEnhance,
   } = superForm(initialCreateForm, {
+    // portal#2751: a second create would mint a second key, so send the person to the list first.
+    onError: postFailureOnError((): MessageSink => createMessage, postFailureText({ kind: 'create', what: t('form.api-key-create.unconfirmed', 'the API key'), checkIn: t('form.api-key-create.unconfirmed.check', 'the keys on this page') })),
     validators: zod4Client(createUserApiKeySchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -232,6 +235,8 @@
     submitting: revokeSubmitting,
     enhance: revokeEnhance,
   } = superForm<RevokeUserApiKeyForm, App.Superforms.Message, RevokeUserApiKeyForm>(initialRevokeForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => revokeMessage, postFailureText({ kind: 'change', what: t('form.api-key-revoke.unconfirmed', 'the key was revoked') })),
     validators: zod4Client(revokeUserApiKeySchema),
     validationMethod: 'onsubmit',
     scrollToError: 'smooth',
@@ -245,7 +250,7 @@
   });
   const labelError = $derived($createErrors.label?.[0] ?? null);
   const createActionError = $derived(
-    scopedActionError<CreateUserApiKeyForm>(form, 'createUserApiKey', $createMessage, $createErrors),
+    scopedActionError<CreateUserApiKeyForm>(form, 'createUserApiKey', $createMessage, $createErrors) ?? unconfirmedPostText($createMessage),
   );
   const revokeActionError = $derived(
     scopedActionError<RevokeUserApiKeyForm>(
@@ -254,7 +259,7 @@
       $revokeMessage,
       $revokeErrors,
       ['id', '_kind'],
-    ),
+    ) ?? unconfirmedPostText($revokeMessage),
   );
   const labelInputClass = $derived(
     `${inputClass} ${labelError ? 'border-red-500 focus:border-red-500' : ''}`,
