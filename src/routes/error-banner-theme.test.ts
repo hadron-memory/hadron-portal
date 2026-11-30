@@ -1,5 +1,6 @@
 /**
- * portal#2823 — an error banner under `src/routes/app` pairs a light base with `dark:` variants,
+ * portal#2823, widened by portal#2828 from `src/routes/app` to every route under `src/routes`
+ * (the invite and contact pages carried the trio too) — an error banner pairs a light base with `dark:` variants,
  * the same pairing as the invite banner (portal#1398) and the Sharing page (portal#2802). The
  * dark-only trio `border-red-800 bg-red-950 text-red-300` renders as a dark maroon box on a
  * light page, so no route may carry any of its three classes without the `dark:` prefix.
@@ -11,7 +12,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const ROUTES_APP = __dirname;
+const ROUTES = __dirname;
 const DARK_ONLY = ['border-red-800', 'bg-red-950', 'text-red-300'] as const;
 
 /** Every line of `source` that carries a dark-only red class with no variant prefix (`dark:`, `hover:`...). */
@@ -34,7 +35,7 @@ function svelteFiles(dir: string): string[] {
   });
 }
 
-describe('#2823 error banners carry a light-theme base', () => {
+describe('#2823 #2828 error banners carry a light-theme base', () => {
   it('flags the dark-only trio and nothing that pairs a light base with dark: variants', () => {
     const dark = '<div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">x</div>';
     expect(darkOnlyRedClasses(dark).map((hit) => hit.token)).toEqual(['border-red-800', 'bg-red-950', 'text-red-300']);
@@ -47,12 +48,12 @@ describe('#2823 error banners carry a light-theme base', () => {
     expect(darkOnlyRedClasses('<p class="bg-red-9500">x</p>')).toEqual([]);
   });
 
-  it('finds no dark-only error banner in any route under src/routes/app', () => {
-    const files = svelteFiles(ROUTES_APP);
+  it('finds no dark-only error banner in any route under src/routes', () => {
+    const files = svelteFiles(ROUTES);
     // A scan that silently found nothing would pass for the wrong reason.
     expect(files.length).toBeGreaterThan(50);
     const offenders = files.flatMap((file) =>
-      darkOnlyRedClasses(readFileSync(file, 'utf8')).map((hit) => `${relative(ROUTES_APP, file)}:${hit.line} ${hit.token}`),
+      darkOnlyRedClasses(readFileSync(file, 'utf8')).map((hit) => `${relative(ROUTES, file)}:${hit.line} ${hit.token}`),
     );
     expect(offenders).toEqual([]);
   });
