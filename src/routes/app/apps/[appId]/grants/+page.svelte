@@ -220,6 +220,15 @@
   // The 101st distinct pick is refused here, with the same one message the
   // server gives every bad target; it clears once a pick is taken back.
   let askOverCeiling = $state(false);
+  // The note belongs to the open picker or to a changed choice: closing the
+  // picker (Done) or switching the radio ends it, whatever the count is now.
+  $effect(() => {
+    if (!askPicker) askOverCeiling = false;
+  });
+  $effect(() => {
+    void askChoice;
+    askOverCeiling = false;
+  });
   function askRemove(id: string) {
     askPicked = askPicked.filter((m) => m.id !== id);
     askOverCeiling = false;
@@ -734,7 +743,7 @@
               </legend>
               {#if data.app.organizationId}
                 <label class="flex items-start gap-2 text-sm">
-                  <input type="radio" name="form" value="org" bind:group={askChoice} onchange={() => (askOverCeiling = false)} class="mt-1" />
+                  <input type="radio" name="form" value="org" bind:group={askChoice} class="mt-1" />
                   <span>
                     {t("grants.ask.org", "The organization’s knowledge")}
                     <span class="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">
@@ -747,7 +756,7 @@
                 </label>
               {/if}
               <label class="flex items-start gap-2 text-sm">
-                <input type="radio" name="form" value="memories" bind:group={askChoice} onchange={() => (askOverCeiling = false)} class="mt-1" />
+                <input type="radio" name="form" value="memories" bind:group={askChoice} class="mt-1" />
                 <span>
                   {t("grants.ask.memories", "Specific memories")}
                   <span class="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">
