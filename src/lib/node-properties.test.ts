@@ -65,3 +65,13 @@ describe('propertyColumnId (#2838)', () => {
     expect(propertyColumnId('stage')).toBe(propertyColumnId('stage'));
   });
 });
+
+import { keepPropertyColumns } from './node-properties';
+describe('keepPropertyColumns (#2838: a new object type re-scopes the chosen columns)', () => {
+  it('a collection that takes undeclared fields keeps every chosen column', () => {
+    expect(keepPropertyColumns(['stage', 'extra'], { declared: ['stage'], canAdd: true })).toEqual(['stage', 'extra']);
+  });
+  it('a strict collection keeps only the chosen columns it declares', () => {
+    expect(keepPropertyColumns(['stage', 'region', 'extra'], { declared: ['name', 'region'], canAdd: false })).toEqual(['region']);
+  });
+});
