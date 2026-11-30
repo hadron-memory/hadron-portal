@@ -465,6 +465,17 @@ describe("grants form follow-ups (#2737)", () => {
     expect(form.querySelectorAll('input[name="memoryId"]')).toHaveLength(100);
     expect(form.textContent).toContain(valuesMessage);
   });
+  it("drops the ceiling message when the choice changes to the organization", () => {
+    const form = pickAll(101);
+    const alert = () => form.querySelector('p[role="alert"]')!.textContent;
+    expect(alert()).toContain(valuesMessage);
+    const org = form.querySelector<HTMLInputElement>('input[name="form"][value="org"]');
+    expect(org).not.toBeNull();
+    if (!org) return;
+    org.click();
+    flushSync();
+    expect(alert()).not.toContain(valuesMessage);
+  });
   it("does not refuse the 100th", () => {
     const form = pickAll(100);
     expect(form.querySelectorAll('input[name="memoryId"]')).toHaveLength(100);

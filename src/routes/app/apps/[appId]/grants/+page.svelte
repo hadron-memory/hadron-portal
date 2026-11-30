@@ -253,6 +253,9 @@
         return;
       }
       cancelRefresh();
+      // A submit starts with a clean slate: the stale ceiling note must not
+      // hide this attempt's outcome.
+      if (door === "ask") askOverCeiling = false;
       const appId = data.routeRef,
         epoch = ownershipEpoch,
         mine = ++submits;
@@ -731,7 +734,7 @@
               </legend>
               {#if data.app.organizationId}
                 <label class="flex items-start gap-2 text-sm">
-                  <input type="radio" name="form" value="org" bind:group={askChoice} class="mt-1" />
+                  <input type="radio" name="form" value="org" bind:group={askChoice} onchange={() => (askOverCeiling = false)} class="mt-1" />
                   <span>
                     {t("grants.ask.org", "The organization’s knowledge")}
                     <span class="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">
@@ -744,7 +747,7 @@
                 </label>
               {/if}
               <label class="flex items-start gap-2 text-sm">
-                <input type="radio" name="form" value="memories" bind:group={askChoice} class="mt-1" />
+                <input type="radio" name="form" value="memories" bind:group={askChoice} onchange={() => (askOverCeiling = false)} class="mt-1" />
                 <span>
                   {t("grants.ask.memories", "Specific memories")}
                   <span class="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">
@@ -806,7 +809,7 @@
                     onselect={askSelect}
                     keepOpen
                     addedIds={new Set(askPicked.map((m) => m.id))}
-                    note={askOverCeiling ? grantAskValuesError() : t("grants.ask.picker-note", "One person must manage every memory named.")}
+                    note={askOverCeiling && askChoice === "memories" ? grantAskValuesError() : t("grants.ask.picker-note", "One person must manage every memory named.")}
                   />
                 {/await}
                 <!-- Delta (a) is said twice, no more: once in the radio's help
@@ -892,7 +895,7 @@
                  pipeline states carry lastDoor so each form announces only its
                  own outcome. -->
             <p role="alert" class="text-sm text-red-800 dark:text-red-200">
-              {#if askOverCeiling}{grantAskValuesError()}{:else if feedback && form && "operation" in form && form.operation === "askRead"}{feedback}{:else if localFailure && lastDoor === "ask"}{localFailure}{/if}
+              {#if feedback && form && "operation" in form && form.operation === "askRead"}{feedback}{:else if localFailure && lastDoor === "ask"}{localFailure}{:else if askOverCeiling && askChoice === "memories"}{grantAskValuesError()}{/if}
             </p>
             <p role="alert">
               {#if refreshFailed && refreshPurpose === "create" && lastDoor === "ask"}{t(

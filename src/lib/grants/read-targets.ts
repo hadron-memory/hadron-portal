@@ -77,8 +77,8 @@ export function readTarget(
  * and `parseGrantList` key both kinds into the same `nodes` map. A node ref and
  * a memory id could in principle be the same string; that collision is accepted:
  * they come from different primary-key spaces, so in practice it costs at worst
- * two reads of one map key, and the later read wins a value that names the same
- * thing it was asked about.
+ * two reads of one map key, and the later read overwrites the earlier answer
+ * (a memory read can replace a node's), so the row may show the other entity.
  *
  * The plan is total over any row shape: a row that is not an object is skipped
  * here, and `grantNodeRef` and `readTarget` answer null on any other malformed
