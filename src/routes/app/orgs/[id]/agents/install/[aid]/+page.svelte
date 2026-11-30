@@ -1,5 +1,6 @@
 <script lang="ts">
   import InstallGrantReport from '$lib/components/InstallGrantReport.svelte';
+  import { installReportSummary } from '$lib/grants/install-report';
   import { applyAction } from '$app/forms';
   import { invalidateAll } from '$app/navigation';
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
@@ -50,6 +51,7 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onSubmit: () => retireReport(),
   });
   const nameError = $derived($installErrors.name?.[0] ?? null);
   const urnError = $derived($installErrors.urn?.[0] ?? null);
@@ -65,6 +67,11 @@
   const errorGenerations = new WeakMap<object, number>();
   const existingRequests = new WeakMap<HTMLFormElement, { generation: number; destination: InstallDestination | null }>();
   let completedElsewhere = $state<InstallOutcome[]>([]);
+  function retireReport() {
+    existingGeneration += 1;
+    existingMessage.set(undefined);
+    existingRefreshFailed = false;
+  }
   const initialExisting = untrack(() => submittedForm(form, 'installExistingApp') as typeof data.existingAppForm | null ?? data.existingAppForm);
   const { form: existingForm, errors: existingErrors, message: existingMessage, enhance: existingEnhance } = superForm(initialExisting, {
     validators: zod4Client(installExistingAppSchema), resetForm: false, clearOnSubmit: 'none',
@@ -177,12 +184,9 @@
   {#if existingRefreshFailed}
     <p role="alert">{t('install.existing.refresh-failed', 'The install completed, but the page could not refresh. Reload to see the latest data.')}</p>
   {/if}
-  {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
-    <InstallGrantReport report={$existingMessage.grantRequests} appId={$existingMessage.grantAppId} />
-  {/if}
   <LiveRegion>
     {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
-      <span class="sr-only">{t('install.report.announced', 'Grant request report ready.')}</span>
+      <p>{installReportSummary($existingMessage.grantRequests)}</p>
     {/if}
     {#if $existingMessage?.type === 'success' && $existingMessage.grantAppId && !$existingMessage.grantRequests}
       <p>{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent($existingMessage.grantAppId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
@@ -196,10 +200,13 @@
     </div>
   {/each}
   </LiveRegion>
+  {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
+    <InstallGrantReport report={$existingMessage.grantRequests} appId={$existingMessage.grantAppId} />
+  {/if}
 
   <div role="group" class="flex gap-2" aria-label={t('install.destination', 'Install destination')}>
-    <button type="button" aria-pressed={!existing} onclick={() => existing = false} class="rounded-md border px-3 py-2 text-sm {!existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.new-app', 'New app')}</button>
-    <button type="button" aria-pressed={existing} onclick={() => existing = true} class="rounded-md border px-3 py-2 text-sm {existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.existing-app', 'Existing app')}</button>
+    <button type="button" aria-pressed={!existing} onclick={() => { if (existing) retireReport(); existing = false; }} class="rounded-md border px-3 py-2 text-sm {!existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.new-app', 'New app')}</button>
+    <button type="button" aria-pressed={existing} onclick={() => { if (!existing) retireReport(); existing = true; }} class="rounded-md border px-3 py-2 text-sm {existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.existing-app', 'Existing app')}</button>
   </div>
   <div hidden={!existing} class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
     {#key existingGeneration}
@@ -222,7 +229,7 @@
       <button type="submit" disabled={!selectedApp || data.existingAppsFailed || pendingGeneration === existingGeneration} class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{pendingGeneration === existingGeneration ? t('install.submitting', 'Installing...') : t('install.submit', 'Install')}</button>
     </form>
     {/key}
-    <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { if (app.id !== $existingForm.appId) { existingGeneration += 1; existingMessage.set(undefined); existingRefreshFailed = false; } $existingForm.appId = app.id; }} />
+    <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { if (app.id !== $existingForm.appId) retireReport(); $existingForm.appId = app.id; }} />
   </div>
   <div hidden={existing}>
   <div class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">

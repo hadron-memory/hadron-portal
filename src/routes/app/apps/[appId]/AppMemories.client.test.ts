@@ -2,7 +2,7 @@ import {describe,it,expect,vi} from 'vitest';
 import {superValidate} from 'sveltekit-superforms/server';
 import {zod4} from 'sveltekit-superforms/adapters';
 import {mountComponent,tick} from '$lib/test/mountComponent';
-import {submitEnhancedWithResult,resetKitAppliedResults} from '$lib/test/stubs/app-forms';
+import {submitEnhanced,submitEnhancedWithResult,resetKitAppliedResults} from '$lib/test/stubs/app-forms';
 import {viewStorageErrorText} from '$lib/test/viewStorageErrorText';
 import {viewStorageErrorMessages} from '$lib/table/viewStore';
 import {savedViewsStrings} from '$lib/i18n/saved-views-strings';
@@ -510,6 +510,114 @@ describe('the outcome region follows the latest submission',()=>{
   await send('?/attachMemory',attachForm,'failure',404,{type:'error',text:'That memory couldn’t be found.'});
   expect(m.target.textContent).toContain('couldn’t be found');
   expect(m.target.textContent).not.toContain('Only whoever made the attachment');
+  }finally{m.unmount();resetKitAppliedResults();}
+ });
+});
+
+// portal#2691: a POST that never reaches the server (kit hands the enhance callback `{type:'error', error}` for a
+// rejected fetch) must say so, and must not leave the attach form "submitting" for the page's lifetime.
+describe('an attach POST that fails at the network layer',()=>{
+ const networkFailure=()=>({type:'error',status:500,error:new TypeError('Failed to fetch')}) as never;
+ const mountAttach=async()=>{
+  const attachForm=await superValidate({memoryId:'m9'},zod4(attachAppMemorySchema),{id:'attachAppMemory:a',errors:false});
+  const detachForm=await superValidate({},zod4(detachAppMemorySchema),{id:'detachAppMemory:a',errors:false});
+  const ownForm=await superValidate({memoryClass:'personal',agentId:'ag'},zod4(createOwnAppMemorySchema),{id:'createOwnAppMemory:a',errors:false});
+  const m=mountComponent(AppMemories as never,{memories:[],appId:'a',agentId:'ag',hasAgent:true,canCreate:true,attachForm,detachForm,ownForm,result:null} as never);
+  await tick();
+  return {m,form:m.target.querySelector<HTMLFormElement>('form[action="?/attachMemory"]')!};
+ };
+ it('shows the attach-failed outcome in the alert region and rethrows nothing',async()=>{
+  const {m,form}=await mountAttach();
+  try{
+  const alertRegion=m.target.querySelector('[role=alert]')!;
+  expect(alertRegion.textContent!.trim()).toBe('');
+  const thrown:unknown[]=[];
+  await submitEnhancedWithResult(form,networkFailure()).catch(e=>thrown.push(e));
+  await tick(3);
+  expect(thrown).toEqual([]);
+  expect(m.target.querySelector('[role=alert]')).toBe(alertRegion);
+  expect(alertRegion.textContent).toContain('Could not add the memory. Please try again.');
+  expect(alertRegion.textContent).not.toContain('Failed to fetch');
+  }finally{m.unmount();resetKitAppliedResults();}
+ });
+ it('lets the next pick submit: the form is not left submitting',async()=>{
+  const {m,form}=await mountAttach();
+  try{
+  await submitEnhancedWithResult(form,networkFailure()).catch(()=>{});
+  await tick(3);
+  // superforms cancels a submit made while the previous one is still "submitting" (multipleSubmits: prevent)
+  const {cancelled}=await submitEnhanced(form);
+  expect(cancelled).toBe(false);
+  }finally{m.unmount();resetKitAppliedResults();}
+ });
+});
+
+// portal#2751: the detach and create-own forms kept superforms' default `onError` too. Each must say the outcome
+// is unknown in its own copy, never show the transport text, and leave the form able to submit again. A create
+// must not invite a blind retry (the server may already have made the memory).
+describe('a detach or create-own POST that fails at the network layer',()=>{
+ const networkFailure=()=>({type:'error',status:500,error:new TypeError('Failed to fetch')}) as never;
+ const mountForms=async()=>{
+  const attachForm=await superValidate({memoryId:'m9'},zod4(attachAppMemorySchema),{id:'attachAppMemory:a',errors:false});
+  const detachForm=await superValidate({memoryId:'m9'},zod4(detachAppMemorySchema),{id:'detachAppMemory:a',errors:false});
+  const ownForm=await superValidate({memoryClass:'personal',agentId:'ag'},zod4(createOwnAppMemorySchema),{id:'createOwnAppMemory:a',errors:false});
+  const m=mountComponent(AppMemories as never,{memories:[],appId:'a',agentId:'ag',hasAgent:true,canCreate:true,attachForm,detachForm,ownForm,result:null} as never);
+  await tick();
+  return m;
+ };
+ for(const [name,action,expected,notExpected] of [
+  ['detach','?/detachMemory',/confirm/i,/Failed to fetch/],
+  ['create-own','?/createOwnMemory',/before you try again/i,/Failed to fetch/],
+ ] as const){
+  it(`${name}: shows its own unknown-outcome copy and rethrows nothing`,async()=>{
+   const m=await mountForms();
+   try{
+   const form=m.target.querySelector<HTMLFormElement>(`form[action="${action}"]`)!;
+   const thrown:unknown[]=[];
+   await submitEnhancedWithResult(form,networkFailure()).catch(e=>thrown.push(e));
+   await tick(3);
+   expect(thrown).toEqual([]);
+   const text=m.target.querySelector('[role=alert]')!.textContent!;
+   expect(text).toMatch(expected);
+   expect(text).not.toMatch(notExpected);
+   }finally{m.unmount();resetKitAppliedResults();}
+  });
+  it(`${name}: lets the next submit go out`,async()=>{
+   const m=await mountForms();
+   try{
+   const form=m.target.querySelector<HTMLFormElement>(`form[action="${action}"]`)!;
+   await submitEnhancedWithResult(form,networkFailure()).catch(()=>{});
+   await tick(3);
+   const {cancelled}=await submitEnhanced(form);
+   expect(cancelled).toBe(false);
+   }finally{m.unmount();resetKitAppliedResults();}
+  });
+ }
+ it('create-own does not claim it failed and does not say plain "try again"',async()=>{
+  const m=await mountForms();
+  try{
+  const form=m.target.querySelector<HTMLFormElement>('form[action="?/createOwnMemory"]')!;
+  await submitEnhancedWithResult(form,networkFailure()).catch(()=>{});
+  await tick(3);
+  const text=m.target.querySelector('[role=alert]')!.textContent!;
+  expect(text).not.toMatch(/failed|could not create/i);
+  expect(text).toMatch(/check/i);
+  }finally{m.unmount();resetKitAppliedResults();}
+ });
+});
+
+describe('a create-memory POST (AppMemoryCreate) that fails at the network layer',()=>{
+ it('shows the unknown-outcome copy, not the transport text, and can submit again',async()=>{
+  const initial=await superValidate({},zod4(createAppMemorySchema),{id:'createAppMemory:a',errors:false});
+  const m=mountComponent(AppMemoryCreate as never,{initial,hasAgent:true,result:null} as never);
+  try{await tick();
+  const form=m.target.querySelector<HTMLFormElement>('[data-testid=app-memory-create] form')!;
+  await submitEnhancedWithResult(form,{type:'error',status:500,error:new TypeError('Failed to fetch')} as never).catch(()=>{});
+  await tick(3);
+  const text=m.target.textContent!;
+  expect(text).toMatch(/before you try again/i);
+  expect(text).not.toContain('Failed to fetch');
+  expect((await submitEnhanced(form)).cancelled).toBe(false);
   }finally{m.unmount();resetKitAppliedResults();}
  });
 });

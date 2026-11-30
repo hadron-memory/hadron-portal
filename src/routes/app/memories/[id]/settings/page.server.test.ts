@@ -827,6 +827,21 @@ describe('memory settings load — the owner (#652)', () => {
     };
   }
 
+  // #2703 item 1: the load defaults and the page's openEdit share one predicate with the hidden input. Pin the load site
+  // in both directions, so reverting it to class-only (or dropping the fixed-slug arm) goes red.
+  it.each([
+    ['a fixed slug (personal memory with an App)', { class: 'personal', appId: 'app-1', userId: null }, ''],
+    ['a system memory', { class: 'system', userId: null }, ''],
+    ['an editable slug (knowledge memory with an App)', { class: 'knowledge', appId: 'app-1', userId: null }, 'true'],
+    ['an editable slug (personal memory without an App)', { class: 'personal', appId: null, userId: null }, 'true'],
+  ])('load defaults for %s carry urnSlugPresent %j', async (_label, over, expected) => {
+    // A knowledge memory also reads the viewer's transfer access.
+    if (over.class === 'knowledge') mockRequest.mockResolvedValueOnce({ effectiveAccess: { canDelete: false } });
+    const { load } = await import('./+page.server');
+    const res = (await load(ev(personal(over)))) as { form: { data: { urnSlugPresent: string } } };
+    expect(res.form.data.urnSlugPresent).toBe(expected);
+  });
+
   it('resolves the owner and returns their handle and URN', async () => {
     mockRequest.mockResolvedValueOnce({
       user: { id: 'owner-9', handle: 'ada', urn: 'hrn:user:ada' },
@@ -1274,6 +1289,8 @@ describe('memory-detail `update` action: a fixed slug (#2653)', () => {
     expect(m.text).toContain('name can be changed');
     expect(m.text).not.toContain('raw server words');
     expect(m.text).not.toBe('Failed to update');
+    // #2703 item 3: the refusal is a client-side 400, not the generic branch's 500.
+    expect((result as { status: number }).status).toBe(400);
   });
 
   it('a display-name-only save sends no urn and succeeds', async () => {

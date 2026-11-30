@@ -106,11 +106,11 @@ it('announces an install report after the enhanced response', async () => {
   find(root, 'Existing app').click(); await tick();
   const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
   const idleRegions = [...root.querySelectorAll('[role="status"]')];
-  expect(idleRegions.every(r => !r.textContent?.includes('Grant request report ready'))).toBe(true);
+  expect(idleRegions.every(r => !r.textContent?.includes('No grant requests were reported.'))).toBe(true);
   const posted = { ...(props.data as { existingAppForm: Record<string, unknown> }).existingAppForm, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: { written: [], alreadyPending: [], skipped: [] } } };
   try {
     await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: posted } }); await tick(3);
-    const announced = [...root.querySelectorAll('[role="status"]')].find(r => r.textContent?.includes('Grant request report ready'));
+    const announced = [...root.querySelectorAll('[role="status"]')].find(r => r.textContent?.includes('No grant requests were reported.'));
     expect(announced).toBeDefined();
     expect(idleRegions).toContain(announced);
   } finally { resetKitAppliedResults(); }
@@ -146,7 +146,7 @@ it('does not apply a delayed A result after destination A to B to A', async () =
   const posted = { ...(props.data as { existingAppForm: Record<string, unknown> }).existingAppForm, data: { _kind: 'installExistingApp', appId: 'app-1' }, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: { written: [{ requestNodeId: 'stale-request', grantId: 'g1' }], alreadyPending: [], skipped: [] } } };
   try { await pending.finish({ type: 'success', status: 200, data: { form: posted } }); await tick(3);
     expect(root.textContent).not.toContain('stale-request');
-    expect(root.textContent).not.toContain('Grant request report ready');
+    expect(root.textContent).not.toContain('No grant requests were reported.');
   } finally { resetKitAppliedResults(); }
 });
 

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
+// portal#2744 items 3 and 6: the report shows a short list whole (no inner scroller, no horizontal overflow), keeps
+// pagination for a long one, and contains an unbroken identifier, at phone and desktop width in light and dark.
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
@@ -8,40 +10,56 @@ try {
   const origin = server.resolvedUrls.local[0];
   const css = await (await fetch(new URL('src/app.css?direct', origin))).text();
   browser = await chromium.launch({ headless: true });
-  const longId = 'request-' + 'x'.repeat(100);
-  const six = { written: [{ requestNodeId: longId, grantId: 'grant-1' }, { requestNodeId: 'request-2', grantId: 'grant-2' }], alreadyPending: [{ requestNodeId: 'request-3', grantId: 'grant-3' }], skipped: ['NO_ACTION', 'NOT_ALLOWED', 'VALUES_INVALID'].map((reason, i) => ({ requestNodeId: `skipped-${i}`, reason })) };
-  const lightBorders = new Map();
   for (const width of [390, 1280]) for (const theme of ['light', 'dark']) {
-    const page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme: theme });
-    await page.route('**/__report_fixture', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Grant report</title><main id="app"></main>' }));
-    await page.goto(new URL('/__report_fixture', origin).href);
-    await page.evaluate((dark) => document.documentElement.classList.toggle('dark', dark), theme === 'dark');
-    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), theme === 'dark');
-    await page.addStyleTag({ content: css });
-    await page.evaluate(async (report) => { const { mountReport } = await import('/src/lib/test/fixtures/install-grant-report-harness.ts'); mountReport(document.querySelector('#app'), report); }, six);
-    const border = await page.locator('section').first().evaluate((el) => getComputedStyle(el).borderTopColor);
-    if (theme === 'light') lightBorders.set(width, border);
-    else assert.notEqual(border, lightBorders.get(width), `${width}: dark styling is active`);
-    assert.equal(await page.getByText('skipped-2', { exact: false }).count(), 1, `${width}/${theme}: sixth row`);
-    const container = page.locator('table').locator('..');
-    const size = await container.evaluate(e => ({ height: e.clientHeight, scroll: e.scrollHeight }));
-    assert.ok(size.scroll <= size.height + 1, `${width}/${theme}: report scrolls inside (${JSON.stringify(size)})`);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}/${theme}: page overflow`);
-    assert.equal(await page.getByRole('link', { name: 'View grants' }).getAttribute('href'), '/app/apps/app-1/grants');
-    await page.getByTestId('table-header-toggle').click();
-    await page.getByRole('textbox', { name: 'Search grant requests' }).fill('Request was not allowed');
-    assert.equal(await page.getByText('skipped-1', { exact: false }).count(), 1, `${width}/${theme}: reason label searchable`);
-    assert.equal(await page.getByText('skipped-0', { exact: false }).count(), 0, `${width}/${theme}: search narrows rows`);
-    await page.goto(new URL('/__report_fixture', origin).href);
-    await page.evaluate((dark) => document.documentElement.classList.toggle('dark', dark), theme === 'dark');
-    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), theme === 'dark');
-    await page.addStyleTag({ content: css });
-    const longer = { written: Array.from({ length: 12 }, (_, i) => ({ requestNodeId: `long-${i}`, grantId: `grant-${i}` })), alreadyPending: [], skipped: [] };
-    await page.evaluate(async (report) => { const { mountReport } = await import('/src/lib/test/fixtures/install-grant-report-harness.ts'); mountReport(document.querySelector('#app'), report); }, longer);
-    assert.equal(await page.getByText('long-11', { exact: false }).count(), 0, `${width}/${theme}: second page initially hidden`);
-    await page.getByRole('button', { name: 'Next' }).click();
-    assert.equal(await page.getByText('long-11', { exact: false }).count(), 1, `${width}/${theme}: second page reachable`);
-    await page.close();
+    const where = `${width}px ${theme}`;
+    const open = async (scenario) => {
+      const page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme: theme });
+      await page.route('**/__report_fixture', (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html><html class="${theme === 'dark' ? 'dark' : ''}"><title>Grant report</title><body><main id="app"></main></body></html>` }));
+      await page.goto(new URL('/__report_fixture', origin).href);
+      await page.addStyleTag({ content: css });
+      await page.evaluate(async (s) => { const { mountReport } = await import('/src/lib/test/fixtures/install-grant-report-harness.ts'); mountReport(document.querySelector('#app'), s); }, scenario);
+      return page;
+    };
+    const noPageOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    // The scroller the table owns: the nearest ancestor of a row that can scroll.
+    const innerScroll = (page, text) => page.evaluate((needle) => {
+      const el = [...document.querySelectorAll('td, p')].find((n) => n.textContent.includes(needle));
+      for (let n = el; n && n !== document.body; n = n.parentElement) {
+        const o = getComputedStyle(n).overflowY;
+        if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight + 1) return { scrolls: true, tag: n.tagName };
+      }
+      return { scrolls: false };
+    }, text);
+
+    // Nothing inside the report may reach past the report's own edge: an unbroken identifier is wrapped, not scrolled sideways.
+    const contained = (page) => page.evaluate(() => {
+      const section = document.querySelector('section');
+      const edge = section.getBoundingClientRect().right + 1;
+      const wide = [...section.querySelectorAll('p, td, a')].filter((n) => n.getBoundingClientRect().right > edge || n.scrollWidth > n.clientWidth + 1);
+      const scroller = [...section.querySelectorAll('*')].find((n) => getComputedStyle(n).overflowX === 'auto' && n.scrollWidth > n.clientWidth + 1);
+      return { ok: wide.length === 0 && !scroller };
+    });
+    const short = await open('short');
+    for (const text of ['request-1', 'grant-1', 'request-2', 'grant-2', 'request-3', 'request-4', 'request-5', 'request-6', 'NOT_ALLOWED', 'NO_ACTION', 'TERMS_INVALID', 'REQUEST_UNREADABLE']) assert.ok(await short.getByText(text, { exact: false }).count() >= 1, `${where}: ${text}`);
+    assert.equal(await short.getByRole('link', { name: 'View grants' }).getAttribute('href'), '/app/apps/app-1/grants');
+    assert.equal((await innerScroll(short, 'request-6')).scrolls, false, `${where}: six rows must not scroll inside the report`);
+    assert.equal(await noPageOverflow(short), true, `${where}: page overflow (short)`);
+    await short.getByTestId('table-header-toggle').click();
+    await short.getByRole('textbox', { name: 'Search grant requests' }).fill('The grant writer did not allow it');
+    assert.equal(await short.getByText('request-3', { exact: false }).count(), 1, `${where}: label search retains match`);
+    assert.equal(await short.getByText('request-4', { exact: false }).count(), 0, `${where}: label search filters non-match`);
+    await short.close();
+
+    const long = await open('long');
+    assert.equal(await noPageOverflow(long), true, `${where}: page overflow (long, unbroken identifier)`);
+    assert.equal((await contained(long)).ok, true, `${where}: an unbroken identifier must stay inside the report`);
+    assert.equal(await long.getByText('long-s8', { exact: false }).count(), 0, `${where}: the long report is paged, not dumped`);
+    const next = long.getByRole('button', { name: /next/i });
+    assert.ok(await next.count() >= 1, `${where}: a long report keeps pagination`);
+    await next.first().click();
+    assert.ok(await long.getByText('long-s8', { exact: false }).count() >= 1, `${where}: the last row is reachable through pagination`);
+    assert.equal(await noPageOverflow(long), true, `${where}: page overflow after paging`);
+    await long.close();
   }
-  console.log('Grant report six-row and pagination layout passes light/dark at 390px and 1280px');
+  console.log('Grant report layout passes at 390px and 1280px, light and dark');
 } finally { try { await browser?.close(); } finally { await server.close(); } }
