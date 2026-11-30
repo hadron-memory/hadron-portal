@@ -30,14 +30,14 @@ const user = { id: 'u1', name: 'Ada', handle: 'ada', email: 'ada@example.com', g
 const valid = (schema: unknown, values: unknown) => superValidate(values as never, zod4(schema as never), { errors: false });
 
 const pages = [
-  ['account profile', async () => ({ data: { user, form: await valid(accountProfileSchema, { name: 'Ada', handle: 'ada', email: 'ada@example.com' }) }, form: null }), Account, 'your profile was saved', true],
-  ['invite', async () => ({ data: { form: await valid(accountInviteSchema, { inviteName: 'Bo', inviteEmail: 'bo@example.com', inviteGithub: '' }), prefillEmail: '' }, form: null }), Invite, 'your invitation was sent', false],
-  ['contact', async () => ({ data: { form: await valid(contactSchema, { name: 'Ada', email: 'ada@example.com', message: 'Hello' }) }, form: null }), Contact, 'your message was sent', false],
-  ['Start a source', async () => ({ seeded: true, initial: await superValidate({}, zod4(bootStartSchema), { id: 'bootStart:a', errors: false }) }), StartBootSource, 'the source was started', false],
+  ['account profile', async () => ({ data: { user, form: await valid(accountProfileSchema, { name: 'Ada', handle: 'ada', email: 'ada@example.com' }) }, form: null }), Account, 'your profile was saved', true, false],
+  ['invite', async () => ({ data: { form: await valid(accountInviteSchema, { inviteName: 'Bo', inviteEmail: 'bo@example.com', inviteGithub: '' }), prefillEmail: '' }, form: null }), Invite, 'your invitation was sent', false, true],
+  ['contact', async () => ({ data: { form: await valid(contactSchema, { name: 'Ada', email: 'ada@example.com', message: 'Hello' }) }, form: null }), Contact, 'your message was sent', false, true],
+  ['Start a source', async () => ({ seeded: true, initial: await superValidate({}, zod4(bootStartSchema), { id: 'bootStart:a', errors: false }) }), StartBootSource, 'the source was started', false, false],
 ] as const;
 
-describe('a change form whose POST fails at the network layer', () => {
-  for (const [name, props, Page, what, needsEdit] of pages) {
+describe('a form whose POST fails at the network layer', () => {
+  for (const [name, props, Page, what, needsEdit, isSend] of pages) {
     it(`${name}: shows the unknown-outcome copy, not the transport text, and can submit again`, async () => {
       const m = mountComponent(Page as never, (await props()) as never) as Mounted<Record<string, unknown>>;
       mounted.push(m);
@@ -51,7 +51,12 @@ describe('a change form whose POST fails at the network layer', () => {
       await submitEnhancedWithResult(form, networkFailure()).catch((e) => thrown.push(e));
       await tick(3);
       expect(thrown).toEqual([]);
-      expect(m.target.textContent).toContain(`We couldn't confirm that ${what}. You can try again.`);
+      expect(m.target.textContent).toContain(`We couldn't confirm that ${what}.`);
+      // A send is not safe to repeat: the copy must not invite a retry, and says it may be delivered twice.
+      if (isSend) {
+        expect(m.target.textContent).toContain('Sending it again may deliver it twice.');
+        expect(m.target.textContent).not.toContain('You can try again.');
+      } else expect(m.target.textContent).toContain('You can try again.');
       expect(m.target.textContent).not.toContain('Failed to fetch');
       expect((await submitEnhanced(form)).cancelled).toBe(false);
     });

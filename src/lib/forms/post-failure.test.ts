@@ -26,6 +26,15 @@ describe('postFailureText', () => {
   });
 });
 
+describe('postFailureText for a send', () => {
+  it('says the outcome is unknown and warns a second send may be delivered twice, with no invitation to retry', () => {
+    const text = postFailureText({ kind: 'send', what: 'your message was sent' });
+    expect(text).toContain("We couldn't confirm that your message was sent.");
+    expect(text).toContain('Sending it again may deliver it twice.');
+    expect(text).not.toMatch(/try again/i);
+  });
+});
+
 describe('postFailureOnError', () => {
   it('sets the form message to the form\u2019s own copy and rethrows nothing', () => {
     const seen: unknown[] = [];
