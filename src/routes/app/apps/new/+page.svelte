@@ -8,6 +8,7 @@
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import Urn from '$lib/components/Urn.svelte';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { deriveDefaultUrn } from '$lib/install/derive-default-urn';
   import type { PageData, ActionData } from './$types';
@@ -47,6 +48,8 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    // portal#2751: a create may have gone through, so the copy sends the person to check before a second submit.
+    onError: postFailureOnError((): MessageSink => formMessage, postFailureText({ kind: 'create', what: t('form.app-new.unconfirmed', 'your App'), checkIn: t('form.app-new.check-in', "your Apps list") })),
   });
 
   const agentIdError = $derived($errors.agentId?.[0] ?? null);

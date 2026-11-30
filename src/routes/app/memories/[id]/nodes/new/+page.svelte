@@ -1,6 +1,7 @@
 <script lang="ts">
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { abstractPlaceholder, abstractSearchHint } from '$lib/abstract-search-hint';
   import { untrack } from 'svelte';
   import { superForm } from 'sveltekit-superforms';
@@ -37,6 +38,8 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    // portal#2751: a create may have gone through, so the copy sends the person to check before a second submit.
+    onError: postFailureOnError((): MessageSink => message, postFailureText({ kind: 'create', what: t('form.node-new.unconfirmed', 'your node'), checkIn: t('form.node-new.check-in', "the memory's node list") })),
     // The submit button is aria-disabled (not natively `disabled`) so it stays
     // focusable and its disabled-reason is announced (#622 a11y review). Since
     // an aria-disabled button can still be activated, cancel the submit here

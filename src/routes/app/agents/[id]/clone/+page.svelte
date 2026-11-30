@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import { superForm } from 'sveltekit-superforms';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import Breadcrumb from '$lib/components/Breadcrumb.svelte';
   import Urn from '$lib/components/Urn.svelte';
@@ -22,6 +23,8 @@
     validationMethod: 'oninput',
     clearOnSubmit: 'none',
     resetForm: false,
+    // portal#2751: a create may have gone through, so the copy sends the person to check before a second submit.
+    onError: postFailureOnError((): MessageSink => message, postFailureText({ kind: 'create', what: t('form.agent-clone.unconfirmed', 'the clone'), checkIn: t('form.agent-clone.check-in', "the organization's agents list") })),
   });
 
   let pickerOpen = $state(false);
