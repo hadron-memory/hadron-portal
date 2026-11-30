@@ -8,49 +8,153 @@
  *
  * Hardened by #2771: classes are compared as whole tokens (a `\b` regex could
  * not match the bracketed `[overflow-wrap:anywhere]` and matched a suffix such
- * as `no-break-words`), the interpolation must be unique so the scrape cannot
- * retarget, and the file is found from this test's own location, not the CWD.
+ * as `no-break-words`), and the file is found from this test's own location,
+ * not the CWD.
+ *
+ * Hardened again by #2785:
+ * - The lists cover more spellings, including Tailwind v4.1's `wrap-*` names
+ *   and bracketed properties.
+ * - The important marker is stripped from either end.
+ * - Variants split only on colons outside brackets.
+ * - The banner element is read from the Svelte AST, not scraped from text.
+ *   Anything that makes its classes dynamic is refused loudly instead of read
+ *   past.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'svelte/compiler';
 
 const source = readFileSync(fileURLToPath(new URL('./+page.svelte', import.meta.url)), 'utf8');
 
-const WRAPPING = ['break-words', 'break-all', '[overflow-wrap:anywhere]'];
-const NON_WRAPPING = ['whitespace-nowrap', 'truncate', 'shrink-0'];
+/** Utilities that set `overflow-wrap` so an unbroken string breaks. */
+const WRAPPING = [
+  'break-words',
+  'break-all',
+  'wrap-anywhere',
+  'wrap-break-word',
+  '[overflow-wrap:anywhere]',
+  '[overflow-wrap:break-word]',
+  '[word-break:break-all]',
+];
+/**
+ * Utilities that stop text wrapping, clip its end, or pin its width.
+ *
+ * `overflow-hidden` is not on the list. It hides only what does not fit, and
+ * beside a wrapping class everything fits. Without a wrapping class, `wraps()`
+ * already fails the banner.
+ */
+const NON_WRAPPING = [
+  'whitespace-nowrap',
+  'whitespace-pre',
+  'text-nowrap',
+  'truncate',
+  'text-ellipsis',
+  'shrink-0',
+  '[white-space:nowrap]',
+  '[white-space:pre]',
+  '[text-wrap:nowrap]',
+  '[text-overflow:ellipsis]',
+];
 
 /**
- * The utility a class applies, without its variant prefixes (`max-sm:`, `sm:`)
- * or important marker (`!`). The deny list compares this form: `max-sm:truncate`
- * clips at exactly 390px. The wrap side keeps exact tokens, since `sm:break-words`
- * alone does not wrap at 390px.
+ * Split one class token into its variants and its utility.
+ *
+ * Only a colon outside `[...]` separates variants. That keeps `[&:hover]:`
+ * and `[@media(min-width:640px)]:` whole as variants, and `[white-space:nowrap]`
+ * whole as a utility. The important marker is dropped from either end of the
+ * utility: Tailwind v4 writes it trailing (`truncate!`) and still accepts the
+ * leading form (`!truncate`).
  */
-function baseUtility(token: string): string {
-  return token.replace(/^!/, '').split(':').pop()!.replace(/^!/, '');
+function splitToken(token: string): { variants: string[]; utility: string } {
+  const parts: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < token.length; i++) {
+    const c = token[i];
+    if (c === '[') depth++;
+    else if (c === ']') depth--;
+    else if (c === ':' && depth === 0) {
+      parts.push(token.slice(from, i));
+      from = i + 1;
+    }
+  }
+  const utility = token.slice(from).replace(/^!/, '').replace(/!$/, '');
+  return { variants: parts, utility };
 }
 
-/** The classes that would stop the banner wrapping. */
+/**
+ * The classes that would stop the banner wrapping.
+ *
+ * Variants are ignored here: `max-sm:truncate` clips at exactly 390px.
+ */
 function clipping(classes: string[]): string[] {
-  return classes.filter((c) => NON_WRAPPING.includes(baseUtility(c)));
+  return classes.filter((c) => NON_WRAPPING.includes(splitToken(c).utility));
 }
 
-/** Whether the class list wraps unbroken text at every width. */
+/**
+ * Whether the class list wraps unbroken text at every width.
+ *
+ * Only a class with no variant counts: `sm:break-words` does not wrap at 390px.
+ */
 function wraps(classes: string[]): boolean {
-  return classes.some((c) => WRAPPING.includes(c));
+  return classes.some((c) => {
+    const { variants, utility } = splitToken(c);
+    return variants.length === 0 && WRAPPING.includes(utility);
+  });
 }
 
-/** Class tokens of the element that renders `{actionError}`. */
-function bannerClasses(source: string): string[] {
-  const first = source.indexOf('{actionError}');
-  expect(first).toBeGreaterThan(-1);
-  // One interpolation only: with two, the scrape below could read the wrong element.
-  expect(source.indexOf('{actionError}', first + 1)).toBe(-1);
-  const openTag = source.lastIndexOf('<div', first);
-  const tag = source.slice(openTag, source.indexOf('>', openTag));
-  const match = /class="([^"]*)"/.exec(tag);
-  expect(match).not.toBeNull();
-  return match![1].split(/\s+/).filter(Boolean);
+type AstNode = { type: string; [k: string]: unknown };
+
+function refuse(why: string): never {
+  throw new Error(`cannot read the banner's classes statically: ${why}`);
+}
+
+/**
+ * Class tokens of the element that renders `{actionError}`, read from the
+ * parsed component.
+ *
+ * The element is the nearest enclosing element of the one `{actionError}`
+ * tag, whatever its tag name. A class that only exists at runtime cannot be
+ * judged, so it is refused rather than skipped: a `{...}` class value, a
+ * `class:` directive, or a spread.
+ */
+function bannerClasses(componentSource: string): string[] {
+  const hits: AstNode[] = [];
+  const path: AstNode[] = [];
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const n = node as AstNode;
+    const expression = n.expression as AstNode | undefined;
+    if (n.type === 'ExpressionTag' && expression?.type === 'Identifier' && expression.name === 'actionError') {
+      const owner = path.findLast((p) => p.type === 'RegularElement');
+      if (owner) hits.push(owner);
+      return;
+    }
+    const element = n.type === 'RegularElement';
+    if (element) path.push(n);
+    for (const [key, value] of Object.entries(n)) if (key !== 'parent' && key !== 'metadata') walk(value);
+    if (element) path.pop();
+  };
+  walk((parse(componentSource, { modern: true }) as unknown as { fragment: unknown }).fragment);
+  if (hits.length !== 1) throw new Error(`expected exactly one {actionError} inside an element, found ${hits.length}`);
+
+  const attributes = hits[0].attributes as AstNode[];
+  if (attributes.some((a) => a.type === 'SpreadAttribute')) refuse('a spread can set class');
+  if (attributes.some((a) => a.type === 'ClassDirective')) refuse('a class: directive');
+  const cls = attributes.find((a) => a.type === 'Attribute' && a.name === 'class');
+  if (!cls) refuse('the element has no class attribute');
+  const value = cls.value;
+  if (!Array.isArray(value) || value.some((v: AstNode) => v.type !== 'Text')) refuse('the class value holds an expression');
+  return (value as Array<{ data: string }>)
+    .map((v) => v.data)
+    .join('')
+    .split(/\s+/)
+    .filter(Boolean);
 }
 
 describe('create-chatbot error banner wraps long text', () => {
