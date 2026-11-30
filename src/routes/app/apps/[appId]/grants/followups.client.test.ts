@@ -113,6 +113,24 @@ describe("create form clarity", () => {
   });
 });
 
+describe("Maximum-uses hint wiring (#2750 item 1)", () => {
+  it("ties every Maximum-uses input to its own helper text", () => {
+    const t = mountWith({ ...grantsFixture(), impersonating: false });
+    const inputs = [...t.querySelectorAll<HTMLInputElement>('input[name="maxUses"]')];
+    expect(inputs.length).toBeGreaterThan(0);
+    const ids = new Set<string>();
+    for (const input of inputs) {
+      const id = input.getAttribute("aria-describedby");
+      expect(id, "input carries aria-describedby").toBeTruthy();
+      expect(ids.has(id!), "each form has its own helper id").toBe(false);
+      ids.add(id!);
+      const helper = t.querySelector("#" + id!);
+      expect(helper, "helper exists").not.toBeNull();
+      expect(helper!.textContent).toContain("Leave empty for no limit");
+    }
+  });
+});
+
 describe("refresh-failure recovery", () => {
   it("puts Refresh beside the message and marks the count possibly out of date", async () => {
     const t = mountWith(emptyProjection());

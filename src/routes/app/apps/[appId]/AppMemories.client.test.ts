@@ -41,8 +41,8 @@ it('says attaching gives no read beside the attached-memory list',async()=>{
  expect(section.textContent).toContain('Attaching a memory does not give this App read access.');
  expect(section.textContent).toContain('A run or a key reads it only through a read grant');
  // The empty state says it too: an empty list is still the place a reader
- // lands before attaching anything.
- m.unmount();
+ // lands before attaching anything. Teardown of this first mount is the
+ // outer finally's alone; the second mount tears itself down below.
  const empty=mountComponent(AppMemories as never,await listProps([]));
  try{await tick(2);
   expect(empty.target.querySelector('section')!.textContent).toContain('Attaching a memory does not give this App read access.');
