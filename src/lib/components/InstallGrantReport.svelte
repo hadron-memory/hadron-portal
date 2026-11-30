@@ -2,6 +2,7 @@
   import { skipReasonLabel, type InstallGrantReport } from '$lib/grants/install-report';
   import DataTable from '$lib/components/table/DataTable.svelte';
   import { createSvelteTable } from '$lib/table/createSvelteTable.svelte';
+  import { makeGlobalFilterFn } from '$lib/table/global-filter';
   import type { PortalColumnDef } from '$lib/table/features';
   import { t } from '$lib/i18n/t';
   let { report, appId }: { report: InstallGrantReport; appId: string } = $props();
@@ -12,9 +13,16 @@
     ...report.skipped.map((r) => ({ ...r, status: t('install.report.skipped', 'Skipped') })),
   ]);
   const columns: PortalColumnDef<Row>[] = [
-    { id: 'result', header: t('install.report.column', 'Grant request'), accessorFn: (r) => `${r.status} ${r.requestNodeId} ${r.grantId ?? ''} ${r.reason ?? ''}`, enableHiding: false },
+    { id: 'result', header: t('install.report.column', 'Grant request'), accessorFn: (r) => `${r.status} ${r.requestNodeId} ${r.grantId ?? ''} ${r.reason ?? ''} ${r.reason ? skipReasonLabel(r.reason) : ''}`, enableHiding: false },
   ];
-  const table = createSvelteTable<Row>({ get data() { return rows; }, columns, initialState: { pagination: { pageIndex: 0, pageSize: 10 } } });
+  let globalFilter = $state('');
+  const table = createSvelteTable<Row>({
+    get data() { return rows; }, columns,
+    state: { get globalFilter() { return globalFilter; } },
+    onGlobalFilterChange: (update) => { globalFilter = typeof update === 'function' ? update(globalFilter) : update; },
+    globalFilterFn: makeGlobalFilterFn<Row>({}),
+    initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
+  });
 </script>
 <section class="space-y-3 rounded-lg border border-zinc-300 p-4 dark:border-zinc-700" aria-label={t('install.report.title', 'Grant requests')}>
   <h2 class="font-semibold">{t('install.report.title', 'Grant requests')}</h2>
@@ -23,7 +31,7 @@
   {#if rows.length === 0}
     <p>{t('install.report.empty', 'No grant requests were reported.')}</p>
   {:else}
-    <DataTable {table} listKey="install-grant-report" searchPlaceholder={t('install.report.search', 'Search grant requests')} searchAriaLabel={t('install.report.search-label', 'Search grant requests')} contentHeight>
+    <DataTable {table} bind:globalFilter listKey="install-grant-report" searchPlaceholder={t('install.report.search', 'Search grant requests')} searchAriaLabel={t('install.report.search-label', 'Search grant requests')} contentHeight>
       {#snippet cell(_cell, row)}
         <div class="space-y-1 break-all"><p>{row.status}</p><p>{t('install.report.request', 'Request node')}: {row.requestNodeId}</p>{#if row.grantId}<p>{t('install.report.grant', 'Grant')}: {row.grantId}</p>{/if}{#if row.reason}<p>{t('install.report.reason', 'Reason')}: {skipReasonLabel(row.reason)} <span class="font-mono text-xs">({row.reason})</span></p>{/if}</div>
       {/snippet}

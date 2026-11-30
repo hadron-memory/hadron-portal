@@ -44,6 +44,14 @@ try {
     assert.equal(await short.getByRole('link', { name: 'View grants' }).getAttribute('href'), '/app/apps/app-1/grants');
     assert.equal((await innerScroll(short, 'request-6')).scrolls, false, `${where}: six rows must not scroll inside the report`);
     assert.equal(await noPageOverflow(short), true, `${where}: page overflow (short)`);
+    const match = short.getByText('Request node: request-3', { exact: true });
+    const other = short.getByText('Request node: request-4', { exact: true });
+    await match.waitFor({ state: 'visible' });
+    await other.waitFor({ state: 'visible' });
+    await short.getByTestId('table-header-toggle').click();
+    await short.getByRole('textbox', { name: 'Search grant requests' }).fill('The grant writer did not allow it');
+    await match.waitFor({ state: 'visible' });
+    await other.waitFor({ state: 'hidden' });
     await short.close();
 
     const long = await open('long');

@@ -1,8 +1,11 @@
 <script lang="ts">
   import InstallGrantReport from '$lib/components/InstallGrantReport.svelte';
   import { installReportSummary } from '$lib/grants/install-report';
+  import { applyAction } from '$app/forms';
+  import { invalidateAll } from '$app/navigation';
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
+  import LiveRegion from '$lib/components/LiveRegion.svelte';
   import { untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -48,7 +51,6 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
-    // portal#2744: a new App is another destination, so an existing-App report does not stay on screen.
     onSubmit: () => retireReport(),
   });
   const nameError = $derived($installErrors.name?.[0] ?? null);
@@ -56,16 +58,97 @@
   const appTypeError = $derived($installErrors.appType?.[0] ?? null);
   const installActionError = $derived($installMessage?.type === 'error' ? $installMessage.text : null);
 
+  let existingGeneration = $state(0);
+  type InstallDestination = { generation: number; appId: string; appName: string; appUrn: string | null; agentName: string; agentUrn: string };
+  type InstallOutcome = InstallDestination & { confirmed: boolean };
+  let pendingGeneration = $state<number | null>(null);
+  let inFlightDestinations = $state<Set<string>>(new Set());
+  const destinationKey = (appId: string) => JSON.stringify([org.id, agent.id, appId]);
+  let existingRefreshFailed = $state(false);
+  const resultGenerations = new WeakMap<object, number>();
+  const errorGenerations = new WeakMap<object, number>();
+  const existingRequests = new WeakMap<HTMLFormElement, { generation: number; destination: InstallDestination | null; key: string | null }>();
+  let completedElsewhere = $state<InstallOutcome[]>([]);
+  function retireReport() {
+    existingGeneration += 1;
+    existingMessage.set(undefined);
+    existingRefreshFailed = false;
+  }
   const initialExisting = untrack(() => submittedForm(form, 'installExistingApp') as typeof data.existingAppForm | null ?? data.existingAppForm);
-  const { form: existingForm, errors: existingErrors, message: existingMessage, submitting: existingSubmitting, enhance: existingEnhance } = superForm(initialExisting, {
+  const { form: existingForm, errors: existingErrors, message: existingMessage, enhance: existingEnhance } = superForm(initialExisting, {
     validators: zod4Client(installExistingAppSchema), resetForm: false, clearOnSubmit: 'none',
-    // portal#2744: a later install starts from no report.
-    onSubmit: () => { existingMessage.set(undefined); destinationMoved = false; },
+    applyAction: false, invalidateAll: false,
+    onSubmit: ({ formElement, formData, cancel }) => {
+      const appId = String(formData.get('appId') ?? '');
+      const key = appId ? destinationKey(appId) : null;
+      if (key && inFlightDestinations.has(key)) { cancel(); return; }
+      if (key) inFlightDestinations = new Set([...inFlightDestinations, key]);
+      existingMessage.set(undefined);
+      existingRefreshFailed = false;
+      pendingGeneration = existingGeneration;
+      const app = apps.find((item) => item.id === appId);
+      existingRequests.set(formElement, { generation: existingGeneration, destination: appId ? { generation: existingGeneration, appId, appName: app?.name ?? appId, appUrn: app?.urn ?? null, agentName: agent.name, agentUrn: agent.urn } : null, key });
+    },
+    onResult: async ({ formElement, cancel, result }) => {
+      const request = existingRequests.get(formElement);
+      if (request && result.type === 'error') errorGenerations.set(result, request.generation);
+      const confirmed = request?.destination && result.type === 'success' && result.data?.form?.message?.type === 'success' && result.data.form.message.grantAppId === request.destination.appId;
+      if (request && request.generation === existingGeneration && confirmed) {
+        try {
+          await invalidateAll();
+        } catch {
+          if (request.generation === existingGeneration) existingRefreshFailed = true;
+        }
+      }
+      if (request?.key) {
+        const remaining = new Set(inFlightDestinations);
+        remaining.delete(request.key);
+        inFlightDestinations = remaining;
+      }
+      // Superforms throws before onUpdated when an action omits its validation form.
+      // Treat that response as unknown and release the current form instead of leaving it pending.
+      const returnedForm = (result.type === 'success' || result.type === 'failure') ? result.data?.form : null;
+      if (request?.generation === existingGeneration && (result.type === 'success' || result.type === 'failure') &&
+          (!returnedForm || typeof returnedForm !== 'object' || returnedForm.id !== initialExisting.id || typeof returnedForm.valid !== 'boolean' || !('errors' in returnedForm))) {
+        pendingGeneration = null;
+        existingMessage.set({ type: 'error', text: t('install.existing.unconfirmed', 'The install could not be confirmed. Reload the page to check before trying again.') });
+        cancel();
+        return;
+      }
+      if (!request || request.generation !== existingGeneration) {
+        const destination = request?.destination;
+        if (destination) {
+          completedElsewhere = [...completedElsewhere, { ...destination, confirmed: !!confirmed }];
+        }
+        cancel();
+      } else if (result.type === 'redirect') {
+        pendingGeneration = null;
+        try {
+          await applyAction(result);
+        } catch {
+          if (request?.generation === existingGeneration) {
+            existingMessage.set({ type: 'error', text: t('install.existing.unconfirmed', 'The install could not be confirmed. Reload the page to check before trying again.') });
+          } else if (request?.destination) {
+            completedElsewhere = [...completedElsewhere, { ...request.destination, confirmed: false }];
+          }
+          cancel();
+        }
+      }
+    },
+    onUpdate: ({ form, formElement, cancel }) => {
+      const generation = existingRequests.get(formElement)?.generation;
+      if (generation !== existingGeneration) cancel();
+      else resultGenerations.set(form, generation);
+    },
+    onUpdated: ({ form }) => {
+      if (resultGenerations.get(form) === existingGeneration) pendingGeneration = null;
+    },
+    onError: ({ result }) => {
+      if (errorGenerations.get(result) !== existingGeneration) return;
+      pendingGeneration = null;
+      existingMessage.set({ type: 'error', text: t('install.existing.unconfirmed', 'The install could not be confirmed. Reload the page to check before trying again.') });
+    },
   });
-  // The report belongs to the App it was made for: one answered after another App was chosen is not shown.
-  let destinationMoved = $state(false);
-  function retireReport() { existingMessage.set(undefined); destinationMoved = true; }
-  const existingOutcome = $derived(!destinationMoved && $existingMessage?.type === 'success' && $existingMessage.grantAppId ? $existingMessage : null);
   let existing = $state(untrack(() => !!submittedForm(form, 'installExistingApp')));
   let pickerOpen = $state(false);
   const apps = $derived(data.existingApps ?? []);
@@ -76,9 +159,11 @@
     const target = `${org.id}:${agent.id}`;
     if (target === lastTarget) return;
     lastTarget = target;
+    existingGeneration += 1;
     untrack(() => {
       existingForm.set({ ...data.existingAppForm.data });
       existingMessage.set(undefined);
+      existingRefreshFailed = false;
       existingErrors.set({});
       existing = false;
       pickerOpen = false;
@@ -116,18 +201,27 @@
     </div>
   {/if}
 
-  <!-- portal#2744: the outcome is spoken in a status region that exists empty before the response; the table follows it. -->
-  <div role="status">
-    {#if existingOutcome}
-      {#if existingOutcome.grantRequests}
-        <p>{installReportSummary(existingOutcome.grantRequests)}</p>
-      {:else}
-        <p>{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent(existingOutcome.grantAppId ?? '')}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
-      {/if}
+  {#if existingRefreshFailed}
+    <p role="alert">{t('install.existing.refresh-failed', 'The install completed, but the page could not refresh. Reload to see the latest data.')}</p>
+  {/if}
+  <LiveRegion>
+    {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
+      <p>{installReportSummary($existingMessage.grantRequests)}</p>
     {/if}
-  </div>
-  {#if existingOutcome?.grantRequests && existingOutcome.grantAppId}
-    <InstallGrantReport report={existingOutcome.grantRequests} appId={existingOutcome.grantAppId} />
+    {#if $existingMessage?.type === 'success' && $existingMessage.grantAppId && !$existingMessage.grantRequests}
+      <p>{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent($existingMessage.grantAppId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
+    {/if}
+  {#each completedElsewhere as completed, index}
+    <div class="rounded-lg border border-zinc-300 p-4 text-sm dark:border-zinc-700">
+      <p>{completed.confirmed ? t('install.completed-elsewhere', '{agent} was installed in {app}.', { agent: completed.agentName, app: completed.appName }) : t('install.unconfirmed-elsewhere', 'The install of {agent} in {app} could not be confirmed.', { agent: completed.agentName, app: completed.appName })}</p>
+      <div class="mt-1"><Urn value={completed.agentUrn} type="agent" /> {#if completed.appUrn}<Urn value={completed.appUrn} type="app" />{/if}</div>
+      <a class="underline" href={`/app/apps/${encodeURIComponent(completed.appId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a>
+      <button type="button" class="ml-3 underline" onclick={() => completedElsewhere = completedElsewhere.filter((_, i) => i !== index)}>{t('common.dismiss', 'Dismiss')}</button>
+    </div>
+  {/each}
+  </LiveRegion>
+  {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
+    <InstallGrantReport report={$existingMessage.grantRequests} appId={$existingMessage.grantAppId} />
   {/if}
 
   <div role="group" class="flex gap-2" aria-label={t('install.destination', 'Install destination')}>
@@ -135,6 +229,7 @@
     <button type="button" aria-pressed={existing} onclick={() => { if (!existing) retireReport(); existing = true; }} class="rounded-md border px-3 py-2 text-sm {existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.existing-app', 'Existing app')}</button>
   </div>
   <div hidden={!existing} class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+    {#key existingGeneration}
     <form method="POST" action="?/installExisting" use:existingEnhance novalidate class="space-y-4">
       <input type="hidden" name="_kind" value={$existingForm._kind} />
       <input type="hidden" name="appId" bind:value={$existingForm.appId} />
@@ -151,9 +246,10 @@
       <LiveOutcome failed={$existingMessage?.type === 'error'}>
         {#if $existingMessage}<p class="text-sm {$existingMessage.type === 'error' ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-300'}">{$existingMessage.text}</p>{/if}
       </LiveOutcome>
-      <button type="submit" disabled={!selectedApp || data.existingAppsFailed || $existingSubmitting} class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{$existingSubmitting ? t('install.submitting', 'Installing...') : t('install.submit', 'Install')}</button>
+      <button type="submit" disabled={!selectedApp || data.existingAppsFailed || (pendingGeneration === existingGeneration || (!!selectedApp && inFlightDestinations.has(destinationKey(selectedApp.id))))} class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{(pendingGeneration === existingGeneration || (!!selectedApp && inFlightDestinations.has(destinationKey(selectedApp.id)))) ? t('install.submitting', 'Installing...') : t('install.submit', 'Install')}</button>
     </form>
-    <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { if ($existingForm.appId !== app.id) retireReport(); $existingForm.appId = app.id; }} />
+    {/key}
+    <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { if (app.id !== $existingForm.appId) retireReport(); $existingForm.appId = app.id; }} />
   </div>
   <div hidden={existing}>
   <div class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
