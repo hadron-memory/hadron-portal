@@ -3,6 +3,7 @@
   import { tick, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import type { PortalColumnDef } from '$lib/table/features';
   import { createSvelteTable } from '$lib/table/createSvelteTable.svelte';
   import DataTable from '$lib/components/table/DataTable.svelte';
@@ -137,6 +138,8 @@
     submitting: addSubmitting,
     enhance: addEnhance,
   } = superForm<AddOrgMemberForm, App.Superforms.Message, AddOrgMemberForm>(initialAddForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => addMessage, postFailureText({ kind: 'create', what: t('form.org-member-add.unconfirmed', 'the member'), checkIn: t('form.org-member-add.unconfirmed.check', 'the members on this page') })),
     validators: zod4Client(addOrgMemberSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -167,6 +170,8 @@
     submitting: updateSubmitting,
     enhance: updateEnhance,
   } = superForm<UpdateOrgMemberForm, App.Superforms.Message, UpdateOrgMemberForm>(initialUpdateForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => updateMessage, postFailureText({ kind: 'change', what: t('form.org-member-update.unconfirmed', 'the role was changed') })),
     validators: zod4Client(updateOrgMemberSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -190,6 +195,8 @@
     message: impersonateMessage,
     enhance: impersonateEnhance,
   } = superForm<ImpersonateMemberForm, App.Superforms.Message, ImpersonateMemberForm>(initialImpersonateForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => impersonateMessage, postFailureText({ kind: 'change', what: t('form.org-member-impersonate.unconfirmed', 'the session started') })),
     validators: zod4Client(impersonateMemberSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -209,6 +216,8 @@
     submitting: removeSubmitting,
     enhance: removeEnhance,
   } = superForm<RemoveOrgMemberForm, App.Superforms.Message, RemoveOrgMemberForm>(initialRemoveForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => removeMessage, postFailureText({ kind: 'change', what: t('form.org-member-remove.unconfirmed', 'the member was removed') })),
     validators: zod4Client(removeOrgMemberSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -231,6 +240,8 @@
     submitting: inviteSubmitting,
     enhance: inviteEnhance,
   } = superForm(initialInviteForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => inviteMessage, postFailureText({ kind: 'create', what: t('form.org-member-invite.unconfirmed', 'the invite link'), checkIn: t('form.org-member-invite.unconfirmed.check', 'whether an invite link is shown above this form') })),
     validators: zod4Client(inviteMemberSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -258,6 +269,8 @@
     submitting: leaveSubmitting,
     enhance: leaveEnhance,
   } = superForm<LeaveOrgForm, App.Superforms.Message, LeaveOrgForm>(initialLeaveForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => leaveMessage, postFailureText({ kind: 'change', what: t('form.org-member-leave.unconfirmed', 'you left the organization') })),
     validators: zod4Client(leaveOrgSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',

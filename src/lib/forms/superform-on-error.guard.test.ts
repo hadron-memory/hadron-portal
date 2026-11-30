@@ -40,10 +40,7 @@ const NOT_YET_CONVERTED: readonly string[] = [
   'routes/app/memories/[id]/nodes/[nodeId]/flow/+page.svelte',
   'routes/app/memories/[id]/settings/+page.svelte',
   'routes/app/memories/[id]/settings/MarketplaceListingCard.svelte',
-  'routes/app/orgs/[id]/+page.svelte',
   'routes/app/orgs/[id]/agents/install/[aid]/+page.svelte',
-  'routes/app/orgs/[id]/integrations/+page.svelte',
-  'routes/app/orgs/[id]/members/+page.svelte',
 ];
 
 function sourceFiles(dir: string): string[] {
