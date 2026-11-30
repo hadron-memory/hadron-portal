@@ -18,6 +18,7 @@
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import { failedSubmission } from '$lib/forms/submitted-form';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { updateSignatureSchema, type UpdateSignatureForm } from './schema';
   import { signatureInstanceId } from './signature-instance-id';
   import { signatureLintPage, workerLinkAdvice, type SignatureLintPage } from '$lib/worker-signature-lint';
@@ -148,6 +149,8 @@
     onUpdated: ({ form }) => {
       if (form.message?.type === 'success') { void focusResultAfterSave(); void readLinkLint(); }
     },
+    // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
+    onError: postFailureOnError((): MessageSink => result, postFailureText({ kind: 'change', what: t('form.worker-signature.unconfirmed', 'the signature was saved') })),
     taintedMessage: t('worker.signature.discard', 'You have unsaved changes to this worker’s signature or trailer. Leave the page and lose them?'),
   });
 
