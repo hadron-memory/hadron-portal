@@ -771,10 +771,14 @@
           <input type="hidden" name="currentOrganizationId" value={$settingsForm.currentOrganizationId} />
           <input type="hidden" name="organizationId" value={$settingsForm.organizationId} />
 
+          <!-- Whether the slug input below exists (#2653): the server validates the slug only when this is 'true'.
+               It carries the form's own value, which openEdit sets from the same predicate as the load. -->
+          <input type="hidden" name="urnSlugPresent" value={$settingsForm.urnSlugPresent} />
+
           {#if slugFixed}
             <div>
               <p class="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('memory-settings.urn', 'URN')}</p>
-              <Urn value={g.urn ?? ''} type="mem" label={t('memory-settings.urn', 'URN')} />
+              <Urn value={g.urn ?? ''} type="mem" />
               <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{t('memory-settings.slug-fixed', 'This memory keeps its address. Its name can be changed.')}</p>
             </div>
           {:else}
@@ -787,7 +791,6 @@
               {#if urnPrefix}
                 <span class="inline-flex items-center rounded-l-lg border border-r-0 border-zinc-300 bg-zinc-100 px-3 font-mono text-sm text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">{urnPrefix}</span>
               {/if}
-              <input type="hidden" name="urnSlugPresent" value="true" />
               <!-- Lets the server skip URN recomposition unless the slug
                    actually changed (see the update action). -->
               <input type="hidden" name="originalUrnSlug" value={$settingsForm.originalUrnSlug} />
