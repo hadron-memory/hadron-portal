@@ -16,6 +16,7 @@
   import type { AttachableRead } from './attachable/+server';
   import AppMemoryAddDialog from './AppMemoryAddDialog.svelte';
   import AppMemoryDetachDialog from './AppMemoryDetachDialog.svelte';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { attachAppMemorySchema, createOwnAppMemorySchema, detachAppMemorySchema } from './schema';
   type AttachFields = Infer<typeof attachAppMemorySchema, 'zod4'>;
   type OwnFields = Infer<typeof createOwnAppMemorySchema, 'zod4'>;
@@ -78,7 +79,10 @@
   const { form: detachValues, message: detachMessage, enhance: detachEnhance, submit: detachSubmit, submitting: detachSubmitting } = superForm(untrack(() => {
     const submitted = submittedForm<DetachFields>(result, 'detachAppMemory') as SuperValidated<DetachFields, AttachMemoryMessage> | null;
     return (failedSubmission<DetachFields>(result, 'detachAppMemory') as SuperValidated<DetachFields, AttachMemoryMessage> | null) ?? { ...detachForm, message: submitted?.message };
-  }), { validators: zod4Client(detachAppMemorySchema), invalidateAll: 'force', resetForm: true, onSubmit: submitted('detach') });
+  }), { validators: zod4Client(detachAppMemorySchema), invalidateAll: 'force', resetForm: true, onSubmit: submitted('detach'),
+    // portal#2751: the default onError rethrows a POST that never got an answer; say the outcome is unknown instead.
+    onError: postFailureOnError((): MessageSink => detachMessage, postFailureText({ kind: 'change', what: t('app.memory.detach-unconfirmed', 'the memory was detached') })),
+  });
   let pendingDetach = $state<AppMemoryRow | null>(null);
   async function detach() {
     // Close first, synchronously: a second press on Confirm finds nothing pending, so the memory posts once.
@@ -94,7 +98,10 @@
   const { form: ownValues, message: ownMessage, enhance: ownEnhance, submit: ownSubmit, submitting: ownSubmitting } = superForm(untrack(() => {
     const submitted = submittedForm<OwnFields>(result, 'createOwnAppMemory') as SuperValidated<OwnFields, OwnMemoryMessage> | null;
     return (failedSubmission<OwnFields>(result, 'createOwnAppMemory') as SuperValidated<OwnFields, OwnMemoryMessage> | null) ?? { ...ownForm, message: submitted?.message };
-  }), { validators: zod4Client(createOwnAppMemorySchema), invalidateAll: 'force', resetForm: true, onSubmit: submitted('own') });
+  }), { validators: zod4Client(createOwnAppMemorySchema), invalidateAll: 'force', resetForm: true, onSubmit: submitted('own'),
+    // portal#2751: a create may have gone through, so the copy sends the person to the list before a second submit.
+    onError: postFailureOnError((): MessageSink => ownMessage, postFailureText({ kind: 'create', what: t('app.memory.own-unconfirmed', 'your memory'), checkIn: t('app.memory.check-in', 'the memories list') })),
+  });
   async function createOwn(memoryClass: OwnMemoryClass) {
     if (!agentId || $ownSubmitting) return;
     $ownValues.memoryClass = memoryClass;
