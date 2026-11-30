@@ -617,3 +617,75 @@ it('keeps the confirmed report and App after the page reloads its fresh form dat
     expect(form.querySelector<HTMLInputElement>('input[name="appId"]')?.value).toBe('app-1');
   } finally { resetStubPage(); }
 });
+
+describe('#2783 dismissals, focus return and warning treatment', () => {
+  const pickTeam = async (root: HTMLElement) => {
+    find(root, 'Existing app').click(); await tick();
+    find(root, 'Choose an App').click(); await tick();
+    root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+    return root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  };
+  const answerFor = (appId: string) => {
+    const base = (props.data as { formSeeds: { existingAppForm: Record<string, unknown> } }).formSeeds.existingAppForm;
+    return { type: 'success' as const, status: 200, data: { form: { ...base, data: { _kind: 'installExistingApp', appId }, message: { type: 'success', text: 'Agent installed.', grantAppId: appId } } } };
+  };
+
+  it('names the refresh-warning dismissal for its destination and returns focus when it removes itself', async () => {
+    const root = await open(); const form = await pickTeam(root);
+    navigationHooks.onInvalidateAll = () => { throw new Error('refresh failed'); };
+    await submitEnhancedWithResult(form, answerFor('app-1')); await tick(10);
+    const dismiss = root.querySelector<HTMLButtonElement>('[data-testid="install-refresh-dismiss"]')!;
+    expect(dismiss.getAttribute('aria-label')).toBe('Dismiss notice: Helper in Team app');
+    dismiss.focus(); dismiss.click(); await tick(5);
+    expect(root.querySelector('[data-testid="install-refresh-dismiss"]')).toBeNull();
+    expect(document.activeElement).toBe(find(root, 'Change App'));
+  });
+
+  it('does not steal focus when a dismissal that is not focused removes itself', async () => {
+    const root = await open(); const form = await pickTeam(root);
+    navigationHooks.onInvalidateAll = () => { throw new Error('refresh failed'); };
+    await submitEnhancedWithResult(form, answerFor('app-1')); await tick(10);
+    const other = find(root, 'New app'); other.focus();
+    root.querySelector<HTMLButtonElement>('[data-testid="install-refresh-dismiss"]')!.click(); await tick(5);
+    expect(document.activeElement).not.toBe(find(root, 'Change App'));
+  });
+
+  it('names each late-outcome dismissal for its own destination and returns focus', async () => {
+    const root = await open(); const form = await pickTeam(root);
+    const pending = await submitEnhancedDeferred(form);
+    find(root, 'Change App').click(); await tick();
+    root.querySelector<HTMLButtonElement>('[aria-label="Select Other app"]')!.click(); await tick();
+    await pending.finish(answerFor('app-1')); await tick(5);
+    const card = root.querySelector<HTMLAnchorElement>('a[href="/app/apps/app-1/grants"]')!.closest('div.rounded-lg')!;
+    const dismiss = [...card.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === 'Dismiss')!;
+    expect(dismiss.getAttribute('aria-label')).toBe('Dismiss notice: Helper in Team app');
+    dismiss.focus(); dismiss.click(); await tick(5);
+    expect(document.activeElement).toBe(find(root, 'Change App'));
+  });
+
+  it('styles the stalled-refresh warning inside the persistent alert container', async () => {
+    const root = await open(); const form = await pickTeam(root);
+    const alert = root.querySelector('[data-testid="install-refresh-alert"]')!;
+    expect(alert.getAttribute('role')).toBe('alert');
+    navigationHooks.onInvalidateAll = () => { throw new Error('refresh failed'); };
+    await submitEnhancedWithResult(form, answerFor('app-1')); await tick(10);
+    expect(alert.isConnected).toBe(true);
+    expect(alert.querySelector('p')!.closest('div')!.className).toMatch(/border-amber/);
+  });
+
+  it('keeps the warning when a refresh rejects after its timeout, and names its own destination', async () => {
+    const root = await open(); const form = await pickTeam(root);
+    let reject!: (e: Error) => void;
+    navigationHooks.onInvalidateAll = () => new Promise<void>((_, r) => { reject = r; });
+    vi.useFakeTimers();
+    try {
+      await submitEnhancedWithResult(form, answerFor('app-1')); await tick(10);
+      await vi.advanceTimersByTimeAsync(10_000); await tick(3);
+      const alert = root.querySelector('[data-testid="install-refresh-alert"]')!;
+      expect(alert.textContent).toContain('Helper was installed in Team app, but the page has not refreshed.');
+      reject(new Error('late failure')); await tick(5);
+      expect(alert.textContent).toContain('Helper was installed in Team app, but the page has not refreshed.');
+      expect(alert.querySelectorAll('p')).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+});
