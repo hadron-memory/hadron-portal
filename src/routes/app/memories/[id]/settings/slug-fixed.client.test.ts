@@ -41,6 +41,15 @@ describe('memory settings: the slug of an App personal or private memory', () =>
     expect(t.textContent).toContain('keeps its address');
   });
 
+  // #2703 item 2 (ground rule 3): one title per section. The block's visible title is the URN label; the chip's `label`
+  // prop only feeds the copy buttons' names, where it read "Copy URN URN".
+  it('names the copy buttons of the fixed-slug URN "Copy URN", without a repeated label', async () => {
+    const t = await mountEdit({ class: 'personal', appId: 'app-1' });
+    const names = [...t.querySelectorAll('button[aria-label^="Copy"]')].map((b) => b.getAttribute('aria-label'));
+    expect(names).toContain('Copy URN');
+    expect(names.filter((n) => /URN URN/.test(n ?? ''))).toEqual([]);
+  });
+
   it.each([
     ['personal', null],
     ['private', undefined],
