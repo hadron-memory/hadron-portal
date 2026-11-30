@@ -5,7 +5,7 @@ import { APP_KEY_SCOPES } from './app-key-scopes';
 import { grantAppKeyScopeSchema, revokeAppKeyScopeSchema } from '../routes/app/apps/[appId]/schema';
 
 // #2750 item 4: one constant feeds every repetition site of the App key scope
-// list. The constant mirrors the server's closed list (cor:aut:010:03,
+// list. The constant mirrors the server's closed list (hrn:node:hadronmemory.com:specs:cor:aut:010:03,
 // hrn:node:hadronmemory.com:specs:cor:acl:140:02); it decides nothing.
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 const schemaSrc = read('../routes/app/apps/[appId]/schema.ts');
