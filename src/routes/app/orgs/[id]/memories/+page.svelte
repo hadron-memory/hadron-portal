@@ -16,6 +16,7 @@
   import { tick, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import type { PortalCell, PortalColumnDef } from '$lib/table/features';
   import { createSvelteTable } from '$lib/table/createSvelteTable.svelte';
   import { makeGlobalFilterFn } from '$lib/table/global-filter';
@@ -64,6 +65,8 @@
     enhance: subscribeEnhance,
   } = superForm<OrgMemorySubscribeForm, App.Superforms.Message, OrgMemorySubscribeForm>(initialSubscribeForm, {
     validators: zod4Client(orgMemorySubscribeSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => subscribeMessage, postFailureText({ kind: 'create', what: t('form.org-memory-subscribe.unconfirmed', 'the subscription'), checkIn: t('form.org-memory-subscribe.unconfirmed.check', 'the subscribed memories on this page') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
@@ -83,6 +86,8 @@
     enhance: deleteEnhance,
   } = superForm<DeleteOrgMemoryForm, App.Superforms.Message, DeleteOrgMemoryForm>(initialDeleteForm, {
     validators: zod4Client(deleteOrgMemorySchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.org-memory-delete.unconfirmed', 'the memory was removed') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
@@ -95,6 +100,8 @@
     enhance: syncAllEnhance,
   } = superForm<SyncOrgMemoriesForm, App.Superforms.Message, SyncOrgMemoriesForm>(initialSyncAllForm, {
     validators: zod4Client(syncOrgMemoriesSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => syncAllMessage, postFailureText({ kind: 'change', what: t('form.org-memory-sync.unconfirmed', 'the sync started') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
@@ -109,6 +116,8 @@
     enhance: unsubscribeEnhance,
   } = superForm<UnsubscribeOrgMemoryForm, App.Superforms.Message, UnsubscribeOrgMemoryForm>(initialUnsubscribeForm, {
     validators: zod4Client(unsubscribeOrgMemorySchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => unsubscribeMessage, postFailureText({ kind: 'change', what: t('form.org-memory-unsubscribe.unconfirmed', 'the memory was unsubscribed') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',

@@ -41,13 +41,9 @@ const NOT_YET_CONVERTED: readonly string[] = [
   'routes/app/memories/[id]/settings/+page.svelte',
   'routes/app/memories/[id]/settings/MarketplaceListingCard.svelte',
   'routes/app/orgs/[id]/+page.svelte',
-  'routes/app/orgs/[id]/agents/+page.svelte',
   'routes/app/orgs/[id]/agents/install/[aid]/+page.svelte',
-  'routes/app/orgs/[id]/apps/+page.svelte',
-  'routes/app/orgs/[id]/exchange/[connectionId]/+page.svelte',
   'routes/app/orgs/[id]/integrations/+page.svelte',
   'routes/app/orgs/[id]/members/+page.svelte',
-  'routes/app/orgs/[id]/memories/+page.svelte',
 ];
 
 function sourceFiles(dir: string): string[] {

@@ -16,6 +16,7 @@
   import { tick, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
+  import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { createSvelteTable } from '$lib/table/createSvelteTable.svelte';
   import { makeGlobalFilterFn } from '$lib/table/global-filter';
   import DataTable from '$lib/components/table/DataTable.svelte';
@@ -62,6 +63,8 @@
     enhance: subscribeEnhance,
   } = superForm<OrgAgentSubscribeForm, App.Superforms.Message, OrgAgentSubscribeForm>(initialSubscribeForm, {
     validators: zod4Client(orgAgentSubscribeSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => subscribeMessage, postFailureText({ kind: 'create', what: t('form.org-agent-subscribe.unconfirmed', 'the subscription'), checkIn: t('form.org-agent-subscribe.unconfirmed.check', 'the subscribed agents on this page') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
@@ -74,7 +77,7 @@
     },
   });
   const subscribeAgentError = $derived($subscribeErrors.agentId?.[0] ?? null);
-  const subscribeActionError = $derived(scopedActionError<OrgAgentSubscribeForm>(form, 'subscribeAgent', $subscribeMessage));
+  const subscribeActionError = $derived(scopedActionError<OrgAgentSubscribeForm>(form, 'subscribeAgent', $subscribeMessage) ?? unconfirmedPostText($subscribeMessage));
   const subscribeActionSuccess = $derived(scopedActionSuccess<OrgAgentSubscribeForm>(form, 'subscribeAgent', $subscribeMessage));
 
   // Row-level unsubscribe state keeps the rest of the table usable while a
@@ -90,6 +93,8 @@
     enhance: unsubscribeEnhance,
   } = superForm<OrgAgentUnsubscribeForm, App.Superforms.Message, OrgAgentUnsubscribeForm>(initialUnsubscribeForm, {
     validators: zod4Client(orgAgentUnsubscribeSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => unsubscribeMessage, postFailureText({ kind: 'change', what: t('form.org-agent-unsubscribe.unconfirmed', 'the agent was unsubscribed') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
@@ -102,7 +107,7 @@
       }
     },
   });
-  const unsubscribeActionError = $derived(scopedActionError<OrgAgentUnsubscribeForm>(form, 'unsubscribeAgent', $unsubscribeMessage, $unsubscribeErrors, ['agentId', '_kind']));
+  const unsubscribeActionError = $derived(scopedActionError<OrgAgentUnsubscribeForm>(form, 'unsubscribeAgent', $unsubscribeMessage, $unsubscribeErrors, ['agentId', '_kind']) ?? unconfirmedPostText($unsubscribeMessage));
   const unsubscribeActionSuccess = $derived(scopedActionSuccess<OrgAgentUnsubscribeForm>(form, 'unsubscribeAgent', $unsubscribeMessage));
 
   async function subscribeTo(agent: Pick<PublicAgent, 'id'>) {

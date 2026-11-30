@@ -13,6 +13,7 @@
   import { tick, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
+  import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import type { PortalColumnDef } from '$lib/table/features';
   import { createSvelteTable } from '$lib/table/createSvelteTable.svelte';
   import DataTable from '$lib/components/table/DataTable.svelte';
@@ -41,12 +42,14 @@
     enhance: deleteEnhance,
   } = superForm<DeleteOrgAppForm, App.Superforms.Message, DeleteOrgAppForm>(initialDeleteForm, {
     validators: zod4Client(deleteOrgAppSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.org-app-delete.unconfirmed', 'the app was deleted') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
   });
-  const deleteActionError = $derived(scopedActionError<DeleteOrgAppForm>(form, 'deleteApp', $deleteMessage, $deleteErrors, ['id', '_kind']));
+  const deleteActionError = $derived(scopedActionError<DeleteOrgAppForm>(form, 'deleteApp', $deleteMessage, $deleteErrors, ['id', '_kind']) ?? unconfirmedPostText($deleteMessage));
   const deleteActionSuccess = $derived(scopedActionSuccess<DeleteOrgAppForm>(form, 'deleteApp', $deleteMessage));
 
   // portal#1068: a count only from an `ok` read. Hidden (not a manager), failed

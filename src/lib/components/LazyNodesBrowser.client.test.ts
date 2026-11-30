@@ -361,7 +361,7 @@ describe('Tree', () => {
 describe('content search (#2693)', () => {
   useFakeClock();
   const box = (m: Mounted<Record<string, unknown>>) => m.target.querySelector('[data-testid="nodes-search"]') as HTMLInputElement;
-  const type = async (m: Mounted<Record<string, unknown>>, v: string, settle = 340) => {
+  const type = async (m: Mounted<Record<string, unknown>>, v: string, settle = PAST_DEBOUNCE) => {
     const el = box(m);
     el.value = v;
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -369,6 +369,17 @@ describe('content search (#2693)', () => {
     flushSync();
   };
   const found = (rows: unknown[], hasMore = false) => ({ rows, hasMore });
+
+  // portal#2803: the other waits derive from SEARCH_DEBOUNCE_MS, so this one case states the delay in numbers.
+  it('reads 300 ms after the last input, not before', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=zeta'] = [found(range(0, 1))];
+    const m = await mount();
+    await type(m, 'zeta', 299);
+    expect(fetched).toEqual(['page?offset=0']);
+    await wait(1);
+    expect(fetched).toEqual(['page?offset=0', 'page?offset=0&q=zeta']);
+  });
 
   it('has an accessibly named search box that asks the SERVER (debounced, one read for a burst), never filtering loaded rows', async () => {
     replies['page?offset=0'] = [found(range(0, 3))];
@@ -748,7 +759,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     const box = q(m, 'nodes-search') as HTMLInputElement;
     box.value = 'a.bc';
     box.dispatchEvent(new Event('input', { bubbles: true }));
-    await wait(SEARCH_DEBOUNCE_MS * 2 + 100);
+    await wait(PAST_DEBOUNCE);
     expect(fetched).toEqual(['page?offset=0&q=a.b&mode=regex']);
   });
 
@@ -830,6 +841,23 @@ describe('saved views on the Nodes tab (#2705)', () => {
     expect(input.value).toBe('');
     expect(q(m, testid)?.textContent).toBe('');
     expect(input.getAttribute('aria-invalid')).toBeNull();
+    expect(input.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  // portal#2803: on its own, because submitting a tag empties the box and typing retires a message.
+  it('applying a saved view empties an unsubmitted tag draft', async () => {
+    window.localStorage.setItem(viewRecordsKey(nodesListKey('u1', MEM)), JSON.stringify([
+      { id: 'v1', name: 'Mine', isDefault: false, createdAt: 't', updatedAt: 't', view: filters([{ id: 'types', value: ['info'] }]) },
+    ]));
+    replies['page?offset=0'] = [{ rows: range(0, 1), hasMore: false }];
+    replies['page?offset=0&type=info'] = [{ rows: range(0, 1), hasMore: false }];
+    const m = await mountAs('u1');
+    const input = q(m, 'nodes-tag-input') as HTMLInputElement;
+    input.value = 'half-typed';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await click(btn(m, /^Mine$/));
+    expect(fetched.slice(-1)).toEqual(['page?offset=0&type=info']);
+    expect(input.value).toBe('');
   });
 
   it('the strip stays when a view finds nothing', async () => {
@@ -1260,6 +1288,26 @@ describe('regex follow-ups (#2711)', () => {
     expect(box.getAttribute('aria-invalid')).toBe('true');
     await toggleRegex(m);
     expect(box.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  // portal#2803: querySelector alone would not notice a generic selector (the regex region is first in DOM order),
+  // so this counts the matches while the tag box is refusing something too.
+  it('REGEX_ALERT names the pattern alert only, with the tag refusal on screen too', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=a%28&mode=regex'] = [{ invalid: true }];
+    const m = await mount();
+    await withRegex(m);
+    await submit(m, 'a(');
+    const tag = q(m, 'nodes-tag-input') as HTMLInputElement;
+    tag.value = 'bad\u0000tag';
+    tag.dispatchEvent(new Event('input', { bubbles: true }));
+    tag.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(5);
+    flushSync();
+    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain control characters/);
+    const matches = [...m.target.querySelectorAll(REGEX_ALERT)];
+    expect(matches.map((a) => a.getAttribute('data-testid'))).toEqual(['nodes-regex-invalid']);
+    expect(matches[0].textContent).toMatch(/not a valid pattern/i);
   });
 
   it('the alert for a refused pattern is the very next element after the help, with the box ticked (blind P2-2)', async () => {
@@ -1786,16 +1834,20 @@ describe('Nodes tab follow-ups (#2763)', () => {
     expect(fetched).toHaveLength(reads);
   });
 
-  it('Clear retires the duplicate message', async () => {
+  it.each([
+    ['duplicate', 'x', 'nodes-tag-duplicate', /already applied/],
+    ['refusal', 'bad\u0000tag', 'nodes-tag-refused', /cannot contain control characters/],
+  ] as const)('Clear retires the tag %s message', async (_kind, second, testid, message) => {
     replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
     replies[tagPage(['x'])] = [found(range(0, 1))];
     const m = await mount();
     await addTag(m, 'x');
-    await addTag(m, 'x');
-    expect(duplicateSays(m)).toMatch(/already applied/);
+    await addTag(m, second);
+    expect(q(m, testid).textContent).toMatch(message);
     await click(q(m, 'nodes-search-clear') as HTMLButtonElement);
-    expect(duplicateSays(m)).toBe('');
+    expect(q(m, testid).textContent).toBe('');
     expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBeNull();
+    expect(q(m, 'nodes-tag-input').getAttribute('aria-describedby')).toBeNull();
   });
 
   it('removing a chip retires the refusal message too', async () => {
