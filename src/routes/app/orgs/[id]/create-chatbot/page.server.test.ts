@@ -3,6 +3,7 @@ import {
   ADD_MEMORY_TO_AGENT_MUTATION,
   CREATE_AGENT_MUTATION,
   CREATE_MEMORY_MUTATION,
+  DELETE_MEMORY_MUTATION,
   UPDATE_AGENT_MUTATION,
   UPDATE_MEMORY_MUTATION,
 } from '$lib/server/queries';
@@ -251,5 +252,126 @@ describe('create chatbot action', () => {
     expect(result).toMatchObject({ status: 500 });
     expect(fieldError(result, 'systemMemorySlug')).toBeUndefined();
     expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'Something went wrong on our side.' });
+  });
+});
+
+describe('create chatbot: a refused later step leaves nothing unseen behind (#2661)', () => {
+  const refusal = (message: string, code?: string) => ({
+    response: { errors: [{ message, ...(code ? { extensions: { code } } : {}) }] },
+  });
+  const deletes = () =>
+    mockRequest.mock.calls.filter(([q]) => q === DELETE_MEMORY_MUTATION).map(([, v]) => (v as { ref: string }).ref);
+
+  function failAt(step: 'agent' | 'knowledge' | 'attach', opts: { deleteFails?: boolean } = {}) {
+    let memoryCount = 0;
+    mockRequest.mockImplementation(async (query: string) => {
+      if (query === CREATE_MEMORY_MUTATION) {
+        memoryCount += 1;
+        if (step === 'knowledge' && memoryCount === 2) throw refusal('A memory with URN "org:juno-knowledge" already exists');
+        return { createMemory: { id: `memory-${memoryCount}` } };
+      }
+      if (query === CREATE_AGENT_MUTATION) {
+        if (step === 'agent') throw refusal('An agent with URN "org:juno" already exists', 'AGENT_URN_TAKEN');
+        return { createAgent: { id: 'agent-1' } };
+      }
+      if (query === ADD_MEMORY_TO_AGENT_MUTATION && step === 'attach') throw refusal('nope');
+      if (query === DELETE_MEMORY_MUTATION && opts.deleteFails) throw refusal('cannot delete');
+      return {};
+    });
+  }
+
+  it('a refused agent create deletes both memories this submit created', async () => {
+    failAt('agent');
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 409 });
+    expect(fieldError(result, 'agentSlug')).toBeDefined();
+    // Newest first: the knowledge memory (memory-2) goes before the system memory.
+    expect(deletes()).toEqual(['memory-2', 'memory-1']);
+    expect(mockRequest).toHaveBeenCalledWith(CREATE_AGENT_MUTATION, expect.anything());
+  });
+
+  it('a refused knowledge create deletes the system memory created before it', async () => {
+    failAt('knowledge');
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 500 });
+    expect(deletes()).toEqual(['memory-1']);
+    expect(mockRequest).not.toHaveBeenCalledWith(CREATE_AGENT_MUTATION, expect.anything());
+  });
+
+  it('a rollback that is itself refused names what was left behind', async () => {
+    failAt('agent', { deleteFails: true });
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 500 });
+    const text = (superFormFrom(result)?.message as { text?: string } | undefined)?.text ?? '';
+    expect(text).toContain('juno-system');
+    expect(text).toContain('juno-knowledge');
+  });
+
+  it('a refusal after the agent exists deletes nothing and says the agent was created', async () => {
+    failAt('attach');
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 500 });
+    expect(deletes()).toEqual([]);
+    const text = (superFormFrom(result)?.message as { text?: string } | undefined)?.text ?? '';
+    expect(text).toContain('Juno');
+    expect(text).toContain('/app/agents/agent-1');
+  });
+
+  it('a refused system-memory create has nothing to roll back', async () => {
+    mockRequest.mockImplementation(async (query: string) => {
+      if (query === CREATE_MEMORY_MUTATION) throw refusal('boom');
+      return {};
+    });
+    await runCreate(baseFields);
+    expect(deletes()).toEqual([]);
+  });
+
+  it('a rollback where one delete fails names only the slug left behind', async () => {
+    failAt('agent');
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (query: string, vars: { ref?: string }) => {
+      if (query === DELETE_MEMORY_MUTATION && vars.ref === 'memory-1') throw refusal('cannot delete');
+      return base(query, vars);
+    });
+    const result = await runCreate(baseFields);
+    const text = (superFormFrom(result)?.message as { text?: string } | undefined)?.text ?? '';
+    expect(text).toContain('juno-system');
+    expect(text).not.toContain('juno-knowledge');
+    expect(deletes()).toEqual(['memory-2', 'memory-1']);
+  });
+
+  it('a limit refusal after the agent exists keeps its status and wording and names the agent', async () => {
+    let n = 0;
+    mockRequest.mockImplementation(async (query: string) => {
+      if (query === CREATE_MEMORY_MUTATION) return { createMemory: { id: `memory-${++n}` } };
+      if (query === CREATE_AGENT_MUTATION) return { createAgent: { id: 'agent-1' } };
+      if (query === ADD_MEMORY_TO_AGENT_MUTATION) throw refusal('This account has reached its limit.', 'OWNER_LIMIT_REACHED');
+      return {};
+    });
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 409 });
+    const text = (superFormFrom(result)?.message as { text?: string } | undefined)?.text ?? '';
+    expect(text).toContain('This account has reached its limit.');
+    expect(text).toContain('/app/agents/agent-1');
+    expect(deletes()).toEqual([]);
+  });
+
+  it('a refused scaffold node after the agent exists is reported as partial, nothing deleted', async () => {
+    let n = 0;
+    mockRequest.mockImplementation(async (query: string) => {
+      if (query === CREATE_MEMORY_MUTATION) return { createMemory: { id: `memory-${++n}` } };
+      if (query === CREATE_AGENT_MUTATION) return { createAgent: { id: 'agent-1' } };
+      if (typeof query === 'string' && query.includes('createNode')) throw refusal('nope');
+      return {};
+    });
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 500 });
+    expect(deletes()).toEqual([]);
+    expect(((superFormFrom(result)?.message as { text?: string })?.text) ?? '').toContain('/app/agents/agent-1');
+  });
+
+  it('the success path deletes nothing', async () => {
+    await runCreate(baseFields);
+    expect(deletes()).toEqual([]);
   });
 });
