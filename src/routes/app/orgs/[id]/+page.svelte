@@ -15,6 +15,7 @@
   import { untrack } from 'svelte';
   import { superForm } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { enhance } from '$app/forms';
   import Urn from '$lib/components/Urn.svelte';
   import SigningStatus from '$lib/components/org/SigningStatus.svelte';
@@ -53,6 +54,8 @@
     submitting: profileSubmitting,
     enhance: profileEnhance,
   } = superForm(initialProfileForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => profileMessage, postFailureText({ kind: 'change', what: t('form.org-profile.unconfirmed', 'the organization was updated') })),
     validators: zod4Client(orgProfileSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
