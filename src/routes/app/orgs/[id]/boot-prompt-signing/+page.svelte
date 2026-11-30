@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cellText } from '$lib/empty-cell';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   // portal#1921 (R1, R3, R4): what switching on org boot-prompt signing would
   // change, and the switch-on itself. The preview IS the confirmation: Switch on
@@ -174,7 +175,7 @@
                 <Urn value={row.workerUrn} type="worker" size={8} compact label={t('org.signing.urn.worker', 'worker')} />
               {/if}
             {:else}
-              <div class="truncate">{cell.getValue()}</div>
+              <div class="truncate">{cellText(cell.getValue())}</div>
             {/if}
           {/snippet}
         </DataTable>

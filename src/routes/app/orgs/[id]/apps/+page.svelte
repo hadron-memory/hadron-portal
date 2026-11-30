@@ -8,6 +8,7 @@
   install, and creation happens via the install flow.
 -->
 <script lang="ts">
+  import { cellText } from '$lib/empty-cell';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import { tick, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
@@ -164,7 +165,7 @@
         {:else if cell.column.id === 'urn'}
           <Urn value={app.urn} type="app" size={8} />
         {:else if cell.column.id === 'identifyUserMethod' || cell.column.id === 'createUserPermission'}
-          <span class="inline-block rounded bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">{cell.getValue()}</span>
+          <span class="inline-block rounded bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">{cellText(cell.getValue())}</span>
         {:else if cell.column.id === 'activeKeys'}
           {@const count = activeKeyCount(app)}
           {#if count !== undefined}
@@ -186,7 +187,7 @@
           />
         {:else}
           {@const f = fmt[cell.column.id]}
-          {@const text = String((f ? f(cell.getValue()) : cell.getValue()) ?? '')}
+          {@const text = cellText(cell.getValue(), f)}
           <div class="truncate" title={text}>{text}</div>
         {/if}
       {/snippet}

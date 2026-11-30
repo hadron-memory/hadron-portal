@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cellText } from '$lib/empty-cell';
   import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
@@ -329,7 +330,7 @@
             compact
           />
         {:else}
-          {cell.getValue() ?? '—'}
+          {cellText(cell.getValue())}
         {/if}
       {/snippet}
     </DataTable>

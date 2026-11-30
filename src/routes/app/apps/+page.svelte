@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cellText } from '$lib/empty-cell';
   // #647: "My apps" — the caller's own (org-less, user-owned) apps. Uses the
   // shared TanStack DataTable, mirroring the /app/agents "My agents" list.
   import type { PortalColumnDef } from '$lib/table/features';
@@ -89,11 +90,11 @@
         {:else if cell.column.id === 'urn'}
           <Urn value={row.urn} type="app" size={8} />
         {:else if cell.column.id === 'agent'}
-          <div class="truncate" title={row.agent ?? ''}>{row.agent || '—'}</div>
+          <div class="truncate" title={row.agent ?? ''}>{cellText(row.agent)}</div>
         {:else if cell.column.id === 'description'}
-          <div class="truncate" title={row.description ?? ''}>{row.description || '—'}</div>
+          <div class="truncate" title={row.description ?? ''}>{cellText(row.description)}</div>
         {:else}
-          <div class="truncate" title={String(cell.getValue() ?? '')}>{cell.getValue()}</div>
+          <div class="truncate" title={String(cell.getValue() ?? '')}>{cellText(cell.getValue())}</div>
         {/if}
       {/snippet}
     </DataTable>
