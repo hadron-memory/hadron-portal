@@ -307,3 +307,131 @@ describe('bannerClasses() reads the element that renders {actionError}', () => {
     expect(() => bannerClasses(fixture)).toThrow(/exactly one \{actionError\}/);
   });
 });
+
+describe('bannerClasses() finds the banner however it renders actionError', () => {
+  it.each([
+    ['a member read', '<div class="break-words">{actionError.message}</div>'],
+    ['a fallback', "<div class=\"break-words\">{actionError ?? ''}</div>"],
+    ['an @html tag', '<div class="break-words">{@html actionError}</div>'],
+    ['a call', '<div class="break-words">{format(actionError)}</div>'],
+  ])('reads %s', (_, fixture) => {
+    expect(bannerClasses(fixture)).toEqual(['break-words']);
+  });
+
+  it('does not count a property that is only named actionError', () => {
+    const fixture = '<div class="truncate">{form.actionError}</div><p class="break-words">{actionError}</p>';
+    expect(bannerClasses(fixture)).toEqual(['break-words']);
+  });
+
+  it('says how the banner is found when it finds none', () => {
+    expect(() => bannerClasses('<div class="break-words">{message}</div>')).toThrow(
+      /found 0: the banner is the element around the one tag that reads actionError/,
+    );
+  });
+});
+
+describe('bannerClasses() on the shapes a page can take', () => {
+  it('refuses an element with no class attribute', () => {
+    expect(() => bannerClasses('<div>{actionError}</div>')).toThrow(/has no class attribute/);
+  });
+
+  it('refuses a class attribute with no value', () => {
+    expect(() => bannerClasses('<div class>{actionError}</div>')).toThrow(/a class attribute with no value/);
+  });
+
+  it('reads the element inside an {#if} block', () => {
+    const fixture = '<section class="truncate">{#if actionError}<p class="break-words">{actionError}</p>{/if}</section>';
+    expect(bannerClasses(fixture)).toEqual(['break-words']);
+  });
+
+  it('reads the element around an {#if} block', () => {
+    const fixture = '<p class="break-words">{#if actionError}{actionError}{/if}</p>';
+    expect(bannerClasses(fixture)).toEqual(['break-words']);
+  });
+
+  it('reads the element inside an {#each} block', () => {
+    const fixture = '{#each errors as actionError}<p class="break-words px-2">{actionError}</p>{/each}';
+    expect(bannerClasses(fixture)).toEqual(['break-words', 'px-2']);
+  });
+
+  it('reads a component with a TypeScript script block', () => {
+    const fixture = [
+      '<script lang="ts">',
+      '  let { actionError }: { actionError: string | null } = $props();',
+      '  const width: number = 390;',
+      '</script>',
+      '<div class="break-words" data-width={width}>{actionError}</div>',
+    ].join('\n');
+    expect(bannerClasses(fixture)).toEqual(['break-words']);
+  });
+});
+
+describe('clipping() sees a reset beside a wrap class and a clipped end', () => {
+  it.each(['break-normal', 'wrap-normal', 'max-sm:break-normal', '[overflow-wrap:normal]', 'text-clip', '[text-overflow:clip]'])(
+    'flags %s',
+    (token) => {
+      expect(clipping(['break-words', token])).toEqual([token]);
+    },
+  );
+});
+
+describe('bannerClasses() reads the banner classes in the component style block', () => {
+  it('adds the utilities a rule applies with @apply', () => {
+    const fixture = '<div class="banner">{actionError}</div><style>.banner { @apply break-words truncate; }</style>';
+    const classes = bannerClasses(fixture);
+    expect(wraps(classes)).toBe(true);
+    expect(clipping(classes)).toEqual(['truncate']);
+  });
+
+  it('adds a declaration as its bracketed property', () => {
+    const fixture = '<div class="break-words banner">{actionError}</div><style>.banner { white-space: nowrap; }</style>';
+    expect(clipping(bannerClasses(fixture))).toEqual(['[white-space:nowrap]']);
+  });
+
+  it('treats a rule behind a pseudo-class or an at-rule as conditional', () => {
+    const fixture = [
+      '<div class="banner">{actionError}</div>',
+      '<style>',
+      '  .banner:hover { @apply break-words; }',
+      '  @media (max-width: 640px) { .banner { @apply truncate; } }',
+      '</style>',
+    ].join('\n');
+    const classes = bannerClasses(fixture);
+    expect(wraps(classes)).toBe(false);
+    expect(clipping(classes)).toHaveLength(1);
+  });
+
+  it('ignores a rule for another class', () => {
+    const fixture = '<div class="break-words banner">{actionError}</div><style>.other { @apply truncate; }</style>';
+    expect(bannerClasses(fixture)).toEqual(['break-words', 'banner']);
+  });
+});
+
+describe('inheritedClipping() sees an ancestor that stops the banner wrapping', () => {
+  it('passes for the create-chatbot page', () => {
+    expect(inheritedClipping(source)).toEqual([]);
+  });
+
+  it.each([
+    ['whitespace-nowrap', '<div class="whitespace-nowrap"><p class="break-words">{actionError}</p></div>'],
+    ['truncate', '<div class="truncate">{#if x}<section><p class="break-words">{actionError}</p></section>{/if}</div>'],
+    ['sm:line-clamp-2', '<div class="sm:line-clamp-2"><p class="break-words">{actionError}</p></div>'],
+  ])('flags %s on an ancestor', (token, fixture) => {
+    expect(inheritedClipping(fixture)).toEqual([token]);
+  });
+
+  it('flags a style rule on an ancestor', () => {
+    const fixture = '<div class="wrap"><p class="break-words">{actionError}</p></div><style>.wrap { white-space: nowrap; }</style>';
+    expect(inheritedClipping(fixture)).toEqual(['[white-space:nowrap]']);
+  });
+
+  it('reads the static part of an ancestor class that also holds an expression', () => {
+    const fixture = '<div class="whitespace-nowrap {extra}"><p class="break-words">{actionError}</p></div>';
+    expect(inheritedClipping(fixture)).toEqual(['whitespace-nowrap']);
+  });
+
+  it('leaves ancestor classes whose effect is not inherited alone', () => {
+    const fixture = '<div class="shrink-0 text-ellipsis overflow-hidden"><p class="break-words">{actionError}</p></div>';
+    expect(inheritedClipping(fixture)).toEqual([]);
+  });
+});
