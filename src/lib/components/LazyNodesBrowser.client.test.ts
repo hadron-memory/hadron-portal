@@ -1926,14 +1926,113 @@ describe('Nodes tab follow-ups (#2763)', () => {
     expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBeNull();
   });
 
-  it('Clear empties a refused draft', async () => {
+  // portal#2820 (blind P3 5 on #2810): the old single case here set up a duplicate under a
+  // "refused" title. Each kind of untaken draft now has its own case.
+  it.each([
+    ['a duplicate', 'x'],
+    ['a refused', 'bad\u0000tag'],
+  ])('Clear empties %s draft', async (_kind, second) => {
     replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
     replies[tagPage(['x'])] = [found(range(0, 1))];
     const m = await mount();
     await addTag(m, 'x');
-    await addTag(m, 'x');
-    expect(draft(m)).toBe('x');
+    await addTag(m, second);
+    expect(draft(m)).toBe(second);
     await click(q(m, 'nodes-search-clear') as HTMLButtonElement);
     expect(draft(m)).toBe('');
+  });
+
+  // portal#2820: a new tag tried at the limit gets a visible reason, announced and tied to the input,
+  // through an always-mounted region like the refusal and duplicate reasons (the portal#1627 law).
+  const limitSays = (m: Mounted<Record<string, unknown>>) => q(m, 'nodes-tag-over-limit')?.textContent;
+  const atLimit = async () => {
+    const tags = Array.from({ length: FILTER_MAX }, (_, i) => `t${i}`);
+    replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
+    for (let i = 1; i <= FILTER_MAX; i++) replies[tagPage(tags.slice(0, i))] = [found(range(0, 1))];
+    replies[tagPage(tags.slice(1))] = [found(range(0, 1))];
+    const m = await mount();
+    for (const tag of tags) await addTag(m, tag);
+    expect(chips(m)).toHaveLength(FILTER_MAX);
+    return m;
+  };
+
+  it('the limit region is mounted and empty before any attempt, even at the limit', async () => {
+    const m = await atLimit();
+    expect(q(m, 'nodes-tag-over-limit')).toBeTruthy();
+    expect(q(m, 'nodes-tag-over-limit').getAttribute('role')).toBe('alert');
+    expect(limitSays(m)).toBe('');
+    expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it.each([
+    ['Enter', async (m: Mounted<Record<string, unknown>>) => addTag(m, 'extra')],
+    ['Add', async (m: Mounted<Record<string, unknown>>) => {
+      const input = q(m, 'nodes-tag-input') as HTMLInputElement;
+      input.value = 'extra';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+      await click(q(m, 'nodes-tag-add') as HTMLButtonElement);
+    }],
+  ] as const)('a new tag tried at the limit with %s says why, tied to the input', async (_how, attempt) => {
+    const m = await atLimit();
+    const reads = fetched.length;
+    await attempt(m);
+    expect(limitSays(m)).toMatch(new RegExp(`at most ${FILTER_MAX} tags`));
+    const input = q(m, 'nodes-tag-input');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(q(m, 'nodes-tag-over-limit').id);
+    expect(q(m, 'nodes-tag-over-limit').id).not.toBe('');
+    expect(duplicateSays(m)).toBe('');
+    expect(q(m, 'nodes-tag-refused').textContent).toBe('');
+    expect(chips(m)).toHaveLength(FILTER_MAX);
+    expect(fetched).toHaveLength(reads);
+  });
+
+  it('an empty Enter at the limit says nothing', async () => {
+    const m = await atLimit();
+    enter(q(m, 'nodes-tag-input') as HTMLInputElement);
+    await wait(5);
+    flushSync();
+    expect(limitSays(m)).toBe('');
+    expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('a refusal at the limit names the refusal, not the limit', async () => {
+    const m = await atLimit();
+    await addTag(m, 'bad\u0000tag');
+    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain control characters/);
+    expect(limitSays(m)).toBe('');
+    expect(q(m, 'nodes-tag-input').getAttribute('aria-describedby')).toBe(q(m, 'nodes-tag-refused').id);
+  });
+
+  it('a duplicate at the limit names the duplicate, not the limit', async () => {
+    const m = await atLimit();
+    await addTag(m, 't0');
+    expect(duplicateSays(m)).toMatch(/already applied/);
+    expect(limitSays(m)).toBe('');
+    expect(q(m, 'nodes-tag-input').getAttribute('aria-describedby')).toBe(q(m, 'nodes-tag-duplicate').id);
+  });
+
+  it.each([
+    ['the next input', async (m: Mounted<Record<string, unknown>>) => {
+      const input = q(m, 'nodes-tag-input') as HTMLInputElement;
+      input.value = 'extra2';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+    }],
+    ['removing a chip', async (m: Mounted<Record<string, unknown>>) => {
+      await click(m.target.querySelector('[aria-label="Remove tag t0"]') as HTMLButtonElement);
+    }],
+    ['Clear', async (m: Mounted<Record<string, unknown>>) => {
+      await click(q(m, 'nodes-search-clear') as HTMLButtonElement);
+    }],
+  ] as const)('the limit reason goes on %s', async (_what, act) => {
+    const m = await atLimit();
+    await addTag(m, 'extra');
+    expect(limitSays(m)).toMatch(/at most/);
+    await act(m);
+    expect(limitSays(m)).toBe('');
+    expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBeNull();
+    expect(q(m, 'nodes-tag-input').getAttribute('aria-describedby')).toBeNull();
   });
 });
