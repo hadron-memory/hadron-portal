@@ -141,26 +141,39 @@ export const actions: Actions = {
       }
 
       // 6. Create initial conversation scaffold in system memory.
-      // hadron-server#460: pure creates — the system memory was created
-      // fresh in this same action, so no loc can already exist.
-      const CREATE = /* GraphQL */ `mutation C($input: CreateNodeInput!) { createNode(input: $input) { id } }`;
+      // hadron-server#460: createNode is create-only and refuses a live loc with
+      // NodeLocConflictError. The system memory is fresh, but createAgent seeds the
+      // `conversations` and `prompts` parents (hadron-server#3833, #5390), so those
+      // two may already exist. #2754: a present skeleton parent is skipped, never
+      // updated (an update could retype it or give it a role, hrn:node:hadronmemory.com:specs:cor:dmo:020:04). A
+      // server that seeds nothing still gets them created. Any other conflict refuses.
+      const CREATE_NODE = /* GraphQL */ `mutation C($input: CreateNodeInput!) { createNode(input: $input) { id } }`;
+      const SKELETON_PARENTS = new Set(['conversations', 'prompts']);
+      const CREATE = async (query: string, vars: { input: { loc: string } & Record<string, unknown> }) => {
+        try {
+          return await client.request(query, vars);
+        } catch (e) {
+          if (SKELETON_PARENTS.has(vars.input.loc) && extractGqlErrorCode(e) === 'NodeLocConflictError') return null;
+          throw e;
+        }
+      };
 
       // conversations parent
-      await client.request(CREATE, { input: {
+      await CREATE(CREATE_NODE, { input: {
         memoryRef: systemMemoryId, loc: 'conversations', name: 'conversations', nodeType: 'system',
         description: 'Conversation designs',
       }});
 
       // setup conversation
-      await client.request(CREATE, { input: {
-        memoryRef: systemMemoryId, loc: 'conversations:setup', name: 'setup', nodeType: 'system',
+      await CREATE(CREATE_NODE, { input: {
+        memoryRef: systemMemoryId, loc: 'conversations:setup', role: 'chatbot.conversation', name: 'setup', nodeType: 'system',
         description: 'First-time user setup',
         data: { isSetup: true, stageOrder: ['onboard'] },
       }});
 
       // onboard stage
-      await client.request(CREATE, { input: {
-        memoryRef: systemMemoryId, loc: 'conversations:setup:onboard', name: 'onboard', nodeType: 'system',
+      await CREATE(CREATE_NODE, { input: {
+        memoryRef: systemMemoryId, loc: 'conversations:setup:onboard', role: 'chatbot.stage', name: 'onboard', nodeType: 'system',
         description: 'Onboarding stage',
         data: {
           promptRef: 'prompts:setup:onboard',
@@ -171,35 +184,35 @@ export const actions: Actions = {
       }});
 
       // prompts parent
-      await client.request(CREATE, { input: {
+      await CREATE(CREATE_NODE, { input: {
         memoryRef: systemMemoryId, loc: 'prompts', name: 'prompts', nodeType: 'system',
         description: 'Prompt templates',
       }});
 
       // setup prompts
-      await client.request(CREATE, { input: {
+      await CREATE(CREATE_NODE, { input: {
         memoryRef: systemMemoryId, loc: 'prompts:setup', name: 'setup', nodeType: 'system',
       }});
 
-      await client.request(CREATE, { input: {
-        memoryRef: systemMemoryId, loc: 'prompts:setup:onboard', name: 'onboard', nodeType: 'system',
+      await CREATE(CREATE_NODE, { input: {
+        memoryRef: systemMemoryId, loc: 'prompts:setup:onboard', role: 'chatbot.prompt', name: 'onboard', nodeType: 'system',
         content: `You are ${agentName}.\n\nWelcome the user and learn about them.\nAsk for their name to get started.\n\nRespond using the 'respond' tool.`,
       }});
 
       // partials
-      await client.request(CREATE, { input: {
+      await CREATE(CREATE_NODE, { input: {
         memoryRef: systemMemoryId, loc: 'prompts:partials', name: 'partials', nodeType: 'system',
         description: 'Shared prompt fragments',
       }});
 
-      await client.request(CREATE, { input: {
-        memoryRef: systemMemoryId, loc: 'prompts:partials:metadata-spec', name: 'metadata-spec', nodeType: 'system',
+      await CREATE(CREATE_NODE, { input: {
+        memoryRef: systemMemoryId, loc: 'prompts:partials:metadata-spec', role: 'chatbot.prompt', name: 'metadata-spec', nodeType: 'system',
         content: "Always respond using the 'respond' tool. Include:\n- message: your response to the user\n- data: any new information you learned\n- next_stage: null to stay, or the next stage name to transition\n- onTrack: true if the conversation is still on track, false if the user's question doesn't fit this stage",
       }});
 
       // fallback conversation — used when routing can't match any conversation
-      await client.request(CREATE, { input: {
-        memoryRef: systemMemoryId, loc: 'conversations:fallback', name: 'fallback', nodeType: 'system',
+      await CREATE(CREATE_NODE, { input: {
+        memoryRef: systemMemoryId, loc: 'conversations:fallback', role: 'chatbot.conversation', name: 'fallback', nodeType: 'system',
         description: 'Fallback when no conversation matches the user\'s request',
         data: {
           isFallback: true,
@@ -207,15 +220,15 @@ export const actions: Actions = {
           goalDescriptions: ['The user is asking about something this agent cannot help with'],
         },
       }});
-      await client.request(CREATE, { input: {
-        memoryRef: systemMemoryId, loc: 'conversations:fallback:no-match', name: 'no-match', nodeType: 'system',
+      await CREATE(CREATE_NODE, { input: {
+        memoryRef: systemMemoryId, loc: 'conversations:fallback:no-match', role: 'chatbot.stage', name: 'no-match', nodeType: 'system',
         data: { promptRef: 'prompts:fallback:no-match' },
       }});
-      await client.request(CREATE, { input: {
+      await CREATE(CREATE_NODE, { input: {
         memoryRef: systemMemoryId, loc: 'prompts:fallback', name: 'fallback', nodeType: 'system',
       }});
-      await client.request(CREATE, { input: {
-        memoryRef: systemMemoryId, loc: 'prompts:fallback:no-match', name: 'no-match', nodeType: 'system',
+      await CREATE(CREATE_NODE, { input: {
+        memoryRef: systemMemoryId, loc: 'prompts:fallback:no-match', role: 'chatbot.prompt', name: 'no-match', nodeType: 'system',
         content: `You are ${agentName}. The user asked about something outside your current capabilities.\n\nApologize honestly and briefly explain what you can help with. If appropriate, suggest they try rephrasing their question or offer to connect them with a person who can help.\n\nRespond using the 'respond' tool. Set onTrack to true.`,
       }});
 

@@ -253,6 +253,97 @@ describe('create chatbot action', () => {
     expect(fieldError(result, 'systemMemorySlug')).toBeUndefined();
     expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'Something went wrong on our side.' });
   });
+  // #2754: createAgent seeds the `conversations` and `prompts` parents (hadron-server#3833, #5390), so the
+  // scaffold's first create finds them. The conflict code is NodeLocConflictError (hadron-server#460).
+  const scaffoldInputs = () =>
+    mockRequest.mock.calls
+      .map(([, vars]) => (vars as { input?: { loc?: string; nodeType?: string; role?: string } } | undefined)?.input)
+      .filter((i): i is { loc: string; nodeType?: string; role?: string } => !!i && typeof i.loc === 'string');
+  const nodeConflict = () => ({ response: { errors: [{ message: 'A node already exists at this loc', extensions: { code: 'NodeLocConflictError' } }] } });
+  const seedParents = (conflicting: string[]) =>
+    mockRequest.mockImplementation(async (query: string, vars: { input?: { loc?: string } }) => {
+      if (query === CREATE_MEMORY_MUTATION) return { createMemory: { id: 'memory-1' } };
+      if (query === CREATE_AGENT_MUTATION) return { createAgent: { id: 'agent-1' } };
+      if (vars?.input?.loc && conflicting.includes(vars.input.loc)) throw nodeConflict();
+      return {};
+    });
+
+  it('completes when the server already seeded the conversations and prompts parents (#2754)', async () => {
+    seedParents(['conversations', 'prompts']);
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 303, location: '/app/agents/agent-1' });
+    const locs = scaffoldInputs().map((i) => i.loc);
+    // Every child below the seeded parents is still written.
+    expect(locs).toEqual(expect.arrayContaining(['conversations:setup', 'conversations:setup:onboard', 'prompts:setup:onboard', 'conversations:fallback', 'prompts:fallback:no-match']));
+  });
+
+  it('never rewrites a seeded parent: skip, do not update (#2754)', async () => {
+    seedParents(['conversations', 'prompts']);
+    await runCreate(baseFields);
+    const queries = mockRequest.mock.calls.map(([q]) => String(q));
+    expect(queries.some((q) => /updateNode|upsertNode/.test(q))).toBe(false);
+    // Each parent is attempted once and never retried.
+    expect(scaffoldInputs().filter((i) => i.loc === 'conversations')).toHaveLength(1);
+    expect(scaffoldInputs().filter((i) => i.loc === 'prompts')).toHaveLength(1);
+  });
+
+  it('still creates the parents, type system with no role, against a server that seeds nothing (#2754)', async () => {
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 303 });
+    for (const loc of ['conversations', 'prompts']) {
+      const parent = scaffoldInputs().find((i) => i.loc === loc);
+      expect(parent).toMatchObject({ loc, nodeType: 'system' });
+      expect(parent).not.toHaveProperty('role');
+    }
+  });
+
+  it('a loc conflict that is not a skeleton parent still refuses (#2754)', async () => {
+    seedParents(['conversations:setup']);
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 500 });
+    expect(superFormFrom(result)?.message).toMatchObject({ type: 'error' });
+    expect(scaffoldInputs().map((i) => i.loc)).not.toContain('conversations:setup:onboard');
+  });
+
+  it('a non-conflict failure on a parent still refuses (#2754)', async () => {
+    mockRequest.mockImplementation(async (query: string, vars: { input?: { loc?: string } }) => {
+      if (query === CREATE_MEMORY_MUTATION) return { createMemory: { id: 'memory-1' } };
+      if (query === CREATE_AGENT_MUTATION) return { createAgent: { id: 'agent-1' } };
+      if (vars?.input?.loc === 'conversations') throw { response: { errors: [{ message: 'boom', extensions: { code: 'INTERNAL_SERVER_ERROR' } }] } };
+      return {};
+    });
+    const result = await runCreate(baseFields);
+    expect(result).toMatchObject({ status: 500 });
+  });
+
+  // hrn:node:hadronmemory.com:specs:cor:dmo:020:04 (Decided, Holger, 2026-11-28): conversation, stage and prompt template carry their roles,
+  // every one type `system`; parents are `system` with no role.
+  it('writes the chatbot script nodes with their cor:dmo:020:04 roles (#2754)', async () => {
+    await runCreate(baseFields);
+    const byLoc = new Map(scaffoldInputs().map((i) => [i.loc, i]));
+    const expected: Record<string, string | undefined> = {
+      'conversations': undefined,
+      'prompts': undefined,
+      'prompts:setup': undefined,
+      'prompts:fallback': undefined,
+      'prompts:partials': undefined,
+      'conversations:setup': 'chatbot.conversation',
+      'conversations:fallback': 'chatbot.conversation',
+      'conversations:setup:onboard': 'chatbot.stage',
+      'conversations:fallback:no-match': 'chatbot.stage',
+      'prompts:setup:onboard': 'chatbot.prompt',
+      'prompts:fallback:no-match': 'chatbot.prompt',
+      'prompts:partials:metadata-spec': 'chatbot.prompt',
+    };
+    for (const [loc, role] of Object.entries(expected)) {
+      const node = byLoc.get(loc);
+      expect(node, loc).toBeDefined();
+      expect(node!.nodeType, loc).toBe('system');
+      if (role) expect(node!.role, loc).toBe(role);
+      else expect(node, loc).not.toHaveProperty('role');
+    }
+    expect(byLoc.size).toBe(Object.keys(expected).length);
+  });
 });
 
 describe('create chatbot: a refused later step leaves nothing unseen behind (#2661)', () => {
