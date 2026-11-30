@@ -34,6 +34,19 @@ it('rejects an old or malformed payload instead of silently replacing missing me
   delete payload.actionDefinitions;
   expect(parseGrantList(payload, scope)).toBeNull();
 });
+describe("a malformed row refuses the payload (#2737 item 2)", () => {
+  it.each([
+    ["null", null],
+    ["a number", 42],
+    ["a string", "junk"],
+    ["an array", []],
+  ])("answers null for %s as a grants.items row, never throws", (_k, row) => {
+    const b = body() as any;
+    b.grants.items = [b.grants.items[0], row];
+    expect(() => parseGrantList(b, scope)).not.toThrow();
+    expect(parseGrantList(b, scope)).toBeNull();
+  });
+});
 describe("owned Grants read", () => {
   it("accepts legal count lag and uses no-store JSON at the exact route scope", async () => {
     const payload = body();

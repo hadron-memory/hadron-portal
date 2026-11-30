@@ -410,6 +410,79 @@ describe("ask for read access (#2688)", () => {
   });
 });
 
+describe("grants form follow-ups (#2737)", () => {
+  const manyMemories = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `mem-${i}`,
+      name: `Memory ${i}`,
+      loc: `m${i}`,
+      urn: `hrn:mem:example.test:m${i}`,
+    }));
+  const mountAsk = (n: number) => {
+    mounted = mountComponent(Page, {
+      data: { ...grantsFixture(), memories: { kind: "ok" as const, value: manyMemories(n) } },
+      form: null,
+    } as never);
+    flushSync();
+    return mounted.target.querySelector<HTMLFormElement>('form[action*="/askRead"]')!;
+  };
+  it.each([
+    ["ask", 'form[action*="/askRead"]'],
+    ["create", 'form[action*="/create"]'],
+  ])("the max-uses input in the %s form reaches its hint through aria-describedby", (_k, selector) => {
+    mounted = mountComponent(Page, { data: grantsFixture(), form: null } as never);
+    flushSync();
+    const form = mounted.target.querySelector<HTMLFormElement>(selector)!;
+    const input = form.querySelector<HTMLInputElement>('input[name="maxUses"]')!;
+    const id = input.getAttribute("aria-describedby");
+    expect(id).toBeTruthy();
+    const hint = form.querySelector(`#${CSS.escape(id!)}`);
+    expect(hint?.textContent).toContain("Leave empty for no limit");
+  });
+  // Picks every memory the picker lists, paging through it, and returns the form.
+  const pickAll = (n: number) => {
+    const form = mountAsk(n);
+    form.querySelector<HTMLInputElement>('input[name="form"][value="memories"]')!.click();
+    flushSync();
+    [...form.querySelectorAll("button")].find((b) => b.textContent?.includes("Choose memories"))!.click();
+    flushSync();
+    const dialog = () => document.querySelector('[role="dialog"]')!;
+    for (let guard = 0; guard < 40; guard++) {
+      [...dialog().querySelectorAll<HTMLButtonElement>("button")]
+        .filter((b) => b.getAttribute("aria-label")?.startsWith("Select ") && b.getAttribute("aria-disabled") !== "true")
+        .forEach((b) => b.click());
+      flushSync();
+      const next = [...dialog().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith("Next"));
+      if (!next || next.disabled) break;
+      next.click();
+      flushSync();
+    }
+    return form;
+  };
+  const valuesMessage = "One of the memories named is not allowed for this grant.";
+  it("refuses a 101st distinct memory at the form with the one values message", () => {
+    const form = pickAll(101);
+    expect(form.querySelectorAll('input[name="memoryId"]')).toHaveLength(100);
+    expect(form.textContent).toContain(valuesMessage);
+  });
+  it("drops the ceiling message when the choice changes to the organization", () => {
+    const form = pickAll(101);
+    const alert = () => form.querySelector('p[role="alert"]')!.textContent;
+    expect(alert()).toContain(valuesMessage);
+    const org = form.querySelector<HTMLInputElement>('input[name="form"][value="org"]');
+    expect(org).not.toBeNull();
+    if (!org) return;
+    org.click();
+    flushSync();
+    expect(alert()).not.toContain(valuesMessage);
+  });
+  it("does not refuse the 100th", () => {
+    const form = pickAll(100);
+    expect(form.querySelectorAll('input[name="memoryId"]')).toHaveLength(100);
+    expect(form.textContent).not.toContain(valuesMessage);
+  });
+});
+
 describe("memory.read rows (#2688)", () => {
   const readGrant = (values: unknown, id: string) =>
     ({
