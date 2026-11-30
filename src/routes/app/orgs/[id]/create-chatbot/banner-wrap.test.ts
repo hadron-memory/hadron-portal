@@ -592,3 +592,49 @@ describe('inheritedClipping() sees an ancestor that stops the banner wrapping', 
     expect(inheritedClipping(fixture)).toEqual([]);
   });
 });
+describe('the pin reads what a style block or an ancestor can do to the banner', () => {
+  it.each([
+    ['a webkit clamp', '.banner { -webkit-line-clamp: 2; }', '[-webkit-line-clamp:2]'],
+    ['a text-wrap-mode', '.banner { text-wrap-mode: nowrap; }', '[text-wrap-mode:nowrap]'],
+    ['a flex-shrink pin', '.banner { flex-shrink: 0; }', '[flex-shrink:0]'],
+    ['an upper-case declaration', '.banner { WHITE-SPACE: NoWrap; }', '[white-space:nowrap]'],
+  ])('flags %s declared on the banner', (_, rule, token) => {
+    const fixture = `<div class="break-words banner">{actionError}</div><style>${rule}</style>`;
+    expect(clipping(bannerClasses(fixture))).toEqual([token]);
+  });
+
+  it('leaves -webkit-line-clamp: none alone', () => {
+    const fixture = '<div class="break-words banner">{actionError}</div><style>.banner { -webkit-line-clamp: none; }</style>';
+    expect(clipping(bannerClasses(fixture))).toEqual([]);
+  });
+
+  it('counts a wrap applied in a cascade layer, which always applies', () => {
+    const fixture = '<div class="banner">{actionError}</div><style>@layer components { .banner { @apply break-words; } }</style>';
+    expect(wraps(bannerClasses(fixture))).toBe(true);
+  });
+
+  it('drops a class fragment glued to an expression instead of reading it as a class', () => {
+    const fixture = '<div class="truncate{suffix} whitespace-{mode} px-2"><p class="break-words">{actionError}</p></div>';
+    expect(inheritedClipping(fixture)).toEqual([]);
+  });
+
+  it('reads a svelte:element ancestor', () => {
+    const fixture = '<svelte:element this="div" class="whitespace-nowrap"><p class="break-words">{actionError}</p></svelte:element>';
+    expect(inheritedClipping(fixture)).toEqual(['whitespace-nowrap']);
+  });
+
+  it('flags a class: directive on an ancestor', () => {
+    const fixture = '<div class:truncate={compact}><p class="break-words">{actionError}</p></div>';
+    expect(inheritedClipping(fixture)).toEqual(['truncate']);
+  });
+
+  it('refuses a spread on an ancestor', () => {
+    const fixture = '<div {...rest}><p class="break-words">{actionError}</p></div>';
+    expect(() => inheritedClipping(fixture)).toThrow(/a spread on an ancestor/);
+  });
+
+  it('refuses a banner in a snippet, whose ancestors are where it renders', () => {
+    const fixture = '{#snippet err()}<p class="break-words">{actionError}</p>{/snippet}<div class="truncate">{@render err()}</div>';
+    expect(() => inheritedClipping(fixture)).toThrow(/sits in a \{#snippet\}/);
+  });
+});
