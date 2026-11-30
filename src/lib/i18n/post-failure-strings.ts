@@ -15,4 +15,7 @@ export const postFailureStrings = {
   /** A change that is safe to repeat; `what` is the whole clause, such as "the memory was detached". */
   change: (what: string): string =>
     t('form.post-failure.change', "We couldn't confirm that {what}. You can try again.", { what }),
+  /** A send (an invitation, a message) that nobody can look up afterwards: no retry invitation, a duplicate warning. */
+  send: (what: string): string =>
+    t('form.post-failure.send', "We couldn't confirm that {what}. Sending it again may deliver it twice.", { what }),
 };

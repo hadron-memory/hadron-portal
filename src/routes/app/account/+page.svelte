@@ -5,6 +5,7 @@
   import { accountProfileStrings } from '$lib/i18n/account-profile-strings';
   import { deleteAccountStrings, DELETE_CONFIRMATION_TOKEN } from '$lib/i18n/delete-account-strings';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import Urn from '$lib/components/Urn.svelte';
   import { superForm } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -29,6 +30,8 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
+    onError: postFailureOnError((): MessageSink => profileMessage, postFailureText({ kind: 'change', what: t('form.account-profile.unconfirmed', 'your profile was saved') })),
     onUpdated({ form }) {
       if (form.message?.type === 'success') isEditing = false;
     },
