@@ -905,7 +905,7 @@
        tab's form produced it (#352 split the agent / memory / delete forms
        across the Profile, Memories, and Settings tabs). -->
   {#if updateMemoryRoleActionError || removeMemoryActionError || deleteActionError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
       {updateMemoryRoleActionError ?? removeMemoryActionError ?? deleteActionError}
     </div>
   {/if}
@@ -1679,7 +1679,7 @@
             class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900 space-y-4" novalidate>
             <input type="hidden" name="_kind" value={$agentSettingsForm._kind} />
             {#if agentSettingsActionError}
-              <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{agentSettingsActionError}</div>
+              <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{agentSettingsActionError}</div>
             {/if}
             <div>
               <label for="editName" class="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Name</label>

@@ -5,7 +5,7 @@
  * light page, so no route may carry any of its three classes without the `dark:` prefix.
  *
  * One guard over the whole tree rather than a pin per banner: the same trio had spread to 48
- * banners in 20 files, and a per-banner pin guards only the banner it was written for.
+ * banners in 21 files, and a per-banner pin guards only the banner it was written for.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

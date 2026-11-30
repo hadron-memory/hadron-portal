@@ -352,7 +352,7 @@
   <h1 class="sr-only">Team</h1>
 
   {#if updateActionError || removeActionError || leaveActionError || impersonateActionError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
       {updateActionError ?? removeActionError ?? leaveActionError ?? impersonateActionError}
     </div>
   {/if}
@@ -444,7 +444,7 @@
     <h2 class="mb-3 font-semibold text-zinc-900 dark:text-white">Add existing user</h2>
     <form method="POST" action="?/add" use:addEnhance class="flex flex-wrap items-start gap-3" novalidate>
       {#if addActionError}
-        <div class="basis-full rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{addActionError}</div>
+        <div class="basis-full rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{addActionError}</div>
       {:else if addActionSuccess}
         <div class="basis-full rounded-lg border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{addActionSuccess}</div>
       {/if}
@@ -519,7 +519,7 @@
       <form method="POST" action="?/invite" use:inviteEnhance class="flex flex-wrap items-start gap-3" novalidate>
         <input type="hidden" name="_kind" value="inviteOrgMember" />
         {#if inviteActionError}
-          <div class="basis-full rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{inviteActionError}</div>
+          <div class="basis-full rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{inviteActionError}</div>
         {/if}
         <div class="flex-1 min-w-[200px]">
           <label for="inviteName" class="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">Name <span class="text-zinc-600">(optional)</span></label>

@@ -754,7 +754,7 @@
         <fieldset disabled={!canEditSettings} class="min-w-0 space-y-4">
         <input type="hidden" name="_kind" value={$settingsForm._kind} />
         {#if settingsActionError}
-          <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{settingsActionError}</div>
+          <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{settingsActionError}</div>
         {/if}
         {#if isAgentSystem}
           <p class="rounded border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950">
@@ -1008,7 +1008,7 @@
       <input type="hidden" name="acknowledgeVectorInversionRisk" value={String($vectorForm.acknowledgeVectorInversionRisk)} />
 
       {#if vectorActionError}
-        <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{vectorActionError}</div>
+        <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{vectorActionError}</div>
       {/if}
       <LiveRegion>
         {#if !vectorActionError && vectorActionSuccess}
@@ -1171,7 +1171,7 @@
         </div>
 
         {#if retryEmbedsError}
-          <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{retryEmbedsError}</div>
+          <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{retryEmbedsError}</div>
         {/if}
         <LiveRegion>
           {#if retriedCount !== null && !retryEmbedsError}
@@ -1239,7 +1239,7 @@
         </form>
 
         {#if vectorHealthError}
-          <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{vectorHealthError}</div>
+          <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{vectorHealthError}</div>
         {/if}
         <!-- portal#2376: one persistent region per note (not one for both: they are separate
              children of this `space-y` column and keep their gap that way). -->
@@ -1277,7 +1277,7 @@
       <input type="hidden" name="_kind" value={$schemaForm._kind} />
 
       {#if schemaActionError}
-        <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{schemaActionError}</div>
+        <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{schemaActionError}</div>
       {/if}
       <LiveRegion>
         {#if !schemaActionError && schemaActionSuccess}
@@ -1368,7 +1368,7 @@
         </p>
       {/if}
       {#if transferError}
-        <p role="alert" class="mb-4 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{transferError}</p>
+        <p role="alert" class="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{transferError}</p>
       {/if}
       {#if transferPreview}
         <div class="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
@@ -1388,7 +1388,7 @@
             {/snippet}
           </DataTable>
           {#if transferPreview.blockers.length > 0}
-            <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">
+            <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
               <p class="font-medium">{t('memory-transfer.blocked', 'Transfer cannot be applied yet:')}</p>
               {#each transferPreview.blockers as blocker (blocker.code + blocker.message)}
                 <p>{blocker.message}</p>
@@ -1479,7 +1479,7 @@
           <input type="hidden" name="_kind" value={$deleteForm._kind} />
           <input type="hidden" name="organizationId" value={$deleteForm.organizationId} />
           {#if deleteActionError}
-            <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{deleteActionError}</div>
+            <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{deleteActionError}</div>
           {/if}
           <div class="flex items-center gap-2">
             <span class="text-sm text-red-500">{deleteMemoryStrings.confirmPrompt(g.name)}</span>

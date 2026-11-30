@@ -235,7 +235,7 @@
       {/if}
     </LiveRegion>
     {#if unlinkGithubActionError}
-      <div role="alert" class="mb-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{unlinkGithubActionError}</div>
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{unlinkGithubActionError}</div>
     {/if}
     <LiveRegion>
       {#if !unlinkGithubActionError && unlinkGithubActionSuccess}
@@ -248,7 +248,7 @@
       {/if}
     </LiveRegion>
     {#if connectExchangeActionError}
-      <div role="alert" class="mb-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{connectExchangeActionError}</div>
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{connectExchangeActionError}</div>
     {/if}
     <LiveRegion>
       {#if $page.url.searchParams.get('exchangeConnected') === '1'}
@@ -256,10 +256,10 @@
       {/if}
     </LiveRegion>
     {#if $page.url.searchParams.get('exchangeError')}
-      <div role="alert" class="mb-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">Exchange error: {$page.url.searchParams.get('exchangeError')}</div>
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">Exchange error: {$page.url.searchParams.get('exchangeError')}</div>
     {/if}
     {#if deleteExchangeConnectionActionError}
-      <div role="alert" class="mb-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{deleteExchangeConnectionActionError}</div>
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{deleteExchangeConnectionActionError}</div>
     {/if}
     <LiveRegion>
       {#if !deleteExchangeConnectionActionError && deleteExchangeConnectionActionSuccess}
@@ -267,7 +267,7 @@
       {/if}
     </LiveRegion>
     {#if testExchangeConnectionActionError}
-      <div role="alert" class="mb-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{testExchangeConnectionActionError}</div>
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{testExchangeConnectionActionError}</div>
     {/if}
     <LiveRegion>
       {#if !testExchangeConnectionActionError && testExchangeConnectionActionSuccess}
@@ -564,7 +564,7 @@
         <form method="POST" action="?/updateGithubApp" use:githubAppEnhance class="max-w-lg space-y-3" novalidate>
           <input type="hidden" name="_kind" value={$githubAppForm._kind} />
           {#if githubAppActionError}
-            <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{githubAppActionError}</div>
+            <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{githubAppActionError}</div>
           {/if}
           <div>
             <label for="appId" class="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">App ID</label>

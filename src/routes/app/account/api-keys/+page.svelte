@@ -383,14 +383,14 @@
 
   <!-- Surface load errors as a non-blocking inline banner. -->
   {#if loadError}
-    <div class="max-w-3xl rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{loadError}</div>
+    <div class="max-w-3xl rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{loadError}</div>
   {/if}
 
   <!-- Action error (mint or revoke failure) — generic banner. `error`
        comes from `fail()` in +page.server.ts; success returns don't
        carry it, so `'error' in form` is the right discriminator here. -->
   {#if actionError}
-    <div class="max-w-3xl rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{actionError}</div>
+    <div class="max-w-3xl rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{actionError}</div>
   {/if}
 
   <!-- One-shot reveal: shown after a successful mint. The key value is in

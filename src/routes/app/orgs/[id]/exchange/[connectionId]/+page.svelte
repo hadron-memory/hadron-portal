@@ -147,7 +147,7 @@
   </div>
 
   {#if replyActionError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{replyActionError}</div>
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{replyActionError}</div>
   {/if}
   <LiveRegion>
     {#if !replyActionError && replyActionSuccess}
@@ -155,7 +155,7 @@
     {/if}
   </LiveRegion>
   {#if moveActionError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{moveActionError}</div>
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{moveActionError}</div>
   {/if}
   <LiveRegion>
     {#if !moveActionError && moveActionSuccess}
@@ -163,7 +163,7 @@
     {/if}
   </LiveRegion>
   {#if data.loadError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{data.loadError}</div>
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{data.loadError}</div>
   {/if}
 
   <!-- Email list -->
