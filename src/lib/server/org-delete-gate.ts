@@ -45,11 +45,11 @@ export async function loadOrgDeleteGate(client: GraphQLClient, orgRef: string, l
     !locals.impersonation && (locals.user?.roles ?? []).some((r) => r === 'ADMIN' || r === 'OWNER');
   if (userId === null) return null;
   try {
-    const data = await client.request<{ organization: { members: Array<{ role: string | null; user: { id: string } }> } | null }>(
+    const data = await client.request<{ organization: { members: Array<{ role: string | null; user: { id: string } }> | null } | null }>(
       ORG_VIEWER_ROLE_QUERY,
       { ref: orgRef },
     );
-    const own = data.organization?.members.find((m) => m.user.id === userId);
+    const own = data.organization?.members?.find((m) => m.user.id === userId);
     return orgDeleteGate(own?.role ?? null, platformAdmin);
   } catch (e) {
     console.warn(`[org-delete-gate] role read for ${orgRef} failed (${extractGqlErrorCode(e) ?? 'transport'})`);
