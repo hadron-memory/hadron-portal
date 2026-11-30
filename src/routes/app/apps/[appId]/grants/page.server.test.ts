@@ -612,6 +612,18 @@ describe("Ask for a read grant (#2688)", () => {
       expect(writes()).toHaveLength(0);
     },
   );
+  it("refuses more than 100 distinct memories before any mutation (cor:acl:140:01)", async () => {
+    const ids = Array.from({ length: 101 }, (_, i) => `memoryId=mem-${i}`).join("&");
+    const e = event(undefined);
+    (e as any).request = new Request("http://localhost", {
+      method: "POST",
+      body: new URLSearchParams(`form=memories&${ids}&reason=r`),
+    });
+    const r = (await (await import("./+page.server")).actions.askRead!(e as never)) as any;
+    expect(r.status).toBe(400);
+    expect(r.data.error).toBe("One of the memories named is not allowed for this grant.");
+    expect(writes()).toHaveLength(0);
+  });
   it("shows the same one values message for the server's refusal, never its prose", async () => {
     refusal = "GRANT_VALUES_INVALID";
     const r = await act("askRead", askInput);
