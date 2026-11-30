@@ -118,7 +118,7 @@ export const actions: Actions = {
       // NodeLocConflictError. The system memory is fresh, but createAgent seeds the
       // `conversations` and `prompts` parents (hadron-server#3833, #5390), so those
       // two may already exist. #2754: a present skeleton parent is skipped, never
-      // updated (an update could retype it or give it a role, cor:dmo:020:04). A
+      // updated (an update could retype it or give it a role, hrn:node:hadronmemory.com:specs:cor:dmo:020:04). A
       // server that seeds nothing still gets them created. Any other conflict refuses.
       const CREATE_NODE = /* GraphQL */ `mutation C($input: CreateNodeInput!) { createNode(input: $input) { id } }`;
       const SKELETON_PARENTS = new Set(['conversations', 'prompts']);

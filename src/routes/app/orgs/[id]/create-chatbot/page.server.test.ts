@@ -315,7 +315,7 @@ describe('create chatbot action', () => {
     expect(result).toMatchObject({ status: 500 });
   });
 
-  // cor:dmo:020:04 (Decided, Holger, 2026-11-28): conversation, stage and prompt template carry their roles,
+  // hrn:node:hadronmemory.com:specs:cor:dmo:020:04 (Decided, Holger, 2026-11-28): conversation, stage and prompt template carry their roles,
   // every one type `system`; parents are `system` with no role.
   it('writes the chatbot script nodes with their cor:dmo:020:04 roles (#2754)', async () => {
     await runCreate(baseFields);
