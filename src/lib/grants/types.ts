@@ -89,6 +89,11 @@ export function grantReasonLimitMessage(): string {
   );
 }
 
+// cor:acl:140:01: `CreateGrantInput.values` caps a list parameter at 100 distinct
+// strings. The ask form and its action refuse beyond it with the one values
+// message below, rather than showing the server's refusal only after submit.
+export const GRANT_VALUES_MAX_IDS = 100;
+
 // #2688: one message for every bad target of a memory.read ask. The server
 // never says which case applied (hadron-server#5411), and neither does the
 // portal: no class list, no naming the memory that failed.

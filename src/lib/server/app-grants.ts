@@ -370,9 +370,7 @@ export async function grantNodes(
     ...(await Promise.all(
       plan.memoryIds.map((id) => read(GRANT_SUBJECT_MEMORY, "memory", id)),
     )),
-    ...[...plan.skipped].map(
-      (id) => [id, { id, name: id }] as [string, Holder],
-    ),
+    ...[...plan.skipped].map((id): [string, Holder] => [id, { id, name: id }]),
   ]);
 }
 

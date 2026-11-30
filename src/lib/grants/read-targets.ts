@@ -73,6 +73,13 @@ export function readTarget(
  * rows, so a skipped id shows itself (the row knows the id) rather than the
  * payload being refused for an entry the server never fetched.
  *
+ * `nodeRefs` and `memoryIds` are separate buckets of one result, but `grantNodes`
+ * and `parseGrantList` key both kinds into the same `nodes` map. A node ref and
+ * a memory id could in principle be the same string; that collision is accepted:
+ * they come from different primary-key spaces, so in practice it costs at worst
+ * two reads of one map key, and the later read wins a value that names the same
+ * thing it was asked about.
+ *
  * The plan is total over any row shape: a row that is not an object is skipped
  * here, and `grantNodeRef` and `readTarget` answer null on any other malformed
  * row rather than throwing — so running the plan before per-row validation
