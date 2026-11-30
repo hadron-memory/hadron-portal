@@ -4,6 +4,7 @@
   // "Invite" tab (shown directly — no collapse). Posts to the local ?/invite.
   import { onDestroy, untrack } from 'svelte';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { superForm } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import type { ActionData, PageData } from './$types';
@@ -29,6 +30,8 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
+    onError: postFailureOnError((): MessageSink => inviteMessage, postFailureText({ kind: 'change', what: t('form.account-invite.unconfirmed', 'your invitation was sent') })),
   });
   const hasActionForm = $derived(!!form?.form);
   const prefillEmail = $derived(data.prefillEmail ?? '');

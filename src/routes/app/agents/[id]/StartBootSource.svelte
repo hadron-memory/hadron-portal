@@ -4,6 +4,7 @@
   import { untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import type { bootStartSchema } from './schema';
 
   type StartForm = SuperValidated<Infer<typeof bootStartSchema, 'zod4'>, App.Superforms.Message>;
@@ -13,7 +14,11 @@
   let { seeded, canManage = null, initial, submitted }: {
     seeded: boolean; canManage?: boolean | null; initial: StartForm; submitted?: StartForm | null;
   } = $props();
-  const { message, submitting, enhance } = superForm(untrack(() => submitted ?? initial), { resetForm: false, clearOnSubmit: 'none', invalidateAll: 'force' });
+  const { message, submitting, enhance } = superForm(untrack(() => submitted ?? initial), {
+    resetForm: false, clearOnSubmit: 'none', invalidateAll: 'force',
+    // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
+    onError: postFailureOnError((): MessageSink => message, postFailureText({ kind: 'change', what: t('form.boot-start.unconfirmed', 'the source was started') })),
+  });
   let confirming = $state(false);
 </script>
 

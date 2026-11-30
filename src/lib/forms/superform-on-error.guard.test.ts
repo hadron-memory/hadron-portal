@@ -23,13 +23,10 @@ const NOT_YET_CONVERTED: readonly string[] = [
   'lib/components/flow/ConversationStagePanel.svelte',
   'lib/components/flow/FlowEdgePanel.svelte',
   'lib/components/register/RegisterPanel.svelte',
-  'routes/app/account/+page.svelte',
   'routes/app/account/api-keys/+page.svelte',
-  'routes/app/account/invite/+page.svelte',
   'routes/app/agents/[id]/+page.svelte',
   'routes/app/agents/[id]/AgentMemberRolesEditor.svelte',
   'routes/app/agents/[id]/BootPromptSource.svelte',
-  'routes/app/agents/[id]/StartBootSource.svelte',
   'routes/app/agents/[id]/conversations/+page.svelte',
   'routes/app/agents/[id]/conversations/PartialPromptForm.svelte',
   'routes/app/apps/[appId]/+page.svelte',
@@ -57,7 +54,6 @@ const NOT_YET_CONVERTED: readonly string[] = [
   'routes/app/orgs/[id]/members/+page.svelte',
   'routes/app/orgs/[id]/memories/+page.svelte',
   'routes/app/workers/[id]/WorkerSignatureSection.svelte',
-  'routes/contact/+page.svelte',
 ];
 
 function sourceFiles(dir: string): string[] {
