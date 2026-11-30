@@ -86,3 +86,19 @@ describe('a command or API key form whose POST fails at the network layer', () =
     });
   }
 });
+
+describe('the API keys page with two forms that both fail', () => {
+  it('a revoke failure shows its own copy after a create failure, and the create copy stays', async () => {
+    const m = await mountApiKeys();
+    mounted.push(m);
+    await tick(4);
+    flushSync();
+    await submitEnhancedWithResult(document.querySelector<HTMLFormElement>('form[action="?/create"]')!, networkFailure()).catch(() => {});
+    await tick(3);
+    await openRevoke(m.target);
+    await submitEnhancedWithResult(document.querySelector<HTMLFormElement>('form[action="?/revoke"]')!, networkFailure()).catch(() => {});
+    await tick(3);
+    expect(document.body.textContent).toContain("We couldn't confirm that the key was revoked.");
+    expect(document.body.textContent).toContain("We couldn't confirm that the API key was created.");
+  });
+});

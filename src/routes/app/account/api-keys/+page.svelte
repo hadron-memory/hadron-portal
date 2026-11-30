@@ -264,7 +264,6 @@
   const labelInputClass = $derived(
     `${inputClass} ${labelError ? 'border-red-500 focus:border-red-500' : ''}`,
   );
-  const actionError = $derived(createActionError ?? revokeActionError);
 
   // Cleared on the next navigation; persists across the post-mint render.
   // Narrowing on the `success: 'mint'` discriminator (set by
@@ -394,8 +393,12 @@
   <!-- Action error (mint or revoke failure) — generic banner. `error`
        comes from `fail()` in +page.server.ts; success returns don't
        carry it, so `'error' in form` is the right discriminator here. -->
-  {#if actionError}
-    <div class="max-w-3xl rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{actionError}</div>
+  <!-- One banner per form: a stale create message must not mask a later revoke one (portal#2751). -->
+  {#if createActionError}
+    <div class="max-w-3xl rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{createActionError}</div>
+  {/if}
+  {#if revokeActionError}
+    <div class="max-w-3xl rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{revokeActionError}</div>
   {/if}
 
   <!-- One-shot reveal: shown after a successful mint. The key value is in
