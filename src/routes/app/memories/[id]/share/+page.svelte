@@ -278,10 +278,10 @@
 
   {#if canSeeShares}
     {#if roleError}
-      <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{roleError}</div>
+      <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{roleError}</div>
     {/if}
     {#if revokeError}
-      <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{revokeError}</div>
+      <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{revokeError}</div>
     {/if}
 
     {#if rows.length === 0}
@@ -400,7 +400,7 @@
           <input type="hidden" name="granteeRef" value={$createForm.granteeRef} />
 
           {#if createError}
-            <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{createError}</div>
+            <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{createError}</div>
           {/if}
 
           <div class="flex flex-wrap items-center gap-2">
