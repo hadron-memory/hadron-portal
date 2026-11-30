@@ -1,6 +1,8 @@
 <script lang="ts">
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import { untrack } from 'svelte';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
+  import { t } from '$lib/i18n/t';
   import { superForm } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import { toSlug } from '$lib/slug';
@@ -25,6 +27,8 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    // portal#2751: a create may have gone through, so the copy sends the person to the list before a second submit.
+    onError: postFailureOnError((): MessageSink => message, postFailureText({ kind: 'create', what: t('form.org-mem-new.unconfirmed', 'the memory'), checkIn: t('form.org-mem-new.check-in', "the organization's memories list") })),
   });
 
   // #320: a prefilled slug counts as "edited" so name-derivation won't clobber it.
