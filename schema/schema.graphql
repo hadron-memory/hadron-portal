@@ -1,4 +1,4 @@
-# Exported from hadron-server ce9dcff458d055faac712be9047088f3d5bac2a3 (ce9dcff45, 2026-11-29T15:17:52Z) by pnpm gql:schema — do not edit.
+# Exported from hadron-server df2a33a44c93abd5f6dc23866877ddb74e7d7090 (df2a33a44c93abd5f6dc23866877ddb74e7d7090, 2026-11-30T09:12:40Z) by pnpm gql:schema — do not edit.
 """
 issue #323: one reason a subject has (or would have) access to a resource.
 """
@@ -2701,9 +2701,10 @@ type App {
   #5218 (hrn:node:hadronmemory.com:specs:cor:dmo:060:20) — the classes, personal and private, that the signed-in viewer
   may still create in this App through createMemoryInApp: a class is listed when that mutation's checks on the caller, the
   App and the one-per-class limit would admit it through at least one installed Agent. Read from the viewer's own rows
-  only, so nothing another user holds changes it. Empty for a caller who is not a member of the App, a request with no user, an App key, an impersonated
-  session, an AppRun and a request bound to a worker session; for an uninstalled App, an App with no usable installed
-  Agent, and a user-owned App while createMemoryInApp refuses those classes there. It reserves nothing: a later create
+  only, so nothing another user holds changes it. Empty for a caller who is neither a member of the App nor the owner of a
+  user-owned App, a request with no user, an App key, an impersonated session, an AppRun and a request bound to a worker
+  session; for an uninstalled App and an App with no usable installed Agent. (The owner of a user-owned App needs no
+  membership row, as createMemoryInApp admits them.) It reserves nothing: a later create
   is judged again, and two refusals about the memory's name are not predicted (the caller's own deleted memory at that
   name that cannot be removed, and no free name left).
   """
@@ -9888,11 +9889,18 @@ type Mutation {
   one, even when the text is unchanged), with its provenance and a derived 'compiled-from' edge to the source.
   Sets 'Agent.bootPromptRef' unless 'setPointer: false'. Never approves or signs ('approvalIssued' is always false).
   
-  Whoever manages the Agent, as themselves: a request bound to a worker session, a non-manager, an App key, an
-  impersonation, a run, and a target that does not exist are alike refused BOOT_PROMPT_COMPILE_NOT_PERMITTED. Only then: BOOT_PROMPT_TARGET_RETIRED, BOOT_PROMPT_NO_SOURCE, BOOT_PROMPT_SOURCE_INVALID, the
+  Whoever manages the Agent, as themselves: a non-manager, an App key, an impersonation, a run, and a target that
+  does not exist are alike refused BOOT_PROMPT_COMPILE_NOT_PERMITTED. Only then: BOOT_PROMPT_TARGET_RETIRED, BOOT_PROMPT_NO_SOURCE, BOOT_PROMPT_SOURCE_INVALID, the
   include refusals (BOOT_PROMPT_INCLUDE_*, _GRANT_REQUIRED, _COMPILE_LIMIT_EXCEEDED, with the tag's 'position'),
   and CONFLICT when the compile could not settle inside its 30-second budget (retry).
   A refusal changes nothing. No MCP twin.
+  
+  A request bound to a worker session (#5453) compiles where the session may write the memory that holds the compiled
+  node, with no grant: a new unapproved revision of a compiled node that already exists. It never creates the compiled
+  node, never sets or moves a pointer (setPointer is ignored, and compileAppAgentBootPrompt needs
+  'AppAgent.bootPromptRef' to name the node already) and never provisions an organisation grant
+  (BOOT_PROMPT_GRANT_REQUIRED). A session that may not write that memory, and one whose compile would create the node
+  or change a pointer, get the same BOOT_PROMPT_COMPILE_NOT_PERMITTED, decided before anything is assembled.
   """
   compileAgentBootPrompt(agentRef: String!, setPointer: Boolean = true): CompiledBootPrompt!
 
@@ -10392,9 +10400,11 @@ type Mutation {
   Authorization is split by class: 'app'/'knowledge' are shared data and
   require the App's user-owner or owning-org OWNER/ADMIN. Personal/private
   require the caller's actual App membership (the caller becomes the owner),
-  with no platform-admin membership bypass; they are not yet supported for
-  a user-owned App. Only the signed-in member acting as themselves creates
-  one: a run principal, worker session, App key or impersonation is refused.
+  with no platform-admin membership bypass. In a user-owned App the person who
+  owns it needs no membership row for their own memory, and each member holds
+  their own (hrn:node:hadronmemory.com:specs:cor:dmo:060:20). Only the signed-in
+  member acting as themselves creates one: a run principal, worker session,
+  App key or impersonation is refused.
   The install is rechecked as live and licensed in the deciding transaction.
   Live name collisions of an app or knowledge memory are aliased to a free URN.
   
@@ -10893,9 +10903,10 @@ type Mutation {
   036-ai-service-config: delete a named AI config (hard delete; the
   resolution walk simply no longer finds it).
   
-  Auth: admin rights on the owning entity (as aiServiceConfigs).
+  Auth: admin rights on the owning entity (as aiServiceConfigs). ref (#5280): the config's
+  id or its hrn:aiconf: URN.
   """
-  deleteAiServiceConfig(id: ID!): Boolean!
+  deleteAiServiceConfig(ref: ID!): Boolean!
 
   """
   Soft-delete an App.
@@ -12742,13 +12753,13 @@ type Mutation {
   setAppAgentBootPrompt(agentRef: String!, appRef: String!, nodeRef: String): AppAgent!
 
   """
-  #3957 (hrn:node:hadronmemory.com:specs:cor:dmo:050:10, hrn:node:hadronmemory.com:specs:cor:dmo:050:12): set (configId) or clear (null) the App's chatbot
+  #3957 (hrn:node:hadronmemory.com:specs:cor:dmo:050:10, hrn:node:hadronmemory.com:specs:cor:dmo:050:12): set (configRef) or clear (null) the App's chatbot
   AI config. Whoever manages the App, a platform admin included even on a user-owned App: choosing a config reads,
-  sets and tests no key. A person acting as themselves. configId must be one of THIS App's own configs; another
-  App's, a deleted one and an unknown id all get the same AiServiceConfigNotFoundError. A disabled own config is
+  sets and tests no key. A person acting as themselves. configRef (#5280: an id or an hrn:aiconf: URN) must be one of THIS App's own configs; another
+  App's, a deleted one and an unknown ref all get the same AiServiceConfigNotFoundError. A disabled own config is
   accepted and skipped at turn time until it is enabled again.
   """
-  setAppChatbotAiConfig(appRef: ID!, configId: ID): App!
+  setAppChatbotAiConfig(appRef: ID!, configRef: ID): App!
 
   """
   App managers only; omitted preserves, null refuses. #3321: the App-manager arm also admits the manager's held worker on an instruction (hrn:node:hadronmemory.com:specs:cor:dmo:050:12), recorded as one app.manager-act event, ids only.
@@ -13203,7 +13214,7 @@ type Mutation {
   takeSessionCheckpoint(sessionId: ID!): String
 
   """
-  #1378: test a SAVED config by id with one small real call, through the same
+  #1378: test a SAVED config by ref (#5280: id or hrn:aiconf: URN) with one small real call, through the same
   client, endpoint and egress guard a run uses; the stored key never leaves
   the server. The override argument tests edited values without saving them. Auth: as
   updateAiServiceConfig; refused under impersonation. Every test that
@@ -13219,7 +13230,7 @@ type Mutation {
   ai-config-test-chat) under the same one rate-limit unit. Absent or false,
   the result and the call are exactly what they were.
   """
-  testAiServiceConfig(chatProbe: Boolean = false, id: ID!, override: AiServiceConfigTestOverride): AiServiceConfigTestResult!
+  testAiServiceConfig(chatProbe: Boolean = false, override: AiServiceConfigTestOverride, ref: ID!): AiServiceConfigTestResult!
   testExchangeConnection(id: ID!): Boolean!
 
   """
@@ -13382,6 +13393,8 @@ type Mutation {
 
   """
   036-ai-service-config: update a named AI config. All fields optional.
+  ref (#5280): the config's id or its hrn:aiconf: URN. By URN, a config the caller may not manage answers as a missing one;
+  by id, the owner gate answers as before (FORBIDDEN for a config the caller may not manage).
   
   apiKey semantics: omitted = keep the stored key; empty string =
   clear it (explicit null also clears); non-empty = replace (encrypted,
@@ -13403,11 +13416,11 @@ type Mutation {
     #1373: omitted = unchanged; null or empty string = clear (provider default).
     """
     endpoint: String
-    id: ID!
     model: String
     name: String
     params: JSON
     provider: String
+    ref: ID!
   ): AiServiceConfig!
 
   """
@@ -16034,6 +16047,16 @@ type Query {
   agentTaskExternalIdChanges(after: String, appRef: ID!, limit: Int): AgentTaskExternalIdChangePage!
 
   """
+  #5170 - lint an Agent's role tasks as a set: the same tasks agentTaskList returns (hrn:node:hadronmemory.com:specs:cor:dmo:050:15),
+  read through the same gate, so a task or link target the caller cannot read is never named: a link into an
+  unreadable memory answers byte-identically to a link to a missing node (hrn:node:hadronmemory.com:specs:cor:api:140:03).
+  Deterministic and model-free; it reports and never fixes. hadron_agent_task_lint returns the same answer.
+  An unknown or unreadable Agent is AGENT_NOT_FOUND alike. An Agent with more than 1500 tasks is refused
+  ROLE_TASK_LINT_TOO_LARGE (extensions limit and count), judged on the count before any task is read.
+  """
+  agentTaskLint(ref: ID!): RoleTaskLintReport!
+
+  """
   #1892 (hrn:node:hadronmemory.com:specs:cor:dmo:050:15) - an Agent's tasks, across its base chain:
   every runnable node in its effective system memory, and every task the
   tasks index of an Agent in the chain lists, each once. A task an index
@@ -17212,7 +17235,7 @@ type Query {
   rank with an identifier weight order (name, alias, loc and tags above
   content; hrn:node:hadronmemory.com:specs:cor:rag:010:02): a weight, not a
   guarantee.
-
+  
   orgRef (optional) narrows the accessible scope to a single organization the
   caller is a member of; a non-member orgRef returns an empty envelope
   (total 0, no existence disclosure). Combined with filter.isRunnable: true
@@ -18092,18 +18115,26 @@ type Query {
     #4428 — every question in the memories of this App that the caller can read. Not with logRef.
     """
     appRef: ID
-    askedByAppId: ID
+
+    """
+    #5280 — asked by this App (id or URN). An App that does not exist, a deleted one and one the caller may not read all match no question.
+    """
+    askedByAppRef: ID
 
     """
     #4428 — the caller asked it (same worker with a person behind it, same user, or same bare App key).
     """
     askedByMe: Boolean
-    askedByWorkerId: ID
 
     """
-    #4428 — the question's effective assignee is this user (an account merged into theirs matches).
+    #5280 — asked by this worker (id or URN; a retired worker still matches). A worker that does not exist and one the caller may not read both match no question.
     """
-    assigneeId: ID
+    askedByWorkerRef: ID
+
+    """
+    #4428 — the question's effective assignee is this user (an account merged into theirs matches). #5280: a user id or hrn:user:<handle>; one that names nothing matches no question.
+    """
+    assigneeRef: ID
     authorizes: Boolean
     awaitingMe: Boolean
     limit: Int = 20
@@ -18115,7 +18146,7 @@ type Query {
     tier: QuestionTier
 
     """
-    #4428 — true: no effective assignee. With assigneeId, either match is kept; false alone: has one.
+    #4428 — true: no effective assignee. With assigneeRef, either match is kept; false alone: has one.
     """
     unassigned: Boolean
   ): QuestionPage!
@@ -18131,9 +18162,9 @@ type Query {
   rateLimitPolicies: [RateLimitPolicy!]!
 
   """
-  Inspect live edges and accessible deleted endpoints in one memory you can read and write. Default 20, maximum 200. edgeIds (1 to 200 ids) restricts the result, total included, to those edges; an id that is not a visible edge of this memory is absent. hrn:node:hadronmemory.com:specs:cor:api:110:02
+  Inspect live edges and accessible deleted endpoints in one memory you can read and write. Default 20, maximum 200. edgeRefs (1 to 200 edge ids or fully qualified edge URNs, #5280) restricts the result, total included, to those edges; a ref that is not a visible edge of this memory is absent. hrn:node:hadronmemory.com:specs:cor:api:110:02
   """
-  recoveryEdges(edgeIds: [ID!], limit: Int = 20, memoryRef: ID!, offset: Int = 0): RecoveryEdgesPage!
+  recoveryEdges(edgeRefs: [ID!], limit: Int = 20, memoryRef: ID!, offset: Int = 0): RecoveryEdgesPage!
 
   """
   Read a retained deleted node in a live memory that you can read and write. Returns the stored body without expanding templates or includes. hrn:node:hadronmemory.com:specs:cor:dmo:010:04
@@ -18366,6 +18397,15 @@ type Query {
   Your own change request; null for every other caller. hrn:node:hadronmemory.com:specs:cor:sec:070:02
   """
   secretChangeRequest(id: ID!): SecretChangeRequest
+
+  """
+  Your own OPEN secret change requests, newest first (at most 100), so a request id lost after staging can be found and withdrawn.
+  Requester-only, under the same gate as secretChangeRequest: a person acting as themselves; every other caller (a worker, an App key, an
+  impersonated session) and every person with none get the same empty list, never an error. Open only: a withdrawn, completed, declined,
+  stale or expired request (expiry judged on the server clock, even before the sweep) is not listed. Each row is what secretChangeRequest
+  returns. Absent where signing is off. hrn:node:hadronmemory.com:specs:cor:sec:070:02
+  """
+  secretChangeRequests: [SecretChangeRequest!]!
 
   """
   The audit events of ONE App secret, newest first, for any member of the App (hrn:node:hadronmemory.com:specs:cor:sec:010:05).
@@ -20352,6 +20392,47 @@ enum Role {
   CONTRIBUTOR
   OWNER
   READER
+}
+
+"""
+#5170 - one finding of the role-task set linter. The rule ids are stable once shipped.
+"""
+type RoleTaskLintFinding {
+  """One line saying what to do."""
+  message: String!
+
+  """The text or edge involved, as authored; null when there is none."""
+  quote: String
+
+  """
+  Stable rule id, e.g. same-trigger, near-duplicate, dead-link, orphan, export-name-collision.
+  """
+  rule: String!
+  severity: RoleTaskLintSeverity!
+
+  """
+  The task URN(s) involved, sorted. A dead-link names only the task holding the link, never its target.
+  """
+  taskUrns: [String!]!
+}
+
+"""#5170 - the role-task set linter's answer for one Agent."""
+type RoleTaskLintReport {
+  """
+  How many findings have severity ERROR; a client exits non-zero when it is above zero.
+  """
+  errorCount: Int!
+  findings: [RoleTaskLintFinding!]!
+  taskCount: Int!
+}
+
+"""
+#5170 - how serious a role-task lint finding is. Errors make the CLI exit non-zero; nothing is ever blocked.
+"""
+enum RoleTaskLintSeverity {
+  ERROR
+  INFO
+  WARNING
 }
 
 """
