@@ -11,6 +11,7 @@ import {
   resetNavigationCalls,
 } from "$lib/test/stubs/app-navigation";
 import { grantsFixture, fixtureGrant } from "./grants.fixture";
+import { grantError } from "$lib/grants/types";
 import {
   announcedStatusRegion,
   idleStatusRegions,
@@ -475,6 +476,30 @@ describe("grants form follow-ups (#2737)", () => {
     org.click();
     flushSync();
     expect(alert()).not.toContain(valuesMessage);
+  });
+  const pressDone = () => {
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+      .find((b) => b.textContent?.trim() === "Done")!
+      .click();
+    flushSync();
+  };
+  it("drops the ceiling message from the form and the picker note when Done closes the picker (#2808)", () => {
+    const form = pickAll(101);
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(valuesMessage);
+    pressDone();
+    expect(form.textContent).not.toContain(valuesMessage);
+    [...form.querySelectorAll("button")].find((b) => b.textContent?.includes("Choose more memories"))!.click();
+    flushSync();
+    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain(valuesMessage);
+  });
+  it("shows a failed submit after a 101st pick instead of the stale ceiling message (#2808)", async () => {
+    const form = pickAll(101);
+    const finish = await beginEnhanced(form, { update: vi.fn(async () => {}) });
+    await finish({ type: "error", status: 500, error: new Error("down") } as never);
+    flushSync();
+    const alert = form.querySelector('p[role="alert"]')!.textContent;
+    expect(alert).toContain(grantError(null));
+    expect(alert).not.toContain(valuesMessage);
   });
   it("does not refuse the 100th", () => {
     const form = pickAll(100);
