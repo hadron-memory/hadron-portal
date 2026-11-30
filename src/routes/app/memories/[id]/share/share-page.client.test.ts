@@ -26,6 +26,7 @@ import { createShareSchema, revokeShareSchema, updateShareRoleSchema } from './s
 // superforms reads `.destroy` off what kit's enhance returns. The stub is the
 // one place that shape is stated.
 import Page from './+page.svelte';
+import src from './+page.svelte?raw';
 
 const share = (id: string, handle: string) => ({
   role: 'reader',
@@ -200,5 +201,35 @@ describe('#668 revoke confirm (client)', () => {
     pickRevoke(target, 0);
     expect(revokeForm(target)).not.toBeNull();
     expect(() => unmount()).not.toThrow();
+  });
+});
+
+describe('#2789 Shared-by title', () => {
+  it('titles the grantor with the shown name, and a whitespace name with nothing', async () => {
+    const blank = share('u2', 'bo');
+    blank.grantor = { ...blank.grantor, name: '   ' };
+    const view = await mountShare([share('u1', 'al'), blank]);
+    const names = [...view.target.querySelectorAll<HTMLElement>('tbody span.truncate[title]')]
+      .map((el) => [el.textContent?.trim(), el.getAttribute('title')]);
+    expect(names).toContainEqual(['Holger', 'Holger']);
+    expect(names).toContainEqual(['—', '']);
+    view.unmount();
+  });
+});
+
+describe('#2789 Shared date leaves the dash to cellText', () => {
+  it('shows the dash for a date the formatter cannot read', async () => {
+    const odd = { ...share('u1', 'al'), createdAt: 'not-a-date' };
+    const view = await mountShare([odd]);
+    const dates = [...view.target.querySelectorAll('tbody div.truncate')].map((el) => el.textContent?.trim());
+    expect(dates).toContain('—');
+    view.unmount();
+  });
+
+  it('keeps the dash glyph out of the date formatter', () => {
+    const formatter = src.slice(src.indexOf('const formatGranted'), src.indexOf('const columns'));
+    expect(formatter).toContain('formatPortalDate');
+    expect(formatter).not.toMatch(/['"`]—['"`]/);
+    expect(src).toContain('cellText(row.granted, fmt.granted)');
   });
 });

@@ -17,7 +17,7 @@
   import type { SavedView } from '$lib/table/savedView';
   import { localStorageViewStore } from '$lib/table/localStorageViewStore';
   import { resolveInitialView } from '$lib/table/viewStore';
-  import { FILTERABLE_NODE_TYPES, FILTER_MAX, SEARCH_MAX, TAG_MAX, criteriaToServerView, isRefusedTag, nodesListKey, viewToCriteria } from '$lib/nodes-tab-views';
+  import { FILTERABLE_NODE_TYPES, FILTER_MAX, SEARCH_DEBOUNCE_MS, SEARCH_MAX, TAG_MAX, criteriaToServerView, isRefusedTag, nodesListKey, viewToCriteria } from '$lib/nodes-tab-views';
 
   // portal#2705: `viewerId` scopes the saved views (browser storage is per profile, not per person);
   // with no id there is no strip, never a shared key.
@@ -160,7 +160,6 @@
   // portal#2693: content search, filters and sort are run by the SERVER over the whole memory (the
   // nodes/page door); none is ever a filter over the rows loaded so far. `typed` is the search box,
   // `criteria` what the list currently answers (NO_CRITERIA = the plain paged list).
-  const SEARCH_DEBOUNCE_MS = 300;
   // The same list the door allow-lists (visible types only), from the one shared source.
   const TYPE_CHOICES: readonly string[] = FILTERABLE_NODE_TYPES;
   const typeLabel = (type: string) =>
@@ -187,8 +186,8 @@
   const alertId = `nodes-regex-alert-${uid}`;
   // portal#2763 item 2: the tag box's own refusal and duplicate messages, each tied to the input.
   // Both regions stay mounted and only their content changes (the portal#1627 live-region law).
-  const tagAlertId = `nodes-tag-alert-${uid}`;
-  const tagDupId = `nodes-tag-dup-${uid}`;
+  const tagRefusedId = `nodes-tag-alert-${uid}`;
+  const tagDuplicateId = `nodes-tag-dup-${uid}`;
   let criteria = $state<TableCriteria>(NO_CRITERIA);
   const narrowed = $derived(hasCriteria(criteria));
   // portal#2702: a sort changes the order and filters nothing, so it must not say it searched or filtered.
@@ -232,8 +231,8 @@
     },
   };
 
-  // portal#2763 item 3: an input event mid-composition is the IME working, not a query — the
-  // debounce stays out until the composition ends (Enter already refused to submit one).
+  // portal#2763 item 3: an input event mid-composition is the IME working, not a query. The debounce
+  // ignores composition input, as the Enter guard already did, until the composition ends.
   // Chrome's final input still says isComposing, so compositionend schedules the read there;
   // Safari's final input says it is not and this branch runs. Either engine ends with one read.
   function onSearchInput(e: Event) {
@@ -425,7 +424,7 @@
     <LiveRegion class="sr-only" data-testid="tree-loading">{#each loadingFolders as loc (loc)}<span class="block">{loc === TOP ? t('nodes-tab.loading', 'Loading…') : t('nodes-tab.loading-folder', 'Loading {loc}…', { loc })}</span>{/each}</LiveRegion>
     <!-- portal#2775 + the portal#1627 live-region law: mounted once, only its content changes. The failed
          row below is windowed in and out of the DOM, so the row shows the text and this region announces it. -->
-    <span class="sr-only" role="alert" data-testid="tree-failed">{#each failedFolders as loc (loc)}<span class="block">{t('nodes-tab.failed', 'Could not load this page.')}</span>{/each}</span>
+    <span class="sr-only" role="alert" data-testid="tree-failed">{#each failedFolders as loc (loc)}<span class="block">{loc === TOP ? t('nodes-tab.failed', 'Could not load this page.') : t('nodes-tab.failed-folder', 'Could not load folder {loc}.', { loc })}</span>{/each}</span>
     <div
       class="max-h-[28rem] overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800"
       data-testid="tree-scroller"
@@ -565,7 +564,7 @@
         aria-label={t('nodes-tab.tag-label', 'Filter by a tag')}
         maxlength={TAG_MAX}
         aria-invalid={(tagRefused || tagDuplicate) ? 'true' : undefined}
-        aria-describedby={tagRefused ? tagAlertId : tagDuplicate ? tagDupId : undefined}
+        aria-describedby={tagRefused ? tagRefusedId : tagDuplicate ? tagDuplicateId : undefined}
         bind:value={tagDraft}
         oninput={() => { tagRefused = false; tagDuplicate = false; }}
         onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); addTag(); } }}
@@ -583,8 +582,8 @@
          only their content changes — a region inserted into the DOM already populated is not
          reliably announced. They sit OUTSIDE the gap-2 row above (an idle span inside it would be a
          phantom flex item) and drop their margin while empty, so an idle region draws nothing. -->
-    <span id={tagAlertId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-refused">{#if tagRefused}{t('nodes-tab.tag-refused', 'A tag cannot contain control characters or be longer than {max} characters.', { max: TAG_MAX })}{/if}</span>
-    <span id={tagDupId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-duplicate">{#if tagDuplicate}{t('nodes-tab.tag-duplicate', 'That tag is already applied.')}{/if}</span>
+    <span id={tagRefusedId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-refused">{#if tagRefused}{t('nodes-tab.tag-refused', 'A tag cannot contain control characters or be longer than {max} characters.', { max: TAG_MAX })}{/if}</span>
+    <span id={tagDuplicateId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-duplicate">{#if tagDuplicate}{t('nodes-tab.tag-duplicate', 'That tag is already applied.')}{/if}</span>
     <LiveRegion data-testid="nodes-tab-none">
       {#if tableStatus === 'done' && tableRows.length === 0}
         <p class="text-sm text-zinc-500">{emptyText}</p>

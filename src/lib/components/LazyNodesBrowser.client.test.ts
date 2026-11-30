@@ -10,7 +10,7 @@ import { announcedAlertText } from '$lib/test/announcedAlertText';
 import { flushSync } from 'svelte';
 import LazyNodesBrowser from './LazyNodesBrowser.svelte';
 import { VIEW_STORAGE_PREFIX, viewRecordsKey } from '$lib/table/localStorageViewStore';
-import { nodesListKey } from '$lib/nodes-tab-views';
+import { FILTER_MAX, SEARCH_DEBOUNCE_MS, nodesListKey } from '$lib/nodes-tab-views';
 
 // portal#2702: the debounce and Enter waits run on a fake clock, so a CI stall can never fire a timer mid-burst.
 // `wait` advances the fake clock when a describe turned it on (useFakeClock) and is the real one otherwise.
@@ -41,6 +41,10 @@ async function captureRejections(fn: () => Promise<void>): Promise<unknown[]> {
 }
 
 const MEM = 'mem-1';
+// Long enough for the search box's debounce to have fired.
+const PAST_DEBOUNCE = SEARCH_DEBOUNCE_MS + 40;
+// The refused-pattern alert, named: the tag box keeps empty alert regions mounted too (portal#1627).
+const REGEX_ALERT = '[role="alert"][id^="nodes-regex-alert-"]';
 const node = (i: number, extra: Record<string, unknown> = {}) => ({
   id: `n${i}`, loc: `a:n${String(i).padStart(4, '0')}`, name: `Node ${i}`, description: null, nodeType: 'info', tags: [], memoryId: MEM,
   memory: { id: MEM, urn: 'hrn:mem:acme.com:m', name: 'M' }, ...extra,
@@ -374,7 +378,7 @@ describe('content search (#2693)', () => {
     // typing the first letters does not read yet; only the settled text does, once
     for (const v of ['z', 'ze', 'zet', 'zeta']) { box(m).value = v; box(m).dispatchEvent(new Event('input', { bubbles: true })); await wait(20); }
     expect(fetched).toEqual(['page?offset=0']);
-    await wait(340);
+    await wait(PAST_DEBOUNCE);
     flushSync();
     expect(fetched).toEqual(['page?offset=0', 'page?offset=0&q=zeta']);
     // the old loaded rows are gone: the list is the server's answer, not a local filter
@@ -460,7 +464,7 @@ describe('content search (#2693)', () => {
     box(m2).value = 'late';
     box(m2).dispatchEvent(new Event('input', { bubbles: true }));
     m2.unmount();
-    await wait(340);
+    await wait(PAST_DEBOUNCE);
     expect(fetched).not.toContain('page?offset=0&q=late');
   });
 });
@@ -550,7 +554,7 @@ describe('filters and sort (#2693 step 1)', () => {
     const box = q(m, 'nodes-search') as HTMLInputElement;
     box.value = 'zeta';
     box.dispatchEvent(new Event('input', { bubbles: true }));
-    await wait(340);
+    await wait(PAST_DEBOUNCE);
     flushSync();
     expect((sort.querySelector('option[value="relevance"]') as HTMLOptionElement).disabled).toBe(false);
     await pick(sort, 'relevance');
@@ -650,7 +654,7 @@ describe('status line and tag box (#2696 blind P2, P3s)', () => {
     flushSync();
     expect(fetched.slice(-1)).toEqual(['page?offset=0&q=now']);
     expect(text(m)).toContain('Immediate');
-    await wait(340);
+    await wait(PAST_DEBOUNCE);
     expect(fetched.filter((f) => f === 'page?offset=0&q=now')).toHaveLength(1);
   });
 
@@ -744,7 +748,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     const box = q(m, 'nodes-search') as HTMLInputElement;
     box.value = 'a.bc';
     box.dispatchEvent(new Event('input', { bubbles: true }));
-    await wait(700);
+    await wait(SEARCH_DEBOUNCE_MS * 2 + 100);
     expect(fetched).toEqual(['page?offset=0&q=a.b&mode=regex']);
   });
 
@@ -794,9 +798,36 @@ describe('saved views on the Nodes tab (#2705)', () => {
     expect(text(m)).toContain('Node 25');
     const box = q(m, 'nodes-search') as HTMLInputElement;
     box.value = 'zz'; box.dispatchEvent(new Event('input', { bubbles: true }));
-    await wait(340); flushSync();
+    await wait(PAST_DEBOUNCE); flushSync();
     expect(text(m)).toContain('Node 100');
     expect(btn(m, /^Previous$/)?.disabled).toBe(true);
+  });
+
+  // portal#2781: applying a view starts the tag box over.
+  it.each([
+    ['duplicate', 'x', 'nodes-tag-duplicate', /already applied/],
+    ['refusal', 'bad\u0000tag', 'nodes-tag-refused', /cannot contain control characters/],
+  ] as const)('applying a saved view retires the tag %s message', async (_kind, second, testid, message) => {
+    window.localStorage.setItem(viewRecordsKey(nodesListKey('u1', MEM)), JSON.stringify([
+      { id: 'v1', name: 'Mine', isDefault: false, createdAt: 't', updatedAt: 't', view: filters([{ id: 'types', value: ['info'] }]) },
+    ]));
+    replies['page?offset=0'] = [{ rows: range(0, 1), hasMore: false }];
+    replies['page?offset=0&tag=x'] = [{ rows: range(0, 1), hasMore: false }];
+    replies['page?offset=0&type=info'] = [{ rows: range(0, 1), hasMore: false }];
+    const m = await mountAs('u1');
+    const input = q(m, 'nodes-tag-input') as HTMLInputElement;
+    for (const value of ['x', second]) {
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await wait(5);
+      flushSync();
+    }
+    expect(q(m, testid)?.textContent).toMatch(message);
+    await click(btn(m, /^Mine$/));
+    expect(fetched.slice(-1)).toEqual(['page?offset=0&type=info']);
+    expect(q(m, testid)?.textContent).toBe('');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
   });
 
   it('the strip stays when a view finds nothing', async () => {
@@ -890,7 +921,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
     expect(scroller()!.scrollTop).toBe(500);
     const box = q(m, 'nodes-search') as HTMLInputElement;
     box.value = 'zz'; box.dispatchEvent(new Event('input', { bubbles: true }));
-    await wait(340); flushSync();
+    await wait(PAST_DEBOUNCE); flushSync();
     expect(scroller()).toBeTruthy();
     expect(scroller()!.scrollTop).toBe(0);
   });
@@ -990,7 +1021,7 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
     expect((q(m, 'nodes-search') as HTMLInputElement).maxLength).toBe(200);
     await toggleRegex(m);
     typeIn(m, 'a.b');
-    await wait(340);
+    await wait(PAST_DEBOUNCE);
     flushSync();
     expect(fetched).toEqual(['page?offset=0']);
     typeIn(m, 'a.b', true);
@@ -1024,7 +1055,7 @@ describe('regex mode and the scope-aware empty states (#2706 PR 2)', () => {
     typeIn(m, 'SECRET(', true);
     await wait(5);
     flushSync();
-    const alert = m.target.querySelector('[role="alert"]');
+    const alert = m.target.querySelector(REGEX_ALERT);
     expect(alert?.textContent).toMatch(/not a valid pattern/i);
     expect(announcedAlertText(m.target)).not.toContain('SECRET');
     expect(alert?.querySelector('button')).toBeNull();
@@ -1190,7 +1221,7 @@ describe('regex follow-ups (#2711)', () => {
     const m = await mount();
     await withRegex(m);
     await submit(m, 'SECRET(');
-    const alert = m.target.querySelector('[role="alert"]')!;
+    const alert = m.target.querySelector(REGEX_ALERT)!;
     expect(alert.textContent).toMatch(/not a valid pattern/i);
     const filters = q(m, 'nodes-filters');
     expect(alert.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1221,7 +1252,7 @@ describe('regex follow-ups (#2711)', () => {
     expect(helpId).not.toBe('');
     expect(box.getAttribute('aria-describedby')).toBe(helpId);
     await submit(m, 'a(');
-    const alertId = m.target.querySelector('[role="alert"]')!.id;
+    const alertId = m.target.querySelector(REGEX_ALERT)!.id;
     expect(alertId).not.toBe('');
     expect(box.getAttribute('aria-describedby')?.split(' ')).toEqual([helpId, alertId]);
     expect(box.getAttribute('aria-invalid')).toBe('true');
@@ -1549,8 +1580,8 @@ describe('Nodes tab follow-ups (#2763)', () => {
   const q = (m: Mounted<Record<string, unknown>>, id: string) => m.target.querySelector(`[data-testid="${id}"]`) as HTMLElement;
   const pick = async (el: HTMLSelectElement, value: string) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); await wait(5); flushSync(); };
   const enter = (el: HTMLElement, init: KeyboardEventInit = {}) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...init }));
-  // An IME session's input events carry isComposing; the composition ends with compositionend (Chrome's
-  // final input still says isComposing, Safari's does not — the pin drives both shapes).
+  // An IME session's input events carry isComposing; the composition ends with compositionend. Chrome's
+  // final input still says isComposing; Safari's comes after compositionend and does not. Each has a pin.
   const composeInput = (el: HTMLInputElement, composing: boolean) =>
     el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: composing }));
   const endComposition = (el: HTMLInputElement) => el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
@@ -1579,7 +1610,7 @@ describe('Nodes tab follow-ups (#2763)', () => {
     expect(line).not.toMatch(/Sorted the whole memory|Searched the whole memory|Searching/);
   });
 
-  // Item 3: the debounce shares the Enter guard's composition blindness no longer.
+  // Item 3: the debounce ignores composition input, as the Enter guard already did.
   it('input events during an IME composition schedule no read; ending the composition does', async () => {
     replies['page?offset=0'] = [found(range(0, 1))];
     replies['page?offset=0&q=n%E3%81%82'] = [found(range(0, 1))];
@@ -1591,12 +1622,29 @@ describe('Nodes tab follow-ups (#2763)', () => {
     composeInput(box, false);
     box.value = 'nあ';
     composeInput(box, true);
-    await wait(310);
+    await wait(PAST_DEBOUNCE);
     expect(fetched).toEqual(['page?offset=0']);
     // Chrome's shape: every input of the session said isComposing, so compositionend is what ends it.
     endComposition(box);
-    await wait(310);
+    await wait(PAST_DEBOUNCE);
     expect(fetched.slice(-1)).toEqual(['page?offset=0&q=n%E3%81%82']);
+  });
+
+  it('Safari\'s shape, a plain input after compositionend, still makes exactly one read', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0&q=n%E3%81%82'] = [found(range(0, 1))];
+    const m = await mount();
+    const box = q(m, 'nodes-search') as HTMLInputElement;
+    box.value = 'nあ';
+    composeInput(box, true);
+    endComposition(box);
+    // Later than compositionend but inside the debounce, so the two schedules must collapse into one.
+    await wait(SEARCH_DEBOUNCE_MS - 100);
+    composeInput(box, false);
+    await wait(SEARCH_DEBOUNCE_MS - 100);
+    expect(fetched).toEqual(['page?offset=0']);
+    await wait(PAST_DEBOUNCE);
+    expect(fetched).toEqual(['page?offset=0', 'page?offset=0&q=n%E3%81%82']);
   });
 
   it('a composition that ends in regex mode schedules nothing: the pattern still waits for Enter', async () => {
@@ -1607,7 +1655,7 @@ describe('Nodes tab follow-ups (#2763)', () => {
     box.value = 'a.b';
     composeInput(box, true);
     endComposition(box);
-    await wait(310);
+    await wait(PAST_DEBOUNCE);
     expect(fetched).toEqual(['page?offset=0']);
   });
 
@@ -1683,5 +1731,80 @@ describe('Nodes tab follow-ups (#2763)', () => {
     flushSync();
     expect(input.getAttribute('aria-invalid')).toBeNull();
     expect(input.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  // portal#2781: the tag box's duplicate and refusal state.
+  const addTag = async (m: Mounted<Record<string, unknown>>, value: string) => {
+    const input = q(m, 'nodes-tag-input') as HTMLInputElement;
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    enter(input);
+    await wait(5);
+    flushSync();
+  };
+  const chips = (m: Mounted<Record<string, unknown>>) =>
+    [...m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')].map((c) => c.textContent?.replace('×', '').trim());
+  const tagPage = (tags: string[]) => `page?offset=0&${tags.map((tag) => `tag=${tag}`).join('&')}`;
+  const duplicateSays = (m: Mounted<Record<string, unknown>>) => q(m, 'nodes-tag-duplicate').textContent;
+
+  it('a duplicate typed with surrounding whitespace is the same tag', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies[tagPage(['x'])] = [found(range(0, 1))];
+    const m = await mount();
+    await addTag(m, 'x');
+    await addTag(m, '  x  ');
+    expect(duplicateSays(m)).toMatch(/already applied/);
+    expect(chips(m)).toEqual(['x']);
+    expect(fetched).toEqual(['page?offset=0', tagPage(['x'])]);
+  });
+
+  it('tags are case sensitive: another case is a new tag, not a duplicate', async () => {
+    replies['page?offset=0'] = [found(range(0, 1))];
+    replies[tagPage(['x'])] = [found(range(0, 1))];
+    replies[tagPage(['x', 'X'])] = [found(range(0, 1))];
+    const m = await mount();
+    await addTag(m, 'x');
+    await addTag(m, 'X');
+    expect(duplicateSays(m)).toBe('');
+    expect(chips(m)).toEqual(['x', 'X']);
+    expect(fetched.slice(-1)).toEqual([tagPage(['x', 'X'])]);
+  });
+
+  it('at the tag limit a duplicate is still said to be a duplicate', async () => {
+    const tags = Array.from({ length: FILTER_MAX }, (_, i) => `t${i}`);
+    replies['page?offset=0'] = [found(range(0, 1))];
+    for (let i = 1; i <= FILTER_MAX; i++) replies[tagPage(tags.slice(0, i))] = [found(range(0, 1))];
+    const m = await mount();
+    for (const tag of tags) await addTag(m, tag);
+    expect(chips(m)).toHaveLength(FILTER_MAX);
+    const reads = fetched.length;
+    await addTag(m, 't0');
+    expect(duplicateSays(m)).toMatch(/already applied/);
+    expect(chips(m)).toHaveLength(FILTER_MAX);
+    expect(fetched).toHaveLength(reads);
+  });
+
+  it('Clear retires the duplicate message', async () => {
+    replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
+    replies[tagPage(['x'])] = [found(range(0, 1))];
+    const m = await mount();
+    await addTag(m, 'x');
+    await addTag(m, 'x');
+    expect(duplicateSays(m)).toMatch(/already applied/);
+    await click(q(m, 'nodes-search-clear') as HTMLButtonElement);
+    expect(duplicateSays(m)).toBe('');
+    expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('removing a chip retires the refusal message too', async () => {
+    replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
+    replies[tagPage(['x'])] = [found(range(0, 1))];
+    const m = await mount();
+    await addTag(m, 'x');
+    await addTag(m, 'bad\u0000tag');
+    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain control characters/);
+    await click(m.target.querySelector('[data-testid="nodes-tag-chip"] button') as HTMLButtonElement);
+    expect(q(m, 'nodes-tag-refused').textContent).toBe('');
+    expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBeNull();
   });
 });
