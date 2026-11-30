@@ -4,6 +4,7 @@
   import { untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import Urn from '$lib/components/Urn.svelte';
   import { invalidateAll } from '$app/navigation';
   import { approvalText } from '$lib/node-approval';
@@ -29,9 +30,15 @@
   // remedy is a compile, so it is shown only to a manager (hrn:node:hadronmemory.com:specs:cor:agt:040:13).
   const outdated = $derived(canManage !== false && !!compiled?.lint?.items.some((w) => w.kind === 'RECOMPILE_AVAILABLE'));
 
-  const compile = superForm(untrack(() => compileSubmitted ?? compileInitial), { resetForm: false, clearOnSubmit: 'none', invalidateAll: 'force' });
+  const compile = superForm(untrack(() => compileSubmitted ?? compileInitial), {
+    resetForm: false, clearOnSubmit: 'none', invalidateAll: 'force',
+    // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
+    onError: postFailureOnError((): MessageSink => compile.message, postFailureText({ kind: 'change', what: t('form.boot-compile.unconfirmed', 'the prompt was compiled') })),
+  });
   const approve = superForm(untrack(() => approveSubmitted ?? approveInitial), {
     resetForm: false, clearOnSubmit: 'none', invalidateAll: 'force',
+    // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
+    onError: postFailureOnError((): MessageSink => approve.message, postFailureText({ kind: 'change', what: t('form.boot-approve.unconfirmed', 'the revision was approved') })),
     // A revision that moved on under the manager: the page reloads with the newest one.
     onResult: ({ result }) => { if (result.type === 'failure' && result.status === 409) void invalidateAll(); },
   });
