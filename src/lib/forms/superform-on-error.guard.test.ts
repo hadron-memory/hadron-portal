@@ -26,7 +26,6 @@ const NOT_YET_CONVERTED: readonly string[] = [
   'routes/app/account/api-keys/+page.svelte',
   'routes/app/agents/[id]/+page.svelte',
   'routes/app/agents/[id]/AgentMemberRolesEditor.svelte',
-  'routes/app/agents/[id]/BootPromptSource.svelte',
   'routes/app/agents/[id]/conversations/+page.svelte',
   'routes/app/agents/[id]/conversations/PartialPromptForm.svelte',
   'routes/app/apps/[appId]/+page.svelte',
@@ -38,7 +37,6 @@ const NOT_YET_CONVERTED: readonly string[] = [
   'routes/app/commands/merge-node/+page.svelte',
   'routes/app/memories/[id]/integrations/+page.svelte',
   'routes/app/memories/[id]/nodes/[nodeId]/+page.svelte',
-  'routes/app/memories/[id]/nodes/[nodeId]/NodeStorageForm.svelte',
   'routes/app/memories/[id]/nodes/[nodeId]/edges/[edgeId]/+page.svelte',
   'routes/app/memories/[id]/nodes/[nodeId]/flow/+page.svelte',
   'routes/app/memories/[id]/settings/+page.svelte',
@@ -53,7 +51,6 @@ const NOT_YET_CONVERTED: readonly string[] = [
   'routes/app/orgs/[id]/integrations/+page.svelte',
   'routes/app/orgs/[id]/members/+page.svelte',
   'routes/app/orgs/[id]/memories/+page.svelte',
-  'routes/app/workers/[id]/WorkerSignatureSection.svelte',
 ];
 
 function sourceFiles(dir: string): string[] {

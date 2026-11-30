@@ -135,6 +135,9 @@
   // folder that starts while the first is pending is a new addition and is announced. The per-row line is
   // plain text, because a virtualised row is re-keyed when its status changes and cannot hold a live region.
   const loadingFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'loading' ? [r.loc] : [])));
+  // portal#2775: the folders whose read failed, for the one persistent alert region below. A row is
+  // windowed in and out of the DOM, so its own text cannot be the live region.
+  const failedFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'failed' ? [r.loc] : [])));
 
   // Bounded window: only the rows in (and just around) the scroller's viewport are mounted.
   let scrollTop = $state(0);
@@ -419,6 +422,9 @@
       <button type="button" class="text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => show('table')}>{t('nodes-tab.open-table', 'Open the Table')}</button>
     </p>
     <LiveRegion class="sr-only" data-testid="tree-loading">{#each loadingFolders as loc (loc)}<span class="block">{loc === TOP ? t('nodes-tab.loading', 'Loading…') : t('nodes-tab.loading-folder', 'Loading {loc}…', { loc })}</span>{/each}</LiveRegion>
+    <!-- portal#2775 + the portal#1627 live-region law: mounted once, only its content changes. The failed
+         row below is windowed in and out of the DOM, so the row shows the text and this region announces it. -->
+    <span class="sr-only" role="alert" data-testid="tree-failed">{#each failedFolders as loc (loc)}<span class="block">{t('nodes-tab.failed', 'Could not load this page.')}</span>{/each}</span>
     <div
       class="max-h-[28rem] overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800"
       data-testid="tree-scroller"
@@ -455,7 +461,7 @@
             {:else if row.status === 'loading'}
               <span class="text-xs text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</span>
             {:else if row.status === 'failed'}
-              <span class="text-xs text-red-500" role="alert">{t('nodes-tab.failed', 'Could not load this page.')}</span>
+              <span class="text-xs text-red-500">{t('nodes-tab.failed', 'Could not load this page.')}</span>
               <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
             {:else if row.status === 'empty'}
               <span class="text-xs text-zinc-500">{row.loc === TOP ? t('nodes-tab.none', 'No matching or visible nodes.') : t('nodes-tab.no-children', 'No child nodes.')}</span>
@@ -493,11 +499,10 @@
     {#if regexOn}
       <p id={helpId} class="text-xs text-zinc-500" data-testid="nodes-regex-help">{t('nodes-tab.regex-help', 'Press Enter to search with the pattern. Patterns are POSIX regular expressions as PostgreSQL runs them, not JavaScript, and backreferences are refused. Patterns are limited to {max} characters.', { max: SEARCH_MAX })}</p>
     {/if}
-    {#if tableStatus === 'invalid'}
-      <!-- the reader's own pattern: said once, here beside the box, never echoed, and nothing to retry.
-           Shown whenever the status is invalid, not only with the box ticked: a refused read never goes silent. -->
-      <p id={alertId} class="text-sm text-red-500" role="alert">{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}</p>
-    {/if}
+    <!-- the reader's own pattern: said once, here beside the box, never echoed, and nothing to retry.
+         Said whenever the status is invalid, not only with the box ticked: a refused read never goes silent.
+         portal#2775 + the portal#1627 live-region law: the region stays mounted and only its content changes. -->
+    <p id={alertId} class="empty:m-0 text-sm text-red-500" role="alert" data-testid="nodes-regex-invalid">{#if tableStatus === 'invalid'}{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}{/if}</p>
     <div class="flex flex-wrap items-center gap-2" data-testid="nodes-filters">
       <div role="group" aria-label={t('nodes-tab.filter-types', 'Node type')} class="flex flex-wrap gap-1">
         {#each TYPE_CHOICES as type (type)}
@@ -639,15 +644,17 @@
       {#key criteria}<NodeList nodes={tableView} hideSearch viewMemoryId={memoryId} />{/key}
     {/if}
     <LiveRegion>{#if tableStatus === 'loading'}<p class="text-sm text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</p>{/if}</LiveRegion>
+    <!-- portal#2775 + the portal#1627 live-region law: the failed message and its Retry sit inside a region that stays mounted. -->
+    <p class="empty:m-0 text-sm text-red-500" role="alert" data-testid="nodes-table-failed">{#if tableStatus === 'failed'}
+      {t('nodes-tab.failed', 'Could not load this page.')}
+      <button type="button" class="text-indigo-500 hover:underline" onclick={() => { tableStatus = 'idle'; void loadTablePage(); }}>{t('nodes-tab.retry', 'Retry')}</button>
+    {/if}</p>
     {#if tableStatus === 'loading'}
       <!-- announced by the LiveRegion above -->
     {:else if tableStatus === 'invalid'}
       <!-- said beside the search box above -->
     {:else if tableStatus === 'failed'}
-      <p class="text-sm text-red-500" role="alert">
-        {t('nodes-tab.failed', 'Could not load this page.')}
-        <button type="button" class="text-indigo-500 hover:underline" onclick={() => { tableStatus = 'idle'; void loadTablePage(); }}>{t('nodes-tab.retry', 'Retry')}</button>
-      </p>
+      <!-- said and retried in the alert region above -->
     {:else if tableStatus === 'done' && tableHasMore}
       <button type="button" class="rounded-md border border-zinc-300 px-3 py-1.5 text-sm pointer-coarse:min-h-11 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900" onclick={loadTablePage}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
     {/if}
