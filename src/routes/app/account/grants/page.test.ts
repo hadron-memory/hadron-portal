@@ -1,5 +1,6 @@
 // hadron-portal#2134 — what the person sees (SSR markup).
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { render } from 'svelte/server';
 import Page from './+page.svelte';
 
@@ -62,5 +63,12 @@ describe('my grants page', () => {
     expect(h).toContain('Alpha');
     expect(h).toContain('hrn:app:hadronmemory.com:alpha');
     for (const w of ['Pending', 'Active', 'Withdrawn', 'Departed', 'Signature', 'CURRENT']) expect(h).not.toContain(w);
+  });
+
+  // #2789: the formatters and accessors return empty for an absent value, so
+  // cellText alone supplies the dash and a title added later stays blank.
+  it('leaves the empty-cell dash to cellText', () => {
+    const src = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/['"`]—['"`]/);
   });
 });
