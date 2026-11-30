@@ -218,6 +218,28 @@ describe('the editor after a failed save', () => {
   });
 });
 
+// A save that succeeds closes the editor, and the next one opens on the node's edges as they are then, so a
+// removed edge added back after a save is judged against that fresh baseline and not cancelled.
+describe('the editor after a successful save', () => {
+  it('closes, and reopens on a fresh baseline', async () => {
+    const { target } = await mountPage('?tab=references');
+    editButton(target).click();
+    await settle();
+    byText(target, 'button', 'Remove')!.click();
+    await settle();
+    expect(payload(target)).toEqual({ add: [], remove: ['e-live'] });
+    await submitEnhancedWithResult(
+      target.querySelector<HTMLFormElement>('form[action="?/updateEdges"]')!,
+      { type: 'success', status: 200, data: { form: { id: 'edges', valid: true, posted: true, errors: {}, data: { _kind: 'updateEdges', edges: '{"add":[],"remove":[]}' }, message: { type: 'success', text: 'Edges saved.' } } } },
+    );
+    await settle();
+    expect(target.querySelector('#newEdgeTarget')).toBeNull();
+    editButton(target).click();
+    await settle();
+    expect(payload(target)).toEqual({ add: [], remove: [] });
+  });
+});
+
 // The save reads each outgoing edge's id (to own removals) and name (to dedupe adds) from this query; a mock
 // would not notice if either were dropped from its selection.
 describe('the node read the edge save judges against', () => {
