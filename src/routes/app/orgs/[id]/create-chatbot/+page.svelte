@@ -120,7 +120,7 @@
   </div>
 
   {#if actionError}
-    <div class="mb-4 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{actionError}<LimitActionLink action={$message?.type === 'error' ? $message.action : null} /></div>
+    <div class="mb-4 break-words rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{actionError}<LimitActionLink action={$message?.type === 'error' ? $message.action : null} /></div>
   {/if}
 
   <form method="POST" onsubmit={markSubmitAttempted} use:enhance novalidate>
