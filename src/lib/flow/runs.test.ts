@@ -45,8 +45,8 @@ describe('AppRun.organizationId (#2745)', () => {
   } satisfies Omit<AppRun, 'organizationId'>;
 
   // Null means a person owns the run's App — never "no owner": exactly one of
-  // organizationId and ownerUserId is set server-side (hrn:node:hadronmemory.com:specs:cor:agt:010:01); runs of a
-  // user-owned App exist per the exception in hrn:node:hadronmemory.com:specs:cor:dmo:050:12. The
+  // organizationId and ownerUserId is set server-side (hrn:node:hadronmemory.com:specs:cor:agt:010:01); null is the
+  // case the user-owned-App exception covers (hrn:node:hadronmemory.com:specs:cor:dmo:050:12). The
   // portal does not select ownerUserId today; showing a run's owner needs it
   // (separate issue). Typed fixtures for both ownerships must typecheck.
   it('carries null for a user-owned App and a string for an organization-owned one', () => {
