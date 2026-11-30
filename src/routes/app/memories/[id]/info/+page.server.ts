@@ -1,9 +1,14 @@
+import { fail } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
-import { MEMORY_OWNER_PUBLIC_ORG_QUERY, MEMORY_SHARES_QUERY } from '$lib/server/queries';
+import { extractGqlError, extractGqlErrorCode } from '$lib/gql-error';
+import { t } from '$lib/i18n/t';
+import { VALIDATION_LIMIT, validationReportView } from '$lib/memory-validation';
+import type { ValidateMemoryResult } from '$lib/vector-health';
+import { MEMORY_OWNER_PUBLIC_ORG_QUERY, MEMORY_SHARES_QUERY, VALIDATE_MEMORY_QUERY } from '$lib/server/queries';
 import type { Organization } from '$lib/types';
 import { memoryOwnerOrgUrn } from '$lib/urn/memory-owner-attribution';
 import { parseUrn } from '$lib/urn/parse-urn';
-import type { PageServerLoad } from './$types';
+import type { Actions, PageServerLoad } from './$types';
 
 export type MemoryOwnerAttribution =
   | { id: string; name: string; urn: string; source: 'member' | 'public' }
@@ -93,4 +98,31 @@ export const load: PageServerLoad = async ({ parent, locals }) => {
   }
 
   return { ownerAttribution, personalAccess };
+};
+
+const REFUSAL_STATUS: Record<string, number> = { BAD_USER_INPUT: 400, UNAUTHENTICATED: 401, FORBIDDEN: 403, MEMORY_NOT_FOUND: 404 };
+
+export const actions: Actions = {
+  // hadron-portal#2837: on demand only, never from the loader (validateMemory scans
+  // the whole memory). The ref is the route's, never the form's. A refusal is the
+  // server's own sentence: it answers an unreadable memory exactly as a missing one,
+  // so passing it on adds no oracle.
+  validate: async ({ params, locals }) => {
+    try {
+      const res = await gqlClient(locals.token).request<{ validateMemory: ValidateMemoryResult }>(
+        VALIDATE_MEMORY_QUERY,
+        { memoryRef: params.id, limit: VALIDATION_LIMIT },
+      );
+      return { validation: validationReportView(res.validateMemory) };
+    } catch (e: unknown) {
+      return fail(REFUSAL_STATUS[extractGqlErrorCode(e) ?? ''] ?? 500, {
+        validationError: extractGqlError(
+          e,
+          t('memory-info.validation.failed', 'Could not validate this memory'),
+          ['BAD_USER_INPUT', 'MEMORY_NOT_FOUND'],
+          { transport: 'fallback' },
+        ),
+      });
+    }
+  },
 };

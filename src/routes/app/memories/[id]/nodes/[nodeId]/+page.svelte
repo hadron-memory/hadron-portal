@@ -42,6 +42,7 @@
   import NodeSkillExport from '$lib/components/NodeSkillExport.svelte';
   import NodeRoleValue from '$lib/components/NodeRoleValue.svelte';
   import NodeProvenanceRows from '$lib/components/NodeProvenanceRows.svelte';
+  import NodeSchemaBadge from '$lib/components/NodeSchemaBadge.svelte';
   import NodeAuthorshipText from '$lib/components/NodeAuthorshipText.svelte';
   import RevisionEditedBy from '$lib/components/RevisionEditedBy.svelte';
   import { revisionEditorView } from '$lib/revision-editor';
@@ -3030,6 +3031,7 @@
       <Urn value={fullUrn} type="node" />
       <NodeEmbeddingBadges enabled={data.graph.vectorIndexEnabled === true}
         pendingAt={node.embeddingPendingAt} failedAt={node.embeddingFailedAt} error={node.embeddingError} />
+      <NodeSchemaBadge result={data.schemaConformance} />
       {#if isComment || isQuestion}
         <!-- portal#2234: a question is approved one question at a time by a decider (portal slice P3), never by the generic row; the server refuses it until then.
              portal#1014: a comment is feedback, never approved or minted (hrn:node:hadronmemory.com:specs:cor:dmo:110:06),

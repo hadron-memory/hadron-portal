@@ -7,12 +7,27 @@
   import { t } from '$lib/i18n/t';
   import type { PageData } from './$types';
   import Urn from '$lib/components/Urn.svelte';
+  import MemoryValidationPanel from '$lib/components/memory/MemoryValidationPanel.svelte';
+  import { canValidateMemory, type ValidationReportView } from '$lib/memory-validation';
 
-  let { data }: { data: PageData } = $props();
+  // Typed by hand: the `validate` action returns one of these two keys.
+  type ValidationForm = { validation?: ValidationReportView; validationError?: string } | null;
+  let { data, form = null }: { data: PageData; form?: ValidationForm } = $props();
   const g = $derived(data.graph);
   const ownerAttribution = $derived(data.ownerAttribution);
 
   const isAgentSystem = $derived(g.class === 'system');
+  // hadron-portal#2837
+  const canValidate = $derived(canValidateMemory({
+    memory: g,
+    user: data.user,
+    orgAvailable: !!data.org,
+    orgReadFailed: data.orgReadFailed === true,
+    canManageMemory: data.canManageMemory === true,
+    canWriteMemory: data.canWriteMemory === true,
+    impersonating: data.impersonation != null,
+    myMember: data.org?.members?.find((m) => m.user?.id === data.user?.id),
+  }));
   // portal#1848: a personal memory can be shared (hrn:node:hadronmemory.com:specs:cor:acl:010:02), so "Only you"
   // needs the viewer's relationship; private never is shared.
   const personalAccess = $derived(g.class === 'personal' ? (data.personalAccess ?? 'unknown') : null);
@@ -126,4 +141,8 @@
       {t('memory-info.deferred-stats', 'Edge count, last use, and the agents/apps that include this memory are coming soon.')}
     </p>
   </section>
+
+  {#if canValidate}
+    <MemoryValidationPanel memoryId={g.id} report={form?.validation ?? null} error={form?.validationError ?? null} />
+  {/if}
 </div>

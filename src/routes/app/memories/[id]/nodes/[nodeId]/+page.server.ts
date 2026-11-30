@@ -13,7 +13,9 @@ import { fetchAllItems } from '$lib/server/paginate';
 import { deletedEdgeEndpoints } from '$lib/server/deleted-edge-endpoints';
 import { requireNonConsumer } from '$lib/server/guards';
 import { withQuery } from '$lib/safeRedirect';
-import { RECOVERY_NODE_QUERY, CREATE_EDGE_MUTATION, DELETE_EDGE_MUTATION, NODE_BY_ID_QUERY, NODE_DATA_READ_QUERY, NODE_PROPERTIES_READ_QUERY, NODE_QUERY, DELETE_NODE_MUTATION, CREATE_NODE_MUTATION, MOVE_NODE_MUTATION, CLONE_NODE_MUTATION, ORG_APPS_RUNNABLE_QUERY, RUN_TASK_APP_MUTATION, MEMORIES_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_EDGE_REMOVALS_QUERY, NODE_PROVENANCE_QUERY, NODE_REVISIONS_PROVENANCE_PAGE_QUERY, NODE_APPROVAL_QUERY, NODE_SIGNATURES_QUERY, REQUEST_SIGNATURE_MUTATION, APPROVE_NODE_MUTATION, VERIFY_NODE_QUERY } from '$lib/server/queries';
+import { VALIDATE_MEMORY_QUERY, RECOVERY_NODE_QUERY, CREATE_EDGE_MUTATION, DELETE_EDGE_MUTATION, NODE_BY_ID_QUERY, NODE_DATA_READ_QUERY, NODE_PROPERTIES_READ_QUERY, NODE_QUERY, DELETE_NODE_MUTATION, CREATE_NODE_MUTATION, MOVE_NODE_MUTATION, CLONE_NODE_MUTATION, ORG_APPS_RUNNABLE_QUERY, RUN_TASK_APP_MUTATION, MEMORIES_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_EDGE_REMOVALS_QUERY, NODE_PROVENANCE_QUERY, NODE_REVISIONS_PROVENANCE_PAGE_QUERY, NODE_APPROVAL_QUERY, NODE_SIGNATURES_QUERY, REQUEST_SIGNATURE_MUTATION, APPROVE_NODE_MUTATION, VERIFY_NODE_QUERY } from '$lib/server/queries';
+import { canValidateMemory, nodeConformanceView, VALIDATION_LIMIT, type NodeConformance } from '$lib/memory-validation';
+import type { ValidateMemoryResult } from '$lib/vector-health';
 import { bindToRevision, type NodeProvenance, type ProvenanceResult } from '$lib/node-provenance';
 import { bindMintToRevision, type NodeMintStatus } from '$lib/node-mint';
 import { bindSignaturesToRevision, signatureRequestRefusalText, type NodeSignatureRead, type NodeSignatureStatus } from '$lib/node-signatures';
@@ -47,6 +49,7 @@ import { APP_DISPLAY_PAGE_SIZE, appListNavigation, appListOffset } from '../../.
 // full-window cue. Revision history itself uses nodeRevisionsPage below.
 const REMOVALS_LIMIT = 100;
 import type { Actions, PageServerLoad } from './$types';
+import type { MemorySettingsManageInput } from '$lib/memory/can-access-settings';
 import { loadSkillCheck } from '$lib/server/skill-check';
 import { ceremonyOrigin, pinCeremonyUrl } from '$lib/ceremony-origin';
 import { nodeStorageSeed, noWriteDoor, runnableBlockedBy, updateStorage } from './storage-action';
@@ -121,6 +124,16 @@ function parseValidatedFlowPayload(value: string): Record<string, unknown> | und
 // realistic data blob. NOTE: a body that already exceeds the framework limit
 // is rejected before this action runs — this guards the sub-limit range and
 // non-browser callers that skip the client-side check.
+
+/** The parent-layout fields the schema-conformance gate reads. */
+type ValidationParent = {
+  graph?: (NonNullable<MemorySettingsManageInput['memory']> & { schema?: unknown }) | null;
+  user?: MemorySettingsManageInput['user'];
+  org?: { members?: Array<{ role?: string | null; user?: { id: string } | null }> | null } | null;
+  orgReadFailed?: boolean;
+  canManageMemory?: boolean;
+  canWriteMemory?: boolean;
+};
 
 export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
   // parent() and the node read are independent — fetch in parallel.
@@ -409,6 +422,36 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
   const mint: Promise<ProvenanceResult<NodeMintStatus>> = governanceRead.then((read) =>
     read === undefined ? { ok: false } : bindMintToRevision(read, node.revision),
   );
+  // hadron-portal#2837: this node's schema-conformance findings, STREAMED because
+  // validateMemory has no node filter and scans the whole memory. So it is asked
+  // only where a SCHEMA finding can exist (a memory with a schema, a node with an
+  // object type: the server checks nothing else) and only for a viewer the portal
+  // offers validation to. null = not asked.
+  const { graph: memory, user, org: memoryOrg, orgReadFailed, canManageMemory, canWriteMemory } = parentData as unknown as ValidationParent;
+  const schemaConformance: Promise<NodeConformance> | null =
+    memory?.schema && node.objectType?.trim() && canValidateMemory({
+      memory,
+      user,
+      orgAvailable: !!memoryOrg,
+      orgReadFailed: orgReadFailed === true,
+      canManageMemory: canManageMemory === true,
+      canWriteMemory: canWriteMemory === true,
+      impersonating: locals.impersonation != null,
+      myMember: memoryOrg?.members?.find((m) => m.user?.id === user?.id),
+    })
+      ? (async (): Promise<NodeConformance> => {
+          try {
+            const r = await gqlClient(locals.token).request<{ validateMemory: ValidateMemoryResult }>(
+              VALIDATE_MEMORY_QUERY,
+              { memoryRef: params.id, limit: VALIDATION_LIMIT },
+            );
+            return nodeConformanceView(r.validateMemory, node.id);
+          } catch (e) {
+            console.warn('[node-detail] schema conformance check failed:', e);
+            return { checked: false };
+          }
+        })()
+      : null;
   // portal#1022: passkey signatures, streamed and bound like the approval but
   // a request of their own, so a refusal or a failure only leaves the
   // signatures unshown. The field exists only while the deployment offers
@@ -628,6 +671,7 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
     provenance,
     revisionProvenance,
     approval,
+    schemaConformance,
     signatures,
     signingOffered,
     mint,
