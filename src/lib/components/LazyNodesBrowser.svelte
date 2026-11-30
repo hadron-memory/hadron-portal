@@ -183,6 +183,7 @@
   const helpId = `nodes-regex-help-${uid}`;
   const alertId = `nodes-regex-alert-${uid}`;
   // portal#2763 item 2: the tag box's own refusal and duplicate messages, each tied to the input.
+  // Both regions stay mounted and only their content changes (the portal#1627 live-region law).
   const tagAlertId = `nodes-tag-alert-${uid}`;
   const tagDupId = `nodes-tag-dup-${uid}`;
   let criteria = $state<TableCriteria>(NO_CRITERIA);
@@ -564,8 +565,6 @@
       />
       <button type="button" data-testid="nodes-tag-add" class="rounded-md px-2 py-1 text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-3" disabled={tagDraft.trim() === ''} onclick={addTag}>{t('nodes-tab.tag-add', 'Add')}</button>
       {#if criteria.tags.length >= FILTER_MAX}<span class="text-xs text-zinc-500" data-testid="nodes-tag-limit">{t('nodes-tab.tag-limit', 'Tag limit reached')}</span>{/if}
-      {#if tagRefused}<span id={tagAlertId} class="text-xs text-red-500" role="alert" data-testid="nodes-tag-refused">{t('nodes-tab.tag-refused', 'A tag cannot contain control characters or be longer than {max} characters.', { max: TAG_MAX })}</span>{/if}
-      {#if tagDuplicate}<span id={tagDupId} class="text-xs text-red-500" role="alert" data-testid="nodes-tag-duplicate">{t('nodes-tab.tag-duplicate', 'That tag is already applied.')}</span>{/if}
       {#each criteria.tags as tag (tag)}
         <span class="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300" data-testid="nodes-tag-chip">
           {tag}
@@ -573,6 +572,12 @@
         </span>
       {/each}
     </div>
+    <!-- portal#2763 item 2 + the portal#1627 live-region law: both refusal regions stay mounted and
+         only their content changes — a region inserted into the DOM already populated is not
+         reliably announced. They sit OUTSIDE the gap-2 row above (an idle span inside it would be a
+         phantom flex item) and drop their margin while empty, so an idle region draws nothing. -->
+    <span id={tagAlertId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-refused">{#if tagRefused}{t('nodes-tab.tag-refused', 'A tag cannot contain control characters or be longer than {max} characters.', { max: TAG_MAX })}{/if}</span>
+    <span id={tagDupId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-duplicate">{#if tagDuplicate}{t('nodes-tab.tag-duplicate', 'That tag is already applied.')}{/if}</span>
     <LiveRegion data-testid="nodes-tab-none">
       {#if tableStatus === 'done' && tableRows.length === 0}
         <p class="text-sm text-zinc-500">{emptyText}</p>
