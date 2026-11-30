@@ -13,7 +13,7 @@ import { fetchAllItems } from '$lib/server/paginate';
 import { deletedEdgeEndpoints } from '$lib/server/deleted-edge-endpoints';
 import { requireNonConsumer } from '$lib/server/guards';
 import { withQuery } from '$lib/safeRedirect';
-import { RECOVERY_NODE_QUERY, NODE_BY_ID_QUERY, NODE_DATA_READ_QUERY, NODE_PROPERTIES_READ_QUERY, NODE_QUERY, DELETE_NODE_MUTATION, CREATE_NODE_MUTATION, MOVE_NODE_MUTATION, CLONE_NODE_MUTATION, ORG_APPS_RUNNABLE_QUERY, RUN_TASK_APP_MUTATION, MEMORIES_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_EDGE_REMOVALS_QUERY, NODE_PROVENANCE_QUERY, NODE_REVISIONS_PROVENANCE_PAGE_QUERY, NODE_APPROVAL_QUERY, NODE_SIGNATURES_QUERY, REQUEST_SIGNATURE_MUTATION, APPROVE_NODE_MUTATION, VERIFY_NODE_QUERY } from '$lib/server/queries';
+import { RECOVERY_NODE_QUERY, CREATE_EDGE_MUTATION, DELETE_EDGE_MUTATION, NODE_BY_ID_QUERY, NODE_DATA_READ_QUERY, NODE_PROPERTIES_READ_QUERY, NODE_QUERY, DELETE_NODE_MUTATION, CREATE_NODE_MUTATION, MOVE_NODE_MUTATION, CLONE_NODE_MUTATION, ORG_APPS_RUNNABLE_QUERY, RUN_TASK_APP_MUTATION, MEMORIES_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_EDGE_REMOVALS_QUERY, NODE_PROVENANCE_QUERY, NODE_REVISIONS_PROVENANCE_PAGE_QUERY, NODE_APPROVAL_QUERY, NODE_SIGNATURES_QUERY, REQUEST_SIGNATURE_MUTATION, APPROVE_NODE_MUTATION, VERIFY_NODE_QUERY } from '$lib/server/queries';
 import { bindToRevision, type NodeProvenance, type ProvenanceResult } from '$lib/node-provenance';
 import { bindMintToRevision, type NodeMintStatus } from '$lib/node-mint';
 import { bindSignaturesToRevision, signatureRequestRefusalText, type NodeSignatureRead, type NodeSignatureStatus } from '$lib/node-signatures';
@@ -64,7 +64,7 @@ import {
   nodeUpdateFlowSchema,
   nodeUpdateMetaSchema,
   nodeVerifySchema,
-  parseValidatedEdges,
+  parseValidatedEdgeChange,
   parseValidatedFlowRows,
   isFullyQualifiedNodeUrnInput,
 } from './schema';
@@ -1636,62 +1636,66 @@ export const actions: Actions = {
   },
 
   updateEdges: async ({ request, params, locals }) => {
-    // Replaces the full set of outgoing edges on this node. The client sends
-    // a JSON-encoded array of { targetId, name } — we pass it through the
-    // updateNode mutation, which replaces all outgoing edges atomically.
+    // portal#2800: applies only the edges the person changed, one single-edge
+    // mutation each (hrn:node:hadronmemory.com:specs:cor:api:210:02). updateNode(edges:) replaces the whole
+    // outgoing set, so a save through it would drop an edge this page never
+    // listed, such as one to a soft-deleted node, which a restore expects to
+    // find again (hrn:node:hadronmemory.com:specs:cor:dmo:010:04). The client sends { add, remove }; an edge it
+    // did not name is never read as a removal.
     const form = await superValidate<NodeUpdateEdgesForm>(
       await request.formData(),
       nodeUpdateEdgesFormAdapter,
     );
     if (!form.valid) return fail(400, { form });
-    const edges = parseValidatedEdges(form.data.edges);
+    const change = parseValidatedEdgeChange(form.data.edges);
 
     const client = gqlClient(locals.token);
+    // Counted across the whole save so a failure can say how far it got.
+    let applied = 0;
+    let total = 0;
     try {
       const { node } = await client.request<{ node: MemoryNode | null }>(
         NODE_BY_ID_QUERY, { ref: params.nodeId },
       );
       if (!node) return message(form, { type: 'error', text: 'Node not found' }, { status: 404 });
-      // #656: this replaces the WHOLE outgoing set, and an edge whose target is
-      // in a memory the caller can't read has no targetId to resubmit — so it
-      // would be silently deleted. The page hides the editor in that case, but
-      // this is the load-bearing check: it also covers a crafted POST and the
-      // race where an endpoint becomes unreadable (or a cross-memory edge is
-      // added by another writer) while the editor is open, which is exactly why
-      // it's tested against the FRESH refetch above, not the page's snapshot.
-      if ((node.outgoingEdges ?? []).some((e) => !e.target)) {
-        return message(
-          form,
-          {
-            type: 'error',
-            text: t(
-              'node.edges.blocked-unreadable',
-              'This node has an edge into a memory you can’t access. Saving would remove it, so edge changes can’t be applied here.',
-            ),
-          },
-          { status: 400 },
-        );
+      // Judged against the FRESH read, not the page's snapshot, so a retry after
+      // a partial save is safe: a removal that is already done, an id that is
+      // not one of this node's own outgoing edges (a crafted POST), and an add
+      // that now exists are skipped rather than failed or doubled.
+      const outgoing = node.outgoingEdges ?? [];
+      const own = new Set(outgoing.map((e) => e.id));
+      const removals = [...new Set(change.remove)].filter((id) => own.has(id));
+      // An edge being removed in this same request does not count as existing, so
+      // removing one and adding the same target and name back recreates it. An
+      // empty name and no name are the same edge.
+      const nameOf = (name: string | null | undefined) => name || null;
+      const keyOf = (targetId: string, name: string | null | undefined) => JSON.stringify([targetId, nameOf(name)]);
+      const existing = new Set(
+        outgoing.filter((e) => e.target && !removals.includes(e.id)).map((e) => keyOf(e.target!.id, e.name)),
+      );
+      const additions = change.add.filter((e) => {
+        const key = keyOf(e.targetId, e.name);
+        if (existing.has(key)) return false;
+        existing.add(key); // the same add twice in one request makes one edge
+        return true;
+      });
+      total = removals.length + additions.length;
+      for (const edgeRef of removals) {
+        await client.request(DELETE_EDGE_MUTATION, { edgeRef });
+        applied += 1;
       }
-      // #868: neither governance signal is touched — the door follows the
-      // node's current kind. See updateContent.
-      const input = {
-        // #237: memoryId from the node, not the URL.
-        memoryRef: node.memoryId,
-        loc: node.loc,
-        // #235: explicit tags pass-through — no longer load-bearing
-        // under updateNode, kept deliberately. See updateContent.
-        tags: node.tags ?? [],
-        edges: edges.map((e) => ({
-          targetRef: e.targetId,
-          name: e.name ?? null,
-        })),
-      };
-      await client.request(nodeUpdateDocument(node, input), { input });
+      for (const e of additions) {
+        await client.request(CREATE_EDGE_MUTATION, { sourceRef: node.id, targetRef: e.targetId, name: e.name || null });
+        applied += 1;
+      }
       return message(form, { type: 'success', text: t('node.edges.saved', 'Edges saved.') });
     } catch (e: unknown) {
       const limit = limitRefusal(e, { link: false });
-      if (limit) return message(form, limitMessage(limit), { status: limit.status });
-      return message(form, { type: 'error', text: nodeWriteErrorText(e, 'Failed to update edges', NODE_WRITE_REFUSALS) }, { status: 500 });
+      const reason = limit ? limit.text : nodeWriteErrorText(e, 'Failed to update edges', NODE_WRITE_REFUSALS);
+      const text = applied > 0
+        ? t('node.edges.partly-saved', '{applied} of {total} changes saved. {reason}', { applied, total, reason })
+        : reason;
+      return message(form, { type: 'error', text }, { status: limit?.status ?? 500 });
     }
   },
 

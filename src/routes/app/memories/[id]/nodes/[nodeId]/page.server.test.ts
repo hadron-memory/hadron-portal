@@ -12,7 +12,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nodeMetaBaseline } from '$lib/node-meta-seed';
 import { jsonFingerprint } from '$lib/properties-source';
-import { MOVE_NODE_MUTATION, NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, UPDATE_NODE_MUTATION } from '$lib/server/queries';
+import { CREATE_EDGE_MUTATION, DELETE_EDGE_MUTATION, MOVE_NODE_MUTATION, NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, UPDATE_NODE_MUTATION } from '$lib/server/queries';
 
 const mockRequest = vi.fn();
 vi.mock('$lib/server/api', () => ({
@@ -565,82 +565,135 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
     expect(vars.input.tags).toEqual([]);
   });
 
-  it('updateEdges: tags are passed through alongside the new edges', async () => {
-    mockRequest.mockResolvedValueOnce({
-      node: {
-        id: 'pk-3', memoryId: 'mem-A', loc: 'src', name: 'src',
-        nodeType: 'info', alias: null, description: null, content: null,
-        tokens: null, tags: ['kept'], seq: null, data: null, ownerRepo: null,
-        isRunnable: null, createdAt: '', updatedAt: '',
-        outgoingEdges: [], incomingEdges: [],
-      },
-    });
-    mockRequest.mockResolvedValueOnce({ updateNode: { id: 'pk-3' } });
+  const EDGE_HOST = (outgoingEdges: unknown[]) => ({
+    node: {
+      id: 'pk-3', memoryId: 'mem-A', loc: 'src', name: 'src',
+      nodeType: 'info', alias: null, description: null, content: null,
+      tokens: null, tags: ['kept'], seq: null, data: null, ownerRepo: null,
+      isRunnable: null, createdAt: '', updatedAt: '',
+      outgoingEdges, incomingEdges: [],
+    },
+  });
+  const delta = (add: unknown[] = [], remove: string[] = []) => JSON.stringify({ add, remove });
+  const EDGE_DOCS = (doc: string) => (doc === CREATE_EDGE_MUTATION ? 'create' : doc === DELETE_EDGE_MUTATION ? 'delete' : doc === NODE_BY_ID_QUERY ? 'read' : doc === UPDATE_NODE_MUTATION ? 'updateNode' : 'other');
+
+  // portal#2800 (hrn:node:hadronmemory.com:specs:cor:api:210:02): a replace-based save would drop an edge the editor never showed, such as one to
+  // a soft-deleted node. The save is one single-edge mutation per change and never updateNode(edges:).
+  it('updateEdges: an add is one createEdge from this node, and nothing else is written', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([]));
+    mockRequest.mockResolvedValueOnce({ createEdge: { id: 'new-e' } });
+
+    const actions = await importActions();
+    const result = await actions.updateEdges(actionEvent({
+      gid: 'mem-A',
+      nodeId: 'pk-3',
+      form: { edges: delta([{ targetId: 'pk-target', name: 'uses' }]) },
+    }));
+
+    expect(mockRequest.mock.calls.map((c) => EDGE_DOCS(c[0] as string))).toEqual(['read', 'create']);
+    expect(mockRequest.mock.calls[1]![1]).toEqual({ sourceRef: 'pk-3', targetRef: 'pk-target', name: 'uses' });
+    expect(superFormFrom(result)?.message).toEqual({ type: 'success', text: 'Edges saved.' });
+  });
+
+  it('updateEdges: a removal is one deleteEdge by edge id', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([{ id: 'e1', name: 'ok', loc: 'src:ok', target: { id: 'pk-t', loc: 't', name: 'T' } }]));
+    mockRequest.mockResolvedValueOnce({ deleteEdge: true });
+
+    const actions = await importActions();
+    await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([], ['e1']) } }));
+
+    expect(mockRequest.mock.calls.map((c) => EDGE_DOCS(c[0] as string))).toEqual(['read', 'delete']);
+    expect(mockRequest.mock.calls[1]![1]).toEqual({ edgeRef: 'e1' });
+  });
+
+  it('updateEdges: an edge with no readable target is neither refused nor touched', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([
+      { id: 'e1', name: 'ok', loc: 'src:ok', target: { id: 'pk-t', loc: 't', name: 'T' } },
+      { id: 'e2', name: 'gone', loc: 'src:gone', target: null },
+    ]));
+    mockRequest.mockResolvedValueOnce({ deleteEdge: true });
+    mockRequest.mockResolvedValueOnce({ createEdge: { id: 'new-e' } });
+
+    const actions = await importActions();
+    const result = await actions.updateEdges(actionEvent({
+      gid: 'mem-A',
+      nodeId: 'pk-3',
+      form: { edges: delta([{ targetId: 'pk-new', name: null }], ['e1']) },
+    }));
+
+    expect(superFormFrom(result)?.message).toEqual({ type: 'success', text: 'Edges saved.' });
+    expect(mockRequest.mock.calls.map((c) => EDGE_DOCS(c[0] as string))).toEqual(['read', 'delete', 'create']);
+    expect(mockRequest.mock.calls.some((c) => JSON.stringify(c[1]).includes('e2'))).toBe(false);
+  });
+
+  it('updateEdges: an id that is not one of this node\'s own outgoing edges is skipped, never deleted', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([{ id: 'e1', name: null, loc: 'src:e1', target: { id: 'pk-t', loc: 't', name: 'T' } }]));
+
+    const actions = await importActions();
+    const result = await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([], ['someone-elses']) } }));
+
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(superFormFrom(result)?.message).toEqual({ type: 'success', text: 'Edges saved.' });
+  });
+
+  it('updateEdges: an add that already exists is skipped, so a retry after a partial save does not double it', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([{ id: 'e1', name: 'uses', loc: 'src:uses', target: { id: 'pk-target', loc: 't', name: 'T' } }]));
+
+    const actions = await importActions();
+    await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([{ targetId: 'pk-target', name: 'uses' }]) } }));
+
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('updateEdges: removing an edge and adding the same target and name back in one request recreates it', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([{ id: 'e1', name: 'uses', loc: 'src:uses', target: { id: 'pk-t', loc: 't', name: 'T' } }]));
+    mockRequest.mockResolvedValueOnce({ deleteEdge: true });
+    mockRequest.mockResolvedValueOnce({ createEdge: { id: 'e1b' } });
+
+    const actions = await importActions();
+    await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([{ targetId: 'pk-t', name: 'uses' }], ['e1']) } }));
+
+    expect(mockRequest.mock.calls.map((c) => EDGE_DOCS(c[0] as string))).toEqual(['read', 'delete', 'create']);
+  });
+
+  it('updateEdges: the same add twice in one request creates one edge', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([]));
+    mockRequest.mockResolvedValueOnce({ createEdge: { id: 'n1' } });
 
     const actions = await importActions();
     await actions.updateEdges(actionEvent({
       gid: 'mem-A',
       nodeId: 'pk-3',
-      form: { edges: JSON.stringify([{ targetId: 'pk-target', name: 'uses' }]) },
+      form: { edges: delta([{ targetId: 'pk-a', name: 'x' }, { targetId: 'pk-a', name: 'x' }]) },
     }));
 
-    const [, vars] = mockRequest.mock.calls[1]! as [unknown, { input: { tags?: unknown; edges?: unknown } }];
-    expect(vars.input.tags).toEqual(['kept']);
-    expect(vars.input.edges).toEqual([{ targetRef: 'pk-target', name: 'uses' }]);
+    expect(mockRequest.mock.calls.map((c) => EDGE_DOCS(c[0] as string))).toEqual(['read', 'create']);
   });
 
-  // #656: the client hides the editor when an outgoing edge points into an
-  // unreadable memory, but this REPLACEMENT mutation is the load-bearing guard —
-  // it must refuse based on the FRESH refetch (crafted POST, or the edge became
-  // unreadable while the editor was open).
-  it('updateEdges: refuses when the refetched node has an unreadable outgoing edge', async () => {
-    mockRequest.mockResolvedValueOnce({
-      node: {
-        id: 'pk-x', memoryId: 'mem-A', loc: 'src', name: 'src',
-        nodeType: 'info', alias: null, description: null, content: null,
-        tokens: null, tags: [], seq: null, data: null, ownerRepo: null,
-        isRunnable: null, createdAt: '', updatedAt: '',
-        outgoingEdges: [
-          { id: 'e1', name: 'ok', loc: 'src:ok', target: { id: 'pk-t', loc: 't', name: 'T' } },
-          { id: 'e2', name: 'hidden', loc: 'src:hidden', target: null },
-        ],
-        incomingEdges: [],
-      },
-    });
+  it('updateEdges: an empty name and no name are the same edge', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([{ id: 'e1', name: null, loc: 'src:e1', target: { id: 'pk-t', loc: 't', name: 'T' } }]));
 
     const actions = await importActions();
-    const result = await actions.updateEdges(actionEvent({
-      gid: 'mem-A',
-      nodeId: 'pk-x',
-      form: { edges: JSON.stringify([{ targetId: 'pk-t', name: 'ok' }]) },
-    }));
+    await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([{ targetId: 'pk-t', name: '' }]) } }));
 
-    expect(result).toMatchObject({ status: 400 });
-    expect(superFormFrom(result)?.message).toMatchObject({ type: 'error' });
-    // Never reached the replacement mutation — only the refetch happened.
     expect(mockRequest).toHaveBeenCalledTimes(1);
   });
 
-  it('updateEdges: returns a typed success message', async () => {
-    mockRequest.mockResolvedValueOnce({
-      node: {
-        id: 'pk-edge-success', memoryId: 'mem-A', loc: 'src', name: 'src',
-        nodeType: 'info', alias: null, description: null, content: null,
-        tokens: null, tags: [], seq: null, data: null, ownerRepo: null,
-        isRunnable: null, createdAt: '', updatedAt: '',
-        outgoingEdges: [], incomingEdges: [],
-      },
-    });
-    mockRequest.mockResolvedValueOnce({ updateNode: { id: 'pk-edge-success' } });
+  it('updateEdges: a failure stops at that change and says how many were saved', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([{ id: 'e1', name: null, loc: 'src:e1', target: { id: 'pk-t', loc: 't', name: 'T' } }]));
+    mockRequest.mockResolvedValueOnce({ deleteEdge: true });
+    mockRequest.mockRejectedValueOnce(new Error('edge save exploded'));
 
     const actions = await importActions();
     const result = await actions.updateEdges(actionEvent({
       gid: 'mem-A',
-      nodeId: 'pk-edge-success',
-      form: { edges: '[]' },
+      nodeId: 'pk-3',
+      form: { edges: delta([{ targetId: 'pk-a', name: null }, { targetId: 'pk-b', name: null }], ['e1']) },
     }));
 
-    expect(superFormFrom(result)?.message).toEqual({ type: 'success', text: 'Edges saved.' });
+    expect((result as { status: number }).status).toBe(500);
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: '1 of 3 changes saved. edge save exploded' });
+    expect(mockRequest).toHaveBeenCalledTimes(3);
   });
 
   it('updateEdges: returns field errors for corrupt edges JSON', async () => {
@@ -656,12 +709,25 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
+  it('updateEdges: refuses a payload that is not a delta', async () => {
+    const actions = await importActions();
+    const result = await actions.updateEdges(actionEvent({
+      gid: 'mem-A',
+      nodeId: 'pk-edge-json',
+      form: { edges: JSON.stringify([{ targetId: 'pk-t', name: 'ok' }]) },
+    }));
+
+    expect((result as { status: number }).status).toBe(400);
+    expect(superFormFrom(result)?.errors?.edges?.[0]).toBeTruthy();
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
   it('updateEdges: rejects tampered action discriminators before any mutation', async () => {
     const actions = await importActions();
     const result = await actions.updateEdges(actionEvent({
       gid: 'mem-A',
       nodeId: 'pk-edge-kind',
-      form: { _kind: 'updateFlow', edges: '[]' },
+      form: { _kind: 'updateFlow', edges: delta() },
     }));
 
     expect((result as { status: number }).status).toBe(400);
@@ -676,34 +742,11 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
     const result = await actions.updateEdges(actionEvent({
       gid: 'mem-A',
       nodeId: 'missing-edge-node',
-      form: { edges: '[]' },
+      form: { edges: delta() },
     }));
 
     expect((result as { status: number }).status).toBe(404);
     expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'Node not found' });
-  });
-
-  it('updateEdges: returns update failures as typed Superforms messages', async () => {
-    mockRequest.mockResolvedValueOnce({
-      node: {
-        id: 'pk-edge-fail', memoryId: 'mem-A', loc: 'src', name: 'src',
-        nodeType: 'info', alias: null, description: null, content: null,
-        tokens: null, tags: [], seq: null, data: null, ownerRepo: null,
-        isRunnable: null, createdAt: '', updatedAt: '',
-        outgoingEdges: [], incomingEdges: [],
-      },
-    });
-    mockRequest.mockRejectedValueOnce(new Error('edge save exploded'));
-
-    const actions = await importActions();
-    const result = await actions.updateEdges(actionEvent({
-      gid: 'mem-A',
-      nodeId: 'pk-edge-fail',
-      form: { edges: '[]' },
-    }));
-
-    expect((result as { status: number }).status).toBe(500);
-    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'edge save exploded' });
   });
 
   it("reorder: each per-loc update preserves the matching node's tags", async () => {

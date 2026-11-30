@@ -112,7 +112,6 @@ const ACTIONS: Array<[string, Record<string, string>]> = [
   // was opened on — the stub node's `data` is {}.
   ['updateData', { data: '{"k":1}', baseline: await jsonFingerprint({}) }],
   ['updateFlow', { extractionRows: '[]', outputWriteTo: '', outputMode: 'replace' }],
-  ['updateEdges', { edges: '[]' }],
   ['reorder', { updates: '[{"loc":"classify","seq":2}]' }],
 ];
 
