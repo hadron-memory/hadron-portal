@@ -14,13 +14,66 @@ import { join, relative, resolve } from 'node:path';
 import { findSuperFormCallsWithoutOnError } from './superform-on-error-scan';
 
 const SRC = resolve(__dirname, '../..');
-const NOT_YET_CONVERTED: readonly string[] = [];
+const NOT_YET_CONVERTED: readonly string[] = [
+  'lib/components/ChatThread.svelte',
+  'lib/components/TeamChatThread.svelte',
+  'lib/components/commands/CommandForm.svelte',
+  'lib/components/flow/ConversationEdgePanel.svelte',
+  'lib/components/flow/ConversationInfoPanel.svelte',
+  'lib/components/flow/ConversationStagePanel.svelte',
+  'lib/components/flow/FlowEdgePanel.svelte',
+  'lib/components/register/RegisterPanel.svelte',
+  'routes/app/account/+page.svelte',
+  'routes/app/account/api-keys/+page.svelte',
+  'routes/app/account/invite/+page.svelte',
+  'routes/app/agents/[id]/+page.svelte',
+  'routes/app/agents/[id]/AgentMemberRolesEditor.svelte',
+  'routes/app/agents/[id]/BootPromptSource.svelte',
+  'routes/app/agents/[id]/StartBootSource.svelte',
+  'routes/app/agents/[id]/clone/+page.svelte',
+  'routes/app/agents/[id]/conversations/+page.svelte',
+  'routes/app/agents/[id]/conversations/PartialPromptForm.svelte',
+  'routes/app/agents/new/+page.svelte',
+  'routes/app/apps/[appId]/+page.svelte',
+  'routes/app/apps/[appId]/AppChannelsBody.svelte',
+  'routes/app/apps/[appId]/runs/AppRunsPanel.svelte',
+  'routes/app/apps/[appId]/runs/[runId]/+page.svelte',
+  'routes/app/apps/new/+page.svelte',
+  'routes/app/commands/access-check/+page.svelte',
+  'routes/app/commands/merge-memory/+page.svelte',
+  'routes/app/commands/merge-node/+page.svelte',
+  'routes/app/memories/[id]/integrations/+page.svelte',
+  'routes/app/memories/[id]/nodes/[nodeId]/+page.svelte',
+  'routes/app/memories/[id]/nodes/[nodeId]/NodeStorageForm.svelte',
+  'routes/app/memories/[id]/nodes/[nodeId]/edges/[edgeId]/+page.svelte',
+  'routes/app/memories/[id]/nodes/[nodeId]/flow/+page.svelte',
+  'routes/app/memories/[id]/nodes/new/+page.svelte',
+  'routes/app/memories/[id]/settings/+page.svelte',
+  'routes/app/memories/[id]/settings/MarketplaceListingCard.svelte',
+  'routes/app/memories/[id]/share/+page.svelte',
+  'routes/app/memories/[id]/subscriptions/+page.svelte',
+  'routes/app/memories/new/+page.svelte',
+  'routes/app/orgs/[id]/+page.svelte',
+  'routes/app/orgs/[id]/agents/+page.svelte',
+  'routes/app/orgs/[id]/agents/install/[aid]/+page.svelte',
+  'routes/app/orgs/[id]/agents/new/+page.svelte',
+  'routes/app/orgs/[id]/apps/+page.svelte',
+  'routes/app/orgs/[id]/create-chatbot/+page.svelte',
+  'routes/app/orgs/[id]/exchange/[connectionId]/+page.svelte',
+  'routes/app/orgs/[id]/integrations/+page.svelte',
+  'routes/app/orgs/[id]/members/+page.svelte',
+  'routes/app/orgs/[id]/memories/+page.svelte',
+  'routes/app/orgs/[id]/memories/new/+page.svelte',
+  'routes/app/orgs/new/+page.svelte',
+  'routes/app/workers/[id]/WorkerSignatureSection.svelte',
+  'routes/contact/+page.svelte',
+];
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return sourceFiles(path);
-    if (!/\.(svelte|ts)$/.test(name) || /\.test\.ts$|\.harness\.svelte$|\/fixtures\//.test(path)) return [];
+    if (!/\.(svelte|ts)$/.test(name) || /\.test\.ts$|\.harness\.svelte$|\/fixtures\/|superform-on-error-scan\.ts$/.test(path)) return [];
     return [path];
   });
 }

@@ -19,7 +19,7 @@ describe('postFailureText', () => {
   });
 
   it('a change may be retried, and still does not claim it failed', () => {
-    const text = postFailureText({ kind: 'change', what: 'the link' });
+    const text = postFailureText({ kind: 'change', what: 'the link was removed' });
     expect(text).toMatch(/try again/i);
     expect(text).toContain('confirm');
     expect(text).not.toMatch(/failed/i);
@@ -29,14 +29,14 @@ describe('postFailureText', () => {
 describe('postFailureOnError', () => {
   it('sets the form message to the form\u2019s own copy and rethrows nothing', () => {
     const seen: unknown[] = [];
-    const onError = postFailureOnError({ message: { set: (m) => seen.push(m) }, text: 'Own copy.' });
+    const onError = postFailureOnError(() => ({ set: (m) => seen.push(m) }), 'Own copy.');
     expect(() => onError(transport as never)).not.toThrow();
     expect(seen).toEqual([{ type: 'error', text: 'Own copy.' }]);
   });
 
   it('never shows the transport error\u2019s text', () => {
     const seen: { text: string }[] = [];
-    postFailureOnError({ message: { set: (m) => seen.push(m) }, text: 'Own copy.' })(transport as never);
+    postFailureOnError(() => ({ set: (m) => seen.push(m) }), 'Own copy.')(transport as never);
     expect(JSON.stringify(seen)).not.toContain('Failed to fetch');
     expect(JSON.stringify(seen)).not.toContain('edge.example');
   });
