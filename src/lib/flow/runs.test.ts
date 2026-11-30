@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { AppRun } from './runs';
 import {
   RUN_STATUSES,
   defaultRunRecordUrn,
@@ -202,5 +203,23 @@ describe('failureSentence (#2569, door 23, C3-R8 a)', () => {
     expect(failureSentence({ failure: { code: 'ACTIVATION_DENIED', reason: 'DENIED_POLICY' } })).toBeNull();
     expect(failureSentence({ failure: { code: 'MAX_HOPS_EXCEEDED' } })).toBeNull();
     expect(failureSentence({ failure: null })).toBeNull();
+  });
+});
+
+// A null organizationId identifies a user-owned App's run, not an ownerless run.
+const personalRun: AppRun = {
+  id: 'run-personal', organizationId: null, appId: 'app-personal',
+  agentId: 'agent-1', userId: null, triggerKind: 'MANUAL', triggerId: null,
+  entryNodeUrn: 'hrn:node:example.com:flows:start', eventData: null, policy: null,
+  budgetTokens: null, budgetActions: null, status: 'PENDING', curNodeUrn: null,
+  parentRunId: null, failure: null, timeoutMs: null, attempts: 0,
+  startedAt: null, finishedAt: null, createdAt: '2026-01-01T00:00:00Z', createdBy: null,
+};
+const organizationRun: AppRun = { ...personalRun, id: 'run-org', appId: 'app-org', organizationId: 'org-1' };
+
+describe('AppRun ownership type', () => {
+  it('accepts both user-owned and organization-owned App runs', () => {
+    expect(personalRun.organizationId).toBeNull();
+    expect(organizationRun.organizationId).toBe('org-1');
   });
 });
