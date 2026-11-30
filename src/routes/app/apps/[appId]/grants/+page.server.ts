@@ -458,7 +458,7 @@ export const actions: Actions = {
         if (
           ids.length === 0 ||
           new Set(ids).size !== ids.length ||
-          // cor:acl:140:01: a list parameter holds at most 100 distinct ids.
+          // hrn:node:hadronmemory.com:specs:cor:acl:140:01: a list parameter holds at most 100 distinct ids.
           ids.length > GRANT_VALUES_MAX_IDS ||
           // The id shape shared with the create door and the read-back path.
           ids.some((id) => !readableMemoryId(id))

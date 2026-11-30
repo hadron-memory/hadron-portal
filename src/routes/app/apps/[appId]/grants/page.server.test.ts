@@ -612,7 +612,7 @@ describe("Ask for a read grant (#2688)", () => {
       expect(writes()).toHaveLength(0);
     },
   );
-  it("refuses more than 100 distinct memories before any mutation (cor:acl:140:01)", async () => {
+  it("refuses more than 100 distinct memories before any mutation (hrn:node:hadronmemory.com:specs:cor:acl:140:01)", async () => {
     const ids = Array.from({ length: 101 }, (_, i) => `memoryId=mem-${i}`).join("&");
     const e = event(undefined);
     (e as any).request = new Request("http://localhost", {

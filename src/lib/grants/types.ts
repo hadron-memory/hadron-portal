@@ -89,7 +89,7 @@ export function grantReasonLimitMessage(): string {
   );
 }
 
-// cor:acl:140:01: `CreateGrantInput.values` caps a list parameter at 100 distinct
+// hrn:node:hadronmemory.com:specs:cor:acl:140:01: `CreateGrantInput.values` caps a list parameter at 100 distinct
 // strings. The ask form and its action refuse beyond it with the one values
 // message below, rather than showing the server's refusal only after submit.
 export const GRANT_VALUES_MAX_IDS = 100;
