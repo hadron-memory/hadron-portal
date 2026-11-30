@@ -9,6 +9,8 @@ import { NODE_TYPES, isHiddenNodeType } from '$lib/node-types';
 export const SEARCH_MAX = 200;
 export const TAG_MAX = 100;
 export const FILTER_MAX = 20;
+/** How long the Nodes tab's search box waits after the last keystroke before it reads. */
+export const SEARCH_DEBOUNCE_MS = 300;
 /** The longest node-type id the door allow-lists. */
 const TYPE_ID_MAX = 40;
 
