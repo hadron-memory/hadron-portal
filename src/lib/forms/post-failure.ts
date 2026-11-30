@@ -1,6 +1,7 @@
 /**
  * portal#2751: one shared `onError` for a form POST that fails before any ActionResult comes back (a rejected
- * fetch, an edge HTML 5xx, kit's CSRF 403).
+ * fetch, an edge HTML 5xx, kit's CSRF 403, or an error an action throws outside its own catch). An answered
+ * failure (`fail()` or `message()` with a status) goes to `onUpdated`, never here.
  *
  * Superforms' default `onError` is `throw event.result.error`, and it runs before the submit completes: the form
  * stays "submitting" for the page's lifetime, `multipleSubmits: 'prevent'` drops every later submit, and nothing

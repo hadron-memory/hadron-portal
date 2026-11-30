@@ -10,7 +10,7 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { resetStubPage, setStubPage } from '$lib/test/stubs/app-stores';
 import { resetNavigationGuards } from '$lib/test/stubs/app-navigation';
-import { submitEnhanced, submitEnhancedWithResult, resetKitAppliedResults } from '$lib/test/stubs/app-forms';
+import { submitEnhanced, submitEnhancedWithResult, resetKitAppliedResults, kitAppliedResults } from '$lib/test/stubs/app-forms';
 import AccessCheck from './commands/access-check/+page.svelte';
 import MergeMemory from './commands/merge-memory/+page.svelte';
 import MergeNode from './commands/merge-node/+page.svelte';
@@ -100,5 +100,20 @@ describe('the API keys page with two forms that both fail', () => {
     await tick(3);
     expect(document.body.textContent).toContain("We couldn't confirm that the key was revoked.");
     expect(document.body.textContent).toContain("We couldn't confirm that the API key was created.");
+  });
+});
+
+describe('an answered action failure', () => {
+  it('is applied as an answer, never routed to onError, so the unconfirmed copy stays hidden', async () => {
+    const m = await mountApiKeys();
+    mounted.push(m);
+    await tick(4);
+    flushSync();
+    const answered = await validated(createUserApiKeySchema);
+    const result = { type: 'failure', status: 500, data: { form: { ...answered, valid: false, posted: true, message: { type: 'error', text: 'Could not mint API key.' } } } };
+    await submitEnhancedWithResult(document.querySelector<HTMLFormElement>('form[action="?/create"]')!, result as never);
+    await tick(3);
+    expect(kitAppliedResults).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("We couldn't confirm");
   });
 });
