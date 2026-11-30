@@ -41,3 +41,11 @@ export function postFailureOnError(message: () => MessageSink, text: string) {
     message().set({ type: 'error', text });
   };
 }
+
+/**
+ * The text of a form's own error message, or null. A page that reads its message only through `scopedActionError`
+ * shows nothing for a POST that got no answer (no action result was submitted), so it falls back to this.
+ */
+export function ownErrorText(message: App.Superforms.Message | null | undefined): string | null {
+  return message?.type === 'error' ? message.text : null;
+}

@@ -2,6 +2,7 @@
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   // #266: Subscriptions tab — org subscriptions, split out of the Settings page.
   import { t } from '$lib/i18n/t';
+  import { ownErrorText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -31,6 +32,8 @@
     enhance: subscriptionEnhance,
   } = superForm(initialSubscriptionForm, {
     validators: zod4Client(memorySubscriptionSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => subscriptionMessage, postFailureText({ kind: 'create', what: t('form.subscription.unconfirmed', 'the subscription'), checkIn: t('form.subscription.unconfirmed.check', 'the subscriptions on this page') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
@@ -45,15 +48,17 @@
     enhance: unsubscribeEnhance,
   } = superForm<MemoryUnsubscribeForm, App.Superforms.Message, MemoryUnsubscribeForm>(initialUnsubscribeForm, {
     validators: zod4Client(memoryUnsubscribeSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => unsubscribeMessage, postFailureText({ kind: 'change', what: t('form.unsubscribe.unconfirmed', 'the subscription was removed') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
   });
   const orgIdError = $derived($subscriptionErrors.orgId?.[0] ?? null);
-  const actionError = $derived(scopedActionError<MemorySubscriptionForm>(form, 'subscribeMemory', $subscriptionMessage));
+  const actionError = $derived(scopedActionError<MemorySubscriptionForm>(form, 'subscribeMemory', $subscriptionMessage) ?? ownErrorText($subscriptionMessage));
   const actionSuccess = $derived(scopedActionSuccess<MemorySubscriptionForm>(form, 'subscribeMemory', $subscriptionMessage));
-  const unsubscribeActionError = $derived(scopedActionError<MemoryUnsubscribeForm>(form, 'unsubscribeMemory', $unsubscribeMessage, $unsubscribeErrors, ['orgId', '_kind']));
+  const unsubscribeActionError = $derived(scopedActionError<MemoryUnsubscribeForm>(form, 'unsubscribeMemory', $unsubscribeMessage, $unsubscribeErrors, ['orgId', '_kind']) ?? ownErrorText($unsubscribeMessage));
   const unsubscribeActionSuccess = $derived(scopedActionSuccess<MemoryUnsubscribeForm>(form, 'unsubscribeMemory', $unsubscribeMessage));
 
   // portal#2220: the org is picked from the orgs this caller administers (never the

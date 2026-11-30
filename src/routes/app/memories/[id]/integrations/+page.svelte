@@ -4,6 +4,7 @@
   // #266: Integrations tab — GitHub source + branches and the sync/push actions,
   // split out of the Settings page.
   import { t } from '$lib/i18n/t';
+  import { ownErrorText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -38,6 +39,8 @@
     enhance: integrationEnhance,
   } = superForm(initialIntegrationForm, {
     validators: zod4Client(memoryIntegrationSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => integrationMessage, postFailureText({ kind: 'change', what: t('form.integration.unconfirmed', 'your integration settings were saved') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
@@ -50,6 +53,8 @@
     enhance: syncEnhance,
   } = superForm<SyncMemoryIntegrationForm, App.Superforms.Message, SyncMemoryIntegrationForm>(initialSyncForm, {
     validators: zod4Client(syncMemoryIntegrationSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => syncMessage, postFailureText({ kind: 'change', what: t('form.integration-sync.unconfirmed', 'the sync ran') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
@@ -62,6 +67,8 @@
     enhance: pushEnhance,
   } = superForm<PushMemoryIntegrationForm, App.Superforms.Message, PushMemoryIntegrationForm>(initialPushForm, {
     validators: zod4Client(pushMemoryIntegrationSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => pushMessage, postFailureText({ kind: 'change', what: t('form.integration-push.unconfirmed', 'the push ran') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
@@ -70,11 +77,11 @@
   const sourceError = $derived($integrationErrors.source?.[0] ?? null);
   const readBranchError = $derived($integrationErrors.readBranch?.[0] ?? null);
   const writeBranchError = $derived($integrationErrors.writeBranch?.[0] ?? null);
-  const actionError = $derived(scopedActionError<MemoryIntegrationForm>(form, 'updateIntegration', $integrationMessage));
+  const actionError = $derived(scopedActionError<MemoryIntegrationForm>(form, 'updateIntegration', $integrationMessage) ?? ownErrorText($integrationMessage));
   const actionSuccess = $derived(scopedActionSuccess<MemoryIntegrationForm>(form, 'updateIntegration', $integrationMessage));
   const commandError = $derived.by(() => {
-    const sync = scopedActionError<SyncMemoryIntegrationForm>(form, 'syncMemory', $syncMessage);
-    const push = scopedActionError<PushMemoryIntegrationForm>(form, 'pushMemory', $pushMessage);
+    const sync = scopedActionError<SyncMemoryIntegrationForm>(form, 'syncMemory', $syncMessage) ?? ownErrorText($syncMessage);
+    const push = scopedActionError<PushMemoryIntegrationForm>(form, 'pushMemory', $pushMessage) ?? ownErrorText($pushMessage);
     return sync ?? push;
   });
   const commandSuccess = $derived.by(() => {

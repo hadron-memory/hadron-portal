@@ -86,7 +86,7 @@ const cases: ReadonlyArray<readonly [string, () => Promise<Mounted<Record<string
   ['integration settings', mountIntegrations, 'form[action="?/update"]', "We couldn't confirm that your integration settings were saved. You can try again."],
   ['sync from git', mountIntegrations, 'form[action="?/sync"]', "We couldn't confirm that the sync ran. You can try again."],
   ['push to git', mountIntegrations, 'form[action="?/pushToGit"]', "We couldn't confirm that the push ran. You can try again."],
-  ['share grant', mountShare, 'form[action="?/createShare"]', "We couldn't confirm that access was granted. Check the people listed on this page before you try again"],
+  ['share grant', mountShare, 'form[action="?/createShare"]', "We couldn't confirm that the grant was created. Check the people listed on this page before you try again"],
   ['share role', mountShare, 'form[action="?/updateShareRole"]', "We couldn't confirm that the role was changed. You can try again."],
   ['share revoke', mountShare, 'form[action="?/revokeShare"]', "We couldn't confirm that access was removed. You can try again.", openRevoke],
 ];
