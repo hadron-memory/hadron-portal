@@ -5,29 +5,42 @@
  * #2740 partial-creation message does), and at 390px an unwrapped banner pushes
  * the page into horizontal scroll. The rule is the same one the scan-signature
  * guard pins: unrestricted text must wrap, never overflow its container.
+ *
+ * Hardened by #2771: classes are compared as whole tokens (a `\b` regex could
+ * not match the bracketed `[overflow-wrap:anywhere]` and matched a suffix such
+ * as `no-break-words`), the interpolation must be unique so the scrape cannot
+ * retarget, and the file is found from this test's own location, not the CWD.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const source = readFileSync('src/routes/app/orgs/[id]/create-chatbot/+page.svelte', 'utf8');
+const source = readFileSync(fileURLToPath(new URL('./+page.svelte', import.meta.url)), 'utf8');
 
-/** Class list of the element that renders `{actionError}`. */
-function bannerClasses(): string {
-  const at = source.indexOf('{actionError}');
-  expect(at).toBeGreaterThan(-1);
-  const openTag = source.lastIndexOf('<div', at);
+const WRAPPING = ['break-words', 'break-all', '[overflow-wrap:anywhere]'];
+const NON_WRAPPING = ['whitespace-nowrap', 'truncate', 'shrink-0'];
+
+/** Class tokens of the element that renders `{actionError}`. */
+function bannerClasses(): string[] {
+  const first = source.indexOf('{actionError}');
+  expect(first).toBeGreaterThan(-1);
+  // One interpolation only: with two, the scrape below could read the wrong element.
+  expect(source.indexOf('{actionError}', first + 1)).toBe(-1);
+  const openTag = source.lastIndexOf('<div', first);
   const tag = source.slice(openTag, source.indexOf('>', openTag));
   const match = /class="([^"]*)"/.exec(tag);
   expect(match).not.toBeNull();
-  return match![1];
+  return match![1].split(/\s+/).filter(Boolean);
 }
 
 describe('create-chatbot error banner wraps long text', () => {
   it('breaks unbroken strings instead of overflowing', () => {
-    expect(bannerClasses()).toMatch(/\b(break-words|break-all|\[overflow-wrap:anywhere\])\b/);
+    const classes = bannerClasses();
+    expect(classes.some((c) => WRAPPING.includes(c))).toBe(true);
   });
 
   it('is not width-pinned or clipped', () => {
-    expect(bannerClasses()).not.toMatch(/\b(whitespace-nowrap|truncate|shrink-0)\b/);
+    const classes = bannerClasses();
+    expect(classes.filter((c) => NON_WRAPPING.includes(c))).toEqual([]);
   });
 });
