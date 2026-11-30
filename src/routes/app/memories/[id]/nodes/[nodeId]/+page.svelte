@@ -4120,6 +4120,7 @@
         action="?tab=properties&/updateStorage"
         skillCheck={data.skillCheck}
         runnableBlockedBy={data.runnableBlockedBy}
+        onTransportError={(error) => { handledMetaError = error; }}
         noWriteDoor={readOnly ? t('memory-detail.read-only', 'Read only — editing is unavailable for this memory.') : isCompiledPrompt ? t('node.compiled-prompt.read-only', 'A compiled boot prompt is generated from its sources and can’t be edited here.') : data.noWriteDoor}
       />
       </fieldset>

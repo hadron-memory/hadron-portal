@@ -44,6 +44,7 @@
     skillCheck,
     runnableBlockedBy = null,
     noWriteDoor = null,
+    onTransportError,
   }: {
     node: MemoryNode;
     /** The memory's raw schema, as the memory layout loads it. */
@@ -58,6 +59,8 @@
     skillCheck: SkillCheck | null;
     runnableBlockedBy?: string | null;
     noWriteDoor?: string | null;
+    /** Called with the error of a POST that got no answer, so the page can keep the raw text off its own banner. */
+    onTransportError?: (error: unknown) => void;
   } = $props();
 
   // A FAILED submission only (#957): a successful one carries the posted
@@ -85,7 +88,11 @@
     // The re-seed effect below brings the form to the stored value instead.
     resetForm: false,
     // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
-    onError: postFailureOnError((): MessageSink => message, postFailureText({ kind: 'change', what: t('form.node-storage.unconfirmed', 'your changes were saved') })),
+    onError: (event) => {
+      postFailureOnError((): MessageSink => message, postFailureText({ kind: 'change', what: t('form.node-storage.unconfirmed', 'your changes were saved') }))(event);
+      // Superforms still applies this error to the page's action data after onError; the page shows its own raw banner from it.
+      onTransportError?.(event.result.error);
+    },
   });
 
   const actionError = $derived($message?.type === 'error' ? $message.text : null);

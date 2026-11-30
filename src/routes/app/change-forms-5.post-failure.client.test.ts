@@ -39,14 +39,14 @@ async function mountBootSource() {
   return mountComponent(BootSource as never, { agentId: 'a', source, compiled, compileInitial, approveInitial, canManage: true } as never) as Mounted<Record<string, unknown>>;
 }
 
-async function mountStorage() {
+async function mountStorage(onTransportError?: (error: unknown) => void) {
   setStubPage('https://example.test/app/memories/mem-1/nodes/n1?tab=properties', { id: 'mem-1', nodeId: 'n1' });
   const node = {
     id: 'n1', memoryId: 'mem-1', loc: 'n1', name: 'N1', nodeType: 'info', alias: null, description: null, abstract: null, content: '', seq: null,
     tags: [], data: null, ownerRepo: null, objectType: null, isRunnable: false, properties: null, outgoingEdges: [], incomingEdges: [], createdAt: '', updatedAt: '',
   };
   const seed = await superValidate({ isRunnable: false, objectType: '', propertiesJson: '' }, zod4(nodeStorageSchema), { errors: false, id: NODE_STORAGE_FORM_ID });
-  return mountComponent(StorageForm as never, { data: { node, graph: { id: 'mem-1', schema: null, urn: 'hrn:mem:x:m', name: 'M' }, form: seed }, form: null } as never) as Mounted<Record<string, unknown>>;
+  return mountComponent(StorageForm as never, { data: { node, graph: { id: 'mem-1', schema: null, urn: 'hrn:mem:x:m', name: 'M' }, form: seed }, form: null, onTransportError } as never) as Mounted<Record<string, unknown>>;
 }
 
 async function mountSignature() {
@@ -89,4 +89,18 @@ describe('a change form whose POST fails at the network layer', () => {
       expect((await submitEnhanced(form)).cancelled).toBe(false);
     });
   }
+});
+
+describe('the node storage form hands the unanswered POST\u2019s error to its page', () => {
+  it('calls onTransportError with the error, so the page can keep the raw text off its banner', async () => {
+    const seen: unknown[] = [];
+    const m = await mountStorage((e) => seen.push(e));
+    mounted.push(m);
+    await tick(4);
+    flushSync();
+    const failure = networkFailure();
+    await submitEnhancedWithResult(m.target.querySelector<HTMLFormElement>('form[action="?/updateStorage"]')!, failure);
+    await tick(3);
+    expect(seen).toEqual([(failure as { error: unknown }).error]);
+  });
 });
