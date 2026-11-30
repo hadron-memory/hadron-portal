@@ -557,3 +557,39 @@ it('does not let an older refresh clear a newer failed-refresh warning', async (
   release(); await tick(10);
   expect(alert.textContent).toContain('has not refreshed');
 });
+
+it('does not show a stale refresh timeout after navigating to another agent', async () => {
+  const root = await open(); find(root, 'Existing app').click(); await tick();
+  find(root, 'Choose an App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  const base = (props.data as { existingAppForm: Record<string, unknown> }).existingAppForm;
+  const release = holdInvalidateAll();
+  vi.useFakeTimers();
+  try {
+    await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: { ...base, data: { _kind: 'installExistingApp', appId: 'app-1' }, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1' } } } });
+    await tick(10);
+    expect(navigationCalls.some(call => call.fn === 'invalidateAll')).toBe(true);
+    const oldData = props.data as Record<string, unknown>;
+    props.data = { ...oldData, agent: { id: 'agent-2', name: 'Other', urn: 'hrn:agent:acme.com:other' } }; await tick(3);
+    expect(root.querySelector('h1')?.textContent).toContain('Other');
+    await vi.advanceTimersByTimeAsync(10_000); await tick(3);
+    expect(root.querySelector('[data-testid="install-refresh-alert"]')?.textContent?.trim()).toBe('');
+  } finally { release(); }
+});
+
+it('clears a displayed refresh warning when navigating to another agent', async () => {
+  const root = await open(); find(root, 'Existing app').click(); await tick();
+  find(root, 'Choose an App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  const base = (props.data as { existingAppForm: Record<string, unknown> }).existingAppForm;
+  navigationHooks.onInvalidateAll = () => { throw new Error('refresh failed'); };
+  await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: { ...base, data: { _kind: 'installExistingApp', appId: 'app-1' }, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1' } } } }); await tick(10);
+  const alert = root.querySelector('[data-testid="install-refresh-alert"]')!;
+  expect(alert.textContent).toContain('Helper was installed in Team app, but the page has not refreshed.');
+  const oldData = props.data as Record<string, unknown>;
+  props.data = { ...oldData, agent: { id: 'agent-2', name: 'Other', urn: 'hrn:agent:acme.com:other' } }; await tick(3);
+  expect(root.querySelector('h1')?.textContent).toContain('Other');
+  expect(alert.textContent?.trim()).toBe('');
+});
