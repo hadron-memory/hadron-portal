@@ -26,3 +26,44 @@ describe('#2217 chat card headline carries the same × as a failed Run card', ()
     expect(body.match(/>same</g)).toHaveLength(2);
   });
 });
+
+describe('#2835 a single test explains both Run and Chat checks', () => {
+  it('Run passes and Chat fails: reports the overall result and retains both named legs', () => {
+    const h = html({ ...base, chat: { status: 'FAIL_MALFORMED' } });
+    expect(h).toContain('data-testid="ai-config-test-overall"');
+    expect(h).toContain('Test did not fully pass');
+    expect(h).toContain('Run checks a provider call');
+    expect(h).toContain('Chat checks a tool-calling response');
+    expect(h).toContain('One can pass while the other does not');
+    expect(h).toContain('data-testid="ai-config-test-run"');
+    expect(h).toContain('data-testid="ai-config-test-chat"');
+    expect(h).toContain('>Run</p>');
+    expect(h).toContain('>Chat</p>');
+    expect(h).toContain('Works: p / m');
+    expect(h).toContain('Failed: the model returned an invalid response.');
+  });
+
+  it('both fail: reports one overall result and retains each failure without provider error text', () => {
+    const h = html({ ...base, ok: false, error: { code: 'LLM_CALL_FAILED', message: 'SECRET_PROVIDER_TEXT', transient: false }, chat: { status: 'FAIL_TEXT_ONLY' } });
+    expect(h).toContain('data-testid="ai-config-test-overall"');
+    expect(h).toContain('Test did not fully pass');
+    expect(h).toContain('data-testid="ai-config-test-run"');
+    expect(h).toContain('data-testid="ai-config-test-chat"');
+    expect(h).toContain('The provider call failed.');
+    expect(h).toContain('Failed: the model answered in text instead of using its response tool.');
+    expect(h).not.toContain('SECRET_PROVIDER_TEXT');
+  });
+
+  it('Run fails and Chat passes: still reports an incomplete test and preserves both outcomes', () => {
+    const h = html({ ...base, ok: false, error: { code: 'NO_API_KEY', message: 'SECRET', transient: false }, chat: { status: 'PASS' } });
+    expect(h).toContain('Test did not fully pass');
+    expect(h).toContain('This configuration has no key stored.');
+    expect(h).toContain('Passed: the model returned one valid response.');
+    expect(h).not.toContain('SECRET');
+  });
+
+  it('both pass and single-leg tests do not acquire a failure summary', () => {
+    expect(html({ ...base, chat: { status: 'PASS' } })).not.toContain('ai-config-test-overall');
+    expect(html({ ...base, chat: null })).not.toContain('ai-config-test-overall');
+  });
+});
