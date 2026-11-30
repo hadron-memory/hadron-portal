@@ -41,14 +41,14 @@ describe('setChatbotAiConfig (#1963)', () => {
     const r = await run({ configId: 'cfg-1' });
     const [doc, vars] = sent();
     expect(doc).toBe(SET_APP_CHATBOT_AI_CONFIG_MUTATION);
-    expect(vars).toEqual({ appRef: 'app-1', configId: 'cfg-1' });
+    expect(vars).toEqual({ appRef: 'app-1', configRef: 'cfg-1' });
     expect(r.chatbotAiConfig).toEqual({ ok: true, configId: 'cfg-1' });
   });
 
   it('clears it with null, never an empty string', async () => {
     mockRequest.mockResolvedValueOnce({ setAppChatbotAiConfig: { id: 'app-1', chatbotAiConfigId: null } });
     const r = await run({ configId: '' });
-    expect(sent()[1]).toEqual({ appRef: 'app-1', configId: null });
+    expect(sent()[1]).toEqual({ appRef: 'app-1', configRef: null });
     expect(r.chatbotAiConfig).toEqual({ ok: true, configId: null });
   });
 

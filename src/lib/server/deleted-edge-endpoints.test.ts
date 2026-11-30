@@ -31,7 +31,7 @@ describe('deletedEdgeEndpoints (#1161)', () => {
       recoveryEdges: { items: [edge('e1', ep('gone', '2026-10-19T10:00:00Z'), ep('live'))], total: 1 },
     });
     const out = await deletedEdgeEndpoints(client, 'mem-1', [{ id: 'e1', source: null, target: { id: 'live' } }]);
-    expect(request).toHaveBeenCalledWith(RECOVERY_EDGES_QUERY, { memoryRef: 'mem-1', edgeIds: ['e1'], limit: 1 });
+    expect(request).toHaveBeenCalledWith(RECOVERY_EDGES_QUERY, { memoryRef: 'mem-1', edgeRefs: ['e1'], limit: 1 });
     expect(out.e1.source).toMatchObject({ id: 'gone', name: 'Name gone' });
     expect(out.e1.target).toBeUndefined();
   });
@@ -50,7 +50,7 @@ describe('deletedEdgeEndpoints (#1161)', () => {
       { id: 'readable', source: {}, target: {} },
     ]);
     expect(request).toHaveBeenCalledTimes(1);
-    expect(request).toHaveBeenCalledWith(RECOVERY_EDGES_QUERY, { memoryRef: 'mem-1', edgeIds: ['e1', 'e2', 'e3'], limit: 3 });
+    expect(request).toHaveBeenCalledWith(RECOVERY_EDGES_QUERY, { memoryRef: 'mem-1', edgeRefs: ['e1', 'e2', 'e3'], limit: 3 });
     expect(out).toEqual({ e2: { target: { id: 'gone', urn: 'hrn:node:acme.com:notes:gone', loc: 'gone', name: 'Name gone' } } });
   });
 
@@ -59,9 +59,9 @@ describe('deletedEdgeEndpoints (#1161)', () => {
     const ids = Array.from({ length: 450 }, (_, i) => `e${i}`);
     expect(await deletedEdgeEndpoints(client, 'mem-1', ids.map(id => ({ id, source: null, target: {} })))).toEqual({});
     expect(request.mock.calls.map(([query, variables]) => ({ query, variables }))).toEqual([
-      { query: RECOVERY_EDGES_QUERY, variables: { memoryRef: 'mem-1', edgeIds: ids.slice(0, 200), limit: 200 } },
-      { query: RECOVERY_EDGES_QUERY, variables: { memoryRef: 'mem-1', edgeIds: ids.slice(200, 400), limit: 200 } },
-      { query: RECOVERY_EDGES_QUERY, variables: { memoryRef: 'mem-1', edgeIds: ids.slice(400), limit: 50 } },
+      { query: RECOVERY_EDGES_QUERY, variables: { memoryRef: 'mem-1', edgeRefs: ids.slice(0, 200), limit: 200 } },
+      { query: RECOVERY_EDGES_QUERY, variables: { memoryRef: 'mem-1', edgeRefs: ids.slice(200, 400), limit: 200 } },
+      { query: RECOVERY_EDGES_QUERY, variables: { memoryRef: 'mem-1', edgeRefs: ids.slice(400), limit: 50 } },
     ]);
   });
 

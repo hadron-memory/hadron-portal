@@ -1371,7 +1371,7 @@ export const actions: Actions = {
     const raw = fd.get('configId');
     const configId = typeof raw === 'string' && raw !== '' ? raw : null;
     try {
-      await gqlClient(locals.token).request(SET_APP_CHATBOT_AI_CONFIG_MUTATION, { appRef: params.appId, configId });
+      await gqlClient(locals.token).request(SET_APP_CHATBOT_AI_CONFIG_MUTATION, { appRef: params.appId, configRef: configId });
       return { chatbotAiConfig: { ok: true as const, configId } };
     } catch (e: unknown) {
       const code = chatbotErrorCode(e);

@@ -53,7 +53,7 @@ describe('what the loader asks the server', () => {
   it('default URL: pending, mine and unassigned, by priority, first page, no priority key', async () => {
     serve();
     await loadPage();
-    expect(questionsVars()).toEqual({ appRef: 'app-1', answered: false, assigneeId: 'u1', unassigned: true, sort: 'PRIORITY_DESC', limit: 50, offset: 0 });
+    expect(questionsVars()).toEqual({ appRef: 'app-1', answered: false, assigneeRef: 'u1', unassigned: true, sort: 'PRIORITY_DESC', limit: 50, offset: 0 });
     expect(questionsVars()).not.toHaveProperty('priority');
   });
 
@@ -63,11 +63,11 @@ describe('what the loader asks the server', () => {
     expect(questionsVars()).toEqual({ appRef: 'app-1', answered: true, sort: 'ASKED_AT_DESC', priority: ['HIGH', 'URGENT'], offset: 50, limit: 50 });
   });
 
-  it('another member’s id is sent as assigneeId, without unassigned', async () => {
+  it('another member’s id is sent as assigneeRef, without unassigned', async () => {
     serve();
     await loadPage('?assignee=u2');
     const vars = questionsVars();
-    expect(vars.assigneeId).toBe('u2');
+    expect(vars.assigneeRef).toBe('u2');
     expect(vars).not.toHaveProperty('unassigned');
   });
 

@@ -16,6 +16,7 @@ vi.mock('$lib/server/guards', () => ({ requireNonConsumer: vi.fn().mockResolvedV
 import { POST } from '../../routes/api/ai-configs/+server';
 import { actions } from '../../routes/app/apps/[appId]/+page.server';
 import { readAppQuestions } from './app-questions';
+import { parseQuestionsFilter, questionsServerArgs } from '../../routes/app/apps/[appId]/questions/filters';
 import { deletedEdgeEndpoints } from './deleted-edge-endpoints';
 
 /** The arguments of the request's root field, as the server would receive them. */
@@ -99,8 +100,8 @@ describe('the deleted-edge request names the edges by edgeRefs', () => {
 describe('the questions request names the assignee by assigneeRef', () => {
   it('keeps unassigned beside it', async () => {
     request.mockResolvedValue({ questions: { total: 0, items: [] } });
-    await readAppQuestions({ request } as never, 'app-1', { assigneeId: 'u1', unassigned: true });
-    const sent = sentArguments(0);
-    expect(sent.args).toEqual({ appRef: 'app-1', assigneeRef: 'u1', unassigned: true });
+    const { filter } = parseQuestionsFilter(new URLSearchParams());
+    await readAppQuestions({ request } as never, 'app-1', questionsServerArgs(filter, 'u1'));
+    expect(sentArguments(0).args).toMatchObject({ appRef: 'app-1', assigneeRef: 'u1', unassigned: true });
   });
 });
