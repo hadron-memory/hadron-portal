@@ -38,6 +38,8 @@ const settle = async () => { await wait(5); flushSync(); };
 type M = Mounted<Record<string, unknown>>;
 const region = (m: M, id: string) => m.target.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const click = async (b: Element | null | undefined) => { expect(b).toBeTruthy(); (b as HTMLElement).click(); await settle(); };
+const folderRow = (m: M, loc: string) => [...m.target.querySelectorAll<HTMLAnchorElement>('[data-testid="tree-node"]')]
+  .find((anchor) => anchor.title === loc)?.closest('li');
 
 describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2775)', () => {
   it('flat mode: the failed region is mounted empty, holds the message and Retry during a failure, and is the same element after Retry', async () => {
@@ -112,7 +114,7 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
   it('tree mode: the failed-folder alert is mounted empty, names a failed read during it, and is the same element after Retry', async () => {
     window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
     const seg = (cursor: string | null, rows: Array<Record<string, unknown>>) => ({ rows, hasMore: cursor !== null, endCursor: cursor, nodeConsumed: rows.length });
-    replies['children?parent=&nodeOffset=0'] = [seg(null, [node(0), node(1)])];
+    replies['children?parent=&nodeOffset=0'] = [seg(null, [node(1), node(0)])];
     replies['children?parent=a%3An0001&nodeOffset=0'] = [FAIL, seg(null, [node(7, { loc: 'a:n0001:k', name: 'Kid' })])];
     const m = await mount();
 
@@ -122,15 +124,17 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
     expect(before!.textContent?.trim()).toBe('');
     expect(announcedAlertText(m.target)).toBeNull();
 
-    const expands = () => [...m.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')];
-    await click(expands()[1]);
+    await click(folderRow(m, 'a:n0001')?.querySelector('button[aria-label="Expand"]'));
     expect(region(m, 'tree-failed')).toBe(before);
     expect(before!.textContent).toBe('Could not load folder a:n0001.');
     // the row's own text is visible content, not a second live region
     const rowText = [...m.target.querySelectorAll('[data-testid="tree-list"] span')].find((s) => /Could not load/.test(s.textContent ?? ''));
     expect(rowText?.getAttribute('role')).toBeNull();
 
-    await click([...m.target.querySelectorAll('button')].find((b) => /Retry/.test(b.textContent ?? '')));
+    const failedRow = folderRow(m, 'a:n0001')?.nextElementSibling;
+    const retry = failedRow?.querySelector('button');
+    expect(retry?.textContent).toMatch(/Retry/);
+    await click(retry);
     expect(region(m, 'tree-failed')).toBe(before);
     expect(before!.textContent?.trim()).toBe('');
     expect(m.target.textContent).toContain('Kid');
@@ -139,15 +143,27 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
   it('announces a failed top-level tree read with the generic message', async () => {
     window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
     let resolveRead!: (response: Response) => void;
-    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { resolveRead = resolve; }));
+    const fetchRoot = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveRead = resolve; }))
+      .mockResolvedValueOnce(json({ rows: [node(4)], hasMore: false, endCursor: null, nodeConsumed: 1 }));
+    vi.stubGlobal('fetch', fetchRoot);
     const m = await mount();
     const alert = region(m, 'tree-failed')!;
+    expect(fetchRoot).toHaveBeenCalledTimes(1);
+    expect(key(String(fetchRoot.mock.calls[0][0]))).toBe('children?parent=&nodeOffset=0');
     expect(alert.getAttribute('role')).toBe('alert');
     expect(alert.textContent?.trim()).toBe('');
     resolveRead(json(FAIL));
     await settle();
     expect(region(m, 'tree-failed')).toBe(alert);
     expect(alert.textContent?.trim()).toBe('Could not load this page.');
+    const retry = [...m.target.querySelectorAll('[data-testid="tree-list"] button')].find((b) => /Retry/.test(b.textContent ?? ''));
+    await click(retry);
+    expect(fetchRoot).toHaveBeenCalledTimes(2);
+    expect(key(String(fetchRoot.mock.calls[1][0]))).toBe('children?parent=&nodeOffset=0');
+    expect(region(m, 'tree-failed')).toBe(alert);
+    expect(alert.textContent?.trim()).toBe('');
+    expect(m.target.textContent).toContain('Node 4');
   });
 
   it('names each failed folder and re-announces a failed retry in the same region', async () => {
@@ -158,18 +174,16 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
     replies['children?parent=a%3An0001&nodeOffset=0'] = [FAIL];
     const m = await mount();
     const alert = region(m, 'tree-failed')!;
-    const folderRow = (loc: string) => [...m.target.querySelectorAll<HTMLAnchorElement>('[data-testid="tree-node"]')]
-      .find((anchor) => anchor.title === loc)?.closest('li');
-    await click(folderRow('a:n0000')?.querySelector('button[aria-label="Expand"]'));
-    await click(folderRow('a:n0001')?.querySelector('button[aria-label="Expand"]'));
+    await click(folderRow(m, 'a:n0000')?.querySelector('button[aria-label="Expand"]'));
+    await click(folderRow(m, 'a:n0001')?.querySelector('button[aria-label="Expand"]'));
     expect([...alert.querySelectorAll('span')].map((s) => s.textContent?.trim())).toEqual([
       'Could not load folder a:n0000.', 'Could not load folder a:n0001.',
     ]);
-    await click(folderRow('a:n0001')?.querySelector('button[aria-label="Collapse"]'));
+    await click(folderRow(m, 'a:n0001')?.querySelector('button[aria-label="Collapse"]'));
     expect(alert.textContent).toContain('a:n0000');
     expect(alert.textContent).not.toContain('a:n0001');
     // The failed status row immediately follows the expanded folder row.
-    const retry = folderRow('a:n0000')?.nextElementSibling?.querySelector('button');
+    const retry = folderRow(m, 'a:n0000')?.nextElementSibling?.querySelector('button');
     expect(retry?.textContent).toMatch(/Retry/);
     retry!.click();
     flushSync();
