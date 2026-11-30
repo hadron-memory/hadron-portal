@@ -121,7 +121,7 @@
         {/if}
 
         {#if acceptActionError}
-          <div role="alert" class="mt-4 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{acceptActionError}</div>
+          <div role="alert" class="mt-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{acceptActionError}</div>
         {/if}
 
         {#if data.isSignedIn}
@@ -138,7 +138,7 @@
             <form method="POST" action="?/sendEmail" use:emailEnhance class="space-y-3" novalidate>
               <input type="hidden" name="_kind" value="sendEmail" />
               {#if emailActionError}
-                <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{emailActionError}</div>
+                <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{emailActionError}</div>
               {/if}
               <div>
                 <label for="email" class="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">Email address</label>
