@@ -75,6 +75,10 @@ export const revokeAppKeySchema = z.object({
 // unknown value fails the enum here, and the server would refuse it
 // BAD_USER_INPUT anyway.
 //
+// #2688 item 4 adds grant:read (hadron-server#5411): the key reads the named
+// memories of the App's form-(b) memory.read grants. It carries no host —
+// only host:operate does — and a form-(a) grant never reaches a key at all.
+//
 // The host is refused LOCALLY only when empty, so the grant is never sent for
 // the server to invent a target (acceptance 2). Shape stays the server's
 // call: a malformed-but-present token meets the server's own BAD_USER_INPUT,
@@ -86,7 +90,7 @@ export const grantAppKeyScopeSchema = z.object({
   keyId: z.string().trim().min(1, 'Key is required').prefault(''),
   // attention:deliver is the no-argument grant, so the dialog starts there;
   // the choice is a visible select, never a guess.
-  scope: z.enum(['attention:deliver', 'host:operate']).prefault('attention:deliver'),
+  scope: z.enum(['attention:deliver', 'host:operate', 'grant:read']).prefault('attention:deliver'),
   hostId: z.string().trim().prefault(''),
 }).superRefine((value, ctx) => {
   if (value.scope === 'host:operate' && !value.hostId) {
@@ -103,7 +107,7 @@ export const revokeAppKeyScopeSchema = z.object({
   // defined discriminator from the wrong action.
   _kind: z.literal('revokeKeyScope').default('revokeKeyScope'),
   keyId: z.string().trim().min(1, 'Key is required').prefault(''),
-  scope: z.enum(['attention:deliver', 'host:operate']).prefault('attention:deliver'),
+  scope: z.enum(['attention:deliver', 'host:operate', 'grant:read']).prefault('attention:deliver'),
 });
 
 export const deleteAppSchema = z.object({

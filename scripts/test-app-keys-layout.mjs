@@ -63,6 +63,10 @@ const MUTANTS = {
   // captured trigger is detached (the success path re-renders the rows)
   // drops focus to <body> — the detached-trigger leg must catch it
   'no-focus-fallback': [[/\s*else document\.getElementById\(['"]section-keys-toggle['"]\)\?\.focus\(\);/, '']],
+  // hadron-portal#2688: the grant:read explanation loses its id (and with it
+  // the describe-by link), so the grant:read leg must catch the missing
+  // helper under the scope field
+  'read-help-gone': [[/grant-scope-read-help/g, 'grant-scope-no-help']],
 };
 const mutantName = process.env.KEYS_MUTANT ?? null;
 // An unsound run (bad knob, mutant that did not apply, page reloaded under a
@@ -483,6 +487,31 @@ try {
       check(refusal.overflow <= 0, `page overflows horizontally by ${refusal.overflow}px`);
       await shot('refusal');
 
+      // hadron-portal#2688: grant:read — the third scope asks for no host
+      // either, and its explanation sits UNDER the field it explains (the
+      // same rule as the host helper), inside the dialog at every width.
+      await page.selectOption('dialog[open] select[name="scope"]', 'grant:read');
+      const read = await page.evaluate(() => {
+        const d = document.querySelector('dialog[open]');
+        const helper = d.querySelector('#grant-scope-read-help');
+        const select = d.querySelector('#grant-scope');
+        const sb = select.getBoundingClientRect(), hb = helper?.getBoundingClientRect();
+        const b = d.getBoundingClientRect();
+        return {
+          host: !!d.querySelector('input[name="hostId"]'),
+          helperText: helper?.textContent ?? '',
+          helperTop: hb?.top ?? 0, selectBottom: sb.bottom,
+          within: !!hb && hb.left >= b.left - 0.5 && hb.right <= b.right + 0.5,
+          overflow: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth,
+        };
+      });
+      check(!read.host, 'grant:read shows a host field');
+      check(read.helperText.includes('only the memories a memory.read grant names'), `grant:read helper text "${read.helperText}"`);
+      check(read.helperTop >= read.selectBottom - 0.5, 'the grant:read helper is not under the scope field');
+      check(read.within, 'the grant:read helper escapes the dialog box');
+      check(read.overflow <= 0, `page overflows horizontally by ${read.overflow}px`);
+      await shot('read');
+
       // portal#1487 review (real Chromium): every close path — the Cancel
       // button AND Escape, by mouse AND by keyboard — restores focus to the
       // row's ⋯ trigger, never to <body>. The {#if} unmounts the node before
@@ -696,5 +725,5 @@ if (failures.length) {
   console.error(`FAIL (${failures.length})${mutantName ? ` with mutant ${mutantName}` : ''}:\n  ${failures.join('\n  ')}`);
   process.exit(1);
 }
-console.log(`PASS: app keys layout${mutantName ? ` (mutant ${mutantName} survived!)` : ''} — ${WIDTHS.length} widths × 2 themes × (${STATES.length} states + ${SCOPES_LEGS.length} scopes answers) + grant dialog (${WIDTHS.length} widths × 2 themes × deliver/operate/refusal) + revoke dialog (${WIDTHS.length} widths × 2 themes)`);
+console.log(`PASS: app keys layout${mutantName ? ` (mutant ${mutantName} survived!)` : ''} — ${WIDTHS.length} widths × 2 themes × (${STATES.length} states + ${SCOPES_LEGS.length} scopes answers) + grant dialog (${WIDTHS.length} widths × 2 themes × deliver/operate/read/refusal) + revoke dialog (${WIDTHS.length} widths × 2 themes)`);
 if (mutantName) process.exit(2);

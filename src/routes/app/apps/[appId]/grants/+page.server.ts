@@ -1,5 +1,6 @@
 import { readGrantActions } from "$lib/server/grant-actions";
 import { grantableAction } from "$lib/grants/actions";
+import { readableMemoryId } from "$lib/grants/read-targets";
 import { error, fail, isHttpError, isRedirect, redirect } from "@sveltejs/kit";
 import { ClientError } from "graphql-request";
 import { gqlClient } from "$lib/server/api";
@@ -20,6 +21,7 @@ import {
   requireGrantManager,
 } from "$lib/server/app-grants";
 import {
+  grantAskValuesError,
   grantError,
   GRANT_REASON_MAX,
   grantReasonLimitMessage,
@@ -40,7 +42,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
       ? loadNodeMemories(client, "app-grants")
       : Promise.resolve({ kind: "ok" as const, value: [] });
     const [page, choices] = await Promise.all([
-      readGrantPage(client, app.id, offset),
+      readGrantPage(client, app, offset),
       signing
         ? grantChoices(client, app.id).then(
             (v) => ({ ...v, failed: false }),
@@ -89,10 +91,53 @@ function selectionFailure(e: unknown, known: readonly string[]): [number, string
   }
   return [503, grantError(null)];
 }
+/** The terms every grant door shares: the reason cap in code points, UTC date
+ * shapes, their order, and the use limit. Returns the CreateGrantInput term
+ * fields, or the refusal message that names what to check. */
+function grantTerms(
+  reason: string,
+  starts: string,
+  expires: string,
+  uses: string,
+):
+  | { reason: string; startsAt?: string; expiresAt?: string; maxUses?: number }
+  | { message: string } {
+  const utc = (raw: string) => {
+    if (!raw) return null;
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(raw)) return null;
+    const date = new Date(`${raw}Z`);
+    return Number.isFinite(date.getTime()) &&
+      date.toISOString().slice(0, raw.length) === raw
+      ? date
+      : null;
+  };
+  const startDate = utc(starts),
+    expiryDate = utc(expires);
+  if ([...reason].length > GRANT_REASON_MAX)
+    return { message: grantReasonLimitMessage() };
+  if (
+    !reason ||
+    (starts && !startDate) ||
+    (expires && !expiryDate) ||
+    (startDate && expiryDate && expiryDate <= startDate) ||
+    (uses &&
+      (!/^\d+$/.test(uses) || Number(uses) < 1 || Number(uses) > 2147483647))
+  )
+    return { message: grantError("GRANT_TERMS_INVALID") };
+  return {
+    reason,
+    ...(startDate ? { startsAt: startDate.toISOString() } : {}),
+    ...(expiryDate ? { expiresAt: expiryDate.toISOString() } : {}),
+    ...(uses ? { maxUses: Number(uses) } : {}),
+  };
+}
 export const actions: Actions = {
   approve: async (event) => {
     if (!event.locals.token || !event.locals.user?.id) redirect(303, "/signin");
     let appId = event.params.appId;
+    // The grant under the door, once the page read names it — the catch needs
+    // it to scope the fixed FORBIDDEN copy, so it lives outside the try.
+    let target: Grant | undefined;
     const approvalRefused = (status: number, message: string) =>
       fail(status, { error: message, operation: "approve" as const, appId });
     try {
@@ -116,7 +161,10 @@ export const actions: Actions = {
         limit: 20,
         offset: grantOffset(event.url),
       });
-      if (!page.appGrants.items.some((g) => g.id === ref && g.appId === app.id))
+      target = page.appGrants.items.find(
+        (g) => g.id === ref && g.appId === app.id,
+      );
+      if (!target)
         return approvalRefused(
           409,
           t(
@@ -140,13 +188,22 @@ export const actions: Actions = {
       // Kit redirects are control flow, not failures to redact.
       if (isRedirect(e)) throw e;
       const code = extractGqlErrorCode(e);
+      // #2688 item 2: a signer outside the form's rule gets FORBIDDEN. Shown
+      // as fixed "you can't sign this" copy at the door, never as an error
+      // page and never as the server's bare denial word. Scoped to the
+      // memory.read grants this contract is about — another action's
+      // FORBIDDEN keeps the generic mapping, exactly as before this change.
+      if (code === "FORBIDDEN" && target?.action === "memory.read")
+        return approvalRefused(
+          400,
+          t("grants.approve.forbidden", "You can’t sign this."),
+        );
       if (
         e instanceof ClientError &&
         [
           "GRANT_NOT_PENDING",
           "GRANT_EXPIRED",
           "GRANT_TERMS_UNREPRESENTABLE",
-          "FORBIDDEN",
         ].includes(code ?? "")
       ) {
         const entry = e.response.errors?.find(
@@ -271,6 +328,9 @@ export const actions: Actions = {
         operation: "create" as const,
         appId: event.params.appId,
       });
+    // Same rule as approve/askRead: an expired session signs in again rather
+    // than reading a refusal (the catch below would swallow the redirect).
+    if (!event.locals.token || !event.locals.user?.id) redirect(303, "/signin");
     try {
       const app = await manage(event);
       if (!(await deploymentOffersSigning(event.locals.token)))
@@ -315,47 +375,31 @@ export const actions: Actions = {
       if (!definition || !grantableAction(definition))
         return bad(400, grantError("GRANT_ACTION_UNKNOWN"));
       const values = Object.fromEntries(definition.parameters.map((p) => [p.name, text("parameter:" + p.name)]));
-      if (Object.values(values).some((id) => !id || id.includes(":") || id === "*" || /[\s,]/.test(id)))
+      // The id shape shared with the read-back path (read-targets.ts), so the
+      // door and the row renderer cannot drift apart on what counts.
+      if (Object.values(values).some((id) => !readableMemoryId(id)))
         return bad(400, grantError("GRANT_VALUES_INVALID"));
       const starts = text("startsAt"),
         expires = text("expiresAt"),
         uses = text("maxUses");
-      const utc = (raw: string) => {
-        if (!raw) return null;
-        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(raw))
-          return null;
-        const date = new Date(`${raw}Z`);
-        return Number.isFinite(date.getTime()) &&
-          date.toISOString().slice(0, raw.length) === raw
-          ? date
-          : null;
-      };
-      const startDate = utc(starts),
-        expiryDate = utc(expires);
-      if ([...reason].length > GRANT_REASON_MAX)
-        return bad(400, grantReasonLimitMessage());
-      if (
-        !reason ||
-        (starts && !startDate) ||
-        (expires && !expiryDate) ||
-        (startDate && expiryDate && expiryDate <= startDate) ||
-        (uses &&
-          (!/^\d+$/.test(uses) ||
-            Number(uses) < 1 ||
-            Number(uses) > 2147483647))
-      )
-        return bad(400, grantError("GRANT_TERMS_INVALID"));
+      const terms = grantTerms(reason, starts, expires, uses);
+      if ("message" in terms) return bad(400, terms.message);
       const colon = holder.indexOf(":");
+      // The input-key gate reads the call site, not the program: an explicit
+      // key list keeps CREATE_GRANT's input readable where `...terms` (whose
+      // own keys are conditional spreads inside grantTerms) was a skip. A key
+      // whose value is undefined serializes exactly like an absent key, so the
+      // wire payload is unchanged.
       const input = {
         appRef: app.id,
         holderKind: holder.slice(0, colon),
         holderRef: holder.slice(colon + 1),
         action,
         values,
-        reason,
-        ...(startDate ? { startsAt: startDate.toISOString() } : {}),
-        ...(expiryDate ? { expiresAt: expiryDate.toISOString() } : {}),
-        ...(uses ? { maxUses: Number(uses) } : {}),
+        reason: terms.reason,
+        startsAt: terms.startsAt,
+        expiresAt: terms.expiresAt,
+        maxUses: terms.maxUses,
       };
       const { createGrant } = await gqlClient(event.locals.token).request<{
         createGrant: Grant;
@@ -371,6 +415,95 @@ export const actions: Actions = {
         isHttpError(e)
           ? grantError(e.status === 403 ? "GRANT_NOT_MANAGER" : null)
           : grantError(extractGqlErrorCode(e)),
+      );
+    }
+  },
+  // #2688: asking for a memory.read grant the App itself holds. Form (a) names
+  // the App's own organization; form (b) names picked memories. The holder is
+  // never a choice — the contract allows only the App — and the server judges
+  // every named target, so one refusal message covers them all.
+  askRead: async (event) => {
+    const bad = (status: number, error: string) =>
+      fail(status, {
+        error,
+        operation: "askRead" as const,
+        appId: event.params.appId,
+      });
+    // An expired session is a sign-in redirect, not this door's refusal copy —
+    // and the catch below would flatten a redirect into a form error, so like
+    // `approve` the guard sits before it.
+    if (!event.locals.token || !event.locals.user?.id) redirect(303, "/signin");
+    try {
+      const app = await manage(event);
+      if (!(await deploymentOffersSigning(event.locals.token)))
+        return bad(
+          403,
+          t(
+            "grants.signing.off",
+            "Creating a grant is unavailable on this deployment.",
+          ),
+        );
+      const fd = await event.request.formData();
+      const text = (key: string) => String(fd.get(key) ?? "").trim();
+      const choice = text("form");
+      let memory: string | string[];
+      if (choice === "org") {
+        // A personal App has no organization, so it cannot hold form (a).
+        if (!app.organizationId)
+          return bad(400, grantAskValuesError());
+        memory = app.organizationId;
+      } else if (choice === "memories") {
+        const ids = fd.getAll("memoryId").map((v) => String(v).trim());
+        if (
+          ids.length === 0 ||
+          new Set(ids).size !== ids.length ||
+          // The id shape shared with the create door and the read-back path.
+          ids.some((id) => !readableMemoryId(id))
+        )
+          return bad(400, grantAskValuesError());
+        memory = ids;
+      } else return bad(400, grantAskValuesError());
+      const terms = grantTerms(
+        text("reason"),
+        text("startsAt"),
+        text("expiresAt"),
+        text("maxUses"),
+      );
+      if ("message" in terms) return bad(400, terms.message);
+      const { createGrant } = await gqlClient(event.locals.token).request<{
+        createGrant: Grant;
+      }>(CREATE_GRANT, {
+        input: {
+          appRef: app.id,
+          holderKind: "APP",
+          holderRef: app.id,
+          action: "memory.read",
+          values: { memory },
+          // Explicit keys for the gate, same rationale as the create site
+          // above; undefined serializes like absent, so the payload is
+          // unchanged.
+          reason: terms.reason,
+          startsAt: terms.startsAt,
+          expiresAt: terms.expiresAt,
+          maxUses: terms.maxUses,
+        },
+      });
+      return {
+        grant: createGrant,
+        appId: app.id,
+        operation: "askRead" as const,
+      };
+    } catch (e) {
+      // Every bad target is the one values message; the shared refusals keep
+      // their shared copy (one manager message on every door).
+      const code = extractGqlErrorCode(e);
+      return bad(
+        isHttpError(e) ? e.status : 400,
+        isHttpError(e)
+          ? grantError(e.status === 403 ? "GRANT_NOT_MANAGER" : null)
+          : code === "GRANT_VALUES_INVALID"
+            ? grantAskValuesError()
+            : grantError(code),
       );
     }
   },

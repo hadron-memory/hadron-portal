@@ -8,6 +8,7 @@
   import GrantStatus from "./GrantStatus.svelte";
   import Urn from "$lib/components/Urn.svelte";
   import { grantError, type Grant, type Holder } from "$lib/grants/types";
+  import type { ReadTarget } from "$lib/grants/read-targets";
   let {
     grant,
     holder,
@@ -17,6 +18,8 @@
     revokeAction,
     actionGrant,
     node,
+    readTargets = null,
+    memoryHolders,
     actionAlreadyRevoked = false,
     locked = false,
     onresult,
@@ -31,6 +34,10 @@
     revokeAction?: string;
     actionGrant?: Grant | null;
     node?: Holder | null;
+    /** What a memory.read grant names (#2688): the organization, or memories. */
+    readTargets?: ReadTarget | null;
+    /** The named memories' resolved identities; a missing one never gets an invented URN. */
+    memoryHolders?: Record<string, Holder | null>;
     actionAlreadyRevoked?: boolean;
     locked?: boolean;
     onresult?: (grant: Grant, alreadyRevoked: boolean) => void;
@@ -132,7 +139,24 @@
       <Urn value={holder.urn} linked />
     </div>{/if}
   <div class="font-mono break-all">{shown.action}</div>
-  {#if node !== undefined}
+  {#if readTargets}
+    {#if readTargets.kind === "organization"}
+      <div>
+        {t("grants.read.org", "The organization’s knowledge")}
+      </div>
+    {:else}
+      {#each readTargets.ids as id (id)}
+        {@const memory = memoryHolders?.[id]}
+        <div class="min-w-0">
+          <div>
+            {memory?.name ??
+              t("grants.memory.unavailable", "Memory unavailable")}
+          </div>
+          {#if memory?.urn}<Urn value={memory.urn} linked />{/if}
+        </div>
+      {/each}
+    {/if}
+  {:else if node !== undefined}
     <div class="min-w-0">
       <div>
         {node?.name ?? t("grants.node.unavailable", "Node unavailable")}

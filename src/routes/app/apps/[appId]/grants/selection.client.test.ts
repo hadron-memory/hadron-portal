@@ -262,7 +262,14 @@ describe("the selection's own state (portal#2650)", () => {
     await answer(root, data, type); flushSync();
     expect(withdrawForm(root)).not.toBeNull();
     expect(root.textContent).not.toContain("The signing request");
-    expect(root.querySelector("[role=alert]")).toBeNull();
+    // The page's alert regions stay mounted and empty when nothing is wrong
+    // (hrn:node:hadronmemory.com:hadron-portal:review:live-region-persistent-not-conditionally-mounted):
+    // what must not appear is alert CONTENT, not the regions themselves.
+    expect(
+      [...root.querySelectorAll("[role=alert]")].every(
+        (region) => (region.textContent ?? "").trim() === "",
+      ),
+    ).toBe(true);
   });
   it("an answer for another selection is ignored", async () => {
     const root = setup(); tick(boxes(root)[0], true);

@@ -1867,7 +1867,8 @@ export const actions: Actions = {
   // (hrn:node:hadronmemory.com:specs:cor:aut:010:03), and a crafted POST from
   // someone it refuses meets the server's own refusal through appKeyRefusal.
   // hostId travels only for host:operate — the server refuses a host argument
-  // on any other scope (BAD_USER_INPUT), so attention:deliver sends none.
+  // on any other scope (BAD_USER_INPUT), so attention:deliver and #2688's
+  // grant:read send none.
   grantKeyScope: async ({ request, locals }) => {
     const form = await superValidate<GrantAppKeyScopeForm>(
       await request.formData(),

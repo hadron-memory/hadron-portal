@@ -13,6 +13,7 @@ import {
   type Holder,
 } from "$lib/grants/types";
 import { grantActorRefs } from "$lib/grants/approval";
+import { readSubjectRefPlan } from "$lib/grants/read-targets";
 import { APP_INSTALLED_AGENTS_QUERY } from "$lib/server/queries";
 import {
   readableInstalledAgents,
@@ -88,6 +89,7 @@ export const GRANTS_APP = /* GraphQL */ `
       name
       urn
       viewerManages
+      organizationId
     }
   }
 `;
@@ -137,6 +139,9 @@ export type GrantsApp = {
   name: string;
   urn: string;
   viewerManages: boolean;
+  // Form (a) of a memory.read grant names this id (#2688): null on a personal
+  // App, which can only hold form (b).
+  organizationId?: string | null;
 };
 export async function requireGrantManager(
   client: GraphQLClient,
@@ -317,35 +322,58 @@ const GRANT_SUBJECT_NODE = /* GraphQL */ `
     }
   }
 `;
+const GRANT_SUBJECT_MEMORY = /* GraphQL */ `
+  query GrantSubjectMemory($ref: ID!) {
+    memory(ref: $ref) {
+      id
+      name
+      urn
+    }
+  }
+`;
+// A grant's named subjects — the single node-ref of a node-ref action, read
+// with node(ref:), plus the memories a memory.read grant names in form (b)
+// (#2688), read with memory(ref:) — a memory id is not a node ref, and
+// node(ref:) answers null for one, so every named memory would render
+// "unavailable" on reload (local review of b92cced7). Form (a)'s value is the
+// organization id, not a memory, and resolves to nothing here. Both kinds are
+// planned under one cap (#2073 read budget); ids beyond it are skipped on both
+// sides — this side answers them with themselves (the id is what the row
+// knows; no URN is invented), and parseGrantList computes the same plan, so
+// the payload is never refused for a ref this side never fetched.
 export async function grantNodes(
   client: GraphQLClient,
   grants: Grant[],
   actionDefinitions: GrantActionDefinition[],
+  organizationId: string | null,
 ): Promise<Record<string, Holder | null>> {
-  const refs = [
-    ...new Set(
-      grants
-        .slice(0, 20)
-        .map((g) => grantNodeRef(g, actionDefinitions))
-        .filter((ref): ref is string => ref !== null),
+  const plan = readSubjectRefPlan(grants, actionDefinitions, organizationId);
+  const read = async (
+    query: typeof GRANT_SUBJECT_NODE | typeof GRANT_SUBJECT_MEMORY,
+    field: "node" | "memory",
+    ref: string,
+  ): Promise<[string, Holder | null]> => {
+    try {
+      const r = await client.request<Record<string, Holder | null>>(query, {
+        ref,
+      });
+      return [ref, r[field] ?? null];
+    } catch {
+      // A grant does not make its referenced subject readable. Never invent a URN.
+      return [ref, null];
+    }
+  };
+  return Object.fromEntries([
+    ...(await Promise.all(
+      plan.nodeRefs.map((ref) => read(GRANT_SUBJECT_NODE, "node", ref)),
+    )),
+    ...(await Promise.all(
+      plan.memoryIds.map((id) => read(GRANT_SUBJECT_MEMORY, "memory", id)),
+    )),
+    ...[...plan.skipped].map(
+      (id) => [id, { id, name: id }] as [string, Holder],
     ),
-  ];
-  return Object.fromEntries(
-    await Promise.all(
-      refs.map(async (ref) => {
-        try {
-          const { node } = await client.request<{ node: Holder | null }>(
-            GRANT_SUBJECT_NODE,
-            { ref },
-          );
-          return [ref, node] as const;
-        } catch {
-          // A grant does not make its referenced node readable. Never invent a URN.
-          return [ref, null] as const;
-        }
-      }),
-    ),
-  );
+  ]);
 }
 
 export function grantOffset(url: URL): number {
@@ -357,18 +385,18 @@ export function grantOffset(url: URL): number {
 }
 export async function readGrantPage(
   client: GraphQLClient,
-  appId: string,
+  app: { id: string; organizationId?: string | null },
   offset: number,
 ): Promise<GrantPageSlice> {
   const { appGrants } = await client.request<{
     appGrants: { items: Grant[]; total: number };
-  }>(GRANTS_PAGE, { appRef: appId, limit: 20, offset });
+  }>(GRANTS_PAGE, { appRef: app.id, limit: 20, offset });
   // The registry drives Create and optional node labels, not access to the
   // existing grant records. Preserve exact raw scopes if that read is down.
   let actionDefinitions: GrantActionDefinition[] = [];
   let actionDefinitionsFailed = false;
   try {
-    actionDefinitions = await readGrantActions(client, appId);
+    actionDefinitions = await readGrantActions(client, app.id);
   } catch {
     actionDefinitionsFailed = true;
     // Do not log backend prose, credentials, caller identity or App details.
@@ -377,7 +405,7 @@ export async function readGrantPage(
   const reads: IdentityReads = new Map();
   const [holders, nodes, actors] = await Promise.all([
     grantHolders(client, appGrants.items, reads),
-    grantNodes(client, appGrants.items, actionDefinitions),
+    grantNodes(client, appGrants.items, actionDefinitions, app.organizationId ?? null),
     grantActors(client, appGrants.items, reads),
   ]);
   return { grants: appGrants, holders, nodes, actors, actionDefinitions, actionDefinitionsFailed };

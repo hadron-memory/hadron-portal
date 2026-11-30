@@ -1,5 +1,6 @@
 import { isActionDefinition, type GrantActionDefinition } from "$lib/grants/actions";
 import { grantActorRefs } from "$lib/grants/approval";
+import { readSubjectRefPlan, readTarget } from "$lib/grants/read-targets";
 import {
   grantHolderKey,
   grantNodeRef,
@@ -12,6 +13,10 @@ export type GrantReadScope = {
   viewerId: string;
   routeRef: string;
   offset: number;
+  // #2688: tells a memory.read grant's organization form from a single named
+  // memory. An App's organization never changes, so the loader's value stays
+  // valid for the whole session.
+  organizationId: string | null;
 };
 export const GRANT_READ_TIMEOUT_MS = 10_000;
 const object = (v: unknown): v is Record<string, unknown> =>
@@ -57,6 +62,17 @@ export function parseGrantList(
   const actionDefinitions = raw.actionDefinitions;
   if (!Array.isArray(actionDefinitions) || !actionDefinitions.every(isActionDefinition) ||
       typeof raw.actionDefinitionsFailed !== "boolean") return null;
+  // A const keeps the guards' narrowing inside the per-row closure below; the
+  // parameter's own narrowing does not cross into it.
+  const rawNodes = raw.nodes;
+  // The same plan the server side resolved under: refs it asked about must be
+  // answered (null is an answer); refs it skipped for the read budget are
+  // unknown here too and render as themselves, never refuse the payload.
+  const plan = readSubjectRefPlan(
+    raw.grants.items as unknown as Grant[],
+    actionDefinitions as GrantActionDefinition[],
+    scope.organizationId,
+  );
   const items: Grant[] = [];
   const holders: Record<string, Holder> = Object.create(null);
   const nodes: Record<string, Holder | null> = Object.create(null);
@@ -91,13 +107,32 @@ export function parseGrantList(
     const h = holder(raw.holders[key]);
     if (!h) return null;
     holders[key] = h;
-    const ref = grantNodeRef(grant, actionDefinitions as GrantActionDefinition[]);
-    if (ref) {
-      if (!Object.hasOwn(raw.nodes, ref)) return null;
-      const n = raw.nodes[ref] === null ? null : holder(raw.nodes[ref]);
-      if (raw.nodes[ref] !== null && !n) return null;
+    // One resolved subject entry per named target the plan asked about — a
+    // node ref, or each memory a memory.read grant names (#2688). The
+    // organization form names no node.
+    const subject = (ref: string): boolean => {
+      if (plan.skipped.has(ref)) {
+        // Beyond the read cap: the server never fetched this id, and the row
+        // still knows it — answer with itself rather than null, so it renders
+        // as its own id instead of the stronger "Memory unavailable".
+        nodes[ref] = nodes[ref] ?? { id: ref, name: ref };
+        return true;
+      }
+      if (!Object.hasOwn(rawNodes, ref)) return false;
+      if (rawNodes[ref] === null) {
+        nodes[ref] = null;
+        return true;
+      }
+      const n = holder(rawNodes[ref]);
+      if (!n) return false;
       nodes[ref] = n;
-    }
+      return true;
+    };
+    const ref = grantNodeRef(grant, actionDefinitions as GrantActionDefinition[]);
+    if (ref !== null && !subject(ref)) return null;
+    const target = readTarget(grant, scope.organizationId);
+    if (target?.kind === "memories")
+      for (const id of target.ids) if (!subject(id)) return null;
     items.push(grant);
   }
   // Count and rows are separate server reads: a concurrent change may make the

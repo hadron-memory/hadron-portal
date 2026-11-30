@@ -10,6 +10,7 @@ const scope = {
   viewerId: "person-example",
   routeRef: "hrn:app:example.test:team",
   offset: 0,
+  organizationId: null,
 };
 const body = () => {
   const d = grantsFixture();
@@ -91,6 +92,72 @@ describe("owned Grants read", () => {
     if (value === undefined) delete b.actionDefinitionsFailed;
     else b.actionDefinitionsFailed = value;
     expect(parseGrantList(b, scope)).toBeNull();
+  });
+  // #2688: the refresh payload carries the memories a memory.read grant names,
+  // resolved like node refs. Form (a) names the organization and needs none.
+  const memory = { id: "mem-a", name: "Design notes", urn: "hrn:mem:example.test:design" };
+  const readRow = (values: unknown) => ({
+    ...grantsFixture().grants.items[0],
+    id: "grant-read",
+    holderKind: "APP",
+    holderId: "app-example",
+    action: "memory.read",
+    values,
+  });
+  const appHolder = { id: "app-example", name: "Documentation team", urn: "hrn:app:example.test:team" };
+  const readBody = (values: unknown, nodes: unknown) => {
+    const b: any = body();
+    b.grants = { items: [readRow(values)], total: 1 };
+    b.holders = { "APP:app-example": appHolder };
+    b.nodes = nodes;
+    return b;
+  };
+  it("carries the named memories of a form (b) grant into the view", () => {
+    const parsed = parseGrantList(
+      readBody({ memory: ["mem-a", "mem-b"] }, { "mem-a": memory, "mem-b": null }),
+      { ...scope, organizationId: "org-example" },
+    );
+    expect(parsed?.nodes).toEqual({ "mem-a": memory, "mem-b": null });
+  });
+  it("requires one resolved entry per named memory, null for unreadable", () => {
+    expect(
+      parseGrantList(readBody({ memory: ["mem-a"] }, {}), {
+        ...scope,
+        organizationId: "org-example",
+      }),
+    ).toBeNull();
+    expect(
+      parseGrantList(readBody({ memory: "mem-a" }, { "mem-a": null }), {
+        ...scope,
+        organizationId: null,
+      }),
+    ).not.toBeNull();
+  });
+  it("asks no node read for the organization form", () => {
+    expect(
+      parseGrantList(readBody({ memory: "org-example" }, {}), {
+        ...scope,
+        organizationId: "org-example",
+      }),
+    ).not.toBeNull();
+  });
+  it("answers a beyond-cap memory with itself instead of refusing the payload", () => {
+    // The server's plan stops at READ_SUBJECT_REF_CAP subject reads per page,
+    // so ids past the cap never appear in `nodes`. The parse computes the same
+    // plan over the same rows: the payload stays accepted and the skipped id
+    // answers with itself — the row shows the id it knows, distinct from the
+    // stronger "Memory unavailable" an unreadable memory renders.
+    const ids = Array.from({ length: 21 }, (_, i) => `m${i}`);
+    const nodes = Object.fromEntries(
+      ids.slice(0, 20).map((id) => [id, { ...memory, id }]),
+    );
+    const parsed = parseGrantList(
+      readBody({ memory: ids }, nodes),
+      { ...scope, organizationId: "org-example" },
+    );
+    expect(parsed).not.toBeNull();
+    expect(parsed?.nodes).toMatchObject(nodes);
+    expect(parsed?.nodes.m20).toEqual({ id: "m20", name: "m20" });
   });
   it.each(["HTTP", "JSON", "rejection"])(
     "contains a %s failure without throwing",

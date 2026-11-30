@@ -2107,11 +2107,11 @@
 
   // The distinct scopes a key holds, in the order the Scopes column shows
   // them. A host:operate grant is one scope however it is labelled, and the
-  // server's revoke takes the scope alone.
-  const heldScopesOf = (id: string): ('attention:deliver' | 'host:operate')[] => {
-    const out: ('attention:deliver' | 'host:operate')[] = [];
+  // server's revoke takes the scope alone. grant:read (#2688) joins the list.
+  const heldScopesOf = (id: string): ('attention:deliver' | 'host:operate' | 'grant:read')[] => {
+    const out: ('attention:deliver' | 'host:operate' | 'grant:read')[] = [];
     for (const s of keyScopesOf(id)) {
-      if ((s.scope === 'attention:deliver' || s.scope === 'host:operate') && !out.includes(s.scope)) out.push(s.scope);
+      if ((s.scope === 'attention:deliver' || s.scope === 'host:operate' || s.scope === 'grant:read') && !out.includes(s.scope)) out.push(s.scope);
     }
     return out;
   };
@@ -4613,9 +4613,10 @@
               </p>
               <div>
                 <label for="grant-scope" class="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('app.keys.grant.scope', 'Scope')}</label>
-                <select id="grant-scope" name="scope" bind:value={$grantKeyScopeForm.scope} onchange={clearGrantHostError} aria-describedby={hostsBlocked ? 'grant-scope-help' : undefined} class={inputClass}>
+                <select id="grant-scope" name="scope" bind:value={$grantKeyScopeForm.scope} onchange={clearGrantHostError} aria-describedby={[hostsBlocked ? 'grant-scope-help' : null, $grantKeyScopeForm.scope === 'grant:read' ? 'grant-scope-read-help' : null].filter(Boolean).join(' ') || undefined} class={inputClass}>
                   <option value="attention:deliver">attention:deliver</option>
                   <option value="host:operate" disabled={hostsBlocked || hostsState.kind === 'loading'}>host:operate</option>
+                  <option value="grant:read">grant:read</option>
                 </select>
                 {#if hostsBlocked}
                   <p id="grant-scope-help" data-testid="grant-host-blocked" class="mt-1 text-xs text-zinc-500">
@@ -4623,6 +4624,13 @@
                     {#if hostsState.kind === 'failed'}
                       <button type="button" data-testid="grant-host-retry" onclick={loadGrantHosts} class="ml-1 underline">{t('app.keys.grant.host-retry', 'Retry')}</button>
                     {/if}
+                  </p>
+                {/if}
+                <!-- #2688 item 4: the scope's own explanation, under the field.
+                     Named memories only — a form (a) grant never reaches a key. -->
+                {#if $grantKeyScopeForm.scope === 'grant:read'}
+                  <p id="grant-scope-read-help" data-testid="grant-scope-read-help" class="mt-1 text-xs text-zinc-500">
+                    {t('app.keys.grant.read-help', 'This key reads only the memories a memory.read grant names — never the organization’s knowledge.')}
                   </p>
                 {/if}
               </div>
