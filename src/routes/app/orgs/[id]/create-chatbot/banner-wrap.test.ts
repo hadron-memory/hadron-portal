@@ -20,6 +20,21 @@ const source = readFileSync(fileURLToPath(new URL('./+page.svelte', import.meta.
 const WRAPPING = ['break-words', 'break-all', '[overflow-wrap:anywhere]'];
 const NON_WRAPPING = ['whitespace-nowrap', 'truncate', 'shrink-0'];
 
+/**
+ * The utility a class applies, without its variant prefixes (`max-sm:`, `sm:`)
+ * or important marker (`!`). The deny list compares this form: `max-sm:truncate`
+ * clips at exactly 390px. The wrap side keeps exact tokens, since `sm:break-words`
+ * alone does not wrap at 390px.
+ */
+function baseUtility(token: string): string {
+  return token.replace(/^!/, '').split(':').pop()!.replace(/^!/, '');
+}
+
+/** The classes that would stop the banner wrapping. */
+function clipping(classes: string[]): string[] {
+  return classes.filter((c) => NON_WRAPPING.includes(baseUtility(c)));
+}
+
 /** Class tokens of the element that renders `{actionError}`. */
 function bannerClasses(): string[] {
   const first = source.indexOf('{actionError}');
@@ -41,6 +56,19 @@ describe('create-chatbot error banner wraps long text', () => {
 
   it('is not width-pinned or clipped', () => {
     const classes = bannerClasses();
-    expect(classes.filter((c) => NON_WRAPPING.includes(c))).toEqual([]);
+    expect(clipping(classes)).toEqual([]);
+  });
+});
+
+describe('clipping() sees variant and important forms of a non-wrapping class', () => {
+  it.each(['truncate', 'max-sm:truncate', 'sm:whitespace-nowrap', '!truncate', 'md:!shrink-0'])(
+    'flags %s',
+    (token) => {
+      expect(clipping(['break-words', token])).toEqual([token]);
+    },
+  );
+
+  it('leaves wrapping and unrelated classes alone', () => {
+    expect(clipping(['break-words', 'sm:px-4', 'whitespace-pre-wrap', 'text-sm'])).toEqual([]);
   });
 });
