@@ -234,7 +234,9 @@
   // Chrome's final input still says isComposing, so compositionend schedules the read there;
   // Safari's final input says it is not and this branch runs. Either engine ends with one read.
   function onSearchInput(e: Event) {
-    if ((e as InputEvent).isComposing) return;
+    // A composing input also cancels whatever the pre-composition keystrokes had scheduled:
+    // that timer must not fire mid-composition on half-composed text (compositionend reschedules).
+    if ((e as InputEvent).isComposing) { clearTimeout(searchTimer); return; }
     scheduleSearch();
   }
 
@@ -568,7 +570,7 @@
       {#each criteria.tags as tag (tag)}
         <span class="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300" data-testid="nodes-tag-chip">
           {tag}
-          <button type="button" aria-label={t('nodes-tab.tag-remove', 'Remove tag {tag}', { tag })} class="text-zinc-500 hover:text-zinc-900 dark:hover:text-white pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => setCriteria({ tags: criteria.tags.filter((x) => x !== tag) })}>×</button>
+          <button type="button" aria-label={t('nodes-tab.tag-remove', 'Remove tag {tag}', { tag })} class="text-zinc-500 hover:text-zinc-900 dark:hover:text-white pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => { tagRefused = false; tagDuplicate = false; setCriteria({ tags: criteria.tags.filter((x) => x !== tag) }); }}>×</button>
         </span>
       {/each}
     </div>

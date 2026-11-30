@@ -1582,17 +1582,21 @@ describe('Nodes tab follow-ups (#2763)', () => {
   // Item 3: the debounce shares the Enter guard's composition blindness no longer.
   it('input events during an IME composition schedule no read; ending the composition does', async () => {
     replies['page?offset=0'] = [found(range(0, 1))];
-    replies['page?offset=0&q=%E3%81%82'] = [found(range(0, 1))];
+    replies['page?offset=0&q=n%E3%81%82'] = [found(range(0, 1))];
     const m = await mount();
     const box = q(m, 'nodes-search') as HTMLInputElement;
-    box.value = 'あ';
+    // A keystroke BEFORE the composition schedules a read; the composition must cancel it,
+    // or the timer fires mid-composition on half-composed text.
+    box.value = 'n';
+    composeInput(box, false);
+    box.value = 'nあ';
     composeInput(box, true);
     await wait(310);
     expect(fetched).toEqual(['page?offset=0']);
     // Chrome's shape: every input of the session said isComposing, so compositionend is what ends it.
     endComposition(box);
     await wait(310);
-    expect(fetched.slice(-1)).toEqual(['page?offset=0&q=%E3%81%82']);
+    expect(fetched.slice(-1)).toEqual(['page?offset=0&q=n%E3%81%82']);
   });
 
   it('a composition that ends in regex mode schedules nothing: the pattern still waits for Enter', async () => {
@@ -1610,7 +1614,7 @@ describe('Nodes tab follow-ups (#2763)', () => {
   // Item 2, the half that does not wait on the draft ruling: a duplicate must not vanish silently,
   // and whatever the box refuses is tied to the input it refused.
   it('a duplicate tag shows a message instead of vanishing, and the message clears on the next input', async () => {
-    replies['page?offset=0'] = [found(range(0, 1))];
+    replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
     replies['page?offset=0&tag=x'] = [found(range(0, 1))];
     const m = await mount();
     const input = q(m, 'nodes-tag-input') as HTMLInputElement;
@@ -1628,6 +1632,13 @@ describe('Nodes tab follow-ups (#2763)', () => {
     flushSync();
     expect(q(m, 'nodes-tag-duplicate')?.textContent).toMatch(/already applied/);
     expect(m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')).toHaveLength(1);
+    // Removing the chip retires the message: the tag is no longer applied, so the box stops saying it is.
+    await click(m.target.querySelector('[data-testid="nodes-tag-chip"] button') as HTMLButtonElement);
+    await wait(5);
+    flushSync();
+    expect(m.target.querySelectorAll('[data-testid="nodes-tag-chip"]')).toHaveLength(0);
+    expect(q(m, 'nodes-tag-duplicate')?.textContent).toBe('');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
     input.value = 'y';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await wait(5);
