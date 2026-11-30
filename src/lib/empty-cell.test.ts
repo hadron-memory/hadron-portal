@@ -94,6 +94,10 @@ describe('the cell-read scan (#2789)', () => {
       '{info?.getValue()}',
       '{getValue ()}',
       '{cell.getValue<string>()}',
+      '{cell.getValue<Array<string>>()}',
+      '{getValue<Record<string, Set<number>>>()}',
+      '{cell.getValue<(() => void) | null>()}',
+      '{cell.getValue?.()}',
     ]) {
       expect(readsCellValue(src), src).toBe(true);
       expect(readsCellValue(withoutSharedReads(src)), src).toBe(true);
@@ -106,6 +110,9 @@ describe('the cell-read scan (#2789)', () => {
       'title={cellTitle( info.getValue(), fmt)}',
       '{cellText(getValue())}',
       '{cellText(cell?.getValue<string>())}',
+      '{cellText(cell.getValue<Array<string>>())}',
+      '{cellTitle(cell.getValue<(() => void) | null>(), fmt)}',
+      '{cellText(cell.getValue?.())}',
     ]) {
       expect(readsCellValue(withoutSharedReads(src)), src).toBe(false);
     }
@@ -125,6 +132,11 @@ const FILES = svelteFiles(ROUTES)
 describe('route table cells use the shared empty rendering (#2603)', () => {
   it('finds the table files it is meant to guard', () => {
     expect(FILES.length).toBeGreaterThanOrEqual(17);
+  });
+
+  it('has no exemption for a file it no longer scans', () => {
+    const scanned = FILES.map((f) => f.slice(ROUTES.length));
+    for (const key of Object.keys(NOT_RENDERED)) expect(scanned).toContain(key);
   });
 
   for (const file of FILES) {
