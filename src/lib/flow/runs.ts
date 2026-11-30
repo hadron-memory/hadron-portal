@@ -22,7 +22,15 @@ export type ReceivedRunTriggerKind = AppRunTriggerKind | (string & {});
 
 export interface AppRun {
   id: string;
-  organizationId: string;
+  /**
+   * The organization that owns the run's App, copied at mint. Null when a
+   * person owns the App — never "no owner": exactly one of organizationId and
+   * ownerUserId is set server-side (hrn:node:hadronmemory.com:specs:cor:dmo:050:12). The portal does not
+   * select ownerUserId today; a view that shows a run's owner needs it
+   * (separate issue). Null is dark in production until
+   * PERSONAL_APP_RUNS_ENABLED turns on, and it is never coerced to a string.
+   */
+  organizationId: string | null;
   appId: string;
   agentId: string | null;
   userId: string | null;
