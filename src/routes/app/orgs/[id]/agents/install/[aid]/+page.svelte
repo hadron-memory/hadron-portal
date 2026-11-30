@@ -2,13 +2,11 @@
   import InstallGrantReport from '$lib/components/InstallGrantReport.svelte';
   import { installReportSummary } from '$lib/grants/install-report';
   import { applyAction } from '$app/forms';
-  import { invalidateAll } from '$app/navigation';
-  import { refreshWithDeadline } from '$lib/forms/install-refresh-deadline';
   import { isExpectedInstallForm } from '$lib/forms/install-result';
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import SelectApp from '$lib/components/SelectApp.svelte';
@@ -66,21 +64,15 @@
   let pendingGeneration = $state<number | null>(null);
   let inFlightDestinations = $state<Set<string>>(new Set());
   const destinationKey = (appId: string) => JSON.stringify([org.id, agent.id, appId]);
-  let existingRefreshFailed = $state<InstallDestination | null>(null);
   const resultGenerations = new WeakMap<object, { generation: number; destination: InstallDestination | null }>();
-  let refreshSequence = 0;
   // Each submit gets its own id, so a late-outcome card never shares a key with another card.
   let requestCounter = 0;
-  let disposed = false;
-  onDestroy(() => { disposed = true; refreshSequence += 1; });
   const unconfirmedText = () => t('install.existing.unconfirmed', 'The install could not be confirmed. Check the App’s Agents before trying again.');
-  const errorGenerations = new WeakMap<object, number>();
+ const errorGenerations = new WeakMap<object, number>();
   const existingRequests = new WeakMap<HTMLFormElement, { generation: number; destination: InstallDestination | null; key: string | null }>();
   let completedElsewhere = $state<InstallOutcome[]>([]);
   function retireReport() {
     existingGeneration += 1;
-    refreshSequence += 1;
-    existingRefreshFailed = null;
     existingMessage.set(undefined);
   }
   const initialExisting = untrack(() => submittedForm(form, 'installExistingApp') as typeof data.formSeeds.existingAppForm | null ?? data.formSeeds.existingAppForm);
@@ -146,17 +138,6 @@
       const request = resultGenerations.get(form);
       if (!request || request.generation !== existingGeneration) return;
       pendingGeneration = null;
-      const destination = request.destination;
-      if (destination && form.message?.type === 'success' && form.message.grantAppId === destination.appId) {
-        const sequence = ++refreshSequence;
-        const current = () => !disposed && sequence === refreshSequence && request.generation === existingGeneration;
-        // Paint the confirmed result first; the refresh can outlive this form visit.
-        void tick().then(() => {
-          if (!current()) return;
-          void refreshWithDeadline(invalidateAll, () => { if (current()) existingRefreshFailed = destination; })
-            .then((refreshed) => { if (current()) existingRefreshFailed = refreshed ? null : destination; });
-        });
-      }
     },
     onError: ({ result }) => {
       if (errorGenerations.get(result) !== existingGeneration) return;
@@ -186,8 +167,6 @@
     lastTarget = target;
     untrack(() => {
       existingGeneration += 1;
-      refreshSequence += 1;
-      existingRefreshFailed = null;
       existingForm.set({ ...data.formSeeds.existingAppForm.data });
       existingMessage.set(undefined);
       existingErrors.set({});
@@ -227,10 +206,6 @@
     </div>
   {/if}
 
-  <div role="alert" data-testid="install-refresh-alert">
-    {#if existingRefreshFailed}<p>{t('install.existing.refresh-failed', '{agent} was installed in {app}, but the page has not refreshed. Reload to see the latest data.', { agent: existingRefreshFailed.agentName, app: existingRefreshFailed.appName })}</p>{/if}
-  </div>
-  {#if existingRefreshFailed}<button type="button" class="underline" onclick={() => existingRefreshFailed = null}>{t('common.dismiss', 'Dismiss')}</button>{/if}
   <LiveRegion>
     {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
       <p>{installReportSummary($existingMessage.grantRequests)}</p>

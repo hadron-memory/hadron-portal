@@ -8,7 +8,7 @@
 <script lang="ts">
   import NodeStorageForm from './NodeStorageForm.svelte';
 
-  let { data, form = null }: { data: any; form?: unknown } = $props();
+  let { data, form = null, onTransportError }: { data: any; form?: unknown; onTransportError?: (error: unknown) => void } = $props();
 </script>
 
 <NodeStorageForm
@@ -20,4 +20,5 @@
   skillCheck={data.skillCheck ?? null}
   runnableBlockedBy={data.runnableBlockedBy ?? null}
   noWriteDoor={data.noWriteDoor ?? null}
+  {onTransportError}
 />
