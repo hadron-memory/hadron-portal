@@ -89,6 +89,8 @@ function routeMock(
     // #845: the loader fetches the org itself, so this is where a test injects
     // one — not through parent(), which now carries chrome only.
     if (query === ORG_MEMORIES_TAB_QUERY) return { organization: org ?? fakeOrg };
+    // portal#2842: the viewer's own role read; an empty member list is "could not tell".
+    if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
     if (query === ORG_SYSTEM_MEMORIES_QUERY) {
       return { memories: { items: systemMemories, total: systemMemories.length } };
     }
@@ -121,6 +123,7 @@ describe('memories-list load() — personalMemories (spec 034)', () => {
   it('memories() failure degrades to an empty personalMemories list (no throw)', async () => {
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
+      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
       if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
       if (query === MEMORIES_QUERY) throw new Error('boom');
@@ -241,6 +244,7 @@ describe('memories-list load() — system rows stay inside this org (#2140)', ()
   it('a failed system read still degrades to empty slices without throwing', async () => {
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
+      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) throw new Error('boom');
       if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
       if (query === MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -335,6 +339,7 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
   it('an uncoded plain-Error failure logs the read name, the org, and the error class name', async () => {
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
+      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
       if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) return { memories: { items: [], total: 0 } };
       if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -368,6 +373,7 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
   it('a codeless ClientError logs ClientError, not the inherited Error name', async () => {
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
+      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
       if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) return { memories: { items: [], total: 0 } };
       if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -411,6 +417,7 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
       warn.mockClear();
       mockRequest.mockImplementation(async (query: string) => {
         if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
+      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
         if (query === ORG_SYSTEM_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
         if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) return { memories: { items: [], total: 0 } };
         if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -430,6 +437,7 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
   it('a failed ownership read flags only the personal list it feeds', async () => {
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
+      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
       if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) throw new Error('ownership read down');
       if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -455,6 +463,7 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
   it('a failed org-system read flags both lists it feeds', async () => {
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
+      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) throw new Error('system read down');
       if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) return { memories: { items: [], total: 0 } };
       if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -483,6 +492,7 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
     };
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
+      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) throw coded;
       if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) throw coded;
       if (query === PUBLIC_MEMORIES_QUERY) throw coded;
@@ -997,7 +1007,7 @@ describe('memories-list load(): the Delete gate (portal#2842)', () => {
       if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [{ role, user: { id: 'u-me' } }] } };
       return base(query, vars);
     });
-    const { load } = await importLoad();
+    const load = await importLoad();
     const e = ev();
     (e as unknown as { locals: unknown }).locals = { token: 't', user: { id: 'u-me', roles }, impersonation: null };
     return ((await load(e)) as unknown as { canDelete: boolean | null }).canDelete;
