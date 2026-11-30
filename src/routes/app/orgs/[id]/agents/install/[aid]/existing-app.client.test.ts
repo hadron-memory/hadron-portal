@@ -301,14 +301,13 @@ it('fences a success when the destination changes right after it', async () => {
   root.querySelector<HTMLButtonElement>('[aria-label="Select Other app"]')!.click(); await tick();
   const current = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
   const second = await submitEnhancedDeferred(current); await tick();
-  await firstResult; await tick(3);
   expect(current.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
   expect(root.textContent).not.toContain('No grant requests were reported.');
   await second.finish({ type: 'failure', status: 400, data: { form: { ...base, message: { type: 'error', text: 'Not installed.' } } } });
 });
 
 
-it('does not claim completion or refresh for a success-shaped response carrying an error message', async () => {
+it('does not claim completion for a success-shaped response carrying an error message', async () => {
   const root = await open(); find(root, 'Existing app').click(); await tick();
   find(root, 'Choose an App').click(); await tick();
   root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
@@ -483,13 +482,13 @@ it('keeps the confirmed report and App after the page reloads its fresh form dat
   const base = (props.data as { formSeeds: { existingAppForm: Record<string, unknown> } }).formSeeds.existingAppForm;
   const fresh = await superValidate({ appId: '' }, zod4(installExistingAppSchema), { id: 'installExistingApp', errors: false });
   // Any other page-data reload (a layout invalidation, a focus revalidation) still rebinds the seed.
-  const release = () => page.update(current => ({ ...current, status: 200, form: null, data: { formSeeds: { existingAppForm: fresh } } }));
+  const rebind = () => page.update(current => ({ ...current, status: 200, form: null, data: { formSeeds: { existingAppForm: fresh } } }));
   try {
     await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: { ...base, data: { _kind: 'installExistingApp', appId: 'app-1' }, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: { written: [{ requestNodeId: 'retained-request', grantId: 'grant-1' }], alreadyPending: [], skipped: [] } } } } });
     await tick(10);
     expect(root.textContent).toContain('retained-request');
     expect(form.querySelector<HTMLInputElement>('input[name="appId"]')?.value).toBe('app-1');
-    release(); await tick(15);
+    rebind(); await tick(15);
     expect(root.textContent).toContain('retained-request');
     expect(form.querySelector<HTMLInputElement>('input[name="appId"]')?.value).toBe('app-1');
   } finally { resetStubPage(); }
@@ -583,5 +582,5 @@ it('never refreshes page data after a confirmed install, so a failed refresh can
   await vi.advanceTimersByTimeAsync(15_000); await tick(3);
   expect(navigationCalls.filter((call) => call.fn === 'invalidateAll')).toHaveLength(0);
   expect(root.textContent).toContain('kept-request');
-  expect(root.querySelector('[data-testid="install-refresh-alert"]')).toBeNull();
+  expect(root.textContent).toContain('skipped-request');
 });

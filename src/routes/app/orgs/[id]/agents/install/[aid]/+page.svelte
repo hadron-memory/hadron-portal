@@ -64,7 +64,7 @@
   let pendingGeneration = $state<number | null>(null);
   let inFlightDestinations = $state<Set<string>>(new Set());
   const destinationKey = (appId: string) => JSON.stringify([org.id, agent.id, appId]);
-  const resultGenerations = new WeakMap<object, { generation: number; destination: InstallDestination | null }>();
+  const resultGenerations = new WeakMap<object, number>();
   // Each submit gets its own id, so a late-outcome card never shares a key with another card.
   let requestCounter = 0;
   const unconfirmedText = () => t('install.existing.unconfirmed', 'The install could not be confirmed. Check the App’s Agents before trying again.');
@@ -132,11 +132,10 @@
     onUpdate: ({ form, formElement, cancel }) => {
       const request = existingRequests.get(formElement);
       if (!request || request.generation !== existingGeneration) cancel();
-      else resultGenerations.set(form, request);
+      else resultGenerations.set(form, request.generation);
     },
     onUpdated: ({ form }) => {
-      const request = resultGenerations.get(form);
-      if (!request || request.generation !== existingGeneration) return;
+      if (resultGenerations.get(form) !== existingGeneration) return;
       pendingGeneration = null;
     },
     onError: ({ result }) => {
