@@ -72,7 +72,7 @@
   // Each submit gets its own id, so a late-outcome card never shares a key with another card.
   let requestCounter = 0;
   let disposed = false;
-  onDestroy(() => { disposed = true; });
+  onDestroy(() => { disposed = true; refreshSequence += 1; });
   const unconfirmedText = () => t('install.existing.unconfirmed', 'The install could not be confirmed. Check the App’s Agents before trying again.');
   const errorGenerations = new WeakMap<object, number>();
   const existingRequests = new WeakMap<HTMLFormElement, { generation: number; destination: InstallDestination | null; key: string | null }>();
@@ -227,17 +227,10 @@
     </div>
   {/if}
 
-  <!-- The alert container stays mounted so assistive tech announces the warning when it appears.
-       The warning names the install it belongs to and is deliberately kept if the picker then
-       points at another App: it stays true of that install until the page refreshes or it is dismissed. -->
   <div role="alert" data-testid="install-refresh-alert">
-    {#if existingRefreshFailed}
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-        <p class="min-w-0 flex-1">{t('install.existing.refresh-failed', '{agent} was installed in {app}, but the page has not refreshed. Reload to see the latest data.', { agent: existingRefreshFailed.agentName, app: existingRefreshFailed.appName })}</p>
-        <button type="button" class="min-h-11 min-w-11 underline" data-testid="install-refresh-dismiss" aria-label={dismissLabel(existingRefreshFailed)} onclick={(event) => { const focused = document.activeElement === event.currentTarget; existingRefreshFailed = null; if (focused) void restoreFocus(); }}>{t('common.dismiss', 'Dismiss')}</button>
-      </div>
-    {/if}
+    {#if existingRefreshFailed}<p>{t('install.existing.refresh-failed', '{agent} was installed in {app}, but the page has not refreshed. Reload to see the latest data.', { agent: existingRefreshFailed.agentName, app: existingRefreshFailed.appName })}</p>{/if}
   </div>
+  {#if existingRefreshFailed}<button type="button" class="underline" onclick={() => existingRefreshFailed = null}>{t('common.dismiss', 'Dismiss')}</button>{/if}
   <LiveRegion>
     {#if $existingMessage?.type === 'success' && $existingMessage.grantRequests && $existingMessage.grantAppId}
       <p>{installReportSummary($existingMessage.grantRequests)}</p>
