@@ -32,6 +32,8 @@ const FILES = [
   'orgs/[id]/memories/+page.svelte',
   'orgs/[id]/channels/+page.svelte',
   'orgs/[id]/sessions/+page.svelte',
+  'orgs/[id]/runs/+page.svelte',
+  'orgs/[id]/boot-prompt-signing/+page.svelte',
 ];
 
 describe('apps and orgs table cells use the shared empty rendering (#2603)', () => {
