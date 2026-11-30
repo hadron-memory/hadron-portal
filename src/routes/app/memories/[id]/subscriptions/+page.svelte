@@ -2,7 +2,7 @@
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   // #266: Subscriptions tab — org subscriptions, split out of the Settings page.
   import { t } from '$lib/i18n/t';
-  import { ownErrorText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
+  import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -56,9 +56,9 @@
     clearOnSubmit: 'none',
   });
   const orgIdError = $derived($subscriptionErrors.orgId?.[0] ?? null);
-  const actionError = $derived(scopedActionError<MemorySubscriptionForm>(form, 'subscribeMemory', $subscriptionMessage) ?? ownErrorText($subscriptionMessage));
+  const actionError = $derived(scopedActionError<MemorySubscriptionForm>(form, 'subscribeMemory', $subscriptionMessage) ?? unconfirmedPostText($subscriptionMessage));
   const actionSuccess = $derived(scopedActionSuccess<MemorySubscriptionForm>(form, 'subscribeMemory', $subscriptionMessage));
-  const unsubscribeActionError = $derived(scopedActionError<MemoryUnsubscribeForm>(form, 'unsubscribeMemory', $unsubscribeMessage, $unsubscribeErrors, ['orgId', '_kind']) ?? ownErrorText($unsubscribeMessage));
+  const unsubscribeActionError = $derived(scopedActionError<MemoryUnsubscribeForm>(form, 'unsubscribeMemory', $unsubscribeMessage, $unsubscribeErrors, ['orgId', '_kind']) ?? unconfirmedPostText($unsubscribeMessage));
   const unsubscribeActionSuccess = $derived(scopedActionSuccess<MemoryUnsubscribeForm>(form, 'unsubscribeMemory', $unsubscribeMessage));
 
   // portal#2220: the org is picked from the orgs this caller administers (never the

@@ -4,7 +4,7 @@
   // #266: Integrations tab — GitHub source + branches and the sync/push actions,
   // split out of the Settings page.
   import { t } from '$lib/i18n/t';
-  import { ownErrorText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
+  import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -77,11 +77,11 @@
   const sourceError = $derived($integrationErrors.source?.[0] ?? null);
   const readBranchError = $derived($integrationErrors.readBranch?.[0] ?? null);
   const writeBranchError = $derived($integrationErrors.writeBranch?.[0] ?? null);
-  const actionError = $derived(scopedActionError<MemoryIntegrationForm>(form, 'updateIntegration', $integrationMessage) ?? ownErrorText($integrationMessage));
+  const actionError = $derived(scopedActionError<MemoryIntegrationForm>(form, 'updateIntegration', $integrationMessage) ?? unconfirmedPostText($integrationMessage));
   const actionSuccess = $derived(scopedActionSuccess<MemoryIntegrationForm>(form, 'updateIntegration', $integrationMessage));
   const commandError = $derived.by(() => {
-    const sync = scopedActionError<SyncMemoryIntegrationForm>(form, 'syncMemory', $syncMessage) ?? ownErrorText($syncMessage);
-    const push = scopedActionError<PushMemoryIntegrationForm>(form, 'pushMemory', $pushMessage) ?? ownErrorText($pushMessage);
+    const sync = scopedActionError<SyncMemoryIntegrationForm>(form, 'syncMemory', $syncMessage) ?? unconfirmedPostText($syncMessage);
+    const push = scopedActionError<PushMemoryIntegrationForm>(form, 'pushMemory', $pushMessage) ?? unconfirmedPostText($pushMessage);
     return sync ?? push;
   });
   const commandSuccess = $derived.by(() => {

@@ -20,7 +20,7 @@
   import { scopedActionError } from '$lib/forms/scoped-message';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { t } from '$lib/i18n/t';
-  import { ownErrorText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
+  import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { canEditShares, canSeeShares as maySeeShares } from '$lib/memory/can-manage-shares';
   import { type SearchUser, searchUsersPage, userLabel } from '$lib/users/search-user';
   import type { PageData, ActionData } from './$types';
@@ -176,7 +176,7 @@
     },
   });
   const createError = $derived(
-    scopedActionError<CreateShareForm>(form, 'createShare', $createMessage, $createErrors, ['granteeRef', 'role', '_kind']) ?? ownErrorText($createMessage),
+    scopedActionError<CreateShareForm>(form, 'createShare', $createMessage, $createErrors, ['granteeRef', 'role', '_kind']) ?? unconfirmedPostText($createMessage),
   );
 
   // ── Change role / revoke ─────────────────────────────────────────────────
@@ -195,7 +195,7 @@
     // portal#2751: the POST may have gone through, so say it is unconfirmed.
     onError: postFailureOnError((): MessageSink => roleMessage, postFailureText({ kind: 'change', what: t('form.share-role.unconfirmed', 'the role was changed') })),
   });
-  const roleError = $derived(scopedActionError<UpdateShareRoleForm>(form, 'updateShareRole', $roleMessage) ?? ownErrorText($roleMessage));
+  const roleError = $derived(scopedActionError<UpdateShareRoleForm>(form, 'updateShareRole', $roleMessage) ?? unconfirmedPostText($roleMessage));
 
   const initialRevokeForm = untrack(
     () => (submittedForm<RevokeShareForm>(form, 'revokeShare') as RevokeShareSuperform | null) ?? data.revokeForm,
@@ -208,7 +208,7 @@
     // portal#2751: the POST may have gone through, so say it is unconfirmed.
     onError: postFailureOnError((): MessageSink => revokeMessage, postFailureText({ kind: 'change', what: t('form.share-revoke.unconfirmed', 'access was removed') })),
   });
-  const revokeError = $derived(scopedActionError<RevokeShareForm>(form, 'revokeShare', $revokeMessage) ?? ownErrorText($revokeMessage));
+  const revokeError = $derived(scopedActionError<RevokeShareForm>(form, 'revokeShare', $revokeMessage) ?? unconfirmedPostText($revokeMessage));
 
   // Revoking removes someone's access to a memory and is not undoable from
   // here — it takes a second click, keyed on the grantee so one open confirm
