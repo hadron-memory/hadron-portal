@@ -22,7 +22,8 @@ export type ReceivedRunTriggerKind = AppRunTriggerKind | (string & {});
 
 export interface AppRun {
   id: string;
-  organizationId: string;
+  /** Null for a user-owned App's run; the run still has an owner. */
+  organizationId: string | null;
   appId: string;
   agentId: string | null;
   userId: string | null;
