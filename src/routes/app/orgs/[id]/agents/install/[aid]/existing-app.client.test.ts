@@ -5,7 +5,7 @@ import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { emptyRegions, regionHolding } from '$lib/test/liveRegionPin';
 import { submitEnhancedWithResult, submitEnhancedDeferred, resetKitAppliedResults } from '$lib/test/stubs/app-forms';
-import { navigationCalls, resetNavigationCalls } from '$app/navigation';
+import { navigationCalls, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import Page from './+page.svelte';
 import { installAgentSchema, installExistingAppSchema } from './schema';
 let props: Record<string, unknown>;
