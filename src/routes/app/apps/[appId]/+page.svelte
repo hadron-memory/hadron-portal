@@ -2988,7 +2988,7 @@
     {/if}
   </div>
   {#if installOutcome?.grantRequests}
-    <InstallGrantReport report={installOutcome.grantRequests} appId={app.id} hideEmptyMessage />
+    <InstallGrantReport report={installOutcome.grantRequests} appId={app.id} />
   {/if}
 
   <!-- #1777: keep the region mounted; only its content changes. -->
