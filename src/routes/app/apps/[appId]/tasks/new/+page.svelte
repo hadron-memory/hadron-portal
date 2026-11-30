@@ -308,6 +308,20 @@
         <textarea id="new-description" name="description" rows="4" class={inputClass} bind:value={description}></textarea>
       </div>
 
+      <!-- portal#2606: the user wants a project, or just a task. Create only: a clone chooses it in its
+           Parent control. No off position is ever offered for a top-level task. -->
+      {#if !data.clone}
+        <div>
+          <label class="flex items-start gap-2 text-sm text-zinc-800 dark:text-zinc-200">
+            <input type="checkbox" name="project" checked={result?.values ? v('project') === 'on' : false} aria-describedby="new-project-help" class="mt-0.5" />
+            {t('app.tasks.new.project', 'Make this a project')}
+          </label>
+          <p id="new-project-help" class="ml-6 {helpClass}">
+            {t('app.tasks.new.project.help', 'Left off, it is a task under No project.')}
+          </p>
+        </div>
+      {/if}
+
       <!-- portal#2161: the parent the copy will actually get — the pre-fill never shows a parent
            the server won't keep (ended or AT0 falls back to "No project"; a root stays a project). -->
       {#if data.clone}
@@ -331,6 +345,9 @@
           </p>
           <div class="flex flex-wrap gap-2">
             <button type="button" class="rounded border border-zinc-300 px-3 py-1 text-sm text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800" onclick={() => (parentPicker = true)} aria-haspopup="dialog" aria-expanded={parentPicker}>{t('app.tasks.clone.parent.change', 'Change…')}</button>
+            {#if parentChoice !== 'project'}
+              <button type="button" data-testid="clone-parent-project" class="rounded border border-zinc-300 px-3 py-1 text-sm text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800" onclick={() => (parentChoice = 'project')}>{t('app.tasks.clone.parent.make-project', 'A project of its own')}</button>
+            {/if}
             {#if parentChoice !== 'none'}
               <button type="button" data-testid="clone-parent-none" class="rounded border border-zinc-300 px-3 py-1 text-sm text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800" onclick={() => (parentChoice = 'none')}>{t('app.tasks.clone.parent.no-project', 'No project')}</button>
             {/if}
