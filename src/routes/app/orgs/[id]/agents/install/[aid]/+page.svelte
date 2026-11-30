@@ -56,15 +56,27 @@
   const installActionError = $derived($installMessage?.type === 'error' ? $installMessage.text : null);
 
   let existingGeneration = $state(0);
-  const existingRequests = new WeakMap<HTMLFormElement, number>();
+  type InstallDestination = { generation: number; appId: string; appName: string; appUrn: string; agentName: string; agentUrn: string };
+  const existingRequests = new WeakMap<HTMLFormElement, { generation: number; destination: InstallDestination | null }>();
+  let completedElsewhere = $state<InstallDestination[]>([]);
   const initialExisting = untrack(() => submittedForm(form, 'installExistingApp') as typeof data.existingAppForm | null ?? data.existingAppForm);
   const { form: existingForm, errors: existingErrors, message: existingMessage, submitting: existingSubmitting, enhance: existingEnhance } = superForm(initialExisting, {
     validators: zod4Client(installExistingAppSchema), resetForm: false, clearOnSubmit: 'none',
     applyAction: false,
-    onSubmit: ({ formElement }) => { existingMessage.set(undefined); existingRequests.set(formElement, existingGeneration); },
+    onSubmit: ({ formElement }) => {
+      existingMessage.set(undefined);
+      const app = apps.find((item) => item.id === $existingForm.appId);
+      existingRequests.set(formElement, { generation: existingGeneration, destination: app ? { generation: existingGeneration, appId: app.id, appName: app.name, appUrn: app.urn, agentName: agent.name, agentUrn: agent.urn } : null });
+    },
     onResult: async ({ formElement, cancel, result }) => {
-      if (existingRequests.get(formElement) !== existingGeneration) cancel();
-      else if (result.type === 'redirect') await applyAction(result);
+      const request = existingRequests.get(formElement);
+      if (!request || request.generation !== existingGeneration) {
+        const destination = request?.destination;
+        if (destination && result.type === 'success' && result.data?.form?.message?.type === 'success' && result.data.form.message.grantAppId === destination.appId) {
+          completedElsewhere = [...completedElsewhere, destination];
+        }
+        cancel();
+      } else if (result.type === 'redirect') await applyAction(result);
     },
   });
   let existing = $state(untrack(() => !!submittedForm(form, 'installExistingApp')));
@@ -129,6 +141,15 @@
       <p>{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent($existingMessage.grantAppId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
     {/if}
   </LiveRegion>
+
+  {#each completedElsewhere as completed, index}
+    <div role="status" class="rounded-lg border border-zinc-300 p-4 text-sm dark:border-zinc-700">
+      <p>{t('install.completed-elsewhere', '{agent} was installed in {app}.', { agent: completed.agentName, app: completed.appName })}</p>
+      <div class="mt-1"><Urn value={completed.agentUrn} type="agent" /> <Urn value={completed.appUrn} type="app" /></div>
+      <a class="underline" href={`/app/apps/${encodeURIComponent(completed.appId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a>
+      <button type="button" class="ml-3 underline" onclick={() => completedElsewhere = completedElsewhere.filter((_, i) => i !== index)}>{t('common.dismiss', 'Dismiss')}</button>
+    </div>
+  {/each}
 
   <div role="group" class="flex gap-2" aria-label={t('install.destination', 'Install destination')}>
     <button type="button" aria-pressed={!existing} onclick={() => existing = false} class="rounded-md border px-3 py-2 text-sm {!existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.new-app', 'New app')}</button>
