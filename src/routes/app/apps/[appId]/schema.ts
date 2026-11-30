@@ -1,4 +1,5 @@
 import { t } from '$lib/i18n/t';
+import { APP_KEY_SCOPES } from '$lib/app-key-scopes';
 import { APP_TYPES } from '$lib/app-type';
 import { z } from 'zod';
 
@@ -90,7 +91,7 @@ export const grantAppKeyScopeSchema = z.object({
   keyId: z.string().trim().min(1, 'Key is required').prefault(''),
   // attention:deliver is the no-argument grant, so the dialog starts there;
   // the choice is a visible select, never a guess.
-  scope: z.enum(['attention:deliver', 'host:operate', 'grant:read']).prefault('attention:deliver'),
+  scope: z.enum(APP_KEY_SCOPES).prefault('attention:deliver'),
   hostId: z.string().trim().prefault(''),
 }).superRefine((value, ctx) => {
   if (value.scope === 'host:operate' && !value.hostId) {
@@ -107,7 +108,7 @@ export const revokeAppKeyScopeSchema = z.object({
   // defined discriminator from the wrong action.
   _kind: z.literal('revokeKeyScope').default('revokeKeyScope'),
   keyId: z.string().trim().min(1, 'Key is required').prefault(''),
-  scope: z.enum(['attention:deliver', 'host:operate', 'grant:read']).prefault('attention:deliver'),
+  scope: z.enum(APP_KEY_SCOPES).prefault('attention:deliver'),
 });
 
 export const deleteAppSchema = z.object({

@@ -866,10 +866,11 @@
                 min="1"
                 max="2147483647"
                 step="1"
+                aria-describedby="ask-max-hint"
                 class={field}
               /></label
             >
-            <p class="text-sm text-zinc-600 dark:text-zinc-300">
+            <p id="ask-max-hint" class="text-sm text-zinc-600 dark:text-zinc-300">
               {t("grants.max-hint", "Optional. Leave empty for no limit.")}
             </p>
             <!-- The alert regions stay mounted and only their content changes,
@@ -1056,10 +1057,11 @@
                   min="1"
                   max="2147483647"
                   step="1"
+                  aria-describedby="grant-max-hint"
                   class={field}
                 /></label
               >
-              <p class="text-sm text-zinc-600 dark:text-zinc-300">
+              <p id="grant-max-hint" class="text-sm text-zinc-600 dark:text-zinc-300">
                 {t("grants.max-hint", "Optional. Leave empty for no limit.")}
               </p>
               {#if feedback && form && "operation" in form && form.operation === "create"}<p

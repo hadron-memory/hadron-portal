@@ -23,6 +23,7 @@ import {
   retireWorkerSchema, revokeAppKeySchema, grantAppKeyScopeSchema, revokeAppKeyScopeSchema, addAppMemberSchema, ensureAppMemberSchema, removeAppMemberSchema, releaseWorkerSchema,
 } from './schema';
 import { firstPopulatedStatusText } from '$lib/test/firstPopulatedStatusText';
+import { APP_KEY_SCOPES } from '$lib/app-key-scopes';
 
 const mounted: Array<Mounted<Record<string, unknown>>> = [];
 afterEach(() => {
@@ -1667,9 +1668,7 @@ describe('App key scope grant dialog (portal#1487)', () => {
   it('offers grant:read with its explanation and no host field', async () => {
     const panel = await mountKeys();
     const dialog = await openGrant(panel);
-    expect([...scopeSelect(dialog).options].map((o) => o.value)).toEqual([
-      'attention:deliver', 'host:operate', 'grant:read',
-    ]);
+    expect([...scopeSelect(dialog).options].map((o) => o.value)).toEqual([...APP_KEY_SCOPES]);
     await chooseScope(dialog, 'grant:read');
     expect(hostGroup(dialog)).toBeNull();
     const help = document.getElementById('grant-scope-read-help')!;

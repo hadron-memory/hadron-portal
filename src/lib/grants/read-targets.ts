@@ -73,9 +73,10 @@ export function readTarget(
  * rows, so a skipped id shows itself (the row knows the id) rather than the
  * payload being refused for an entry the server never fetched.
  *
- * Both `grantNodeRef` and `readTarget` are total over any row shape — they
- * answer null on a malformed row rather than throwing — so running the plan
- * before per-row validation cannot turn a malformed payload into a crash.
+ * The plan is total over any row shape: a row that is not an object is skipped
+ * here, and `grantNodeRef` and `readTarget` answer null on any other malformed
+ * row rather than throwing — so running the plan before per-row validation
+ * cannot turn a malformed payload into a crash.
  */
 export const READ_SUBJECT_REF_CAP = 20;
 export type SubjectRefPlan = {
@@ -91,6 +92,9 @@ export function readSubjectRefPlan(
   const nodeRefs = new Set<string>();
   const memoryIds = new Set<string>();
   for (const grant of grants.slice(0, READ_SUBJECT_REF_CAP)) {
+    // A row that is not an object (null from a broken payload) names nothing;
+    // it still holds its slot in the page so both sides plan the same rows.
+    if (grant === null || typeof grant !== "object") continue;
     const ref = grantNodeRef(grant, actionDefinitions);
     if (ref !== null) nodeRefs.add(ref);
     const target = readTarget(grant, organizationId);
