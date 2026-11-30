@@ -1,6 +1,7 @@
 <script lang="ts">
   import InstallGrantReport from '$lib/components/InstallGrantReport.svelte';
   import { applyAction } from '$app/forms';
+  import { invalidateAll } from '$app/navigation';
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
@@ -56,27 +57,60 @@
   const installActionError = $derived($installMessage?.type === 'error' ? $installMessage.text : null);
 
   let existingGeneration = $state(0);
-  type InstallDestination = { generation: number; appId: string; appName: string; appUrn: string; agentName: string; agentUrn: string };
+  type InstallDestination = { generation: number; appId: string; appName: string; appUrn: string | null; agentName: string; agentUrn: string };
+  type InstallOutcome = InstallDestination & { confirmed: boolean };
+  let pendingGeneration = $state<number | null>(null);
+  const resultGenerations = new WeakMap<object, number>();
   const existingRequests = new WeakMap<HTMLFormElement, { generation: number; destination: InstallDestination | null }>();
-  let completedElsewhere = $state<InstallDestination[]>([]);
+  let completedElsewhere = $state<InstallOutcome[]>([]);
   const initialExisting = untrack(() => submittedForm(form, 'installExistingApp') as typeof data.existingAppForm | null ?? data.existingAppForm);
-  const { form: existingForm, errors: existingErrors, message: existingMessage, submitting: existingSubmitting, enhance: existingEnhance } = superForm(initialExisting, {
+  const { form: existingForm, errors: existingErrors, message: existingMessage, enhance: existingEnhance } = superForm(initialExisting, {
     validators: zod4Client(installExistingAppSchema), resetForm: false, clearOnSubmit: 'none',
-    applyAction: false,
-    onSubmit: ({ formElement }) => {
+    applyAction: false, invalidateAll: false,
+    onSubmit: ({ formElement, formData }) => {
       existingMessage.set(undefined);
-      const app = apps.find((item) => item.id === $existingForm.appId);
-      existingRequests.set(formElement, { generation: existingGeneration, destination: app ? { generation: existingGeneration, appId: app.id, appName: app.name, appUrn: app.urn, agentName: agent.name, agentUrn: agent.urn } : null });
+      pendingGeneration = existingGeneration;
+      const appId = String(formData.get('appId') ?? '');
+      const app = apps.find((item) => item.id === appId);
+      existingRequests.set(formElement, { generation: existingGeneration, destination: appId ? { generation: existingGeneration, appId, appName: app?.name ?? appId, appUrn: app?.urn ?? null, agentName: agent.name, agentUrn: agent.urn } : null });
     },
     onResult: async ({ formElement, cancel, result }) => {
       const request = existingRequests.get(formElement);
+      if (request && request.generation === existingGeneration && result.type === 'success') {
+        try {
+          await invalidateAll();
+        } catch (error) {
+          if (request.generation !== existingGeneration) {
+            if (request.destination) completedElsewhere = [...completedElsewhere, { ...request.destination, confirmed: false }];
+            cancel();
+            return;
+          }
+          throw error;
+        }
+      }
       if (!request || request.generation !== existingGeneration) {
         const destination = request?.destination;
-        if (destination && result.type === 'success' && result.data?.form?.message?.type === 'success' && result.data.form.message.grantAppId === destination.appId) {
-          completedElsewhere = [...completedElsewhere, destination];
+        if (destination) {
+          const confirmed = result.type === 'success' && result.data?.form?.message?.type === 'success' && result.data.form.message.grantAppId === destination.appId;
+          completedElsewhere = [...completedElsewhere, { ...destination, confirmed }];
         }
         cancel();
-      } else if (result.type === 'redirect') await applyAction(result);
+      } else if (result.type === 'redirect') {
+        pendingGeneration = null;
+        await applyAction(result);
+      }
+    },
+    onUpdate: ({ form, formElement, cancel }) => {
+      const generation = existingRequests.get(formElement)?.generation;
+      if (generation !== existingGeneration) cancel();
+      else resultGenerations.set(form, generation);
+    },
+    onUpdated: ({ form }) => {
+      if (resultGenerations.get(form) === existingGeneration) pendingGeneration = null;
+    },
+    onError: () => {
+      pendingGeneration = null;
+      existingMessage.set({ type: 'error', text: t('install.existing.unconfirmed', 'The install could not be confirmed. Reload the page to check before trying again.') });
     },
   });
   let existing = $state(untrack(() => !!submittedForm(form, 'installExistingApp')));
@@ -140,16 +174,15 @@
     {#if $existingMessage?.type === 'success' && $existingMessage.grantAppId && !$existingMessage.grantRequests}
       <p>{t('install.report.unavailable', 'The agent was installed, but its grant request report is unavailable.')} <a class="underline" href={`/app/apps/${encodeURIComponent($existingMessage.grantAppId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a></p>
     {/if}
-  </LiveRegion>
-
   {#each completedElsewhere as completed, index}
-    <div role="status" class="rounded-lg border border-zinc-300 p-4 text-sm dark:border-zinc-700">
-      <p>{t('install.completed-elsewhere', '{agent} was installed in {app}.', { agent: completed.agentName, app: completed.appName })}</p>
-      <div class="mt-1"><Urn value={completed.agentUrn} type="agent" /> <Urn value={completed.appUrn} type="app" /></div>
+    <div class="rounded-lg border border-zinc-300 p-4 text-sm dark:border-zinc-700">
+      <p>{completed.confirmed ? t('install.completed-elsewhere', '{agent} was installed in {app}.', { agent: completed.agentName, app: completed.appName }) : t('install.unconfirmed-elsewhere', 'The install of {agent} in {app} could not be confirmed.', { agent: completed.agentName, app: completed.appName })}</p>
+      <div class="mt-1"><Urn value={completed.agentUrn} type="agent" /> {#if completed.appUrn}<Urn value={completed.appUrn} type="app" />{/if}</div>
       <a class="underline" href={`/app/apps/${encodeURIComponent(completed.appId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a>
       <button type="button" class="ml-3 underline" onclick={() => completedElsewhere = completedElsewhere.filter((_, i) => i !== index)}>{t('common.dismiss', 'Dismiss')}</button>
     </div>
   {/each}
+  </LiveRegion>
 
   <div role="group" class="flex gap-2" aria-label={t('install.destination', 'Install destination')}>
     <button type="button" aria-pressed={!existing} onclick={() => existing = false} class="rounded-md border px-3 py-2 text-sm {!existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.new-app', 'New app')}</button>
@@ -173,7 +206,7 @@
       <LiveOutcome failed={$existingMessage?.type === 'error'}>
         {#if $existingMessage}<p class="text-sm {$existingMessage.type === 'error' ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-300'}">{$existingMessage.text}</p>{/if}
       </LiveOutcome>
-      <button type="submit" disabled={!selectedApp || data.existingAppsFailed || $existingSubmitting} class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{$existingSubmitting ? t('install.submitting', 'Installing...') : t('install.submit', 'Install')}</button>
+      <button type="submit" disabled={!selectedApp || data.existingAppsFailed || pendingGeneration === existingGeneration} class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{pendingGeneration === existingGeneration ? t('install.submitting', 'Installing...') : t('install.submit', 'Install')}</button>
     </form>
     {/key}
     <SelectApp {apps} scopeKey={org.id} bind:open={pickerOpen} onselect={(app) => { if (app.id !== $existingForm.appId) { existingGeneration += 1; existingMessage.set(undefined); } $existingForm.appId = app.id; }} />

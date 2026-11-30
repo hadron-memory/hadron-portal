@@ -10,12 +10,18 @@ try {
   browser = await chromium.launch({ headless: true });
   const longId = 'request-' + 'x'.repeat(100);
   const six = { written: [{ requestNodeId: longId, grantId: 'grant-1' }, { requestNodeId: 'request-2', grantId: 'grant-2' }], alreadyPending: [{ requestNodeId: 'request-3', grantId: 'grant-3' }], skipped: ['NO_ACTION', 'NOT_ALLOWED', 'VALUES_INVALID'].map((reason, i) => ({ requestNodeId: `skipped-${i}`, reason })) };
+  const lightBorders = new Map();
   for (const width of [390, 1280]) for (const theme of ['light', 'dark']) {
     const page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme: theme });
     await page.route('**/__report_fixture', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Grant report</title><main id="app"></main>' }));
     await page.goto(new URL('/__report_fixture', origin).href);
+    await page.evaluate((dark) => document.documentElement.classList.toggle('dark', dark), theme === 'dark');
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), theme === 'dark');
     await page.addStyleTag({ content: css });
     await page.evaluate(async (report) => { const { mountReport } = await import('/src/lib/test/fixtures/install-grant-report-harness.ts'); mountReport(document.querySelector('#app'), report); }, six);
+    const border = await page.locator('section').first().evaluate((el) => getComputedStyle(el).borderTopColor);
+    if (theme === 'light') lightBorders.set(width, border);
+    else assert.notEqual(border, lightBorders.get(width), `${width}: dark styling is active`);
     assert.equal(await page.getByText('skipped-2', { exact: false }).count(), 1, `${width}/${theme}: sixth row`);
     const container = page.locator('table').locator('..');
     const size = await container.evaluate(e => ({ height: e.clientHeight, scroll: e.scrollHeight }));
@@ -27,6 +33,8 @@ try {
     assert.equal(await page.getByText('skipped-1', { exact: false }).count(), 1, `${width}/${theme}: reason label searchable`);
     assert.equal(await page.getByText('skipped-0', { exact: false }).count(), 0, `${width}/${theme}: search narrows rows`);
     await page.goto(new URL('/__report_fixture', origin).href);
+    await page.evaluate((dark) => document.documentElement.classList.toggle('dark', dark), theme === 'dark');
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), theme === 'dark');
     await page.addStyleTag({ content: css });
     const longer = { written: Array.from({ length: 12 }, (_, i) => ({ requestNodeId: `long-${i}`, grantId: `grant-${i}` })), alreadyPending: [], skipped: [] };
     await page.evaluate(async (report) => { const { mountReport } = await import('/src/lib/test/fixtures/install-grant-report-harness.ts'); mountReport(document.querySelector('#app'), report); }, longer);
