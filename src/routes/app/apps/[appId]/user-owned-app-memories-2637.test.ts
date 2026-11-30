@@ -14,10 +14,12 @@ vi.mock('$lib/server/paginate', () => ({ fetchAllItems: mockFetchAllItems }));
 vi.mock('$lib/server/guards', () => ({ requireNonConsumer: vi.fn().mockResolvedValue(undefined) }));
 
 const APP = {
-  id: 'app-1', name: 'Alice workspace', urn: 'hrn:app:alice:workspace', organizationId: null, appType: 'WORKSTATION', role: 'OWNER',
+  id: 'app-1', name: 'Alice workspace', urn: 'hrn:app:alice:workspace', organizationId: null, appType: 'WORKSTATION',
   description: null, systemPrompt: null, createUserPermission: 'DENY', identifyUserMethod: 'USER_ID',
   sessionTimeoutSeconds: 3600, anonymousTtlDays: 14, agentId: null, agent: null,
 };
+// `role` is the VIEWER's own role on the App (the page shows it as their role), so it follows who is loading: a member is never served the owner's.
+const appFor = (canManage: boolean) => ({ ...APP, role: canManage ? 'OWNER' : 'MEMBER' });
 const scopeRow = (id: string, cls: string) => ({ memoryId: id, memoryUrn: `hrn:mem:${id}`, name: id, class: cls, viewerCanWrite: true, sources: [{ kind: 'APP_MEMORY', agentId: null }] });
 const consoleSpies: Array<{ mockRestore: () => void }> = [];
 beforeEach(() => {
@@ -29,7 +31,7 @@ afterEach(() => { while (consoleSpies.length) consoleSpies.pop()!.mockRestore();
 /** One viewer's load of a user-owned App. `scope`, `linked` and `classes` are what the server returns to THAT viewer. */
 async function loadAs(opts: { userId: string; canManage: boolean; scope: ReturnType<typeof scopeRow>[]; linked?: { active: boolean; memory: { id: string; urn: string; name: string; class: string } }[]; classes?: string[] }) {
   mockRequest.mockImplementation(async (query: string) => {
-    if (query === APP_QUERY) return { app: APP };
+    if (query === APP_QUERY) return { app: appFor(opts.canManage) };
     if (query === APP_MEMBERS_QUERY) return { app: { members: [] } };
     if (query === SELF_CAN_MANAGE_QUERY) return { effectiveAccess: { canManage: opts.canManage } };
     if (query === APP_ATTACHED_MEMORIES_QUERY) return { app: { attachedMemories: opts.linked ?? [] } };

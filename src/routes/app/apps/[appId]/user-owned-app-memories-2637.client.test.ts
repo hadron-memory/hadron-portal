@@ -45,6 +45,7 @@ describe('portal#2637 the Add memory dialog in a user-owned App', () => {
     try {
       expect(text).toContain('Choose an existing memory');
       expect(own).toEqual([]);
+      expect(text).not.toContain('Create a new memory');
     } finally { m.unmount(); }
   });
 });
