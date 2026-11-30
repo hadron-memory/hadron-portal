@@ -1,0 +1,119 @@
+/**
+ * portal#2775: the Nodes tab's three remaining alert regions follow the persistent-live-region law
+ * (hrn:node:hadronmemory.com:hadron-portal:review:live-region-persistent-not-conditionally-mounted):
+ * each exists EMPTY before the failure, holds its text DURING it, and is the SAME element after it.
+ * A region inserted already populated is not reliably announced, so presence/absence pins nothing.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { mountComponent, wait, type Mounted } from '$lib/test/mountComponent';
+import { announcedAlertText } from '$lib/test/announcedAlertText';
+import LazyNodesBrowser from './LazyNodesBrowser.svelte';
+
+const MEM = 'mem-1';
+const node = (i: number, extra: Record<string, unknown> = {}) => ({
+  id: `n${i}`, loc: `a:n${String(i).padStart(4, '0')}`, name: `Node ${i}`, description: null, nodeType: 'info', tags: [], memoryId: MEM,
+  memory: { id: MEM, urn: 'hrn:mem:acme.com:m', name: 'M' }, hasNode: true, ...extra,
+});
+const key = (url: string) => url.replace(/^.*\/nodes\//, '');
+const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+const FAIL = { failed: true };
+
+let replies: Record<string, unknown[]>;
+beforeEach(() => {
+  replies = {};
+  vi.stubGlobal('fetch', async (url: string) => json((replies[key(url)] ?? []).shift() ?? FAIL));
+  try { window.localStorage.clear(); } catch { /* ignore */ }
+});
+const mounted: Array<{ unmount: () => void }> = [];
+afterEach(() => { while (mounted.length) mounted.pop()!.unmount(); vi.unstubAllGlobals(); });
+
+async function mount() {
+  const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM } as never) as Mounted<Record<string, unknown>>;
+  mounted.push(m);
+  await wait(5); flushSync();
+  return m;
+}
+const settle = async () => { await wait(5); flushSync(); };
+type M = Mounted<Record<string, unknown>>;
+const region = (m: M, id: string) => m.target.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const click = async (b: Element | null | undefined) => { expect(b).toBeTruthy(); (b as HTMLElement).click(); await settle(); };
+
+describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2775)', () => {
+  it('flat mode: the failed region is mounted empty, holds the message and Retry during a failure, and is the same element after Retry', async () => {
+    replies['page?offset=0'] = [{ rows: [node(0)], hasMore: true }];
+    replies['page?offset=1'] = [FAIL, { rows: [node(1)], hasMore: false }];
+    const m = await mount();
+
+    const before = region(m, 'nodes-table-failed');
+    expect(before, 'the region exists before any failure').toBeTruthy();
+    expect(before!.getAttribute('role')).toBe('alert');
+    expect(before!.textContent?.trim()).toBe('');
+    expect(announcedAlertText(m.target)).toBeNull();
+
+    await click([...m.target.querySelectorAll('button')].find((b) => /Load more nodes/.test(b.textContent ?? '')));
+    expect(region(m, 'nodes-table-failed')).toBe(before);
+    expect(before!.textContent).toMatch(/Could not load this page/);
+    expect(before!.querySelector('button')?.textContent).toMatch(/Retry/);
+
+    await click(before!.querySelector('button'));
+    expect(region(m, 'nodes-table-failed')).toBe(before);
+    expect(before!.textContent?.trim()).toBe('');
+    expect(announcedAlertText(m.target)).toBeNull();
+  });
+
+  it('regex mode: the invalid-pattern region is mounted empty, says it once during a refusal, and is the same element after a fix', async () => {
+    replies['page?offset=0'] = [{ rows: [node(0)], hasMore: false }];
+    replies['page?offset=0&q=SECRET%28&mode=regex'] = [{ invalid: true }];
+    replies['page?offset=0&q=SECRET&mode=regex'] = [{ rows: [node(9)], hasMore: false }];
+    const m = await mount();
+
+    const before = region(m, 'nodes-regex-invalid');
+    expect(before, 'the region exists before any refusal').toBeTruthy();
+    expect(before!.getAttribute('role')).toBe('alert');
+    expect(before!.textContent?.trim()).toBe('');
+
+    const box = region(m, 'nodes-search') as HTMLInputElement;
+    const check = region(m, 'nodes-regex') as HTMLInputElement;
+    check.checked = true; check.dispatchEvent(new Event('change', { bubbles: true })); await settle();
+    const type = async (v: string) => { box.value = v; box.dispatchEvent(new Event('input', { bubbles: true })); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle(); };
+
+    await type('SECRET(');
+    expect(region(m, 'nodes-regex-invalid')).toBe(before);
+    expect(before!.textContent).toMatch(/not a valid pattern/i);
+    expect(before!.textContent).not.toContain('SECRET');
+    expect(box.getAttribute('aria-describedby')?.split(' ')).toContain(before!.id);
+
+    await type('SECRET');
+    expect(region(m, 'nodes-regex-invalid')).toBe(before);
+    expect(before!.textContent?.trim()).toBe('');
+    expect(box.getAttribute('aria-describedby') ?? '').not.toContain(before!.id);
+  });
+
+  it('tree mode: the failed-folder alert is mounted empty, names a failed read during it, and is the same element after Retry', async () => {
+    window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
+    const seg = (cursor: string | null, rows: Array<Record<string, unknown>>) => ({ rows, hasMore: cursor !== null, endCursor: cursor, nodeConsumed: rows.length });
+    replies['children?parent=&nodeOffset=0'] = [seg(null, [node(0), node(1)])];
+    replies['children?parent=a%3An0001&nodeOffset=0'] = [FAIL, seg(null, [node(7, { loc: 'a:n0001:k', name: 'Kid' })])];
+    const m = await mount();
+
+    const before = region(m, 'tree-failed');
+    expect(before, 'the region exists before any failure').toBeTruthy();
+    expect(before!.getAttribute('role')).toBe('alert');
+    expect(before!.textContent?.trim()).toBe('');
+    expect(announcedAlertText(m.target)).toBeNull();
+
+    const expands = () => [...m.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')];
+    await click(expands()[1]);
+    expect(region(m, 'tree-failed')).toBe(before);
+    expect(before!.textContent).toMatch(/Could not load this page/);
+    // the row's own text is visible content, not a second live region
+    const rowText = [...m.target.querySelectorAll('[data-testid="tree-list"] span')].find((s) => /Could not load/.test(s.textContent ?? ''));
+    expect(rowText?.getAttribute('role')).toBeNull();
+
+    await click([...m.target.querySelectorAll('button')].find((b) => /Retry/.test(b.textContent ?? '')));
+    expect(region(m, 'tree-failed')).toBe(before);
+    expect(before!.textContent?.trim()).toBe('');
+    expect(m.target.textContent).toContain('Kid');
+  });
+});
