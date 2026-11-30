@@ -14,6 +14,7 @@ import {
   DELETE_MEMORY_MUTATION,
   DELETE_MEMORY_SUBSCRIPTION_MUTATION,
   ORG_MEMORIES_TAB_QUERY,
+  ORG_VIEWER_ROLE_QUERY,
   ORG_SYSTEM_MEMORIES_QUERY,
   OWN_SYSTEM_MEMORY_IDS_QUERY,
   PUBLIC_MEMORIES_QUERY,
@@ -983,5 +984,34 @@ describe("syncAll refused for the owner's limit (#2569, door 20)", () => {
     mockRequest.mockResolvedValueOnce({ organization: { memories: [0, 1].map((i) => ({ id: `mem-${i}`, name: `Git ${i}`, source: { type: 'git' } })) } });
     mockRequest.mockRejectedValueOnce(limitErr).mockRejectedValueOnce(limitErr);
     expect(((await runAction('syncAll', {})) as { status: number }).status).toBe(409);
+  });
+});
+
+describe('memories-list load(): the Delete gate (portal#2842)', () => {
+  // deleteMemory on an org-owned memory is requireOrgAction('memory.delete'): an org ADMIN/OWNER or a
+  // platform admin by default. A CONTRIBUTOR is refused, so the list must not offer them Delete.
+  async function gateFor(role: string | null, roles: string[] = []) {
+    routeMock([]);
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (query: string, vars: unknown) => {
+      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [{ role, user: { id: 'u-me' } }] } };
+      return base(query, vars);
+    });
+    const { load } = await importLoad();
+    const e = ev();
+    (e as unknown as { locals: unknown }).locals = { token: 't', user: { id: 'u-me', roles }, impersonation: null };
+    return ((await load(e)) as unknown as { canDelete: boolean | null }).canDelete;
+  }
+
+  it('a CONTRIBUTOR and a READER cannot delete', async () => {
+    expect(await gateFor('CONTRIBUTOR')).toBe(false);
+    expect(await gateFor('READER')).toBe(false);
+  });
+  it('an ADMIN and an OWNER can', async () => {
+    expect(await gateFor('ADMIN')).toBe(true);
+    expect(await gateFor('OWNER')).toBe(true);
+  });
+  it('a platform admin can whatever the org role', async () => {
+    expect(await gateFor('READER', ['OWNER'])).toBe(true);
   });
 });
