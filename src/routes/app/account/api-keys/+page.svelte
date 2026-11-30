@@ -387,7 +387,7 @@
 
   <!-- Surface load errors as a non-blocking inline banner. -->
   {#if loadError}
-    <div class="max-w-3xl rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{loadError}</div>
+    <div class="max-w-3xl rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{loadError}</div>
   {/if}
 
   <!-- Action error (mint or revoke failure) — generic banner. `error`
@@ -395,10 +395,10 @@
        carry it, so `'error' in form` is the right discriminator here. -->
   <!-- One banner per form: a stale create message must not mask a later revoke one (portal#2751). -->
   {#if createActionError}
-    <div class="max-w-3xl rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{createActionError}</div>
+    <div class="max-w-3xl rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{createActionError}</div>
   {/if}
   {#if revokeActionError}
-    <div class="max-w-3xl rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{revokeActionError}</div>
+    <div class="max-w-3xl rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{revokeActionError}</div>
   {/if}
 
   <!-- One-shot reveal: shown after a successful mint. The key value is in

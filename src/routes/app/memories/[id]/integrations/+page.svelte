@@ -101,7 +101,7 @@
 
 <div class="max-w-lg space-y-8">
   {#if commandError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{commandError}</div>
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{commandError}</div>
   {/if}
   <LiveRegion>
     {#if successMessage}
@@ -116,7 +116,7 @@
     <form method="POST" action="?/update" use:integrationEnhance class="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900" novalidate>
       <input type="hidden" name="_kind" value={$integrationForm._kind} />
       {#if actionError}
-        <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{actionError}</div>
+        <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{actionError}</div>
       {/if}
       <div>
         <label for="source" class="mb-1 block text-sm text-zinc-700 dark:text-zinc-300">{t('integrations.source-url', 'Git source URL')}</label>

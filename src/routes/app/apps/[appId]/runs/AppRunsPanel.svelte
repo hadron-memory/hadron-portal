@@ -105,7 +105,7 @@
         </div>
       {/if}
       {#if runActionError}
-        <div role="alert" class="mt-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{runActionError}</div>
+        <div role="alert" class="mt-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{runActionError}</div>
       {/if}
       {#if data.flowsError}
         <!-- announced by the region above the section -->

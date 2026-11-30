@@ -460,7 +460,7 @@
   <div class="space-y-4" role="tabpanel" id="panel-{subTab}" aria-labelledby="tab-{subTab}" tabindex="0">
 
   {#if deleteActionError || syncAllActionError || unsubscribeActionError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
       {deleteActionError ?? syncAllActionError ?? unsubscribeActionError}
     </div>
   {/if}

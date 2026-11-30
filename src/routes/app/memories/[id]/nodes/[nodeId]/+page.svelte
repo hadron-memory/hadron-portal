@@ -2875,7 +2875,7 @@
   ]} />
   <!-- Create missing parent nodes -->
   {#if createParentActionError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{createParentActionError}</div>
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{createParentActionError}</div>
   {/if}
   {#each data.breadcrumb.slice(0, -1) as seg}
     {#if !seg.nodeId && data.ancestorsKnown}
@@ -3130,7 +3130,7 @@
       <!-- Panels/dialogs opened from the actions menu, anchored to the header. -->
       <div class="relative">
           {#if duplicateActionError || convertToTaskActionError}
-            <div role="alert" class="absolute right-0 z-20 mt-2 w-80 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">
+            <div role="alert" class="absolute right-0 z-20 mt-2 w-80 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
               {duplicateActionError ?? convertToTaskActionError}
             </div>
           {/if}
@@ -3511,7 +3511,7 @@
   </div>
 
   {#if pageActionError}
-    <div class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{pageActionError}</div>
+    <div class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{pageActionError}</div>
   {/if}
 
   <!-- portal#696: a reference node's file, downloadable from the node itself.
@@ -4155,7 +4155,7 @@
         </a>
 
         {#if flowActionError}
-          <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{flowActionError}</div>
+          <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{flowActionError}</div>
         {/if}
         <LiveRegion>
           {#if flowActionSuccess}
@@ -4321,7 +4321,7 @@
     <!-- ═══ CHILDREN TAB ═══ -->
     {#if activeTab === 'children' && hasChildren}
       {#if childDragError}
-        <p class="mb-2 rounded-md border border-red-800 bg-red-950 px-3 py-2 text-xs text-red-300">{childDragError}</p>
+        <p class="mb-2 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{childDragError}</p>
       {/if}
       {#if childrenReorderable}
         <!-- #309: default to the grid (saved views, search, sort, columns,
@@ -4423,7 +4423,7 @@
         {/if}
       </div>
       {#if edgesActionError}
-        <div role="alert" class="mb-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{edgesActionError}</div>
+        <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{edgesActionError}</div>
       {/if}
       <LiveRegion>
         {#if edgesActionSuccess && !editingEdges}
@@ -4786,7 +4786,7 @@
               <input type="hidden" name="_kind" bind:value={$updateMetaFormData._kind} />
               <input type="hidden" name="baseline" value={metaBaseline} />
               {#if moveRefusal || metaUnconfirmed || updateMetaActionError}
-                <div role="alert" data-testid="node-meta-error" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{moveRefusal?.text ?? (metaUnconfirmed ? t('node.meta.unconfirmed', "The save wasn't confirmed. Check your connection, then Save again.") : updateMetaActionError)}</div>
+                <div role="alert" data-testid="node-meta-error" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{moveRefusal?.text ?? (metaUnconfirmed ? t('node.meta.unconfirmed', "The save wasn't confirmed. Check your connection, then Save again.") : updateMetaActionError)}</div>
               {/if}
               <div>
                 <label for="editName" class="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Name</label>
