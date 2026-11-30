@@ -617,3 +617,22 @@ it('keeps the confirmed report and App after the page reloads its fresh form dat
     expect(form.querySelector<HTMLInputElement>('input[name="appId"]')?.value).toBe('app-1');
   } finally { resetStubPage(); }
 });
+
+// #2777: a failed loader refresh makes Kit render the error boundary and unmount this page,
+// destroying the in-memory report before any catch runs. Nothing this loader returns depends
+// on an install, so the confirmed outcome must never be put behind a router refresh at all.
+it('never refreshes page data after a confirmed install, so a failed refresh cannot unmount the report', async () => {
+  const root = await open(); find(root, 'Existing app').click(); await tick();
+  find(root, 'Choose an App').click(); await tick();
+  root.querySelector<HTMLButtonElement>('[aria-label="Select Team app"]')!.click(); await tick();
+  const form = root.querySelector<HTMLFormElement>('form[action="?/installExisting"]')!;
+  const base = (props.data as { formSeeds: { existingAppForm: Record<string, unknown> } }).formSeeds.existingAppForm;
+  resetNavigationCalls();
+  vi.useFakeTimers();
+  await submitEnhancedWithResult(form, { type: 'success', status: 200, data: { form: { ...base, data: { _kind: 'installExistingApp', appId: 'app-1' }, message: { type: 'success', text: 'Agent installed.', grantAppId: 'app-1', grantRequests: { written: [{ requestNodeId: 'kept-request', grantId: 'g1' }], alreadyPending: [], skipped: [{ requestNodeId: 'skipped-request', reason: 'x' }] } } } } });
+  await tick(10);
+  await vi.advanceTimersByTimeAsync(15_000); await tick(3);
+  expect(navigationCalls.filter((call) => call.fn === 'invalidateAll')).toHaveLength(0);
+  expect(root.textContent).toContain('kept-request');
+  expect(root.querySelector('[data-testid="install-refresh-alert"]')).toBeNull();
+});
