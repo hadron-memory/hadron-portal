@@ -92,6 +92,15 @@ describe('node detail schema-conformance badge (#2837)', () => {
     expect(unknownNote(target)).toBeNull();
   });
 
+  it("drops the previous node's badge while the next check is still pending", async () => {
+    answer = () => report({ totalFindings: 1, findings: [f('SCHEMA', 'leaf-pk', 'stale detail')] });
+    const { target, props } = await mountPage();
+    expect(badge(target)?.textContent).toContain('stale detail');
+    props.data = { ...(props.data as Record<string, unknown>), schemaConformance: new Promise(() => {}) };
+    await settle();
+    expect(badge(target)).toBeNull();
+  });
+
   it('says the check was incomplete when a capped list may have dropped this node', async () => {
     answer = () => report({ totalFindings: 1500, truncated: true, findings: [f('SCHEMA', 'other-pk', 'x')] });
     const { target } = await mountPage();

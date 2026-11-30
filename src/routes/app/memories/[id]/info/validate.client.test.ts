@@ -103,6 +103,27 @@ describe('memory Info Validate (#2837)', () => {
     expect(applied).toEqual([]);
   });
 
+  it('a result that arrives after the reader left the tab is not applied', async () => {
+    const applied: unknown[] = [];
+    const m = await mountOn();
+    const a = await submitEnhancedDeferred(formOf(m.target)!, { update: async (o) => { applied.push(o); } });
+    mounted.pop()!.unmount();
+    await a.finish({ type: 'success', status: 200, data: {} });
+    await settle();
+    expect(applied).toEqual([]);
+  });
+
+  it('the refusal lands in an alert region that was already there', async () => {
+    const { target, props } = await mountOn();
+    const region = q(target, 'validation-error-region');
+    expect(region?.getAttribute('role')).toBe('alert');
+    expect(region?.textContent?.trim()).toBe('');
+    props.form = { validationError: 'Memory not found: mem-A' };
+    await settle();
+    expect(q(target, 'validation-error-region')).toBe(region);
+    expect(region?.textContent?.trim()).toBe('Memory not found: mem-A');
+  });
+
   it('control: a result for the memory on screen is applied without reloading the page data', async () => {
     const applied: unknown[] = [];
     const { target } = await mountOn();
