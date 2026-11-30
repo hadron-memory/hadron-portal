@@ -17,10 +17,6 @@ const SRC = resolve(__dirname, '../..');
 const NOT_YET_CONVERTED: readonly string[] = [
   'lib/components/ChatThread.svelte',
   'lib/components/TeamChatThread.svelte',
-  'lib/components/flow/ConversationEdgePanel.svelte',
-  'lib/components/flow/ConversationInfoPanel.svelte',
-  'lib/components/flow/ConversationStagePanel.svelte',
-  'lib/components/flow/FlowEdgePanel.svelte',
   'lib/components/register/RegisterPanel.svelte',
   'routes/app/agents/[id]/+page.svelte',
   'routes/app/agents/[id]/AgentMemberRolesEditor.svelte',
