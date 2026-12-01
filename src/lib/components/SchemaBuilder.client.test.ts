@@ -94,6 +94,30 @@ describe('SchemaBuilder', () => {
     expect(area.value).toBe('seed\nseries-a');
   });
 
+  // #2916 review: a draft left behind without a blur must not outlive the
+  // values it was typed for.
+  it('a field removed without a blur and restored shows the restored values, not the old draft', () => {
+    const { root, props } = setup(base);
+    const area = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Allowed values of stage"]')!;
+    area().value = 'old\n';
+    fire(area(), 'input');
+    root.querySelector<HTMLButtonElement>('button[aria-label="Remove field stage"]')!.click();
+    flushSync();
+    props.value = base;
+    flushSync();
+    expect(area().value).toBe('seed');
+  });
+
+  it('an outside change to the values mid-edit replaces the draft', () => {
+    const { root, props } = setup(base);
+    const area = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Allowed values of stage"]')!;
+    area.value = 'typed\n';
+    fire(area, 'input');
+    props.value = base;
+    flushSync();
+    expect(area.value).toBe('seed');
+  });
+
   it('adds a field and a collection, and the edits accumulate', () => {
     const { root, emitted, props } = setup(base);
     const add = (label: string, name: string, button: string) => {
