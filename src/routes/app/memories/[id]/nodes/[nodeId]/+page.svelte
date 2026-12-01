@@ -1945,7 +1945,10 @@
     // Never open on edges a failed save left in doubt.
     if (staleNode === node) {
       openingEdges = true;
+      const openedOn = node.id;
       await readEdges();
+      // The person moved to another node meanwhile: its own Edit edges opens its own editor.
+      if (node.id !== openedOn) return;
       // Still in doubt: the read failed, or a later one took its place and owns the label. A page load that arrived
       // meanwhile is fresh data, so the editor opens on that.
       if (staleNode === node) {
