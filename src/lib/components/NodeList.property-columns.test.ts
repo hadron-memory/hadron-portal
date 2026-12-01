@@ -48,4 +48,19 @@ describe('NodeList property columns (#2838)', () => {
     });
     expect(cell(body, 'Alpha', 'description')).toBe('from properties');
   });
+
+  // portal#2871 item 7: only an own property of the row's record is a value.
+  for (const field of ['__proto__', 'constructor']) {
+    it(`"${field}": blank on a row that lacks it, its value on a row that carries it`, () => {
+      const { body } = render(NodeList, {
+        props: {
+          nodes: [node('n1', 'Alpha'), node('n2', 'Beta')],
+          propertyColumns: [field],
+          propertyData: { n1: JSON.parse(`{${JSON.stringify(field)}:"own value"}`), n2: {} },
+        },
+      });
+      expect(cell(body, 'Alpha', field)).toBe('own value');
+      expect(cell(body, 'Beta', field)).toBe('');
+    });
+  }
 });
