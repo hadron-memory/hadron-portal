@@ -175,18 +175,38 @@ describe('a refused saved-view filter or sort stays dropped (#2910)', () => {
     expect(text(m, DROPPED)).toBe('');
   });
 
-  it('the marker is scoped to its view: another view holding the same value is still tried', async () => {
+  it('the marker is scoped to its view: a second real view with the same filter is still tried', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    await localStorageViewStore.create(nodesListKey(VIEWER, MEM), 'Twin', view([{ id: 'where', value: WHERE }]));
+    answer = refusing;
+    const m = await mount(VIEWER);
+    expect(markerKeys()).toHaveLength(1);
+    const button = (label: string) => [...m.target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes(label));
+    button('Views & columns')?.click();
+    await settle();
+    reads = [];
+    button('Twin')!.click();
+    await settle();
+    // The second view's own value was never refused for it: it is sent (and refused) once, then dropped.
+    expect(reads.map(withQuery)).toEqual([true, false]);
+    expect(markerKeys()).toHaveLength(2);
+    reads = [];
+    button('Stored')!.click();
+    await settle();
+    expect(reads.some(withQuery)).toBe(false);
+  });
+
+  it('a different value applied by hand leaves the marker, so reopening the view still drops the refused one', async () => {
     await stored(view([{ id: 'where', value: WHERE }]));
     answer = refusing;
     await mount(VIEWER);
-    expect(markerKeys()).toHaveLength(1);
-    expect(markerKeys()[0]).toContain(nodesListKey(VIEWER, MEM));
-    const key = markerKeys()[0];
-    window.sessionStorage.setItem(key.replace(/[^:]*$/, 'another-view'), window.sessionStorage.getItem(key)!);
-    window.sessionStorage.removeItem(key);
     const m = await remount();
-    expect(reads.some(withQuery)).toBe(true);
-    expect(text(m, DROPPED)).toContain('refused');
+    answer = () => ({ rows: [node(1)], hasMore: false });
+    await applyRaw(m, { path: ['stage'], eq: 'other' });
+    expect(sent('where')).toEqual({ path: ['stage'], eq: 'other' });
+    const again = await remount();
+    expect(reads.some(withQuery)).toBe(false);
+    expect(text(again, DROPPED)).toContain('property filter');
   });
 
   // Condition 3: a blocked or empty store degrades to send once, drop, notice.

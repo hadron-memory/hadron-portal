@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountComponent, type Mounted } from '$lib/test/mountComponent';
+import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import PropertySortFields from './PropertySortFields.svelte';
 
 const COLLECTIONS = [{ fields: { funding: { type: 'number' }, stage: { type: 'enum', values: ['a'] } } }] as never;
@@ -15,7 +16,8 @@ afterEach(() => {
 });
 
 function mount() {
-  mounted = mountComponent(PropertySortFields as never, { collections: COLLECTIONS, value: null, onapply: () => {} } as never) as Mounted<Record<string, unknown>>;
+  const props = reactiveProps<Record<string, unknown>>({ collections: COLLECTIONS, value: null, onapply: (sort: unknown) => { props.value = sort; } });
+  mounted = mountComponent(PropertySortFields as never, props as never) as Mounted<Record<string, unknown>>;
   const root = mounted.target;
   const control = <T extends HTMLElement>(id: string) => root.querySelector(`[data-testid="${id}"]`) as T;
   const set = (id: string, value: string) => {
@@ -24,7 +26,11 @@ function mount() {
     el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
     flushSync();
   };
-  return { as: () => control<HTMLSelectElement>('property-sort-as').value, set };
+  const apply = () => {
+    [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Apply sort')!.click();
+    flushSync();
+  };
+  return { as: () => control<HTMLSelectElement>('property-sort-as').value, set, apply };
 }
 
 describe('an inferred comparison type (#2910)', () => {
@@ -61,5 +67,14 @@ describe('an inferred comparison type (#2910)', () => {
     expect(f.as()).toBe('number');
     f.set('property-sort-path', 'stage');
     expect(f.as()).toBe('text');
+  });
+
+  it('an explicit number applied on a declared number field stays explicit after the editor reloads', () => {
+    const f = mount();
+    f.set('property-sort-path', 'funding');
+    f.set('property-sort-as', 'number');
+    f.apply();
+    f.set('property-sort-path', 'unknown');
+    expect(f.as()).toBe('number');
   });
 });

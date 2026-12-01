@@ -24,6 +24,8 @@
   // portal#2910: the type is the reader's own choice (kept) or read from a declaration (reset once the
   // path or column no longer has one). Only the Compare as control sets it.
   let asExplicit = false;
+  // The applied sort this editor itself just sent: its echo keeps the provenance, which the value does not carry.
+  let lastApplied = '';
   let dirty = false;
   let direction = $state<PropertySort['direction']>('asc');
   let refused = $state<'path' | 'type' | null>(null);
@@ -40,9 +42,13 @@
       path = value?.path.join('.') ?? '';
       field = value?.field ?? 'properties';
       as = value?.as ?? 'text';
-      // An applied type that its own declaration would not give was chosen by the reader.
-      const declared = value ? declaredTypes(value.field, value.path.join('.')) : null;
-      asExplicit = value !== null && !(declared?.size === 1 && declared.has(value.as));
+      // A sort that did not come from this editor (a view, a Clear) carries no provenance: a type its own
+      // declaration would not give was chosen by the reader. The echo of our own apply keeps what we know.
+      if (applied !== lastApplied) {
+        const declared = value ? declaredTypes(value.field, value.path.join('.')) : null;
+        asExplicit = value !== null && !(declared?.size === 1 && declared.has(value.as));
+      }
+      lastApplied = '';
       direction = value?.direction ?? 'asc';
       refused = null;
     });
@@ -85,6 +91,7 @@
     refused = parsed === 'invalid' || parsed === null ? 'path' : null;
     if (parsed !== 'invalid' && parsed !== null) {
       dirty = false;
+      lastApplied = JSON.stringify(parsed);
       onapply(parsed);
     }
   }

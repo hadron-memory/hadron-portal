@@ -288,9 +288,16 @@
   function changeQuery(patch: Pick<Partial<TableCriteria>, 'where' | 'sortProperty'>) {
     if (patch.where !== undefined) origin.where = 'typed';
     if (patch.sortProperty !== undefined) origin.sortProperty = 'typed';
-    // A value the reader types or applies is sent, whatever was remembered as refused for the view.
+    // A value the reader types or applies is sent, whatever was remembered as refused for the view (only a
+    // restore consults the marker). The marker goes only when the reader enters exactly the refused value:
+    // a different value leaves it, so reopening the saved view still does not send the refused one.
     if (listKey && appliedViewId) {
-      forgetRefusal(listKey, appliedViewId, [...(patch.where !== undefined ? ['where' as const] : []), ...(patch.sortProperty !== undefined ? ['sortProperty' as const] : [])]);
+      const held = readRefusal(listKey, appliedViewId);
+      const same = [
+        ...(patch.where !== undefined && patch.where === held.where ? ['where' as const] : []),
+        ...(patch.sortProperty !== undefined && patch.sortProperty !== null && JSON.stringify(patch.sortProperty) === held.sortProperty ? ['sortProperty' as const] : []),
+      ];
+      if (same.length > 0) forgetRefusal(listKey, appliedViewId, same);
     }
     viewNotice = null;
     holdDrafts = false;

@@ -55,7 +55,8 @@
      *  same read — so the option only ever reached the meta forward and was dropped there
      *  (#2713 item 1). Owners that DO distinguish initial applies (AppRunsTable's
      *  navigation guards) build their own `meta.applyServerView`, which keeps the
-     *  two-argument contract. */
+     *  two-argument contract. Of the apply options this list forwards only `viewId`, the
+     *  record the view came from (portal#2910), so an owner can remember something per view. */
     serverView?: { get: () => Pick<SavedView, 'sorting' | 'columnFilters'>; apply: (view: SavedView, options?: { viewId?: string }) => void };
     /** #2713 item 9: forwarded to the ViewTabs strip, fired once its initial view
      *  resolution settles — `true` when a stored view was applied. An owner that
