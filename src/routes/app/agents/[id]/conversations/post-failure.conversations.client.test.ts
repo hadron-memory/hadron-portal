@@ -67,6 +67,20 @@ describe('a Conversations page form whose POST fails at the network layer', () =
     expect(document.body.textContent).not.toContain('An older refusal.');
   });
 
+  it('add rule: the next result, once it answers, is cleared by the next answered result', async () => {
+    await openPage();
+    const copy = "We couldn't confirm that the rule was created.";
+    const form = document.querySelector<HTMLFormElement>('form[action="?/addEdge"]')!;
+    await submitEnhancedWithResult(form, networkFailure()).catch(() => {});
+    await tick(3);
+    expect(document.body.textContent).toContain(copy);
+    const answered = await superValidate({ sourceNodeId: 'n1', targetNodeId: 'n2' }, zod4(addEdgeSchema), { errors: false });
+    answered.message = { type: 'error', text: 'That rule already exists.' };
+    await submitEnhancedWithResult(form, { type: 'failure', status: 400, data: { form: answered } });
+    await tick(3);
+    expect(document.body.textContent).not.toContain(copy);
+  });
+
   it('shared partial: shows the unknown-outcome copy, not the transport text, and can submit again', async () => {
     const form = await superValidate(conversationPromptDefaults({ loc: 'prompts:p', content: 'Hi' }, 'mem-1'), zod4(conversationPromptSchema), { errors: false });
     mounted = mountComponent(PartialPromptForm as never, { form, onCancel: () => {}, onSaved: () => {} } as never) as Mounted<Record<string, unknown>>;
