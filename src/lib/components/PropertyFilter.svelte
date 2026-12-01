@@ -160,7 +160,9 @@
     {#if raw.error}<p id="structured-where-error" role="alert" class="text-xs text-red-600 dark:text-red-400">{raw.error}</p>
     {:else}<p id="structured-where-hint" class="text-xs text-zinc-500 dark:text-zinc-400">{t('property-filter.raw-hint', 'Use the existing path/operator or and/or/not grammar. The server validates applied filters.')}</p>{/if}
   {/if}
-  <p class="empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="property-filter-refused">{#if refused}{refused}{/if}</p>
+  {#if check}
+    <p class="empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="property-filter-refused">{#if refused}{refused}{/if}</p>
+  {/if}
   <div class="flex flex-wrap gap-2">
     {#if dirty}<button type="button" onclick={discard} class="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs dark:border-zinc-700">{t('property-filter.discard', 'Discard changes')}</button>{/if}
     <button type="button" disabled={!canApply} onclick={apply} class="rounded-lg bg-indigo-900 px-3 py-1.5 text-xs text-white disabled:opacity-50 dark:bg-indigo-400 dark:text-zinc-950">{t('property-filter.apply', 'Apply filter')}</button>
