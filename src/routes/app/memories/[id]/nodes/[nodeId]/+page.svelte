@@ -1892,7 +1892,10 @@
       // An error answer carries no list (see the endpoint), so the shape check refuses it too.
       const body = (await res.json()) as { edges?: typeof of.outgoingEdges };
       if (!Array.isArray(body.edges)) throw new Error('no edges in the answer');
-      if (seq !== edgeReadSeq || node.id !== of.id) return null;
+      if (seq !== edgeReadSeq) return null;
+      // The page loaded this node again while the read was out: that is newer than this answer, and a Reload that
+      // lands this one would install an older baseline and offer Save on it.
+      if (node !== of) throw new Error('the page loaded this node again during the read');
       edgeRead = { of, edges: body.edges };
       staleNode = null;
       return body.edges;
@@ -1942,9 +1945,10 @@
     // Never open on edges a failed save left in doubt.
     if (staleNode === node) {
       openingEdges = true;
-      const read = await readEdges();
-      if (!read) {
-        // A later read that took this one's place owns the label.
+      await readEdges();
+      // Still in doubt: the read failed, or a later one took its place and owns the label. A page load that arrived
+      // meanwhile is fresh data, so the editor opens on that.
+      if (staleNode === node) {
         if (!readingEdges) openingEdges = false;
         return;
       }
@@ -1981,7 +1985,7 @@
     const held = document.activeElement === reloadButton;
     const session = edgeEditorSession;
     const edges = await readEdges();
-    if (!edges || session !== edgeEditorSession || !editingEdges) return;
+    if (!edges) return;
     // Rows as they are NOW: the person may have changed them while the read was out.
     const next = reconcileEdges(editedBaseline, editableEdges, editableFrom(edges), new Set(edges.map((e) => e.id)));
     const label = (e: EditableEdge) => (e.name ? `${e.targetName} (${e.name})` : e.targetName);
@@ -2052,8 +2056,9 @@
   let addEdgeError = $state<string | null>(null);
   const editableEdgesJson = $derived(JSON.stringify(edgeDelta(editedBaseline, editableEdges)));
   const initialEdgesForm = untrack(() => submittedForm<NodeUpdateEdgesForm>(form, 'updateEdges') as NodeUpdateEdgesSuperform | null ?? data.edgesForm);
-  // The node the save in flight was sent from: this page is reused across nodes.
-  let edgesSubmittedFor = '';
+  // The node and the editing session the save in flight was sent from: this page is reused across nodes, and Cancel
+  // and a reopen start another editing session with another baseline.
+  let edgesSubmitted = { nodeId: '', session: 0 };
   const {
     form: edgesFormData,
     errors: edgesErrors,
@@ -2071,12 +2076,22 @@
       if (outcomeUnknown) cancel();
       else {
         reloadNote = null;
-        edgesSubmittedFor = node.id;
+        edgesSubmitted = { nodeId: node.id, session: edgeEditorSession };
       }
     },
     onResult: ({ result }) => {
       // A late answer for a node the person has left says nothing about the one on screen.
-      if (edgesSubmittedFor !== node.id) return;
+      if (edgesSubmitted.nodeId !== node.id) return;
+      if (edgesSubmitted.session !== edgeEditorSession) {
+        // Sent from an editor that was cancelled. It must not close, or fold into, the one open now: that editor
+        // opened on edges this save may have changed, so it has to be reloaded before it can save.
+        staleNode = node;
+        if (editingEdges) {
+          outcomeUnknown = true;
+          reloadNote = null;
+        }
+        return;
+      }
       if (result.type === 'success' || result.type === 'redirect') {
         editingEdges = false;
         return;
