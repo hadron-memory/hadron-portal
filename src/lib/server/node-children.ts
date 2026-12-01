@@ -54,7 +54,12 @@ export async function readChildrenPage(
  * missing after the last page is shown as a branch without a node rather than dropped, and logged.
  * No node-type filter is added on either read.
  */
-export type TreeRow = ChildRow & { hasNode: boolean };
+/**
+ * `shadowed` (portal#2924): the memories whose node at this row's loc the row's own node replaced (the nearest
+ * memory's node wins, hrn:node:hadronmemory.com:specs:cor:dmo:050:14). Their segments are folded into this one row, so the row's folder keeps their
+ * children. It is data for the folder, never shown.
+ */
+export type TreeRow = ChildRow & { hasNode: boolean; shadowed?: string[] };
 
 /** The server's cap on `NodeFilter.locs` entries and on a findNodes page. */
 const LOCS_PAGE = 200;
@@ -88,7 +93,10 @@ export async function readSegmentsPage(
       }
       if (c.findNodes.hits.length < LOCS_PAGE || [...wanted].every((k) => nodes.has(k))) break;
     }
-    const missing = [...wanted].filter((k) => !nodes.has(k)).length;
+    // A shadowed segment is not a mismatch: the locs read never returns an overridden base node, and another
+    // row at the same loc is joined (portal#2924). Only a pair with nothing joined at its loc is one.
+    const joinedLocs = new Set([...nodes.values()].map((n) => n.loc));
+    const missing = [...wanted].filter((k) => !nodes.has(k) && !joinedLocs.has(k.slice(k.indexOf('\u0000') + 1))).length;
     if (missing > 0) {
       console.warn(`[node-children] memoryLocSegments/locs mismatch under "${parentLoc}": ${missing} of ${wanted.size} node-backed segments had no node in the locs read`);
     }
@@ -103,5 +111,20 @@ export async function readSegmentsPage(
       isRunnable: null, openThreads: 0, memoryId: i.memoryId, hasNode: false,
     } as TreeRow;
   });
-  return { rows, hasMore: page.hasMore, endCursor: page.hasMore ? page.endCursor : null };
+  // portal#2924: an inherited node the viewed memory (or a nearer one) overrides is ONE row at its loc, joined to
+  // the node that wins. Its own segment has a node but no join, because the locs read never returns an
+  // overridden base node, so it would render as a node-less branch beside the real row. Fold it in and name the
+  // memory on the winner, so the winner's folder keeps that memory's children. A segment with no node
+  // (`hasNode` false) is not a shadow: a branch beside a node at one loc is the shared segment of #2921.
+  const winners = new Map<string, TreeRow>();
+  for (const r of rows) if (r.hasNode && !winners.has(r.loc)) winners.set(r.loc, r);
+  const folded = new Set<number>();
+  page.items.forEach((i, idx) => {
+    if (!i.hasNode || rows[idx].hasNode) return;
+    const winner = winners.get(rows[idx].loc);
+    if (!winner) return;
+    winner.shadowed = [...(winner.shadowed ?? []), i.memoryId];
+    folded.add(idx);
+  });
+  return { rows: rows.filter((_, idx) => !folded.has(idx)), hasMore: page.hasMore, endCursor: page.hasMore ? page.endCursor : null };
 }

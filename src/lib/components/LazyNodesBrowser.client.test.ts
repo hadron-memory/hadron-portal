@@ -260,6 +260,18 @@ describe('Tree', () => {
       expect(text(m)).toContain('Base kid');
     });
 
+    it('Load more on the merged row keeps the shadowed memory\'s children too', async () => {
+      const row = node(1, { loc: 'a', name: 'Own a', memoryId: MEM });
+      replies[top()] = [page([{ ...row, shadowed: [BASE] }])];
+      replies[under('a')] = [page([node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM })], 'c1')];
+      replies[`${under('a')}&after=c1`] = [page([node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE })])];
+      const m = await mountTree();
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).toContain('Own kid');
+      await click(btn(m, /Load more nodes/)!);
+      expect(text(m)).toContain('Base kid');
+    });
+
     it('control: an ordinary row still keeps only its own memory\'s children', async () => {
       const row = node(1, { loc: 'a', name: 'Own a', memoryId: MEM });
       replies[top()] = [page([row])];

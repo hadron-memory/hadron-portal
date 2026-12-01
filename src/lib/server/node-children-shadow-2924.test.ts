@@ -64,6 +64,18 @@ describe('portal#2924: a shadowed inherited node is one row, joined to the node 
     expect(page.rows.some((r) => r.hasNode === false)).toBe(false);
   });
 
+  it('a shadowed segment is not logged as a locs mismatch, a genuinely lost one is', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await readSegmentsPage(server([{ id: 'own-s', loc: 'a:s', memoryId: OWN }, { id: 'sys-s', loc: 'a:s', memoryId: SYS }]), OWN, 'a', null);
+    expect(warn).not.toHaveBeenCalled();
+    const c = server([{ id: 'sys-s', loc: 'a:s', memoryId: SYS }]);
+    const original = c.request.getMockImplementation()!;
+    c.request.mockImplementation(async (doc: string, vars: Record<string, unknown> = {}) =>
+      Array.isArray(vars.locs) ? { findNodes: { hits: [] } } : original(doc, vars));
+    await readSegmentsPage(c, OWN, 'a', null);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   it('the merged row names the memory it replaced, so that memory\'s children stay reachable below it', async () => {
     const nodes: Fx[] = [
       { id: 'own-s', loc: 'a:s', memoryId: OWN },
