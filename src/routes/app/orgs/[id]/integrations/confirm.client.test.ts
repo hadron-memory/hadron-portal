@@ -23,15 +23,31 @@ vi.mock('$app/forms', async (importOriginal) => {
   return { ...original, enhance: realKitEnhance() };
 });
 let mounted: Mounted<Record<string, unknown>> | undefined;
-afterEach(() => { mounted?.unmount(); mounted = undefined; stores.clear(); vi.restoreAllMocks(); });
+afterEach(() => {
+  mounted?.unmount();
+  mounted = undefined;
+  stores.clear();
+  vi.restoreAllMocks();
+});
 
 it.each([['unlinkGithub', false], ['unlinkGithub', true], ['deleteExchangeConnection', false], ['deleteExchangeConnection', true]] as const)('%s confirmation %s controls request', async (action, accepted) => {
   setStubPage('https://example.test/app/orgs/o1/integrations', { id: 'o1' });
   const [githubAppForm, githubInstallationForm, unlinkGithubForm, connectExchangeForm, testExchangeConnectionForm, deleteExchangeConnectionForm] = await Promise.all(
-    [githubAppCredentialsSchema, githubInstallationSchema, unlinkGithubSchema, connectExchangeSchema, testExchangeConnectionSchema, deleteExchangeConnectionSchema].map(schema => superValidate(zod4(schema as never), { errors: false })),
+    [githubAppCredentialsSchema, githubInstallationSchema, unlinkGithubSchema,
+      connectExchangeSchema, testExchangeConnectionSchema, deleteExchangeConnectionSchema]
+      .map(schema => superValidate(zod4(schema as never), { errors: false })),
   );
   if (action === 'deleteExchangeConnection') (deleteExchangeConnectionForm.data as { connectionId: string }).connectionId = 'stale';
-  mounted = mountComponent(Page as never, { data: { org: { id: 'o1', name: 'Acme', urn: 'hrn:org:acme.com', members: [], githubAppId: '123', githubInstallationId: 456, exchangeConnections: [{ id: 'ex1', displayName: 'Exchange', mailboxEmail: 'synthetic@example.invalid', syncStatus: 'OK' }] }, currentUserId: 'u1', configs: [], configsError: null, githubAppForm, githubInstallationForm, unlinkGithubForm, connectExchangeForm, testExchangeConnectionForm, deleteExchangeConnectionForm }, form: null } as never) as Mounted<Record<string, unknown>>;
+  const org = {
+    id: 'o1', name: 'Acme', urn: 'hrn:org:acme.com', members: [],
+    githubAppId: '123', githubInstallationId: 456,
+    exchangeConnections: [{ id: 'ex1', displayName: 'Exchange', mailboxEmail: 'synthetic@example.invalid', syncStatus: 'OK' }],
+  };
+  mounted = mountComponent(Page as never, {
+    data: { org, currentUserId: 'u1', configs: [], configsError: null, githubAppForm,
+      githubInstallationForm, unlinkGithubForm, connectExchangeForm, testExchangeConnectionForm, deleteExchangeConnectionForm },
+    form: null,
+  } as never) as Mounted<Record<string, unknown>>;
   await tick(3);
   const form = mounted.target.querySelector<HTMLFormElement>(`form[action="?/${action}"]`)!;
   expect(form).not.toBeNull();
@@ -50,5 +66,12 @@ it.each([['unlinkGithub', false], ['unlinkGithub', true], ['deleteExchangeConnec
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(fetchSpy).not.toHaveBeenCalled();
     if (action === 'deleteExchangeConnection') expect(get(stores.get('deleteExchangeConnection')!).connectionId).toBe('');
+    await vi.waitFor(() => expect(form.querySelector<HTMLButtonElement>('[type=submit]')!.disabled).toBe(false));
+    confirm.mockReturnValue(true);
+    form.requestSubmit();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    expect(String(fetchSpy.mock.calls[0][0])).toContain(`?/${action}`);
+    if (action === 'deleteExchangeConnection') expect((fetchSpy.mock.calls[0][1]?.body as URLSearchParams).get('connectionId')).toBe('ex1');
   }
 });
