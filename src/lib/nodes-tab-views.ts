@@ -5,6 +5,7 @@
 import type { SavedView } from '$lib/table/savedView';
 import { NO_CRITERIA, type TableCriteria } from '$lib/nodes-tab-client';
 import { NODE_TYPES, isHiddenNodeType } from '$lib/node-types';
+import { readStoredSortProperty, readStoredWhere } from '$lib/search/stored-property-query';
 
 export const SEARCH_MAX = 200;
 export const TAG_MAX = 100;
@@ -51,6 +52,9 @@ export function criteriaToServerView(c: TableCriteria): Server {
   if (c.mine) columnFilters.push({ id: 'mine', value: true });
   if (c.scope !== '') columnFilters.push({ id: 'scope', value: c.scope });
   if (c.objectType !== '') columnFilters.push({ id: 'objectType', value: c.objectType });
+  // portal#2839: stored as objects, re-checked on the way back in like everything else here.
+  if (c.where !== '') columnFilters.push({ id: 'where', value: JSON.parse(c.where) });
+  if (c.sortProperty) columnFilters.push({ id: 'sortProperty', value: c.sortProperty });
   return { sorting: c.sort ? [{ id: c.sort, desc: false }] : [], columnFilters };
 }
 
@@ -60,7 +64,14 @@ const strings = (v: unknown, max: number, count: number, refuse: (s: string) => 
     : [];
 
 /** Criteria back from a stored view; anything outside the allow-list is dropped, never passed on. */
-export function viewToCriteria(view: SavedView, allowedTypes: readonly string[]): TableCriteria {
+export const viewToCriteria = (view: SavedView, allowedTypes: readonly string[]): TableCriteria =>
+  readViewCriteria(view, allowedTypes).criteria;
+
+/**
+ * The same, and whether a stored property filter or sort could not be used (portal#2839): the reader
+ * is told about those two, because losing one silently changes which rows they believe they see.
+ */
+export function readViewCriteria(view: SavedView, allowedTypes: readonly string[]): { criteria: TableCriteria; dropped: boolean } {
   // A stored record is untrusted JSON: a non-array slice or a null entry is "absent", never a throw.
   const filters = Array.isArray(view?.columnFilters) ? view.columnFilters : [];
   const get = (id: string) => filters.find((f) => typeof f === 'object' && f !== null && f.id === id)?.value;
@@ -69,6 +80,8 @@ export function viewToCriteria(view: SavedView, allowedTypes: readonly string[])
   const objectType = get('objectType');
   const first: unknown = Array.isArray(view?.sorting) ? view.sorting[0] : undefined;
   const sortId = typeof first === 'object' && first !== null ? (first as { id?: unknown }).id : undefined;
+  const where = readStoredWhere(get('where'));
+  const sortProperty = readStoredSortProperty(get('sortProperty'));
   const out: TableCriteria = {
     ...NO_CRITERIA,
     q: typeof q === 'string' ? q.slice(0, SEARCH_MAX).trim() : '',
@@ -80,10 +93,13 @@ export function viewToCriteria(view: SavedView, allowedTypes: readonly string[])
     scope: SCOPES.includes(get('scope') as TableCriteria['scope']) ? (get('scope') as TableCriteria['scope']) : '',
     sort: SORTS.includes(sortId as TableCriteria['sort']) ? (sortId as TableCriteria['sort']) : '',
     objectType: typeof objectType === 'string' && !isRefusedObjectType(objectType.trim()) ? objectType.trim() : '',
+    where: where.value ? JSON.stringify(where.value) : '',
+    sortProperty: sortProperty.value,
   };
   // A pattern only means something with a q, as setCriteria holds it live.
   out.regex = out.q !== '' && get('regex') === true;
   // Relevance only means something for words: setCriteria clears it for a pattern as well.
   if (out.sort === 'relevance' && (out.q === '' || out.regex)) out.sort = '';
-  return out;
+  if (out.sortProperty) out.sort = '';
+  return { criteria: out, dropped: where.dropped || sortProperty.dropped };
 }

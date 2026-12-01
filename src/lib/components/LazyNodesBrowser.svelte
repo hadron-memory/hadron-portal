@@ -11,13 +11,17 @@
   import NodeList from './NodeList.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import ViewToggle from '$lib/components/ViewToggle.svelte';
+  import PropertyFilter from '$lib/components/PropertyFilter.svelte';
+  import PropertySortFields from '$lib/components/PropertySortFields.svelte';
+  import { PATH_MAX_SEGMENTS, WHERE_MAX_BYTES, WHERE_MAX_DEPTH, WHERE_MAX_IN, WHERE_MAX_LEAVES, parseDoorWhere } from '$lib/search/door-query';
+  import type { PropertySort } from '$lib/search/property-sort';
   import { t } from '$lib/i18n/t';
   import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreePage, type TableCriteria, type TreeRow } from '$lib/nodes-tab-client';
   import type { MemoryNode } from '$lib/types';
   import type { SavedView } from '$lib/table/savedView';
   import { localStorageViewStore } from '$lib/table/localStorageViewStore';
   import { resolveInitialView } from '$lib/table/viewStore';
-  import { FILTERABLE_NODE_TYPES, FILTER_MAX, OBJECT_TYPE_MAX, SEARCH_DEBOUNCE_MS, SEARCH_MAX, TAG_MAX, criteriaToServerView, hasControlCharacter, isRefusedObjectType, isRefusedTag, nodesListKey, viewToCriteria } from '$lib/nodes-tab-views';
+  import { FILTERABLE_NODE_TYPES, FILTER_MAX, OBJECT_TYPE_MAX, SEARCH_DEBOUNCE_MS, SEARCH_MAX, TAG_MAX, criteriaToServerView, hasControlCharacter, isRefusedObjectType, isRefusedTag, nodesListKey, readViewCriteria } from '$lib/nodes-tab-views';
   import { objectTypeNames, readMemorySchema } from '$lib/schema/memory-schema';
   import { keepPropertyColumns, propertyColumnChoices, type NodePropertiesRow } from '$lib/node-properties';
   import { createNodeColumns } from '$lib/node-columns.svelte';
@@ -28,7 +32,7 @@
   // its declared collections feed the object type choice and its declared fields the property columns.
   let { memoryId, viewerId = '', schema = null }: { memoryId: string; viewerId?: string; schema?: unknown } = $props();
 
-  type Status = 'idle' | 'loading' | 'failed' | 'invalid' | 'done';
+  type Status = 'idle' | 'loading' | 'failed' | 'invalid' | 'refused' | 'done';
   interface Folder {
     rows: TreeRow[];
     /** portal#2685: the server's cursor for the next page of branches (null before the first page). */
@@ -244,10 +248,57 @@
     if (!propertyColumnChoices(memorySchema, criteria.objectType).canAdd) propertyRefused = false;
   }
 
+  // ── Property filter and sort by property (portal#2839) ────────────────
+  // Run by the server over the whole memory (findNodes filter.where and sortProperty) and saved with
+  // a view. A stored one that fails the door's checks, or that the server refuses, is removed and
+  // said; one the reader just typed stays for them to change.
+  let viewNotice = $state<'invalid' | 'refused-both' | 'refused-filter' | 'refused-sort' | null>(null);
+  // The values were just removed by a refusal, not by the reader: an editor holding an unapplied draft keeps it.
+  let holdDrafts = $state(false);
+  // Where each of the filter and sort now asked came from: a saved view the server has not answered
+  // yet ('view'), one it has since accepted, or the reader.
+  type Origin = 'view' | 'accepted' | 'typed';
+  const QUERY_KEYS = ['where', 'sortProperty'] as const;
+  const origin: Record<(typeof QUERY_KEYS)[number], Origin> = { where: 'typed', sortProperty: 'typed' };
+  // Every read the server has answered.
+  const answeredReads = new Set<string>();
+  let filterStatus = $state('');
+  let editorVersion = $state(0);
+  let encryptedLeftOut = $state(false);
+  const collection = $derived(
+    memorySchema && Object.hasOwn(memorySchema.objectTypes, criteria.objectType) ? memorySchema.objectTypes[criteria.objectType] : null,
+  );
+  // The chosen collection's fields, or every declared one: what a sort path can be picked from.
+  const sortCollections = $derived(collection ? [collection] : Object.values(memorySchema?.objectTypes ?? {}));
+
+  function checkWhere(text: string): string | null {
+    const parsed: unknown = JSON.parse(text);
+    // parseDoorWhere reads null as "none asked", which is not a filter to apply.
+    if (parsed !== null && parseDoorWhere(parsed) !== 'invalid') return null;
+    return t('nodes-tab.filter-limits', 'This filter cannot be applied. Use the path and operator grammar, within {depth} levels, {leaves} conditions, {values} values in a list, {segments} path parts and {bytes} bytes.', {
+      depth: WHERE_MAX_DEPTH, leaves: WHERE_MAX_LEAVES, values: WHERE_MAX_IN, segments: PATH_MAX_SEGMENTS, bytes: WHERE_MAX_BYTES,
+    });
+  }
+
+  function changeQuery(patch: Pick<Partial<TableCriteria>, 'where' | 'sortProperty'>) {
+    if (patch.where !== undefined) origin.where = 'typed';
+    if (patch.sortProperty !== undefined) origin.sortProperty = 'typed';
+    viewNotice = null;
+    holdDrafts = false;
+    setCriteria(patch);
+  }
+  const applyWhere = (text: string) => changeQuery({ where: text.trim() ? JSON.stringify(JSON.parse(text)) : '' });
+  const applySort = (sortProperty: PropertySort | null) => changeQuery({ sortProperty });
+
   function setObjectType(value: string) {
     const v = value.trim();
     objectTypeRefused = isRefusedObjectType(v);
     if (objectTypeRefused) return;
+    // A declared field belongs to one collection: its filter does not carry to another.
+    if (v !== criteria.objectType && criteria.where !== '') {
+      filterStatus = t('nodes-tab.filter-type-changed', 'Property filter removed because the object type changed.');
+      changeQuery({ where: '' });
+    }
     setCriteria({ objectType: v });
     rescopePropertyColumns();
   }
@@ -266,10 +317,12 @@
   }
   const narrowed = $derived(hasCriteria(criteria));
   // portal#2702: a sort changes the order and filters nothing, so it must not say it searched or filtered.
-  const sortOnly = $derived(criteria.sort !== '' && !hasCriteria({ ...criteria, sort: '' }));
+  const sortOnly = $derived((criteria.sort !== '' || criteria.sortProperty !== null) && !hasCriteria({ ...criteria, sort: '', sortProperty: null }));
 
   function setCriteria(patch: Partial<TableCriteria>) {
     const next = { ...criteria, ...patch };
+    // One order at a time. The plain sort's own control passes sortProperty: null.
+    if (next.sortProperty) next.sort = '';
     if (next.q === '') next.regex = false;
     // Relevance only means something for a text search, and a pattern match has no ranking.
     if (next.sort === 'relevance' && (next.q === '' || next.regex)) next.sort = '';
@@ -283,6 +336,7 @@
     tableConsumed = 0;
     tableHasMore = false;
     tableStatus = 'idle';
+    encryptedLeftOut = false;
     void loadTablePage();
   }
 
@@ -294,7 +348,14 @@
     apply: (view: SavedView) => {
       // ViewTabs' init resumes after an awaited storage read: it can land after teardown.
       if (!alive) return;
-      const next = viewToCriteria(view, TYPE_CHOICES);
+      const { criteria: next, dropped } = readViewCriteria(view, TYPE_CHOICES);
+      viewNotice = dropped ? 'invalid' : null;
+      // A view whose read the server has already answered (an identical view sends none) has nothing
+      // unanswered in it.
+      origin.where = origin.sortProperty = answeredReads.has(JSON.stringify(next)) ? 'accepted' : 'view';
+      holdDrafts = false;
+      filterStatus = '';
+      editorVersion++;
       clearTimeout(searchTimer);
       typed = next.q;
       // The checkbox mirrors the view's flag, so an applied pattern view is not shown as plain words.
@@ -369,6 +430,11 @@
     regexOn = false;
     objectTypeDraft = '';
     objectTypeRefused = false;
+    filterStatus = '';
+    viewNotice = null;
+    origin.where = origin.sortProperty = 'typed';
+    holdDrafts = false;
+    editorVersion++;
     setCriteria(NO_CRITERIA);
   }
 
@@ -388,7 +454,29 @@
       tableStatus = 'invalid';
       return;
     }
+    if (page === 'refused') {
+      // "Filter applied." would contradict the refusal.
+      filterStatus = '';
+      // portal#2839 condition 5 (ruled on the issue): a view's filter and sort in a refused read are all
+      // removed, in one notice, and none is tried alone. The suspects are the saved values the server has
+      // not answered yet; failing those, accepted ones when the server now refuses a read it has answered.
+      const asked = QUERY_KEYS.filter((k) => criteria[k]);
+      let drop = asked.filter((k) => origin[k] === 'view');
+      if (drop.length === 0 && asked.every((k) => origin[k] === 'accepted') && answeredReads.has(JSON.stringify(criteria))) drop = asked;
+      if (drop.length === 0) {
+        tableStatus = 'refused';
+        return;
+      }
+      viewNotice = drop.length > 1 ? 'refused-both' : drop[0] === 'where' ? 'refused-filter' : 'refused-sort';
+      holdDrafts = true;
+      tableStatus = 'idle';
+      setCriteria({ ...(drop.includes('where') ? { where: '' } : {}), ...(drop.includes('sortProperty') ? { sortProperty: null } : {}) });
+      return;
+    }
     if (tableConsumed !== offset) return;
+    for (const k of QUERY_KEYS) if (origin[k] === 'view') origin[k] = 'accepted';
+    answeredReads.add(JSON.stringify(criteria));
+    encryptedLeftOut = page.encryptedLeftOut === true;
     tableRows = appendUnique(tableRows, page.rows);
     tableConsumed = offset + page.rows.length;
     tableHasMore = page.hasMore;
@@ -629,13 +717,19 @@
         data-testid="nodes-sort"
         aria-label={t('nodes-tab.sort', 'Sort')}
         class="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 pointer-coarse:min-h-11"
-        value={criteria.sort}
-        onchange={(e) => setCriteria({ sort: e.currentTarget.value as TableCriteria['sort'] })}
+        value={criteria.sortProperty ? 'property' : criteria.sort}
+        onchange={(e) => {
+          const sort = e.currentTarget.value as TableCriteria['sort'];
+          viewNotice = null;
+          holdDrafts = false;
+          setCriteria({ sort, sortProperty: null });
+        }}
       >
         <option value="">{t('nodes-tab.sort-default', 'Default order')}</option>
         <option value="loc">{t('nodes-tab.sort-loc', 'By location')}</option>
         <option value="updated">{t('nodes-tab.sort-updated', 'Recently changed')}</option>
         <option value="relevance" disabled={criteria.q === '' || criteria.regex}>{t('nodes-tab.sort-relevance', 'Best match')}</option>
+        {#if criteria.sortProperty}<option value="property">{t('nodes-tab.sort-by-property-chosen', 'By property')}</option>{/if}
       </select>
     </div>
     <div class="flex flex-wrap items-center gap-2" data-testid="nodes-tags">
@@ -752,7 +846,32 @@
           {/if}
         </div>
       </details>
+      <details class="min-w-0 max-w-full text-xs" data-testid="nodes-property-filter">
+        <summary class="cursor-pointer rounded-lg border border-zinc-300 px-2.5 py-1.5 text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-300 pointer-coarse:min-h-11">
+          {criteria.where !== '' ? t('nodes-tab.property-filter-on', 'Property filter (on)') : t('nodes-tab.property-filter', 'Property filter')}
+        </summary>
+        <div class="mt-2 w-72 max-w-full rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+          {#key `${criteria.objectType}:${editorVersion}`}
+            <PropertyFilter {collection} {holdDrafts} check={checkWhere} onstatus={(message) => (filterStatus = message)} bind:value={() => criteria.where, applyWhere} />
+          {/key}
+        </div>
+      </details>
+      <details class="min-w-0 max-w-full text-xs" data-testid="nodes-property-sort">
+        <summary class="cursor-pointer rounded-lg border border-zinc-300 px-2.5 py-1.5 text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-300 pointer-coarse:min-h-11">
+          {criteria.sortProperty ? t('nodes-tab.property-sort-on', 'Sort by property (on)') : t('nodes-tab.property-sort', 'Sort by property')}
+        </summary>
+        <div class="mt-2 w-72 max-w-full rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+          {#key editorVersion}
+            <PropertySortFields {holdDrafts} collections={sortCollections} value={criteria.sortProperty} onapply={applySort} />
+          {/key}
+        </div>
+      </details>
     </div>
+    <LiveRegion data-testid="nodes-property-filter-status">{#if filterStatus}<p class="text-xs text-zinc-500 dark:text-zinc-400">{filterStatus}</p>{/if}</LiveRegion>
+    <!-- portal#2839 + the portal#1627 live-region law: mounted once, only the content changes. -->
+    <p class="empty:m-0 text-sm text-amber-700 dark:text-amber-400" role="alert" data-testid="nodes-view-dropped">{#if viewNotice === 'invalid'}{t('nodes-tab.view-query-invalid', "This view's saved property filter or sort is no longer valid, so it was removed.")}{:else if viewNotice === 'refused-both'}{t('nodes-tab.view-query-refused-both', "The server refused this view's read, so both its property filter and its sort were removed.")}{:else if viewNotice === 'refused-filter'}{t('nodes-tab.view-query-refused-filter', "The server refused this view's property filter, so it was removed.")}{:else if viewNotice === 'refused-sort'}{t('nodes-tab.view-query-refused-sort', "The server refused this view's sort by property, so it was removed.")}{/if}</p>
+    <p class="empty:m-0 text-sm text-red-600 dark:text-red-400" role="alert" data-testid="nodes-query-refused">{#if tableStatus === 'refused'}{criteria.regex ? t('nodes-tab.read-refused', 'The server refused this search. Check the property filter, the property sort and the pattern.') : t('nodes-tab.query-refused', 'The server refused this property filter or sort. Change it or clear it.')}{/if}</p>
+    <LiveRegion data-testid="nodes-encrypted-left-out">{#if encryptedLeftOut}<p class="text-sm text-amber-700 dark:text-amber-400">{t('nodes-tab.encrypted-left-out', 'This memory was left out: it is encrypted, so a filter or sort on data cannot read it. A filter or sort on properties works.')}</p>{/if}</LiveRegion>
     <span id={objectTypeAlertId} class="block empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="nodes-object-type-refused">{#if objectTypeRefused}{t('nodes-tab.object-type-refused', 'An object type cannot contain a tab or other control character, or be longer than {max} characters.', { max: OBJECT_TYPE_MAX })}{/if}</span>
     <LiveRegion data-testid="nodes-property-status">
       {#if propertyColumns.length > 0 && nodeProperties.loading > 0}<p class="text-xs text-zinc-500">{t('nodes-tab.property-loading', 'Loading property values…')}</p>{/if}
@@ -764,7 +883,7 @@
       {/if}
     </LiveRegion>
     <LiveRegion data-testid="nodes-tab-none">
-      {#if tableStatus === 'done' && tableRows.length === 0}
+      {#if tableStatus === 'done' && tableRows.length === 0 && !encryptedLeftOut}
         <p class="text-sm text-zinc-500">{emptyText}</p>
       {/if}
     </LiveRegion>
@@ -837,6 +956,8 @@
       <!-- said beside the search box above -->
     {:else if tableStatus === 'failed'}
       <!-- said and retried in the alert region above -->
+    {:else if tableStatus === 'refused'}
+      <!-- said above; the reader changes the filter or sort -->
     {:else if tableStatus === 'done' && tableHasMore}
       <button type="button" class="rounded-md border border-zinc-300 px-3 py-1.5 text-sm pointer-coarse:min-h-11 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900" onclick={loadTablePage}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
     {/if}

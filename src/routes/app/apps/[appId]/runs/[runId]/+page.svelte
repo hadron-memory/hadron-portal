@@ -8,6 +8,7 @@
   import ServedPrompt from '$lib/components/ServedPrompt.svelte';
   import Urn from '$lib/components/Urn.svelte';
   import { scopedActionError, scopedActionSuccess } from '$lib/forms/scoped-message';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { t } from '$lib/i18n/t';
   import {
@@ -74,13 +75,14 @@
     submitting: cancelSubmitting,
     enhance: cancelEnhance,
   } = superForm<CancelAppRunForm, App.Superforms.Message, CancelAppRunForm>(initialCancelForm, {
+    onError: postFailureOnError((): MessageSink => cancelMessage, postFailureText({ kind: 'change', what: t('form.run-cancel.unconfirmed', 'the run was stopped') })),
     validators: zod4Client(cancelAppRunSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
   });
-  const cancelActionError = $derived(scopedActionError<CancelAppRunForm>(form, 'cancelRun', $cancelMessage, $cancelErrors));
+  const cancelActionError = $derived(scopedActionError<CancelAppRunForm>(form, 'cancelRun', $cancelMessage, $cancelErrors) ?? unconfirmedPostText($cancelMessage));
   const cancelActionSuccess = $derived(scopedActionSuccess<CancelAppRunForm>(form, 'cancelRun', $cancelMessage));
 
   let confirmCancel = $state(false);

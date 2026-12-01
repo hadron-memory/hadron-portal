@@ -145,6 +145,11 @@
     <input type="hidden" name="entryName" value={entry.name ?? ''} />
   </div>
 
+  <!-- portal#2894: posted whenever the picker shows OR an explicit pick is pending. A roster refresh that hands the form
+       `agents: null` unmounts the picker, and the pick must not leave the save with it. -->
+  {#if agents || postedAgent}
+    <input type="hidden" name="agentRef" value={postedAgent} />
+  {/if}
   {#if agents}
     <div class="space-y-2" data-testid="schedule-form-agent">
       <p id={id('agent')} class={label}>{t('app.automations.form.agent', 'Agent')}</p>
@@ -163,7 +168,6 @@
         {agent || agentUnreadable ? t('app.automations.form.agent.change', 'Change…') : t('app.automations.form.agent.choose', 'Choose…')}
       </button>
       {#if errorFor('agent')}<p role="alert" class="text-sm text-red-700 dark:text-red-300">{errorFor('agent')}</p>{/if}
-      <input type="hidden" name="agentRef" value={postedAgent} />
       <SelectAgent {agents} bind:open={pickingAgent} onselect={pickAgent} />
     </div>
   {:else if errorFor('agent')}

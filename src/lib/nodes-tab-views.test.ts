@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { NO_CRITERIA, type TableCriteria } from '$lib/nodes-tab-client';
-import { criteriaToServerView, nodesListKey, viewToCriteria } from './nodes-tab-views';
+import { criteriaToServerView, nodesListKey, readViewCriteria, viewToCriteria } from './nodes-tab-views';
 import type { SavedView } from '$lib/table/savedView';
 
 const TYPES = ['info', 'reference', 'prompt'];
-const full: TableCriteria = { q: 'auth', regex: true, types: ['info'], tags: ['a', 'b'], changed: '7d', mine: true, scope: 'all', sort: 'updated', objectType: 'competitor' };
+const full: TableCriteria = { q: 'auth', regex: true, types: ['info'], tags: ['a', 'b'], changed: '7d', mine: true, scope: 'all', sort: 'updated', objectType: 'competitor', where: '{\"path\":[\"stage\"],\"eq\":\"seed\"}', sortProperty: null };
 const asView = (c: TableCriteria): SavedView => ({
   ...criteriaToServerView(c), globalFilter: '', columnVisibility: {}, columnOrder: [], columnSizing: {}, pagination: { pageIndex: 0, pageSize: 25 },
 });
@@ -94,5 +94,36 @@ describe('nodes-tab saved views: objectType (#2838)', () => {
   it('no object type: nothing stored, and the empty criteria still mean the plain list', () => {
     expect(criteriaToServerView(NO_CRITERIA).columnFilters.find((f) => f.id === 'objectType')).toBeUndefined();
     expect(NO_CRITERIA.objectType).toBe('');
+  });
+});
+
+// portal#2839: the structured filter and the property sort are part of a view.
+describe('nodes-tab saved views: property filter and sort (#2839)', () => {
+  const where = { path: ['stage'], eq: 'seed' };
+  const sortProperty = { path: ['fundingUsd'], field: 'data', as: 'number', direction: 'desc' } as const;
+  const rec = (cf: Array<{ id: string; value: unknown }>, sorting: SavedView['sorting'] = []): SavedView => ({ ...asView(NO_CRITERIA), sorting, columnFilters: cf });
+
+  it('round-trips both, and the stored record holds them as objects', () => {
+    const c: TableCriteria = { ...NO_CRITERIA, objectType: 'competitor', where: JSON.stringify(where), sortProperty: { ...sortProperty, path: [...sortProperty.path] } };
+    expect(criteriaToServerView(c).columnFilters).toEqual([
+      { id: 'objectType', value: 'competitor' }, { id: 'where', value: where }, { id: 'sortProperty', value: sortProperty },
+    ]);
+    expect(readViewCriteria(asView(c), TYPES)).toEqual({ criteria: c, dropped: false });
+  });
+
+  it('a view saved before the change loads unchanged and reports nothing (acceptance 2)', () => {
+    const old = rec([{ id: 'q', value: 'auth' }, { id: 'types', value: ['info'] }], [{ id: 'updated', desc: false }]);
+    expect(readViewCriteria(old, TYPES)).toEqual({ criteria: { ...NO_CRITERIA, q: 'auth', types: ['info'], sort: 'updated' }, dropped: false });
+  });
+
+  it('a stored value that no longer validates is dropped and reported, the rest of the view stays (acceptance 3)', () => {
+    for (const bad of [{ id: 'where', value: { path: ['a'] } }, { id: 'where', value: 'x' }, { id: 'sortProperty', value: { path: ['a.b'] } }]) {
+      expect(readViewCriteria(rec([{ id: 'q', value: 'auth' }, bad]), TYPES), JSON.stringify(bad)).toEqual({ criteria: { ...NO_CRITERIA, q: 'auth' }, dropped: true });
+    }
+  });
+
+  it('a property sort replaces the plain sort of the same record', () => {
+    const both = rec([{ id: 'sortProperty', value: sortProperty }], [{ id: 'loc', desc: false }]);
+    expect(viewToCriteria(both, TYPES)).toMatchObject({ sort: '', sortProperty });
   });
 });
