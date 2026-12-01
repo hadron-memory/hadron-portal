@@ -69,7 +69,14 @@
   const agent = $derived(agents?.find((a) => a.id === agentId) ?? null);
   // Only an Agent the user PICKED is posted (the server compares it with what it holds now): an untouched edit sends
   // none, so a form opened before another editor switched the Agent cannot revert that switch by saving a rename.
-  const postedAgent = $derived(agent && picked && picked.base === storedAgentId ? agent.id : '');
+  // The pick is posted even if a roster refresh no longer lists it: the server is the judge of an explicit id, and
+  // dropping it here would let a rename save without the user's pending choice.
+  const postedAgent = $derived(picked && picked.base === storedAgentId ? picked.id : '');
+  // A pick made against an older stored Agent is dropped for good, not only hidden: a later reload that returns to that
+  // older Agent must not revive it.
+  $effect(() => {
+    if (picked && picked.base !== storedAgentId) picked = null;
+  });
   // Only an edit has a stored Agent to be unreadable: a create whose App changed under it just has none chosen.
   const agentUnreadable = $derived(mode === 'edit' && !!agents && !!agentId && !agent);
 

@@ -122,6 +122,36 @@ describe('edit', () => {
     await tick(3);
     expect(agentField(t)!.value).toBe('a1');
   });
+  it('a pick made against an older stored Agent does not revive when the stored Agent returns to it (blind F1)', async () => {
+    const m = mountComponent(Harness as never, { agents: [A, B], storedAgentId: 'a1' } as never) as Mounted<Record<string, unknown>>;
+    mounted = m;
+    await tick(3);
+    const t = m.target;
+    const reload = (id: string | null) => { (m.instance as unknown as { reload: (id: string | null) => void }).reload(id); flushSync(); };
+    click(choose(t));
+    click(document.body.querySelector('button[aria-label*="Beta"]'));
+    await tick(3);
+    reload('a2');
+    await tick(3);
+    reload('a1');
+    await tick(3);
+    expect(section(t)!.textContent).toContain('Alpha');
+    expect(agentField(t)!.value).toBe('');
+  });
+  it('a roster refresh that drops the picked Agent still posts the pick, so a rename cannot save without it (blind F2)', async () => {
+    const m = mountComponent(Harness as never, { agents: [A, B], storedAgentId: 'a1' } as never) as Mounted<Record<string, unknown>>;
+    mounted = m;
+    await tick(3);
+    const t = m.target;
+    click(choose(t));
+    click(document.body.querySelector('button[aria-label*="Beta"]'));
+    await tick(3);
+    expect(agentField(t)!.value).toBe('a2');
+    (m.instance as unknown as { setAgents: (a: unknown[]) => void }).setAgents([A]);
+    flushSync();
+    await tick(3);
+    expect(agentField(t)!.value).toBe('a2');
+  });
   it('a legacy schedule with no Agent shows None chosen and posts no id: a rename is not an Agent change', async () => {
     const t = await show({ ...edit, agents: [A, B], initial: { ...initial, name: 'Digest', agentId: null } });
     expect(section(t)!.textContent).toContain('None chosen');
