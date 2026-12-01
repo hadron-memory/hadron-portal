@@ -2459,12 +2459,12 @@ export const CREATE_AI_SERVICE_CONFIG_MUTATION = /* GraphQL */ `
 export const UPDATE_AI_SERVICE_CONFIG_MUTATION = /* GraphQL */ `
   ${AI_SERVICE_CONFIG_FIELDS}
   mutation UpdateAiServiceConfig(
-    $id: ID!, $name: String, $provider: String, $model: String,
+    $ref: ID!, $name: String, $provider: String, $model: String,
     $apiKey: String, $params: JSON, $enabled: Boolean,
     $endpoint: String, $apiStyle: AiApiStyle
   ) {
     updateAiServiceConfig(
-      id: $id, name: $name, provider: $provider, model: $model,
+      ref: $ref, name: $name, provider: $provider, model: $model,
       apiKey: $apiKey, params: $params, enabled: $enabled,
       endpoint: $endpoint, apiStyle: $apiStyle
     ) {
@@ -2485,8 +2485,8 @@ export const AI_PROVIDER_ENDPOINTS_QUERY = /* GraphQL */ `
 `;
 
 export const DELETE_AI_SERVICE_CONFIG_MUTATION = /* GraphQL */ `
-  mutation DeleteAiServiceConfig($id: ID!) {
-    deleteAiServiceConfig(id: $id)
+  mutation DeleteAiServiceConfig($ref: ID!) {
+    deleteAiServiceConfig(ref: $ref)
   }
 `;
 
@@ -2573,12 +2573,12 @@ export const APP_CHATBOT_AI_CONFIG_QUERY = /* GraphQL */ `
 `;
 
 /**
- * portal#1963 (hadron-server#3957, hrn:node:hadronmemory.com:specs:cor:dmo:050:12): set (configId) or clear (null)
+ * portal#1963 (hadron-server#3957, hrn:node:hadronmemory.com:specs:cor:dmo:050:12): set (configRef) or clear (null)
  * the App's chatbot AI config. Whoever manages the App.
  */
 export const SET_APP_CHATBOT_AI_CONFIG_MUTATION = /* GraphQL */ `
-  mutation SetAppChatbotAiConfig($appRef: ID!, $configId: ID) {
-    setAppChatbotAiConfig(appRef: $appRef, configId: $configId) {
+  mutation SetAppChatbotAiConfig($appRef: ID!, $configRef: ID) {
+    setAppChatbotAiConfig(appRef: $appRef, configRef: $configRef) {
       id
       chatbotAiConfigId
     }
@@ -4284,8 +4284,8 @@ export const RECOVERY_NODES_QUERY = /* GraphQL */ `
 
 // #1161: edges with a deleted endpoint, as the server reports them (writer-only).
 export const RECOVERY_EDGES_QUERY = /* GraphQL */ `
-  query RecoveryEdges($memoryRef: ID!, $edgeIds: [ID!]!, $limit: Int) {
-    recoveryEdges(memoryRef: $memoryRef, edgeIds: $edgeIds, limit: $limit) {
+  query RecoveryEdges($memoryRef: ID!, $edgeRefs: [ID!]!, $limit: Int) {
+    recoveryEdges(memoryRef: $memoryRef, edgeRefs: $edgeRefs, limit: $limit) {
       items {
         id
         name
@@ -5248,8 +5248,8 @@ export const CHAT_TOOL_CHOICE_FOR_QUERY = /* GraphQL */ `
 // server's own run path. The stored key never leaves the server; `override`
 // tests edited-but-unsaved values without storing them.
 export const TEST_AI_SERVICE_CONFIG_MUTATION = /* GraphQL */ `
-  mutation TestAiServiceConfig($id: ID!, $override: AiServiceConfigTestOverride) {
-    testAiServiceConfig(id: $id, override: $override, chatProbe: true) {
+  mutation TestAiServiceConfig($ref: ID!, $override: AiServiceConfigTestOverride) {
+    testAiServiceConfig(ref: $ref, override: $override, chatProbe: true) {
       ok
       provider
       model
@@ -5267,8 +5267,8 @@ export const TEST_AI_SERVICE_CONFIG_MUTATION = /* GraphQL */ `
 // #2217: the same Test without the chat leg. Sent only after a server that
 // predates `chatProbe` rejected the document above, so the Run row still shows.
 export const TEST_AI_SERVICE_CONFIG_RUN_ONLY_MUTATION = /* GraphQL */ `
-  mutation TestAiServiceConfigRunOnly($id: ID!, $override: AiServiceConfigTestOverride) {
-    testAiServiceConfig(id: $id, override: $override) {
+  mutation TestAiServiceConfigRunOnly($ref: ID!, $override: AiServiceConfigTestOverride) {
+    testAiServiceConfig(ref: $ref, override: $override) {
       ok
       provider
       model
@@ -6523,8 +6523,8 @@ export const TEAM_METRICS_QUERY = /* GraphQL */ `
 // portal#2235 (Questions P2, epic hadron-server#1641): the App's Questions tab. Needs a server serving hadron-server#4428
 // (`questions(appRef:)`, the effective assignee, the filters and sorts, `questionLogs`).
 export const APP_QUESTIONS_QUERY = /* GraphQL */ `
-  query AppQuestions($appRef: ID, $answered: Boolean, $assigneeId: ID, $unassigned: Boolean, $priority: [QuestionPriority!], $sort: QuestionSort, $limit: Int, $offset: Int) {
-    questions(appRef: $appRef, answered: $answered, assigneeId: $assigneeId, unassigned: $unassigned, priority: $priority, sort: $sort, limit: $limit, offset: $offset) {
+  query AppQuestions($appRef: ID, $answered: Boolean, $assigneeRef: ID, $unassigned: Boolean, $priority: [QuestionPriority!], $sort: QuestionSort, $limit: Int, $offset: Int) {
+    questions(appRef: $appRef, answered: $answered, assigneeRef: $assigneeRef, unassigned: $unassigned, priority: $priority, sort: $sort, limit: $limit, offset: $offset) {
       total
       items {
         id urn portalUrl code title state answered priority tier askedAt answeredAt revSeq

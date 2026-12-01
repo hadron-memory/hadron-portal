@@ -17,7 +17,7 @@
   import { composeNodeUrn } from '$lib/urn/compose-node-urn';
   import { approvedCellText, changedByView, signedCellText, type NodeColumnRow } from '$lib/node-columns';
   import { propertyCellText, propertyColumnId, propertyFieldOf, propertyValue } from '$lib/node-properties';
-  import { DEFAULT_PAGE_SIZE } from '$lib/node-list-page-size';
+  import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '$lib/node-list-page-size';
   import { t } from '$lib/i18n/t';
   import type { MemoryNode, SearchHitMeta } from '$lib/types';
 
@@ -158,7 +158,6 @@
 
   // ── Page size (#275) ────────────────────────────────────────────────────
   const PAGE_SIZE_KEY = 'hadron:nodeList:pageSize';
-  const PAGE_SIZES = [10, 25, 100];
 
   // Global filter (search across the visible columns), held in runes state.
   // One condition for the saved-views strip and for the header toggle's label, so they cannot drift.
@@ -612,9 +611,10 @@
                 {:else if cell.column.id === 'signed'}
                   <td class="border-r last:border-r-0 border-zinc-200 px-4 py-2.5 text-xs text-zinc-700 dark:border-zinc-800 dark:text-zinc-300">{#if !signingOffered}<span class="text-zinc-400" title={t('node-list.signing-off-title', 'Signing is not enabled on this server')}>{t('node-list.signing-off', 'Off')}</span>{:else}{signedCellText(c) || (c ? '—' : '')}{/if}</td>
                 {:else if propertyFieldOf(cell.column.id) !== null}
-                  {@const text = propertyCellText(propertyValue(propertyData[n.id], propertyFieldOf(cell.column.id)!))}
+                  {@const field = propertyFieldOf(cell.column.id)!}
+                  {@const text = propertyCellText(propertyValue(propertyData[n.id], field))}
                   <!-- portal#2838: blank while loading and when the node has no value (acceptance 3). -->
-                  <td data-property-column={propertyFieldOf(cell.column.id)} class="border-r last:border-r-0 border-zinc-200 px-4 py-2.5 text-xs text-zinc-700 dark:border-zinc-800 dark:text-zinc-300"><div class="truncate" title={text || undefined}>{text}</div></td>
+                  <td data-property-column={field} class="border-r last:border-r-0 border-zinc-200 px-4 py-2.5 text-xs text-zinc-700 dark:border-zinc-800 dark:text-zinc-300"><div class="truncate" title={text || undefined}>{text}</div></td>
                 {:else if cell.column.id === 'nodeType'}
                   <td class="border-r last:border-r-0 border-zinc-200 px-4 py-2.5 dark:border-zinc-800">
                     <span class="rounded bg-zinc-100 px-1.5 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">{n.nodeType}</span>

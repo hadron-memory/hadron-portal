@@ -74,11 +74,12 @@ export function isSharePrincipal(
 /**
  * May this caller SEE the share list? The principal, and not while an admin is impersonating (`data.impersonation != null`
  * in the layout). A platform ADMIN/OWNER who is not the principal does not pass: the server answers them `[]`.
+ * `impersonating` is required on purpose: a default of `false` would fail OPEN for a caller that omits it.
  */
 export function canSeeShares(
   memory: ShareGateMemory | null | undefined,
   user: ShareGateUser | null | undefined,
-  impersonating = false,
+  impersonating: boolean,
 ): boolean {
   if (impersonating) return false;
   return isSharePrincipal(memory, user);

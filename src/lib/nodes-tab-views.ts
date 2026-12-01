@@ -33,7 +33,7 @@ export const hasControlCharacter = (v: string): boolean => CONTROL.test(v);
 export const isRefusedObjectType = (v: string): boolean => v.length > OBJECT_TYPE_MAX || hasControlCharacter(v);
 
 /** portal#2702: a tag the nodes/page door answers with a 400 (control character, or longer than TAG_MAX). The box and the door share this one rule. */
-export const isRefusedTag = (tag: string): boolean => tag.length > TAG_MAX || CONTROL.test(tag);
+export const isRefusedTag = (tag: string): boolean => tag.length > TAG_MAX || hasControlCharacter(tag);
 
 /** The list key scopes the stored views: the viewer AND the memory, so two people on one browser never share. */
 export const nodesListKey = (viewerId: string, memoryId: string): string =>
@@ -87,7 +87,7 @@ export function readViewCriteria(view: SavedView, allowedTypes: readonly string[
     q: typeof q === 'string' ? q.slice(0, SEARCH_MAX).trim() : '',
     regex: false,
     types: strings(get('types'), TYPE_ID_MAX, FILTER_MAX, (s) => !allowedTypes.includes(s)),
-    tags: strings(get('tags'), TAG_MAX, FILTER_MAX, (s) => CONTROL.test(s)),
+    tags: strings(get('tags'), TAG_MAX, FILTER_MAX, hasControlCharacter),
     changed: CHANGED.includes(changed as TableCriteria['changed']) ? (changed as TableCriteria['changed']) : '',
     mine: get('mine') === true,
     scope: SCOPES.includes(get('scope') as TableCriteria['scope']) ? (get('scope') as TableCriteria['scope']) : '',

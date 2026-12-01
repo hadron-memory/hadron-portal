@@ -102,9 +102,9 @@ export function questionsServerArgs(filter: QuestionsFilter, viewerId: string | 
   if (filter.status === 'pending') args.answered = false;
   else if (filter.status === 'answered') args.answered = true;
   if (filter.assignee.kind === 'me') {
-    if (viewerId) { args.assigneeId = viewerId; args.unassigned = true; }
+    if (viewerId) { args.assigneeRef = viewerId; args.unassigned = true; }
   } else if (filter.assignee.kind === 'user') {
-    args.assigneeId = filter.assignee.id;
+    args.assigneeRef = filter.assignee.id;
   }
   args.sort = SORT_WIRE[filter.sort];
   if (filter.priority.length > 0) args.priority = filter.priority.map((p) => p.toUpperCase());
