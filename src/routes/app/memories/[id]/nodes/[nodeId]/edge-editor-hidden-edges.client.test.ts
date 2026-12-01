@@ -13,7 +13,7 @@ import { flushSync } from 'svelte';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { setStubPage } from '$lib/test/stubs/app-stores';
-import { submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
+import { submitEnhanced, submitEnhancedWithRawResult, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
 import { NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, RECOVERY_EDGES_QUERY } from '$lib/server/queries';
 import { COMMENT_THREADS_QUERY, NODE_COMMENT_SUMMARY_QUERY, SELF_MEMORY_ACCESS_QUERY } from '$lib/server/comments';
 // Static imports: the page is large (see form-ids.client.test.ts).
@@ -189,38 +189,41 @@ describe('the Edges editor with edges it cannot show (portal#2800)', () => {
   });
 });
 
+const FORM_ACTION = 'form[action="?/updateEdges"]';
+type Applied = { removed: string[]; added: Array<{ edgeId: string; targetId: string; name: string | null }>; incomplete?: true };
+const failure = (text: string, edgesApplied?: Applied) => ({
+  type: 'failure' as const,
+  status: 500,
+  data: { form: { id: 'edges', valid: true, posted: true, errors: {}, data: { _kind: 'updateEdges', edges: '{"add":[],"remove":[]}' }, message: { type: 'error', text, ...(edgesApplied ? { edgesApplied } : {}) } } },
+});
+const removeButtons = (t: HTMLElement) => [...t.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.textContent?.trim() === 'Remove');
+async function addRow(t: HTMLElement, found: { id: string; loc: string; name: string }, edgeName = '') {
+  (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(new Response(JSON.stringify({ found: true, node: found }), { status: 200 }));
+  const input = t.querySelector<HTMLInputElement>('#newEdgeTarget')!;
+  input.value = found.loc;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const name = t.querySelector<HTMLInputElement>('#newEdgeName')!;
+  name.value = edgeName;
+  name.dispatchEvent(new Event('input', { bubbles: true }));
+  await settle();
+  byText(t, 'button', '+ Add')!.click();
+  await settle();
+}
+const A = { id: 'a-pk', loc: 'a', name: 'A' };
+const B = { id: 'b-pk', loc: 'b', name: 'B' };
+const C = { id: 'c-pk', loc: 'c', name: 'C' };
+const save = async (m: { target: HTMLElement }, result: ReturnType<typeof failure>) => {
+  await submitEnhancedWithResult(m.target.querySelector<HTMLFormElement>(FORM_ACTION)!, result);
+  await settle();
+};
+
+const saveButton = (t: HTMLElement) => t.querySelector<HTMLButtonElement>('form[action="?/updateEdges"] button[type="submit"]')!;
+const reloadButton = (t: HTMLElement) => byText(t, 'button', 'Reload edges') as HTMLButtonElement | undefined;
+
 // portal#2834: a save that fails part-way leaves the editor open, and the next save is judged against what the
 // server holds, not against what the editor opened with. The action reports what it applied (`edgesApplied`);
 // the editor folds that into its baseline and its rows, keeping the person's pending changes.
 describe('the editor after a failed save', () => {
-  const FORM_ACTION = 'form[action="?/updateEdges"]';
-  type Applied = { removed: string[]; added: Array<{ edgeId: string; targetId: string; name: string | null }>; incomplete?: true };
-  const failure = (text: string, edgesApplied?: Applied) => ({
-    type: 'failure' as const,
-    status: 500,
-    data: { form: { id: 'edges', valid: true, posted: true, errors: {}, data: { _kind: 'updateEdges', edges: '{"add":[],"remove":[]}' }, message: { type: 'error', text, ...(edgesApplied ? { edgesApplied } : {}) } } },
-  });
-  const removeButtons = (t: HTMLElement) => [...t.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.textContent?.trim() === 'Remove');
-  async function addRow(t: HTMLElement, found: { id: string; loc: string; name: string }, edgeName = '') {
-    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(new Response(JSON.stringify({ found: true, node: found }), { status: 200 }));
-    const input = t.querySelector<HTMLInputElement>('#newEdgeTarget')!;
-    input.value = found.loc;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    const name = t.querySelector<HTMLInputElement>('#newEdgeName')!;
-    name.value = edgeName;
-    name.dispatchEvent(new Event('input', { bubbles: true }));
-    await settle();
-    byText(t, 'button', '+ Add')!.click();
-    await settle();
-  }
-  const A = { id: 'a-pk', loc: 'a', name: 'A' };
-  const B = { id: 'b-pk', loc: 'b', name: 'B' };
-  const C = { id: 'c-pk', loc: 'c', name: 'C' };
-  const save = async (m: { target: HTMLElement }, result: ReturnType<typeof failure>) => {
-    await submitEnhancedWithResult(m.target.querySelector<HTMLFormElement>(FORM_ACTION)!, result);
-    await settle();
-  };
-
   // A was created and B was not. A's row must learn A's edge id, so removing both rows removes A.
   it('removing a row whose edge the failed save created removes that edge', async () => {
     const mt = await mountPage('?tab=references');
@@ -269,10 +272,9 @@ describe('the editor after a failed save', () => {
     expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'renamed' }], remove: [] });
   });
 
-  // The error text itself is superforms' message store, which this lane's stub does not drive; the browser QA leg reads it.
-  // No report means the outcome is unknown (the read-back failed, or the POST got no answer): the edge may be gone
-  // already, so a removal and its re-add are both sent rather than cancelled to nothing.
-  it('after a failure that reports nothing, a removal and its re-add are both sent', async () => {
+  // The delete failed, so the edge is still on the node; the read-back says it is held, and that the other add
+  // landed. The held edge is not sent again, and the created one's row takes its id.
+  it('an edge whose removal failed is reported held, and an add that landed gives its row the edge id', async () => {
     const mt = await mountPage('?tab=references');
     const { target } = mt;
     editButton(target).click();
@@ -280,79 +282,28 @@ describe('the editor after a failed save', () => {
     removeButtons(target)[0].click();
     await settle();
     await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
-    await save(mt, failure('Something went wrong on our side.'));
-    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }], remove: ['e-live'] });
-  });
-
-  // The delete failed, so the edge is still on the node; the read-back says it is held. Nothing to send.
-  it('an edge whose removal failed is reported held, and removing then re-adding it sends nothing', async () => {
-    const mt = await mountPage('?tab=references');
-    const { target } = mt;
-    editButton(target).click();
-    await settle();
-    removeButtons(target)[0].click();
-    await settle();
-    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
-    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [{ edgeId: 'e-live', targetId: 'live-pk', name: 'cites' }] }));
-    expect(payload(target)).toEqual({ add: [], remove: [] });
-  });
-
-  // A report covers what its own request asked for, so it cannot settle an earlier failure that reported nothing.
-  it('an unknown outcome stays unknown until the editor is reopened, whatever a later report says', async () => {
-    const mt = await mountPage('?tab=references');
-    const { target } = mt;
-    editButton(target).click();
-    await settle();
-    removeButtons(target)[0].click();
-    await settle();
-    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
-    await save(mt, failure('Something went wrong on our side.'));
-    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [] }));
-    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }], remove: ['e-live'] });
-  });
-
-  // An incomplete report still carries what answered: the created edge's row takes its id, so keeping the row keeps
-  // the edge, and removing the row removes it.
-  it('an incomplete report still gives a created edge its row, and removing that row removes the edge', async () => {
-    const mt = await mountPage('?tab=references');
-    const { target } = mt;
-    editButton(target).click();
-    await settle();
     await addRow(target, A);
-    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [{ edgeId: 'e-A', targetId: 'a-pk', name: null }], incomplete: true }));
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [
+      { edgeId: 'e-live', targetId: 'live-pk', name: 'cites' },
+      { edgeId: 'e-A', targetId: 'a-pk', name: null },
+    ] }));
     expect(payload(target)).toEqual({ add: [], remove: [] });
+    // rows: live (re-added), A.
     removeButtons(target)[1].click();
     await settle();
     expect(payload(target)).toEqual({ add: [], remove: ['e-A'] });
   });
 
-  // Incomplete means a change may have taken effect without an answer, so a removed-and-re-added edge is not cancelled.
-  it('an incomplete report keeps a removal and its re-add both sent', async () => {
+  // A complete report says where the node stands, so the next save is offered straight away.
+  it('a failure with a complete report leaves Save offered and asks for no reload', async () => {
     const mt = await mountPage('?tab=references');
     const { target } = mt;
     editButton(target).click();
     await settle();
-    removeButtons(target)[0].click();
-    await settle();
-    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
-    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [], incomplete: true }));
-    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }], remove: ['e-live'] });
-  });
-
-  it('an unknown outcome does not follow the person into the next editing session', async () => {
-    const mt = await mountPage('?tab=references');
-    const { target } = mt;
-    editButton(target).click();
-    await settle();
-    await save(mt, failure('Something went wrong on our side.'));
-    byText(target, 'button', 'Cancel')!.click();
-    await settle();
-    editButton(target).click();
-    await settle();
-    removeButtons(target)[0].click();
-    await settle();
-    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
-    expect(payload(target)).toEqual({ add: [], remove: [] });
+    await addRow(target, A);
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [] }));
+    expect(saveButton(target).disabled).toBe(false);
+    expect(reloadButton(target)).toBeUndefined();
   });
 
   it('a full failure keeps the editor open and keeps the pending change, without saying Edges saved', async () => {
@@ -399,6 +350,210 @@ describe('the editor after a successful save', () => {
     editButton(target).click();
     await settle();
     expect(payload(target)).toEqual({ add: [], remove: [] });
+  });
+});
+
+// portal#2909: after a save whose outcome could not be confirmed, the person sees the edges the node holds now
+// before they can save again; and after any failed save the editor reopens on those, not on the page's load.
+describe('the editor after an unconfirmed save (portal#2909)', () => {
+  const held = (id: string, node: { id: string; loc: string; name: string }, name: string | null = null) =>
+    ({ id, name, loc: `foo:${id}`, isRunnable: false, target: { ...node, memory: LIVE.memory } });
+  const E_LIVE = WITH_EDGES.outgoingEdges[0];
+  const HIDDEN = WITH_EDGES.outgoingEdges.slice(1);
+  const unknown = () => failure('Something went wrong on our side.', { removed: [], added: [], incomplete: true });
+  const fetchMock = () => globalThis.fetch as ReturnType<typeof vi.fn>;
+  const edgeReads = () => fetchMock().mock.calls.filter((c) => String(c[0]).startsWith('/api/nodes/edges'));
+  const answer = (edges: unknown[]) => new Response(JSON.stringify({ edges }), { status: 200 });
+  const nodeHolds = (edges: unknown[]) => fetchMock().mockResolvedValueOnce(answer(edges));
+  const readFails = () => fetchMock().mockResolvedValueOnce(new Response('{}', { status: 502 }));
+  const rows = (t: HTMLElement) => removeButtons(t).map((b) => b.parentElement!.textContent!.replace(/\s+/g, ' ').trim());
+  const form = (t: HTMLElement) => t.querySelector<HTMLFormElement>('form[action="?/updateEdges"]')!;
+  const click = async (b: HTMLElement) => {
+    b.click();
+    await settle();
+  };
+  const reload = async (t: HTMLElement, edges: unknown[]) => {
+    nodeHolds(edges);
+    await click(reloadButton(t)!);
+  };
+  /** Cancel while the node cannot be read, so what a failed save left in doubt stays in doubt. */
+  const cancelUnread = async (t: HTMLElement) => {
+    readFails();
+    await click(byText(t, 'button', 'Cancel')!);
+  };
+  async function open() {
+    const mt = await mountPage('?tab=references');
+    await click(editButton(mt.target));
+    return mt;
+  }
+
+  it.each([
+    ['an incomplete report', unknown()],
+    ['no report', failure('Something went wrong on our side.')],
+  ])('after %s, Save is not offered and a submit is cancelled', async (_, result) => {
+    const mt = await open();
+    const { target } = mt;
+    await addRow(target, A);
+    await save(mt, result);
+    expect(saveButton(target).disabled).toBe(true);
+    expect(target.textContent).toMatch(/couldn.t confirm what was saved/i);
+    expect(reloadButton(target)).toBeDefined();
+    expect(await submitEnhanced(form(target))).toEqual({ cancelled: true });
+  });
+
+  // The POST got no answer at all: that is no more confirmed than an incomplete report.
+  it('a save that got no answer keeps the editor and its rows, and asks for a reload', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await addRow(target, A);
+    await submitEnhancedWithRawResult(form(target), { type: 'error', error: new Error('network'), status: 500 });
+    await settle();
+    expect(form(target)).not.toBeNull();
+    expect(rows(target)).toHaveLength(2);
+    expect(saveButton(target).disabled).toBe(true);
+    expect(reloadButton(target)).toBeDefined();
+  });
+
+  // A's create took effect and never answered, and the read-back failed too.
+  it('after a reload, removing the row of an unanswered create removes the edge', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await addRow(target, A);
+    await save(mt, unknown());
+    await reload(target, [E_LIVE, held('e-A', A), ...HIDDEN]);
+    expect(String(edgeReads()[0][0])).toBe('/api/nodes/edges?nodeId=leaf-pk');
+    expect(rows(target)).toHaveLength(2);
+    expect(saveButton(target).disabled).toBe(false);
+    expect(reloadButton(target)).toBeUndefined();
+    expect(payload(target)).toEqual({ add: [], remove: [] });
+    await click(removeButtons(target)[1]);
+    expect(payload(target)).toEqual({ add: [], remove: ['e-A'] });
+  });
+
+  it('after a reload, removing and re-adding an edge that still exists is not sent', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await addRow(target, A);
+    await save(mt, unknown());
+    await reload(target, [E_LIVE, ...HIDDEN]);
+    await click(removeButtons(target)[0]);
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
+    expect(payload(target)).toEqual({ add: [{ targetId: 'a-pk', name: null }], remove: [] });
+  });
+
+  it('a reload keeps pending changes and what was typed', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await click(removeButtons(target)[0]);
+    await addRow(target, A);
+    const input = target.querySelector<HTMLInputElement>('#newEdgeTarget')!;
+    input.value = 'half typed';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await save(mt, unknown());
+    await reload(target, [E_LIVE, ...HIDDEN]);
+    expect(payload(target)).toEqual({ add: [{ targetId: 'a-pk', name: null }], remove: ['e-live'] });
+    expect(target.querySelector<HTMLInputElement>('#newEdgeTarget')!.value).toBe('half typed');
+  });
+
+  it('a reload says which edges left the list and which joined it', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await save(mt, unknown());
+    await reload(target, [held('e-C', C, 'uses'), ...HIDDEN]);
+    expect(rows(target)).toHaveLength(1);
+    expect(rows(target)[0]).toContain('uses');
+    const note = target.querySelector('[data-testid="edges-reload-note"]')!.textContent!.replace(/\s+/g, ' ');
+    expect(note).toMatch(/no longer on the node: Live One \(cites\)/i);
+    expect(note).toMatch(/added to the list from the node: C \(uses\)/i);
+  });
+
+  it('a failed reload keeps the editor and its rows, says so, and still offers no Save', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await addRow(target, A);
+    await save(mt, unknown());
+    readFails();
+    await click(reloadButton(target)!);
+    expect(target.textContent).toMatch(/couldn.t reload the edges/i);
+    expect(rows(target)).toHaveLength(2);
+    expect(saveButton(target).disabled).toBe(true);
+    await reload(target, [E_LIVE, ...HIDDEN]);
+    expect(saveButton(target).disabled).toBe(false);
+    expect(target.textContent).not.toMatch(/couldn.t reload the edges/i);
+  });
+
+  it('a reload that answers after Cancel does not reopen the editor', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await save(mt, unknown());
+    let release!: (r: Response) => void;
+    fetchMock().mockReturnValueOnce(new Promise<Response>((r) => (release = r)));
+    await click(reloadButton(target)!);
+    await cancelUnread(target);
+    release(answer([held('e-C', C)]));
+    await settle();
+    expect(target.querySelector('#newEdgeTarget')).toBeNull();
+    expect(target.textContent).not.toContain('hrn:node:acme.com:mem-a:c');
+  });
+
+  it.each([
+    ['an unknown outcome', unknown()],
+    ['a reported failure', failure('1 of 2 changes saved. boom', { removed: [], added: [] })],
+  ])('after %s, reopening the editor shows the edges the node holds now', async (_, result) => {
+    const mt = await open();
+    const { target } = mt;
+    await save(mt, result);
+    await cancelUnread(target);
+    nodeHolds([held('e-C', C), ...HIDDEN]);
+    await click(editButton(target));
+    expect(rows(target)).toEqual([expect.stringContaining('C')]);
+    expect(target.textContent).not.toContain('Live One');
+    expect(saveButton(target).disabled).toBe(false);
+    await click(removeButtons(target)[0]);
+    expect(payload(target)).toEqual({ add: [], remove: ['e-C'] });
+  });
+
+  it('after a failed save, Cancel refreshes the edges listed on the page', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await save(mt, unknown());
+    nodeHolds([held('e-C', C), ...HIDDEN]);
+    await click(byText(target, 'button', 'Cancel')!);
+    expect(target.textContent).toContain('hrn:node:acme.com:mem-a:c');
+    expect(target.textContent).not.toContain('Live One');
+  });
+
+  it('when the node cannot be read, the editor does not open on stale edges, and says why', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await save(mt, unknown());
+    await cancelUnread(target);
+    readFails();
+    await click(editButton(target));
+    expect(target.querySelector('#newEdgeTarget')).toBeNull();
+    expect(target.textContent).toMatch(/couldn.t read this node.s current edges/i);
+  });
+
+  // Fresh page data supersedes what a failure left in doubt: no extra read.
+  it('once the page has loaded the node again, the editor opens from the page data', async () => {
+    const mt = await open();
+    const { target, props } = mt;
+    await save(mt, unknown());
+    await cancelUnread(target);
+    const before = edgeReads().length;
+    currentNode = { ...WITH_EDGES, revision: 5, outgoingEdges: [held('e-C', C)] } as never;
+    props.data = await loadNode('leaf-pk');
+    await settle();
+    await click(editButton(target));
+    expect(edgeReads()).toHaveLength(before);
+    expect(rows(target)).toEqual([expect.stringContaining('C')]);
+  });
+
+  it('opening and cancelling with no failed save reads nothing extra', async () => {
+    const mt = await open();
+    await click(byText(mt.target, 'button', 'Cancel')!);
+    await click(editButton(mt.target));
+    expect(edgeReads()).toHaveLength(0);
   });
 });
 

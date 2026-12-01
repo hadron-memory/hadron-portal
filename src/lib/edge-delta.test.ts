@@ -6,7 +6,7 @@
  * soft delete keeps its edges).
  */
 import { describe, expect, it } from 'vitest';
-import { applyEdgeOutcome, edgeDelta, type EdgeDraft } from './edge-delta';
+import { applyEdgeOutcome, edgeDelta, reconcileEdges, type EdgeDraft } from './edge-delta';
 
 const e = (edgeId: string | undefined, targetId: string, name = ''): EdgeDraft => ({ edgeId, targetId, name });
 
@@ -101,5 +101,73 @@ describe('applyEdgeOutcome', () => {
     const base = [e('e1', 't1')];
     const rows = [e('e1', 't1'), e(undefined, 't2')];
     expect(applyEdgeOutcome(base, rows, { removed: [], added: [] })).toEqual({ baseline: base, rows });
+  });
+});
+
+// portal#2909: after an unconfirmed save the editor reads the node's edges again and lays the person's pending
+// changes over them.
+describe('reconcileEdges', () => {
+  const run = (baseline: EdgeDraft[], rows: EdgeDraft[], held: EdgeDraft[], present = held.map((h) => h.edgeId!)) =>
+    reconcileEdges(baseline, rows, held, new Set(present));
+
+  it('gives a pending add the id of the edge the node now holds for it', () => {
+    const r = run([], [e(undefined, 'a')], [e('eA', 'a')]);
+    expect(r.rows).toEqual([e('eA', 'a')]);
+    expect(r.found).toEqual([]);
+    expect(edgeDelta(r.baseline, r.rows)).toEqual({ add: [], remove: [] });
+  });
+
+  it('lists an edge the node holds that has no row, rather than removing it', () => {
+    const r = run([], [], [e('eA', 'a')]);
+    expect(r.rows).toEqual([e('eA', 'a')]);
+    expect(r.found).toEqual([e('eA', 'a')]);
+    expect(edgeDelta(r.baseline, r.rows)).toEqual({ add: [], remove: [] });
+  });
+
+  it('keeps a pending removal of an edge the node still holds', () => {
+    const r = run([e('e1', 't1')], [], [e('e1', 't1')]);
+    expect(r.rows).toEqual([]);
+    expect(edgeDelta(r.baseline, r.rows)).toEqual({ add: [], remove: ['e1'] });
+  });
+
+  it('forgets a pending removal that has already happened', () => {
+    const r = run([e('e1', 't1')], [], []);
+    expect(edgeDelta(r.baseline, r.rows)).toEqual({ add: [], remove: [] });
+    expect(r.dropped).toEqual([]);
+  });
+
+  it('drops an untouched row whose edge is gone, and reports it', () => {
+    const r = run([e('e1', 't1')], [e('e1', 't1')], []);
+    expect(r.rows).toEqual([]);
+    expect(r.dropped).toEqual([e('e1', 't1')]);
+  });
+
+  it('creates again an edge removed and re-added that is gone', () => {
+    const r = run([e('e1', 't1')], [e(undefined, 't1')], []);
+    expect(edgeDelta(r.baseline, r.rows)).toEqual({ add: [{ targetId: 't1', name: null }], remove: [] });
+  });
+
+  it('cancels an edge removed and re-added that still exists', () => {
+    const r = run([e('e1', 't1', 'cites')], [e(undefined, 't1', 'cites')], [e('e1', 't1', 'cites')]);
+    expect(edgeDelta(r.baseline, r.rows)).toEqual({ add: [], remove: [] });
+    expect(r.found).toEqual([]);
+  });
+
+  it('matches by target and name', () => {
+    const r = run([], [e(undefined, 'a', 'x')], [e('eY', 'a', 'y')]);
+    expect(r.rows).toEqual([e(undefined, 'a', 'x'), e('eY', 'a', 'y')]);
+  });
+
+  it('refreshes what a kept row carries from the node', () => {
+    const r = run([e('e1', 't1', 'old')], [e('e1', 't1', 'old')], [e('e1', 't1', 'new')]);
+    expect(r.rows).toEqual([e('e1', 't1', 'new')]);
+  });
+
+  // The edge exists but its target can no longer be listed: it is not "gone", and a removal of it still stands.
+  it('keeps the row, and a pending removal, of an edge that is present but cannot be listed', () => {
+    const r = run([e('kept', 't1'), e('removed', 't2')], [e('kept', 't1')], [], ['kept', 'removed']);
+    expect(r.rows).toEqual([e('kept', 't1')]);
+    expect(r.dropped).toEqual([]);
+    expect(edgeDelta(r.baseline, r.rows)).toEqual({ add: [], remove: ['removed'] });
   });
 });

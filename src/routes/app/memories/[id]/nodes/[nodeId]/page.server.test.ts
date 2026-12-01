@@ -862,6 +862,21 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
     });
   });
 
+  // portal#2909: nothing was sent, so nothing can have taken effect without an answer.
+  it('updateEdges: a failure before any mutation is not marked incomplete', async () => {
+    mockRequest.mockRejectedValueOnce(new Error('read exploded'));
+    mockRequest.mockRejectedValueOnce(new Error('read-back exploded'));
+
+    const actions = await importActions();
+    const result = await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([{ targetId: 'pk-a', name: null }]) } }));
+
+    expect(superFormFrom(result)?.message).toEqual({
+      type: 'error',
+      text: 'read exploded',
+      edgesApplied: { removed: [], added: [] },
+    });
+  });
+
   it('updateEdges: returns field errors for corrupt edges JSON', async () => {
     const actions = await importActions();
     const result = await actions.updateEdges(actionEvent({
