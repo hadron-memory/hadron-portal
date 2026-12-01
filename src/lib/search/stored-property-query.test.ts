@@ -9,9 +9,15 @@ describe('stored where', () => {
     for (const raw of [undefined, null]) expect(readStoredWhere(raw)).toEqual({ value: null, dropped: false });
   });
 
-  it('a predicate object comes back as stored: the server owns its grammar', () => {
+  it('a well-formed predicate comes back as stored: the server judges its values', () => {
     const where = { or: [{ path: ['stage'], eq: 'seed' }, { path: ['fundingUsd'], as: 'number', gt: 5 }] };
     expect(readStoredWhere(where)).toEqual({ value: where, dropped: false });
+  });
+
+  it('a stored predicate that fails the door checks is dropped and reported (gate condition 5)', () => {
+    for (const raw of [{ path: ['a'] }, { and: [] }, { path: ['a.b'], eq: 1 }, { path: ['a'], eq: 'x'.repeat(5000) }]) {
+      expect(readStoredWhere(raw)).toEqual({ value: null, dropped: true });
+    }
   });
 
   it('anything that is not a non-empty object is dropped and reported', () => {
@@ -39,8 +45,14 @@ describe('stored sortProperty', () => {
     });
   });
 
-  it('carries no extra stored key to the server', () => {
-    expect(readStoredSortProperty({ ...sort, memoryIds: ['other'] }).value).toEqual(sort);
+  it('a stored sort over a door cap is dropped and reported (gate condition 5)', () => {
+    for (const raw of [{ path: Array.from({ length: 9 }, () => 'a') }, { path: ['a.b'] }]) {
+      expect(readStoredSortProperty(raw)).toEqual({ value: null, dropped: true });
+    }
+  });
+
+  it('refuses a stored key the door would not take', () => {
+    expect(readStoredSortProperty({ ...sort, memoryIds: ['other'] })).toEqual({ value: null, dropped: true });
   });
 
   it('a malformed sort is dropped and reported', () => {
