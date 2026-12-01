@@ -20,6 +20,7 @@
   import { flowEdgePanelSchema } from '$lib/flow/edge-panel-form';
   import { isRoutingName } from '$lib/flow/routing';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
 
   type FlowEdgePanelForm = Infer<typeof flowEdgePanelSchema, 'zod4'>;
 
@@ -65,7 +66,10 @@
     errors,
     submitting,
     enhance,
+    message,
   } = superForm<FlowEdgePanelForm, App.Superforms.Message, FlowEdgePanelForm>(initialForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => message, postFailureText({ kind: 'change', what: t('form.flow-edge-panel.unconfirmed', 'the edge was saved') })),
     validators: zod4Client(flowEdgePanelSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -130,6 +134,7 @@
       conditionError,
     }),
   );
+  const unconfirmed = $derived(unconfirmedPostText($message));
 </script>
 
 <!-- Side-by-side with the canvas on lg+; stacked (and height-capped) below it
@@ -161,6 +166,11 @@
   {#if error}
     <div class="mb-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
       {error}
+    </div>
+  {/if}
+  {#if unconfirmed}
+    <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
+      {unconfirmed}
     </div>
   {/if}
   {#if saved}

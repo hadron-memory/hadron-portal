@@ -8,6 +8,7 @@
   import { conversationPromptDefaults, conversationPromptSchema } from '$lib/flow/conversation-prompt-form';
   import { conversationStageExtractionSchema } from '$lib/flow/conversation-stage-extraction-form';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
 
   type ConversationPromptForm = Infer<typeof conversationPromptSchema, 'zod4'>;
   type ConversationStageExtractionForm = Infer<typeof conversationStageExtractionSchema, 'zod4'>;
@@ -64,9 +65,12 @@
     errors: promptErrors,
     submitting: promptSubmitting,
     enhance: promptEnhance,
+    message: promptMessage,
   } = superForm<ConversationPromptForm, App.Superforms.Message, ConversationPromptForm>(
     initialPromptForm,
     {
+      // portal#2751: the POST may have gone through, so say it is unconfirmed.
+      onError: postFailureOnError((): MessageSink => promptMessage, postFailureText({ kind: 'change', what: t('form.conversation-stage-prompt.unconfirmed', 'the prompt was saved') })),
       validators: zod4Client(conversationPromptSchema),
       validationMethod: 'oninput',
       scrollToError: 'smooth',
@@ -83,9 +87,12 @@
     errors: extractionErrors,
     submitting: extractionSubmitting,
     enhance: extractionEnhance,
+    message: extractionMessage,
   } = superForm<ConversationStageExtractionForm, App.Superforms.Message, ConversationStageExtractionForm>(
     initialExtractionForm,
     {
+      // portal#2751: the POST may have gone through, so say it is unconfirmed.
+      onError: postFailureOnError((): MessageSink => extractionMessage, postFailureText({ kind: 'change', what: t('form.conversation-stage-extraction.unconfirmed', 'the extraction spec was saved') })),
       validators: zod4Client(conversationStageExtractionSchema),
       validationMethod: 'oninput',
       scrollToError: 'smooth',
@@ -94,6 +101,8 @@
     },
   );
   const extractionSpecError = $derived($extractionErrors.extractionSpec?.[0] ?? null);
+  const promptUnconfirmed = $derived(unconfirmedPostText($promptMessage));
+  const extractionUnconfirmed = $derived(unconfirmedPostText($extractionMessage));
 </script>
 
 <aside
@@ -166,6 +175,11 @@
           ? t('conversation.stagePanel.prompt.saving', 'Saving...')
           : t('conversation.stagePanel.prompt.save', 'Save prompt')}
       </button>
+      {#if promptUnconfirmed}
+        <div role="alert" class="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
+          {promptUnconfirmed}
+        </div>
+      {/if}
     </form>
   {:else}
     <p class="text-xs text-zinc-400">
@@ -231,6 +245,11 @@
         ? t('conversation.stagePanel.extraction.saving', 'Saving...')
         : t('conversation.stagePanel.extraction.save', 'Save extraction')}
     </button>
+    {#if extractionUnconfirmed}
+      <div role="alert" class="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
+        {extractionUnconfirmed}
+      </div>
+    {/if}
   </form>
 
   <div class="mt-4 border-t border-zinc-200 pt-3 dark:border-zinc-800">
