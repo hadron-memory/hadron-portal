@@ -99,7 +99,7 @@
     invalidateAll: true,
     clearOnSubmit: 'none',
     resetForm: true,
-    onError: postFailureOnError((): MessageSink => createEdgeMessage, postFailureText({ kind: 'create', what: t('form.flow-create-edge.unconfirmed', 'the connection'), checkIn: t('form.flow-create-edge.unconfirmed.check', 'the edges on this canvas') })),
+    onError: postFailureOnError((): MessageSink => createEdgeMessage, postFailureText({ kind: 'create', what: t('form.flow-create-edge.unconfirmed', 'the connection'), checkIn: t('form.flow-create-edge.unconfirmed.check', 'the edges on this canvas after you reload the page') })),
     onResult({ result }) {
       if (result.type === 'success' && typeof result.data?.edgeId === 'string') {
         // Direct assignment (not selectEdge): the createEdge result must

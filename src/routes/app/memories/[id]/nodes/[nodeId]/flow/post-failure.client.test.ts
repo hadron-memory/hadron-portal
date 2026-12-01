@@ -41,7 +41,7 @@ describe('the flow canvas whose createEdge POST fails at the network layer', () 
     await submitEnhancedWithResult(form!, networkFailure()).catch((e) => thrown.push(e));
     await tick(3);
     expect(thrown).toEqual([]);
-    expect(document.body.textContent).toContain("We couldn't confirm that the connection was created. Check the edges on this canvas before you try again");
+    expect(document.body.textContent).toContain("We couldn't confirm that the connection was created. Check the edges on this canvas after you reload the page before you try again");
     expect(document.body.textContent).not.toContain('Failed to fetch');
     expect((await submitEnhanced(form!)).cancelled).toBe(false);
   });
