@@ -146,8 +146,8 @@ export const DETACH_MEMORY_FROM_APP_MUTATION = /* GraphQL */ `
 /**
  * Remove a link (hrn:node:hadronmemory.com:specs:cor:dmo:060:20): the attachment only, never the memory. The server decides who may
  * (whoever made the link, the memory's strict owner, whoever manages the App, and an administrator or owner of the memory's
- * organization for its knowledge, group and app memories only, cor:dmo:060:22) and answers a link that is already gone with
- * success, so the portal adds no check and speaks only fixed copy.
+ * organization for its knowledge, group and app memories only, hrn:node:hadronmemory.com:specs:cor:dmo:060:22) and answers a
+ * link that is already gone with success, so the portal adds no check and speaks only fixed copy.
  */
 export async function detachMemory({ request, params, locals }: { request: Request; params: { appId: string }; locals: { token?: string | null } }) {
   const form = await superValidate<Infer<typeof detachAppMemorySchema, 'zod4'>, AttachMemoryMessage>(await request.formData(), zod4(detachAppMemorySchema), { id: `detachAppMemory:${params.appId}` });
