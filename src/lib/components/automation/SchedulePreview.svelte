@@ -14,7 +14,8 @@
     | { state: 'blocked' | 'refused'; message: string }
     | { state: 'failed' };
 
-  let { view }: { view: PreviewView } = $props();
+  /** portal#1926: the form has an Agent picker, so Create also waits for an Agent and the waiting text says so. */
+  let { view, hasAgentPicker = false }: { view: PreviewView; hasAgentPicker?: boolean } = $props();
 
   const none = () => t('app.automations.none', 'None');
   const sections = $derived(
@@ -44,7 +45,11 @@
   {:else if view.state === 'loading'}
     <p class="text-sm text-zinc-600 dark:text-zinc-400">{t('app.automations.preview.loading', 'Checking what this would do…')}</p>
   {:else if view.state === 'incomplete'}
-    <p class="text-sm text-zinc-600 dark:text-zinc-400">{t('app.automations.preview.incomplete', 'Choose what runs and when. What it would do shows here before you create it.')}</p>
+    <p class="text-sm text-zinc-600 dark:text-zinc-400" data-testid="schedule-preview-incomplete">
+      {hasAgentPicker
+        ? t('app.automations.preview.incomplete-agent', 'Choose what runs, which Agent runs it, and when. What it would do shows here before you create it.')
+        : t('app.automations.preview.incomplete', 'Choose what runs and when. What it would do shows here before you create it.')}
+    </p>
   {:else if view.state === 'failed'}
     <p role="alert" class="text-sm text-red-700 dark:text-red-300">{t('app.automations.preview.failed', 'We could not check what this would do. Change something or reload the page to try again.')}</p>
   {:else}

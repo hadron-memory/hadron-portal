@@ -56,8 +56,9 @@
     {#key `${data.app.id}:${data.ref}`}
     <ScheduleForm
       mode="edit"
-      initial={{ name: data.schedule.name, entryNodeUrn: data.schedule.entryNodeUrn, entryName: null, timing: data.timing, timezone: data.schedule.timezone }}
+      initial={{ name: data.schedule.name, entryNodeUrn: data.schedule.entryNodeUrn, entryName: null, timing: data.timing, timezone: data.schedule.timezone, agentId: data.schedule.agentId }}
       nodeMemories={data.nodeMemories}
+      agents={data.agents}
       failure={form && 'failure' in form ? form.failure : null}
       submitLabel={t('app.automations.edit.submit', 'Save')}
       {submitting}

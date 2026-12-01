@@ -143,7 +143,12 @@
         </form>
       </div>
       {#if form && 'scheduleRefused' in form}
-        <p role="alert" class="text-sm text-red-700 dark:text-red-300" data-testid="schedule-refused">{form.scheduleMessage}</p>
+        <p role="alert" class="text-sm text-red-700 dark:text-red-300" data-testid="schedule-refused">
+          {form.scheduleMessage}
+          {#if 'scheduleNeedsAgent' in form}
+            <a href="{approvalHref(data.app.id, data.kind, data.ref)}/edit" class="font-medium underline" data-testid="schedule-refused-change">{t('app.automations.refusal.agent-link', 'Change this schedule')}</a>
+          {/if}
+        </p>
       {/if}
     {:else}
       <p class="text-sm text-zinc-700 dark:text-zinc-300">{orNotStated(summary.schedule)}</p>
