@@ -1038,8 +1038,8 @@
         <p class="rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
           This memory is <span class="font-medium">encrypted</span>. Enabling the
           vector index requires acknowledging that stored vectors are plaintext
-          and that the passage text of indexed content is stored unencrypted
-          beside them (see disclosure on save).
+          and can partly reveal the text they came from. The passage text itself
+          is not stored (see disclosure on save).
         </p>
       {/if}
 
