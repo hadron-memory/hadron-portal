@@ -12,14 +12,18 @@
     collections: MemorySchemaObjectType[];
     value: PropertySort | null;
     onapply: (sort: PropertySort | null) => void;
+    /** The applied sort is changing under the reader; keep an unapplied draft. */
+    holdDrafts?: boolean;
   }
-  let { collections, value, onapply }: Props = $props();
+  let { collections, value, onapply, holdDrafts = false }: Props = $props();
 
   let path = $state('');
   let field = $state<PropertySort['field']>('properties');
-  let as = $state<PropertySort['as']>('text');
+  // '' = the path is declared with different types, so the reader has to choose.
+  let as = $state<PropertySort['as'] | ''>('text');
+  let dirty = false;
   let direction = $state<PropertySort['direction']>('asc');
-  let refused = $state(false);
+  let refused = $state<'path' | 'type' | null>(null);
   const uid = $props.id();
   const suggestions = $derived([...new Set(collections.flatMap((c) => Object.keys(c.fields)))].sort());
 
@@ -28,32 +32,49 @@
   $effect(() => {
     void applied;
     untrack(() => {
+      if (holdDrafts && dirty) return;
+      dirty = false;
       path = value?.path.join('.') ?? '';
       field = value?.field ?? 'properties';
       as = value?.as ?? 'text';
       direction = value?.direction ?? 'asc';
-      refused = false;
+      refused = null;
     });
   });
 
-  // A declared field's type is its comparison type (an enum compares as text).
+  function edited() {
+    dirty = true;
+    refused = null;
+  }
+
+  // A declared field's type is its comparison type (an enum compares as text), when every
+  // declaration of that name agrees.
   function onPath() {
-    refused = false;
+    edited();
     if (field !== 'properties') return;
     const name = path.trim();
-    const declared = collections.find((c) => Object.hasOwn(c.fields, name))?.fields[name];
-    if (declared) as = declared.type === 'enum' ? 'text' : declared.type;
+    const types = new Set(
+      collections.filter((c) => Object.hasOwn(c.fields, name)).map((c) => c.fields[name].type).map((type) => (type === 'enum' ? 'text' : type)),
+    );
+    if (types.size === 1) as = [...types][0];
+    else if (types.size > 1) as = '';
+    else if (as === '') as = 'text';
   }
 
   function apply() {
     const parsed = parseDoorSort({ path: path.split('.').map((s) => s.trim()), field, as, direction });
-    refused = parsed === 'invalid' || parsed === null;
-    if (parsed !== 'invalid' && parsed !== null) onapply(parsed);
+    if (as === '') { refused = 'type'; return; }
+    refused = parsed === 'invalid' || parsed === null ? 'path' : null;
+    if (parsed !== 'invalid' && parsed !== null) {
+      dirty = false;
+      onapply(parsed);
+    }
   }
 
   function clear() {
     path = '';
-    refused = false;
+    refused = null;
+    dirty = false;
     onapply(null);
   }
 
@@ -64,7 +85,7 @@
 <div class="space-y-2">
   <label for={`${uid}-path`} class={label}>{t('property-sort.path', 'Field')}</label>
   <input id={`${uid}-path`} data-testid="property-sort-path" type="text" class={`${control} font-mono`} bind:value={path} oninput={onPath}
-    list={suggestions.length > 0 ? `${uid}-fields` : undefined} aria-invalid={refused ? 'true' : undefined}
+    list={suggestions.length > 0 ? `${uid}-fields` : undefined} aria-invalid={refused === 'path' ? 'true' : undefined}
     aria-describedby={`${uid}-help`}
     onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); apply(); } }} />
   {#if suggestions.length > 0}
@@ -72,23 +93,24 @@
   {/if}
   <p id={`${uid}-help`} class="text-xs text-zinc-500 dark:text-zinc-400">{t('property-sort.help', 'Use dots for a nested field. Nodes without a value come last.')}</p>
   <label for={`${uid}-direction`} class={label}>{t('property-sort.direction', 'Order')}</label>
-  <select id={`${uid}-direction`} data-testid="property-sort-direction" class={control} bind:value={direction}>
+  <select id={`${uid}-direction`} data-testid="property-sort-direction" class={control} bind:value={direction} onchange={edited}>
     <option value="asc">{t('property-sort.asc', 'Ascending')}</option>
     <option value="desc">{t('property-sort.desc', 'Descending')}</option>
   </select>
   <label for={`${uid}-as`} class={label}>{t('property-sort.as', 'Compare as')}</label>
-  <select id={`${uid}-as`} data-testid="property-sort-as" class={control} bind:value={as}>
+  <select id={`${uid}-as`} data-testid="property-sort-as" class={control} bind:value={as} onchange={edited}>
+    {#if as === ''}<option value="">{t('property-sort.choose-type', 'Choose a type')}</option>{/if}
     <option value="text">{t('property-sort.text', 'Text')}</option>
     <option value="number">{t('property-sort.number', 'Number')}</option>
     <option value="datetime">{t('property-sort.datetime', 'Date and time')}</option>
     <option value="boolean">{t('property-sort.boolean', 'True or false')}</option>
   </select>
   <label for={`${uid}-field`} class={label}>{t('property-sort.column', 'Stored in')}</label>
-  <select id={`${uid}-field`} data-testid="property-sort-field" class={control} bind:value={field}>
+  <select id={`${uid}-field`} data-testid="property-sort-field" class={control} bind:value={field} onchange={edited}>
     <option value="properties">{t('property-sort.properties', 'Properties')}</option>
     <option value="data">{t('property-sort.data', 'Data')}</option>
   </select>
-  <p class="empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="property-sort-refused">{#if refused}{t('property-sort.refused', 'Enter a field name made of letters, digits, _ or -, with dots between nested names.')}{/if}</p>
+  <p class="empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="property-sort-refused">{#if refused === 'path'}{t('property-sort.refused', 'Enter a field name made of letters, digits, _ or -, with dots between nested names.')}{:else if refused === 'type'}{t('property-sort.type-conflict', 'Object types declare this field with different types. Choose how to compare it, or choose an object type.')}{/if}</p>
   <div class="flex flex-wrap gap-2">
     <button type="button" disabled={path.trim() === ''} onclick={apply} class="rounded-lg bg-indigo-900 px-3 py-1.5 text-xs text-white disabled:opacity-50 dark:bg-indigo-400 dark:text-zinc-950 pointer-coarse:min-h-11">{t('property-sort.apply', 'Apply sort')}</button>
     <button type="button" onclick={clear} class="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs dark:border-zinc-700 pointer-coarse:min-h-11">{t('property-sort.clear', 'Clear sort')}</button>

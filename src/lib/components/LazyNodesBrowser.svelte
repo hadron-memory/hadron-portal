@@ -247,8 +247,9 @@
   // Run by the server over the whole memory (findNodes filter.where and sortProperty) and saved with
   // a view. A stored one that fails the door's checks, or that the server refuses, is removed and
   // said; one the reader just typed stays for them to change.
-  // 'refused-read': the read also carried a pattern, so which part the server refused is not known.
-  let viewNotice = $state<'invalid' | 'refused' | 'refused-read' | null>(null);
+  let viewNotice = $state<'invalid' | 'refused' | null>(null);
+  // The values were just removed by a refusal, not by the reader: an editor holding an unapplied draft keeps it.
+  let holdDrafts = $state(false);
   // Whether the filter or sort now asked came from a saved view, untouched since.
   let queryFromView = false;
   let filterStatus = $state('');
@@ -261,7 +262,9 @@
   const sortCollections = $derived(collection ? [collection] : Object.values(memorySchema?.objectTypes ?? {}));
 
   function checkWhere(text: string): string | null {
-    if (parseDoorWhere(JSON.parse(text)) !== 'invalid') return null;
+    const parsed: unknown = JSON.parse(text);
+    // parseDoorWhere reads null as "none asked", which is not a filter to apply.
+    if (parsed !== null && parseDoorWhere(parsed) !== 'invalid') return null;
     return t('nodes-tab.filter-limits', 'This filter cannot be applied. Use the path and operator grammar, within {depth} levels, {leaves} conditions, {values} values in a list, {segments} path parts and {bytes} bytes.', {
       depth: WHERE_MAX_DEPTH, leaves: WHERE_MAX_LEAVES, values: WHERE_MAX_IN, segments: PATH_MAX_SEGMENTS, bytes: WHERE_MAX_BYTES,
     });
@@ -270,6 +273,7 @@
   function changeQuery(patch: Pick<Partial<TableCriteria>, 'where' | 'sortProperty'>) {
     queryFromView = false;
     viewNotice = null;
+    holdDrafts = false;
     setCriteria(patch);
   }
   const applyWhere = (text: string) => changeQuery({ where: text.trim() ? JSON.stringify(JSON.parse(text)) : '' });
@@ -332,6 +336,7 @@
       const { criteria: next, dropped } = readViewCriteria(view, TYPE_CHOICES);
       viewNotice = dropped ? 'invalid' : null;
       queryFromView = next.where !== '' || next.sortProperty !== null;
+      holdDrafts = false;
       filterStatus = '';
       editorVersion++;
       clearTimeout(searchTimer);
@@ -411,6 +416,7 @@
     filterStatus = '';
     viewNotice = null;
     queryFromView = false;
+    holdDrafts = false;
     editorVersion++;
     setCriteria(NO_CRITERIA);
   }
@@ -434,13 +440,15 @@
     if (page === 'refused') {
       // "Filter applied." would contradict the refusal.
       filterStatus = '';
-      if (!queryFromView) {
+      // With a pattern in the same read the server may have refused that: nothing is removed on a guess.
+      if (!queryFromView || criteria.regex) {
         tableStatus = 'refused';
         return;
       }
       // portal#2839: a view's filter or sort the server refuses is removed, not sent again.
       queryFromView = false;
-      viewNotice = criteria.regex ? 'refused-read' : 'refused';
+      viewNotice = 'refused';
+      holdDrafts = true;
       tableStatus = 'idle';
       setCriteria({ where: '', sortProperty: null });
       return;
@@ -691,6 +699,7 @@
         onchange={(e) => {
           const sort = e.currentTarget.value as TableCriteria['sort'];
           viewNotice = null;
+          holdDrafts = false;
           setCriteria({ sort, sortProperty: null });
         }}
       >
@@ -810,7 +819,7 @@
         </summary>
         <div class="mt-2 w-72 max-w-full rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
           {#key `${criteria.objectType}:${editorVersion}`}
-            <PropertyFilter {collection} check={checkWhere} onstatus={(message) => (filterStatus = message)} bind:value={() => criteria.where, applyWhere} />
+            <PropertyFilter {collection} {holdDrafts} check={checkWhere} onstatus={(message) => (filterStatus = message)} bind:value={() => criteria.where, applyWhere} />
           {/key}
         </div>
       </details>
@@ -820,14 +829,14 @@
         </summary>
         <div class="mt-2 w-72 max-w-full rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
           {#key editorVersion}
-            <PropertySortFields collections={sortCollections} value={criteria.sortProperty} onapply={applySort} />
+            <PropertySortFields {holdDrafts} collections={sortCollections} value={criteria.sortProperty} onapply={applySort} />
           {/key}
         </div>
       </details>
     </div>
     <LiveRegion data-testid="nodes-property-filter-status">{#if filterStatus}<p class="text-xs text-zinc-500 dark:text-zinc-400">{filterStatus}</p>{/if}</LiveRegion>
     <!-- portal#2839 + the portal#1627 live-region law: mounted once, only the content changes. -->
-    <p class="empty:m-0 text-sm text-amber-700 dark:text-amber-400" role="alert" data-testid="nodes-view-dropped">{#if viewNotice === 'invalid'}{t('nodes-tab.view-query-invalid', "This view's saved property filter or sort is no longer valid, so it was removed.")}{:else if viewNotice === 'refused'}{t('nodes-tab.view-query-refused', "The server refused this view's property filter or sort, so it was removed.")}{:else if viewNotice === 'refused-read'}{t('nodes-tab.view-read-refused', "The server refused this view's search, so its property filter and sort were removed.")}{/if}</p>
+    <p class="empty:m-0 text-sm text-amber-700 dark:text-amber-400" role="alert" data-testid="nodes-view-dropped">{#if viewNotice === 'invalid'}{t('nodes-tab.view-query-invalid', "This view's saved property filter or sort is no longer valid, so it was removed.")}{:else if viewNotice === 'refused'}{t('nodes-tab.view-query-refused', "The server refused this view's property filter or sort, so it was removed.")}{/if}</p>
     <p class="empty:m-0 text-sm text-red-500" role="alert" data-testid="nodes-query-refused">{#if tableStatus === 'refused'}{criteria.regex ? t('nodes-tab.read-refused', 'The server refused this search. Check the property filter, the property sort and the pattern.') : t('nodes-tab.query-refused', 'The server refused this property filter or sort. Change it or clear it.')}{/if}</p>
     <LiveRegion data-testid="nodes-encrypted-left-out">{#if encryptedLeftOut}<p class="text-sm text-amber-700 dark:text-amber-400">{t('nodes-tab.encrypted-left-out', 'This memory was left out: it is encrypted, so a filter or sort on data cannot read it. A filter or sort on properties works.')}</p>{/if}</LiveRegion>
     <span id={objectTypeAlertId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-object-type-refused">{#if objectTypeRefused}{t('nodes-tab.object-type-refused', 'An object type cannot contain control characters or be longer than {max} characters.', { max: OBJECT_TYPE_MAX })}{/if}</span>

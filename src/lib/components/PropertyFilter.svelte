@@ -9,8 +9,10 @@
     collection: MemorySchemaObjectType | null; value?: string; onstatus?: (message: string) => void;
     /** portal#2839: why a filter cannot be applied here (a host's own limits), or null. */
     check?: (value: string) => string | null;
+    /** portal#2839: the applied value is changing under the reader; keep an unapplied draft. */
+    holdDrafts?: boolean;
   }
-  let { collection, value = $bindable(''), onstatus, check }: Props = $props();
+  let { collection, value = $bindable(''), onstatus, check, holdDrafts = false }: Props = $props();
   let refused = $state<string | null>(null);
   const initial = untrack(() => readPropertyFilter(collection, value));
   let mode = $state<'fields' | 'advanced'>(initial ? 'fields' : 'advanced');
@@ -54,7 +56,7 @@
   ) : null);
   $effect(() => {
     void value; void declarationKey;
-    untrack(seed);
+    untrack(() => { if (!(holdDrafts && dirty)) seed(); });
   });
   function markDirty() { dirty = true; refused = null; onstatus?.(''); }
   function chooseField() { operator = 'eq'; input = ''; markDirty(); }

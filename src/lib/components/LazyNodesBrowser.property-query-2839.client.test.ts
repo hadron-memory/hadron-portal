@@ -231,7 +231,8 @@ describe('Nodes tab property filter and sort (#2839)', () => {
     expect(text(m, 'nodes-query-refused')).toContain('the pattern');
     expect(text(m, 'nodes-view-dropped')).toBe('');
     expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('funding');
-    expect(q<HTMLSelectElement>(m, '[data-testid="property-filter-field"]')!.value).toBe('stage');
+    // No object type chosen, so the filter shows as JSON.
+    expect(q<HTMLTextAreaElement>(m, `${FILTER} textarea`)!.value).toContain('stage');
   });
 
   // LOCAL F1: the reader may be typing while the view's own read is still out.
@@ -262,7 +263,7 @@ describe('Nodes tab property filter and sort (#2839)', () => {
     answer = (p) => (p.has('where') ? { refused: true } : { rows: [node(1)], hasMore: false });
     const m = await mount(VIEWER);
     expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('');
-    expect(q<HTMLTextAreaElement | null>(m, `${FILTER} textarea`)?.value ?? '').toBe('');
+    expect(q<HTMLTextAreaElement>(m, `${FILTER} textarea`)?.value ?? '').toBe('');
   });
 
   // BLIND F3: a field declared with different types has no type to infer.
