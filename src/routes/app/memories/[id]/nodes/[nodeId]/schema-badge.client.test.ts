@@ -9,7 +9,7 @@ import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { setStubPage } from '$lib/test/stubs/app-stores';
 import { actionResultOf, kitAppliedResults, resetKitAppliedResults, submitEnhancedDeferred } from '$lib/test/stubs/app-forms';
-import { NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, VALIDATE_MEMORY_QUERY } from '$lib/server/queries';
+import { NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_SCHEMA_TARGET_QUERY, VALIDATE_MEMORY_QUERY } from '$lib/server/queries';
 import Page from './+page.svelte';
 import { actions, load } from './+page.server';
 
@@ -36,8 +36,12 @@ const report = (over: Record<string, unknown> = {}) => ({ ok: false, nodesChecke
 
 let node: Record<string, unknown> = NODE;
 let answer: () => unknown = () => report();
+/** What the server holds for the route's node when the action reads it, one entry per read. */
+let saved: Array<Record<string, unknown> | null> = [];
+const target = (over: Record<string, unknown> = {}) => ({ id: 'leaf-pk', memoryId: 'mem-A', objectType: 'competitor', revision: 4, memory: { schema: { objectTypes: {} } }, ...over });
 beforeEach(() => {
   node = NODE;
+  saved = [];
   answer = () => report();
   mockRequest.mockReset();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -45,6 +49,7 @@ beforeEach(() => {
   mockRequest.mockImplementation(async (doc: string) => {
     if (doc === VALIDATE_MEMORY_QUERY) return { validateMemory: answer() };
     if (doc === NODE_BY_ID_QUERY || doc === NODE_QUERY) return { node };
+    if (doc === NODE_SCHEMA_TARGET_QUERY) return { node: saved.length ? saved.shift() : target() };
     if (doc === NODE_REVISIONS_PAGE_QUERY) return { nodeRevisionsPage: { items: [], total: 0, hasMore: false } };
     return { memories: { items: [], total: 0 }, node: null, nodeRevisions: [] };
   });
@@ -199,13 +204,56 @@ describe('node detail schema check (#2837)', () => {
     expect(kitAppliedResults).toEqual([]);
   });
 
-  it('the action refuses a request that names no node, without scanning', async () => {
+  // Blind delta F1: the route names the node; nothing the browser posts picks another.
+  it("checks the route's node, whatever node id is posted", async () => {
+    answer = () => report({ totalFindings: 1, findings: [f('SCHEMA', 'other-pk', 'not mine')] });
+    const { target: page } = await mountPage();
+    const posted = document.createElement('input');
+    posted.name = 'nodeId';
+    posted.value = 'other-pk';
+    formOf(page)!.append(posted);
+    await check(page);
+    expect(badge(page)).toBeNull();
+    expect(clean(page)).not.toBeNull();
+    expect(mockRequest.mock.calls.filter(([d]) => d === NODE_SCHEMA_TARGET_QUERY)[0]![1]).toEqual({ ref: 'leaf-pk' });
+  });
+
+  it.each([
+    ['is gone', null, "couldn't be checked"],
+    ['lost its object type', target({ objectType: ' ' }), "couldn't be checked"],
+    ['is in a memory that lost its schema', target({ memory: { schema: null } }), "couldn't be checked"],
+    // Blind delta F2: a result is about the saved node, so a newer save is not shown under an older page.
+    ['was saved again since the page loaded', target({ revision: 5 }), 'changed since the page loaded'],
+  ])('refuses, without scanning, a node that %s', async (_name, held, said) => {
+    saved = [held];
+    const { target: page } = await mountPage();
+    await check(page);
+    expect(scans()).toHaveLength(0);
+    expect(clean(page)).toBeNull();
+    expect(unknownNote(page)?.textContent).toContain(said);
+  });
+
+  it.each([
+    ['saved again', target({ revision: 5 }), 'changed since the page loaded'],
+    ['deleted', null, "couldn't be checked"],
+  ])('shows no result for a node %s during the scan', async (_name, held, said) => {
+    saved = [target(), held];
+    answer = () => report({ totalFindings: 1, findings: [f('SCHEMA', 'leaf-pk', 'newer detail')] });
+    const { target: page } = await mountPage();
+    await check(page);
+    expect(scans()).toHaveLength(1);
+    expect(badge(page)).toBeNull();
+    expect(clean(page)).toBeNull();
+    expect(unknownNote(page)?.textContent).toContain(said);
+  });
+
+  it('the action refuses a request that names no shown revision, without reading', async () => {
     const run = (actions as Record<string, (e: never) => Promise<unknown>>).checkSchema;
     expect(run).toBeTypeOf('function');
     const request = new Request('http://localhost', { method: 'POST', body: new URLSearchParams() });
-    const r = (await run!({ request, params: { id: 'mem-A' }, locals: { token: 'tok' } } as never)) as { status?: number };
+    const r = (await run!({ request, params: { id: 'mem-A', nodeId: 'leaf-pk' }, locals: { token: 'tok' } } as never)) as { status?: number };
     expect(r.status).toBe(400);
-    expect(scans()).toHaveLength(0);
+    expect(mockRequest).not.toHaveBeenCalled();
   });
 
   it('disables the button while the check runs', async () => {
