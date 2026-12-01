@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import { JSDOM } from 'jsdom';
 import AiConfigTestFeedback from './AiConfigTestFeedback.svelte';
@@ -114,7 +114,12 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
 });
 
 describe('#2868 each parsed window is closed after its test', () => {
+  // Each test records the windows it opens; the check runs in afterAll, after
+  // the file-level afterEach of whichever tests ran, so any one test can run
+  // alone, by name or in a shuffled order.
   const tracked: { closes: number }[] = [];
+  let failingTestRan = false;
+  let plantedFailure: string | undefined;
   const parseTracked = (h: string) => {
     const window = parse(h);
     const record = { closes: 0 };
@@ -123,20 +128,28 @@ describe('#2868 each parsed window is closed after its test', () => {
     tracked.push(record);
     return window;
   };
+  afterAll(() => {
+    expect(tracked.map((r) => r.closes)).toEqual(tracked.map(() => 1));
+    if (failingTestRan) expect(plantedFailure).toContain('this test is expected to fail');
+  });
 
-  it('a passing test opens two windows', () => {
+  it('a passing test opens two windows, still open during the test', () => {
     parseTracked(html(base));
     parseTracked(html({ ...base, chat: { status: 'PASS' } }));
-    expect(tracked.every((r) => r.closes === 0)).toBe(true);
+    expect(tracked.slice(-2).map((r) => r.closes)).toEqual([0, 0]);
   });
 
+  // it.fails would also accept an unrelated exception (and would invert a
+  // failing check inside the test), so the test records the error it reached
+  // and afterAll confirms it was the planted one.
   it.fails('a failing test opens one window', () => {
+    failingTestRan = true;
     parseTracked(html(base));
-    expect('planted failure').toBe('this test is expected to fail');
-  });
-
-  it('every window from the passing and the failing test was closed exactly once', () => {
-    expect(tracked).toHaveLength(3);
-    expect(tracked.map((r) => r.closes)).toEqual([1, 1, 1]);
+    try {
+      expect('planted failure').toBe('this test is expected to fail');
+    } catch (error) {
+      plantedFailure = (error as Error).message;
+      throw error;
+    }
   });
 });
