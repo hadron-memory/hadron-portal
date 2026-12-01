@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import { JSDOM } from 'jsdom';
 import AiConfigTestFeedback from './AiConfigTestFeedback.svelte';
@@ -10,14 +10,32 @@ const base: AiConfigTestResult = {
   latencyMs: 1, reply: null, error: null,
 };
 const html = (r: AiConfigTestResult) => render(AiConfigTestFeedback, { props: { result: testResultView(r) } }).body;
-const runCard = (h: string) => {
-  const card = new JSDOM(h).window.document.querySelector('[data-testid="ai-config-test-run"]');
-  expect(card).not.toBeNull();
-  return card!;
+
+// portal#2868: one parse per rendered result, and every window it opens is
+// closed after the test, whether the test passed or failed.
+const openWindows: JSDOM['window'][] = [];
+afterEach(() => {
+  for (const window of openWindows.splice(0)) window.close();
+});
+const parse = (h: string) => {
+  const dom = new JSDOM(h);
+  openWindows.push(dom.window);
+  return dom.window;
 };
-const expectRunLabel = (h: string) => {
-  expect(Array.from(runCard(h).querySelectorAll('p')).some((p) => p.textContent?.trim() === 'Run')).toBe(true);
+const card = (doc: Document, leg: 'run' | 'chat') => {
+  const el = doc.querySelector(`[data-testid="ai-config-test-${leg}"]`);
+  expect(el).not.toBeNull();
+  return el!;
 };
+// A label is any element in the card whose trimmed text is exactly the label,
+// so a wrapper or a p → div change does not break it, but a label outside the
+// card does not count.
+const hasLabel = (el: Element, label: string) =>
+  Array.from(el.querySelectorAll('*')).some((child) => child.textContent?.trim() === label);
+const SUCCESS_PALETTE = [
+  'border-green-300', 'bg-green-50', 'text-green-700',
+  'dark:border-green-900', 'dark:bg-green-950/40', 'dark:text-green-300',
+];
 const chatCard = (h: string) => h.slice(h.indexOf('data-testid="ai-config-test-chat"'));
 
 describe('#2217 chat card headline carries the same × as a failed Run card', () => {
@@ -46,8 +64,9 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
     expect(h).toContain('One can pass while the other does not');
     expect(h).toContain('data-testid="ai-config-test-run"');
     expect(h).toContain('data-testid="ai-config-test-chat"');
-    expectRunLabel(h);
-    expect(h).toContain('>Chat</p>');
+    const { document } = parse(h);
+    expect(hasLabel(card(document, 'run'), 'Run')).toBe(true);
+    expect(hasLabel(card(document, 'chat'), 'Chat')).toBe(true);
     expect(h).toContain('Works: p / m');
     expect(h).toContain('Failed: the model returned an invalid response.');
   });
@@ -76,11 +95,14 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
     expect(h).not.toContain('ai-config-test-overall');
     expect(h).not.toContain('ai-config-test-chat');
     expect(h).toContain('data-testid="ai-config-test-run"');
-    expectRunLabel(h);
-    expect(Array.from(runCard(h).classList)).toEqual(expect.arrayContaining([
+    const run = card(parse(h).document, 'run');
+    expect(hasLabel(run, 'Run')).toBe(true);
+    const classes = Array.from(run.classList);
+    expect(classes).toEqual(expect.arrayContaining([
       'border-red-300', 'bg-red-50', 'text-red-700',
       'dark:border-red-900', 'dark:bg-red-950/40', 'dark:text-red-300',
     ]));
+    for (const success of SUCCESS_PALETTE) expect(classes).not.toContain(success);
     expect(h).toContain('× This configuration has no key stored. Enter one to test it.');
     expect(h).not.toContain('SECRET_PROVIDER_TEXT');
   });
@@ -88,5 +110,33 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
   it('both pass and single-leg tests do not acquire a failure summary', () => {
     expect(html({ ...base, chat: { status: 'PASS' } })).not.toContain('ai-config-test-overall');
     expect(html({ ...base, chat: null })).not.toContain('ai-config-test-overall');
+  });
+});
+
+describe('#2868 each parsed window is closed after its test', () => {
+  const tracked: { closes: number }[] = [];
+  const parseTracked = (h: string) => {
+    const window = parse(h);
+    const record = { closes: 0 };
+    const close = window.close.bind(window);
+    window.close = () => { record.closes += 1; close(); };
+    tracked.push(record);
+    return window;
+  };
+
+  it('a passing test opens two windows', () => {
+    parseTracked(html(base));
+    parseTracked(html({ ...base, chat: { status: 'PASS' } }));
+    expect(tracked.every((r) => r.closes === 0)).toBe(true);
+  });
+
+  it.fails('a failing test opens one window', () => {
+    parseTracked(html(base));
+    expect('planted failure').toBe('this test is expected to fail');
+  });
+
+  it('every window from the passing and the failing test was closed exactly once', () => {
+    expect(tracked).toHaveLength(3);
+    expect(tracked.map((r) => r.closes)).toEqual([1, 1, 1]);
   });
 });
