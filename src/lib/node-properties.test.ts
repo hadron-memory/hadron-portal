@@ -75,3 +75,12 @@ describe('keepPropertyColumns (#2838: a new object type re-scopes the chosen col
     expect(keepPropertyColumns(['stage', 'region', 'extra'], { declared: ['name', 'region'], canAdd: false })).toEqual(['region']);
   });
 });
+
+// portal#2871: an object type named like an inherited key is undeclared, never a collection.
+describe('a type named after an inherited key (#2871)', () => {
+  for (const type of ['constructor', '__proto__', 'toString']) {
+    it(`"${type}" offers no declared field and allows one by name`, () => {
+      expect(propertyColumnChoices({ objectTypes: { competitor: { fields: { stage: { type: 'text' } } } } }, type)).toEqual({ declared: [], canAdd: true });
+    });
+  }
+});

@@ -20,6 +20,14 @@ export function propertyColumnId(field: string): string {
   return `property:${field}`;
 }
 
+/**
+ * A node's value for a field: only a property the record itself carries (portal#2871). A column
+ * named `__proto__` or `constructor` must not read what every object inherits.
+ */
+export function propertyValue(record: Record<string, unknown> | null | undefined, field: string): unknown {
+  return record && Object.hasOwn(record, field) ? record[field] : undefined;
+}
+
 /** What a property cell shows. A missing or null value is blank (#2838 acceptance 3). */
 export function propertyCellText(value: unknown): string {
   if (value === undefined || value === null) return '';
