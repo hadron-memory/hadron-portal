@@ -6,7 +6,7 @@
   The result is held here, not in the page's `form`, which the page's other actions use.
 -->
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { applyAction, enhance } from '$app/forms';
   import type { SubmitFunction } from '@sveltejs/kit';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
@@ -15,6 +15,11 @@
 
   let { nodeId }: { nodeId: string } = $props();
 
+  // Before hydration the form would post natively and the answer would be lost.
+  let ready = $state(false);
+  onMount(() => {
+    ready = true;
+  });
   let checking = $state(false);
   let result = $state.raw<NodeConformance | null>(null);
   let error = $state<string | null>(null);
@@ -48,7 +53,7 @@
 <div class="mt-1 min-w-0 text-xs">
   <form method="POST" action="?/checkSchema" use:enhance={submit}>
     <input type="hidden" name="nodeId" value={nodeId} />
-    <button type="submit" disabled={checking}
+    <button type="submit" disabled={!ready || checking}
       class="rounded-md border border-zinc-300 px-3 py-1 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 pointer-coarse:min-h-11 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800">
       {checking ? t('node.schema.checking', 'Checking...') : t('node.schema.check', 'Check schema')}
     </button>
