@@ -34,13 +34,13 @@ function page(rows, size, offset, count) {
 }
 
 // portal#2685: the tree door pages by the server's segment cursor (here "c<n>" = n segments served so far)
-// and reports how many childrenOf rows it consumed. Top-level row 1 is a node-less branch (hasNode false).
+// (portal#2907: no node window to report any more). Top-level row 1 is a node-less branch (hasNode false).
 function treePage(rows, count, cursor) {
   const start = cursor === null ? 0 : Number(cursor.slice(1));
   const slice = [];
   for (let i = start; i < Math.min(count, start + 20); i++) slice.push(rows(i));
   const end = start + slice.length;
-  return { rows: slice, hasMore: end < count, endCursor: end < count ? `c${end}` : null, nodeConsumed: slice.filter((r) => r.hasNode).length };
+  return { rows: slice, hasMore: end < count, endCursor: end < count ? `c${end}` : null };
 }
 
 async function answer(route, requests) {
@@ -202,7 +202,7 @@ try {
         } else {
           await p.waitForSelector('[data-testid="tree-node"]');
           assert.equal(await p.locator('[data-testid="tree-branch"]').count(), 1, `${label} tree: the node-less branch is listed and marked`);
-          assert.deepEqual(requests, ['children?parent=&nodeOffset=0'], `${label} tree: first paint is exactly one top-level page (${requests})`);
+          assert.deepEqual(requests, ['children?parent='], `${label} tree: first paint is exactly one top-level page (${requests})`);
           for (let i = 1; i <= 30; i++) {
             await p.evaluate(() => { const s = document.querySelector('[data-testid="tree-scroller"]'); s.scrollTop = s.scrollHeight; });
             await p.waitForSelector('button:has-text("Load more nodes")');
@@ -216,7 +216,7 @@ try {
           await p.evaluate(() => { document.querySelector('[data-testid="tree-scroller"]').scrollTop = 0; });
           await p.click('button[aria-label="Expand"]');
           await p.waitForSelector('a[title^="t00000:k"]');
-          assert.ok(requests.at(-1).startsWith('children?parent=t00000&nodeOffset=0'), `${label} tree: folder read (${requests.at(-1)})`);
+          assert.ok(requests.at(-1).startsWith('children?parent=t00000'), `${label} tree: folder read (${requests.at(-1)})`);
         }
         const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         assert.ok(overflow <= 0, `${label} ${pane}: horizontal overflow ${overflow}px`);
