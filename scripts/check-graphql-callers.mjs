@@ -839,7 +839,7 @@ export function findInputKeyMismatches(files, declared, schema, root) {
  * slack would let the next lost input pass unseen. Raising it needs a reason in
  * the PR, because that is exactly the unnoticed loss this guards.
  */
-export const MAX_INPUT_KEY_SKIPPED = 24;
+export const MAX_INPUT_KEY_SKIPPED = 23;
 
 /** Failure messages when the skipped count is not the committed one; empty when it is. */
 export function inputKeySkipRatchet(count, max = MAX_INPUT_KEY_SKIPPED) {

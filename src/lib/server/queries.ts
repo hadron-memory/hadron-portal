@@ -3510,6 +3510,18 @@ export const NODE_CHILDREN_QUERY = /* GraphQL */ `
   }
 `;
 
+// portal#2907: the node data for one segment page, read by exact loc in the SAME memory scope the segment
+// read used (`NodeFilter.locs`, hadron-server#5568; hrn:node:hadronmemory.com:specs:cor:api:090:02). No
+// `nodeTypes` here: passing it steps outside the agreement with the segment read's exclusions. The filter
+// sets no order and no total, so the caller pages by `offset` until every wanted pair is joined.
+export const NODE_LOCS_QUERY = /* GraphQL */ `
+  query NodeLocs($memoryId: ID!, $locs: [String!]!, $limit: Int!, $offset: Int!) {
+    findNodes(filter: { memoryRefs: [$memoryId], locs: $locs }, limit: $limit, offset: $offset) {
+      hits { node { id loc name description nodeType tags seq isRunnable memoryId commentSummary { openThreads } } }
+    }
+  }
+`;
+
 // portal#2685: one page of the memory tree's next loc segments under a parent, node-less branches
 // included (hrn:node:hadronmemory.com:specs:cor:api:090:05). Cursor-paged; sibling order is the server's.
 export const LOC_SEGMENTS_QUERY = /* GraphQL */ `
@@ -5260,24 +5272,6 @@ export const TEST_AI_SERVICE_CONFIG_MUTATION = /* GraphQL */ `
       reply
       error { code message transient }
       chat { status }
-    }
-  }
-`;
-
-// #2217: the same Test without the chat leg. Sent only after a server that
-// predates `chatProbe` rejected the document above, so the Run row still shows.
-export const TEST_AI_SERVICE_CONFIG_RUN_ONLY_MUTATION = /* GraphQL */ `
-  mutation TestAiServiceConfigRunOnly($ref: ID!, $override: AiServiceConfigTestOverride) {
-    testAiServiceConfig(ref: $ref, override: $override) {
-      ok
-      provider
-      model
-      endpoint
-      apiStyle
-      used { provider model endpoint apiStyle key }
-      latencyMs
-      reply
-      error { code message transient }
     }
   }
 `;

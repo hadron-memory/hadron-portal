@@ -1761,20 +1761,30 @@ export const actions: Actions = {
         return true;
       });
       total = removals.length + additions.length;
-      for (const edgeRef of removals) {
-        sent = true;
-        await client.request(DELETE_EDGE_MUTATION, { edgeRef });
-        applied += 1;
-        answered.removed.push(edgeRef);
-      }
-      for (const e of additions) {
+      // portal#2888: creates go first, so a create the server refuses (a limit, a deleted target) costs the person no
+      // edge they renamed or replaced. The one exception is an add whose key is a removed edge's own key: creating it
+      // first would hit that same key, so it runs after the removals (delete first, as before).
+      const removedKeys = new Set(
+        outgoing.filter((e) => e.target && removals.includes(e.id)).map((e) => keyOf(e.target!.id, e.name)),
+      );
+      const createsFirst = additions.filter((e) => !removedKeys.has(keyOf(e.targetId, e.name)));
+      const createsAfter = additions.filter((e) => removedKeys.has(keyOf(e.targetId, e.name)));
+      const createEdge = async (e: (typeof additions)[number]) => {
         sent = true;
         const created = await client.request<{ createEdge?: { id?: string } | null }>(CREATE_EDGE_MUTATION, { sourceRef: node.id, targetRef: e.targetId, name: e.name || null });
         applied += 1;
         // Read defensively: an answer with no id is a create the editor cannot attach a row to, not a failure.
         const edgeId = created?.createEdge?.id;
         if (edgeId) answered.added.push({ edgeId, targetId: e.targetId, name: nameOf(e.name) });
+      };
+      for (const e of createsFirst) await createEdge(e);
+      for (const edgeRef of removals) {
+        sent = true;
+        await client.request(DELETE_EDGE_MUTATION, { edgeRef });
+        applied += 1;
+        answered.removed.push(edgeRef);
       }
+      for (const e of createsAfter) await createEdge(e);
       return message(form, { type: 'success', text: t('node.edges.saved', 'Edges saved.') });
     } catch (e: unknown) {
       const limit = limitRefusal(e, { link: false });

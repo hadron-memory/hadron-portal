@@ -47,6 +47,10 @@
   // reach a plain object as a bare key.
   let fieldDraftsByCollection = $state<Record<string, { name: string; type: MemorySchemaFieldType; error: string | null }>>({});
   const draftKey = (collection: string) => `c:${collection}`;
+  // Raw enum-values text while a textarea is being edited, keyed by collection
+  // and field (JSON-encoded so names cannot collide once joined).
+  let valuesDrafts = $state<Record<string, string>>({});
+  const valuesKey = (collection: string, field: string) => JSON.stringify([collection, field]);
 
   function nameProblem(name: string, taken: boolean): string | null {
     if (!NAME_RE.test(name)) return s.nameInvalid();
@@ -88,6 +92,22 @@
   function removeCollection(name: string) {
     delete fieldDraftsByCollection[draftKey(name)];
     onchange(removeObjectType(value, name));
+  }
+
+  // The draft is shown only while it still parses to the field's values. A
+  // removed or restored field, or an edit made elsewhere, makes it stale
+  // without a blur ever firing.
+  function shownValues(collection: string, field: string, values: string[]): string {
+    const draft = valuesDrafts[valuesKey(collection, field)];
+    const current = draft !== undefined && JSON.stringify(parseEnumValues(draft)) === JSON.stringify(values);
+    return current ? draft : values.join('\n');
+  }
+
+  // Input and change both commit; the change after a blur is then a no-op
+  // because the text it would produce is already the current value.
+  function commitValues(collection: string, field: string, text: string) {
+    const next = setEnumValues(value, collection, field, parseEnumValues(text));
+    if (next !== value) onchange(next);
   }
 
   function typeLabel(type: string): string {
@@ -150,12 +170,20 @@
                 <div>
                   <label class="block">
                   <span class="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">{s.values()}</span>
-                  <!-- Committed on change (blur), not per keystroke: parsing a
-                       trailing newline away on every input would make a second
-                       line impossible to start. -->
- <textarea rows="3" class="{inputClass} w-full font-mono text-xs"
-                    aria-label={s.valuesLabel(f.name)} spellcheck="false" value={f.values.join('\n')}
-                    onchange={(e) => onchange(setEnumValues(value, ot.name, f.name, parseEnumValues(e.currentTarget.value)))}></textarea>
+                  <!-- Committed on every input so Save follows the text. While the
+                       field is being edited the textarea shows the user's own
+                       text (a draft), never the re-joined values: parsing a
+                       trailing newline away would make a second line
+                       impossible to start. Blur drops the draft. -->
+                  <textarea rows="3" class="{inputClass} w-full font-mono text-xs"
+                    aria-label={s.valuesLabel(f.name)} spellcheck="false"
+                    value={shownValues(ot.name, f.name, f.values)}
+                    oninput={(e) => {
+                      valuesDrafts[valuesKey(ot.name, f.name)] = e.currentTarget.value;
+                      commitValues(ot.name, f.name, e.currentTarget.value);
+                    }}
+                    onchange={(e) => commitValues(ot.name, f.name, e.currentTarget.value)}
+                    onblur={() => delete valuesDrafts[valuesKey(ot.name, f.name)]}></textarea>
                   </label>
                   <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{s.valuesHelp()}</p>
                 </div>
@@ -169,7 +197,7 @@
 
         <div>
           <div class="flex flex-wrap items-start gap-2">
-            <input class="{inputClass} min-w-0 flex-1" aria-label={s.fieldName()} placeholder={s.fieldName()}
+            <input class="{inputClass} min-w-[12rem] flex-1" aria-label={s.fieldName()} placeholder={s.fieldName()}
               aria-invalid={draft.error ? 'true' : undefined} value={draft.name}
               oninput={(e) => (fieldDraftsByCollection[draftKey(ot.name)] = { ...draftFor(ot.name), name: e.currentTarget.value, error: null })}
               onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitField(ot.name); } }} />
