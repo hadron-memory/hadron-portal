@@ -64,6 +64,60 @@ describe('SchemaBuilder', () => {
     expect(JSON.parse(emitted[0]).objectTypes.competitor.fields.stage.values).toEqual(['seed', 'series-a']);
   });
 
+  // #2872: typing alone must commit, so Save is enabled without a blur.
+  it('commits enum values on input, without a blur', () => {
+    const { root, emitted } = setup(base);
+    const area = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Allowed values of stage"]')!;
+    area.value = 'seed\nseries-a';
+    fire(area, 'input');
+    expect(emitted).toHaveLength(1);
+    expect(JSON.parse(emitted[0]).objectTypes.competitor.fields.stage.values).toEqual(['seed', 'series-a']);
+  });
+
+  it('does not rewrite the textarea while typing: a fresh line for the next value survives', () => {
+    const { root } = setup(base);
+    const area = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Allowed values of stage"]')!;
+    area.value = 'seed\n';
+    fire(area, 'input');
+    expect(area.value).toBe('seed\n');
+    area.value = 'seed\n\nseries-a  ';
+    fire(area, 'input');
+    expect(area.value).toBe('seed\n\nseries-a  ');
+  });
+
+  it('after blur the textarea shows the committed, normalised values', () => {
+    const { root } = setup(base);
+    const area = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Allowed values of stage"]')!;
+    area.value = 'seed\n\n series-a \n';
+    fire(area, 'input');
+    fire(area, 'blur');
+    expect(area.value).toBe('seed\nseries-a');
+  });
+
+  // #2916 review: a draft left behind without a blur must not outlive the
+  // values it was typed for.
+  it('a field removed without a blur and restored shows the restored values, not the old draft', () => {
+    const { root, props } = setup(base);
+    const area = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Allowed values of stage"]')!;
+    area().value = 'old\n';
+    fire(area(), 'input');
+    root.querySelector<HTMLButtonElement>('button[aria-label="Remove field stage"]')!.click();
+    flushSync();
+    props.value = base;
+    flushSync();
+    expect(area().value).toBe('seed');
+  });
+
+  it('an outside change to the values mid-edit replaces the draft', () => {
+    const { root, props } = setup(base);
+    const area = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Allowed values of stage"]')!;
+    area.value = 'typed\n';
+    fire(area, 'input');
+    props.value = base;
+    flushSync();
+    expect(area.value).toBe('seed');
+  });
+
   it('adds a field and a collection, and the edits accumulate', () => {
     const { root, emitted, props } = setup(base);
     const add = (label: string, name: string, button: string) => {
