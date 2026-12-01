@@ -18,6 +18,7 @@
   import type { PortalColumnDef } from '$lib/table/features';
   import { createSvelteTable } from '$lib/table/createSvelteTable.svelte';
   import { scopedActionError, scopedActionSuccess } from '$lib/forms/scoped-message';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { t } from '$lib/i18n/t';
   import { countsAsNewLabel } from '$lib/register-counts';
@@ -107,9 +108,12 @@
     form: addData, errors: addErrors, message: addMessage, submitting: adding, enhance: addEnhance,
   } = superForm<AddForm, App.Superforms.Message, AddForm>(
     untrack(() => (submittedForm<AddForm>(actionData, 'addAttendance') as SuperValidated<AddForm, App.Superforms.Message, AddForm> | null) ?? addForm),
-    { validators: zod4Client(addAttendanceSchema), clearOnSubmit: 'none', resetForm: true, ...writeOpts },
+    {
+      validators: zod4Client(addAttendanceSchema), clearOnSubmit: 'none', resetForm: true, ...writeOpts,
+      onError: postFailureOnError((): MessageSink => addMessage, postFailureText({ kind: 'create', what: t('form.register-add.unconfirmed', 'the attendance'), checkIn: t('form.register-add.unconfirmed.check', 'the register') })),
+    },
   );
-  const addError = $derived(scopedActionError<AddForm>(actionData, 'addAttendance', $addMessage, $addErrors, ['channelId', 'attendee', 'description', '_kind']));
+  const addError = $derived(scopedActionError<AddForm>(actionData, 'addAttendance', $addMessage, $addErrors, ['channelId', 'attendee', 'description', '_kind']) ?? unconfirmedPostText($addMessage));
   const addDone = $derived(scopedActionSuccess<AddForm>(actionData, 'addAttendance', $addMessage));
 
   let editingRow = $state<string | null>(null);
@@ -119,6 +123,7 @@
     untrack(() => (submittedForm<EditForm>(actionData, 'editAttendance') as SuperValidated<EditForm, App.Superforms.Message, EditForm> | null) ?? editForm),
     {
       validators: zod4Client(editAttendanceSchema),
+      onError: postFailureOnError((): MessageSink => editMessage, postFailureText({ kind: 'change', what: t('form.register-edit.unconfirmed', 'the attendance was saved') })),
       clearOnSubmit: 'none',
       ...writeOpts,
       onResult: ({ result }) => {
@@ -126,7 +131,7 @@
       },
     },
   );
-  const editError = $derived(scopedActionError<EditForm>(actionData, 'editAttendance', $editMessage, $editErrors, ['description', 'ref', '_kind']));
+  const editError = $derived(scopedActionError<EditForm>(actionData, 'editAttendance', $editMessage, $editErrors, ['description', 'ref', '_kind']) ?? unconfirmedPostText($editMessage));
   function startEdit(r: RegisterEntry) {
     editingRow = r.id;
     // One form serves every row, so a previous row's refusal must not show in
@@ -143,13 +148,14 @@
     untrack(() => (submittedForm<RemoveForm>(actionData, 'removeAttendance') as SuperValidated<RemoveForm, App.Superforms.Message, RemoveForm> | null) ?? removeForm),
     {
       validators: zod4Client(removeAttendanceSchema),
+      onError: postFailureOnError((): MessageSink => removeMessage, postFailureText({ kind: 'change', what: t('form.register-remove.unconfirmed', 'the attendance was removed') })),
       ...writeOpts,
       onResult: ({ result }) => {
         if (result.type === 'success') confirmingRemove = null;
       },
     },
   );
-  const removeError = $derived(scopedActionError<RemoveForm>(actionData, 'removeAttendance', $removeMessage, null));
+  const removeError = $derived(scopedActionError<RemoveForm>(actionData, 'removeAttendance', $removeMessage, null) ?? unconfirmedPostText($removeMessage));
   // Superforms validates its own state, so the ref must be set there, not only
   // in the hidden input (Chip, team chat #2185).
   function startRemove(id: string) {
