@@ -835,7 +835,8 @@ function isSameNodeAddress(a: string, b: string): boolean {
 /**
  * portal#2834: what a failed `updateEdges` left on the node, from a fresh read of it. Of what the save asked for:
  * the removals the node no longer has, and the adds it now holds, each with the edge's id. `undefined` when the
- * read fails or finds no node: the caller falls back to what the save's own calls answered, marked incomplete.
+ * read fails or finds no node: the caller falls back to what the save's own calls answered, marked incomplete if
+ * any mutation was sent.
  */
 async function edgesAppliedAfterFailure(
   client: ReturnType<typeof gqlClient>,
@@ -1731,6 +1732,8 @@ export const actions: Actions = {
     let total = 0;
     // What the save's own calls answered: the fallback report if the node cannot be read back after a failure.
     const answered: EdgeOutcome = { removed: [], added: [] };
+    // Whether any mutation was sent: only then can a change have taken effect without an answer.
+    let sent = false;
     try {
       const { node } = await client.request<{ node: MemoryNode | null }>(
         NODE_BY_ID_QUERY, { ref: params.nodeId },
@@ -1759,11 +1762,13 @@ export const actions: Actions = {
       });
       total = removals.length + additions.length;
       for (const edgeRef of removals) {
+        sent = true;
         await client.request(DELETE_EDGE_MUTATION, { edgeRef });
         applied += 1;
         answered.removed.push(edgeRef);
       }
       for (const e of additions) {
+        sent = true;
         const created = await client.request<{ createEdge?: { id?: string } | null }>(CREATE_EDGE_MUTATION, { sourceRef: node.id, targetRef: e.targetId, name: e.name || null });
         applied += 1;
         // Read defensively: an answer with no id is a create the editor cannot attach a row to, not a failure.
@@ -1779,7 +1784,8 @@ export const actions: Actions = {
         : reason;
       // portal#2834: say what the node holds now, so the editor can judge its next save against it. It is read back,
       // not counted from the calls that answered: a change can take effect upstream and still lose its response.
-      const edgesApplied = (await edgesAppliedAfterFailure(client, params.nodeId, change)) ?? { ...answered, incomplete: true as const };
+      const edgesApplied = (await edgesAppliedAfterFailure(client, params.nodeId, change))
+        ?? (sent ? { ...answered, incomplete: true as const } : answered);
       return message(form, { type: 'error', text, edgesApplied }, { status: limit?.status ?? 500 });
     }
   },

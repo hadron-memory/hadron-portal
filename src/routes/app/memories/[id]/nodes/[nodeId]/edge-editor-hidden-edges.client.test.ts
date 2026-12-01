@@ -13,7 +13,7 @@ import { flushSync } from 'svelte';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { setStubPage } from '$lib/test/stubs/app-stores';
-import { submitEnhanced, submitEnhancedWithRawResult, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
+import { submitEnhanced, submitEnhancedDeferred, submitEnhancedWithRawResult, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
 import { NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, RECOVERY_EDGES_QUERY } from '$lib/server/queries';
 import { COMMENT_THREADS_QUERY, NODE_COMMENT_SUMMARY_QUERY, SELF_MEMORY_ACCESS_QUERY } from '$lib/server/comments';
 // Static imports: the page is large (see form-ids.client.test.ts).
@@ -364,8 +364,17 @@ describe('the editor after an unconfirmed save (portal#2909)', () => {
   const fetchMock = () => globalThis.fetch as ReturnType<typeof vi.fn>;
   const edgeReads = () => fetchMock().mock.calls.filter((c) => String(c[0]).startsWith('/api/nodes/edges'));
   const answer = (edges: unknown[]) => new Response(JSON.stringify({ edges }), { status: 200 });
-  const nodeHolds = (edges: unknown[]) => fetchMock().mockResolvedValueOnce(answer(edges));
-  const readFails = () => fetchMock().mockResolvedValueOnce(new Response('{}', { status: 502 }));
+  // Answers are queued for the edge read alone; any other request gets the file's default, and an edge read nobody
+  // queued an answer for fails.
+  let edgeAnswers: Array<Response | Promise<Response>> = [];
+  const nodeHolds = (edges: unknown[]) => edgeAnswers.push(answer(edges));
+  const readFails = () => edgeAnswers.push(new Response('{"error":"x"}', { status: 502 }));
+  beforeEach(() => {
+    edgeAnswers = [];
+    fetchMock().mockImplementation(async (url: string) =>
+      String(url).startsWith('/api/nodes/edges') ? (edgeAnswers.shift() ?? new Response('{"error":"unexpected"}', { status: 500 })) : new Response('{}', { status: 200 }),
+    );
+  });
   const rows = (t: HTMLElement) => removeButtons(t).map((b) => b.parentElement!.textContent!.replace(/\s+/g, ' ').trim());
   const form = (t: HTMLElement) => t.querySelector<HTMLFormElement>('form[action="?/updateEdges"]')!;
   const click = async (b: HTMLElement) => {
@@ -487,13 +496,35 @@ describe('the editor after an unconfirmed save (portal#2909)', () => {
     const { target } = mt;
     await save(mt, unknown());
     let release!: (r: Response) => void;
-    fetchMock().mockReturnValueOnce(new Promise<Response>((r) => (release = r)));
+    edgeAnswers.push(new Promise<Response>((r) => (release = r)));
     await click(reloadButton(target)!);
+    expect(target.textContent).toContain('Reloading…');
     await cancelUnread(target);
     release(answer([held('e-C', C)]));
     await settle();
     expect(target.querySelector('#newEdgeTarget')).toBeNull();
-    expect(target.textContent).not.toContain('hrn:node:acme.com:mem-a:c');
+    expect(target.textContent).not.toContain('acme.com:mem-a:c');
+  });
+
+  // A page load in between means Cancel and Edit read nothing, so the first read is still the latest one.
+  it('a reload that answers into a later editing session changes nothing there', async () => {
+    const mt = await open();
+    const { target, props } = mt;
+    await save(mt, unknown());
+    let release!: (r: Response) => void;
+    edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+    await click(reloadButton(target)!);
+    currentNode = { ...WITH_EDGES, revision: 5 } as never;
+    props.data = await loadNode('leaf-pk');
+    await settle();
+    await click(byText(target, 'button', 'Cancel')!);
+    await click(editButton(target));
+    await click(removeButtons(target)[0]);
+    release(answer([held('e-C', C)]));
+    await settle();
+    expect(rows(target)).toEqual([]);
+    expect(payload(target)).toEqual({ add: [], remove: ['e-live'] });
+    expect(target.querySelector('[data-testid="edges-reload-note"]')).toBeNull();
   });
 
   it.each([
@@ -519,7 +550,8 @@ describe('the editor after an unconfirmed save (portal#2909)', () => {
     await save(mt, unknown());
     nodeHolds([held('e-C', C), ...HIDDEN]);
     await click(byText(target, 'button', 'Cancel')!);
-    expect(target.textContent).toContain('hrn:node:acme.com:mem-a:c');
+    // The URN chip renders its parts apart; the loc tail is whole.
+    expect(target.textContent).toContain('acme.com:mem-a:c');
     expect(target.textContent).not.toContain('Live One');
   });
 
@@ -547,6 +579,93 @@ describe('the editor after an unconfirmed save (portal#2909)', () => {
     await click(editButton(target));
     expect(edgeReads()).toHaveLength(before);
     expect(rows(target)).toEqual([expect.stringContaining('C')]);
+  });
+
+  it('a page load that arrives later supersedes the edges read after a failure', async () => {
+    const mt = await open();
+    const { target, props } = mt;
+    await save(mt, unknown());
+    await reload(target, [held('e-C', C), ...HIDDEN]);
+    currentNode = { ...WITH_EDGES, revision: 5, outgoingEdges: [held('e-B', B)] } as never;
+    props.data = await loadNode('leaf-pk');
+    await settle();
+    await click(byText(target, 'button', 'Cancel')!);
+    expect(target.textContent).toContain('acme.com:mem-a:b');
+    expect(target.textContent).not.toContain('acme.com:mem-a:c');
+  });
+
+  it('when the page cannot refresh the edges after Cancel, it says they may be out of date', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await save(mt, unknown());
+    expect(target.textContent).not.toMatch(/may be out of date/);
+    await cancelUnread(target);
+    expect(target.textContent).toMatch(/may be out of date/);
+    expect(target.textContent).not.toMatch(/the editor didn.t open/);
+    nodeHolds([E_LIVE]);
+    await click(editButton(target));
+    await click(byText(target, 'button', 'Cancel')!);
+    expect(target.textContent).not.toMatch(/may be out of date/);
+  });
+
+  const goTo = async (props: Record<string, unknown>, nodeId: string) => {
+    currentNode = { ...WITH_EDGES, id: nodeId, outgoingEdges: [held('e-B', B)] } as never;
+    setStubPage(`http://localhost/app/memories/mem-A/nodes/${nodeId}`, { id: 'mem-A', nodeId });
+    props.data = await loadNode(nodeId);
+    await settle();
+  };
+
+  it('a read still out when the person moves to another node changes nothing there', async () => {
+    const mt = await open();
+    const { target, props } = mt;
+    await save(mt, unknown());
+    await cancelUnread(target);
+    let release!: (r: Response) => void;
+    edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+    await click(editButton(target));
+    expect(target.textContent).toContain('Loading…');
+    await goTo(props, 'other-pk');
+    release(answer([held('e-C', C)]));
+    await settle();
+    expect(target.querySelector('#newEdgeTarget')).toBeNull();
+    expect(target.textContent).not.toContain('acme.com:mem-a:c');
+    expect(target.textContent).not.toContain('Loading…');
+  });
+
+  it('a failed read’s message does not follow the person to another node', async () => {
+    const mt = await open();
+    const { target, props } = mt;
+    await save(mt, unknown());
+    await cancelUnread(target);
+    readFails();
+    await click(editButton(target));
+    expect(target.textContent).toMatch(/the editor didn.t open/);
+    await goTo(props, 'other-pk');
+    expect(target.textContent).not.toMatch(/the editor didn.t open/);
+  });
+
+  it('a save that answers after the person moved to another node leaves that node’s editor alone', async () => {
+    const mt = await open();
+    const { target, props } = mt;
+    await addRow(target, A);
+    const pending = await submitEnhancedDeferred(form(target));
+    await goTo(props, 'other-pk');
+    await click(editButton(target));
+    await pending.finish(unknown());
+    await settle();
+    expect(saveButton(target).disabled).toBe(false);
+    expect(reloadButton(target)).toBeUndefined();
+    expect(rows(target)).toHaveLength(1);
+  });
+
+  it('focus moves to Reload edges when Save is withdrawn, and on to the note once reloaded', async () => {
+    const mt = await open();
+    const { target } = mt;
+    (document.activeElement as HTMLElement | null)?.blur();
+    await save(mt, unknown());
+    expect(document.activeElement).toBe(reloadButton(target));
+    await reload(target, [E_LIVE]);
+    expect(document.activeElement).toBe(target.querySelector('[data-testid="edges-reload-note"]'));
   });
 
   it('opening and cancelling with no failed save reads nothing extra', async () => {

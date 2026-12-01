@@ -21,26 +21,21 @@ export interface EdgeDelta {
 
 const keyOf = (e: { targetId: string; name: string }) => JSON.stringify([e.targetId, e.name]);
 
-export function edgeDelta(
-  baseline: EdgeDraft[],
-  current: EdgeDraft[],
-  options: { cancelReadd?: boolean } = {},
-): EdgeDelta {
+export function edgeDelta(baseline: EdgeDraft[], current: EdgeDraft[]): EdgeDelta {
   const kept = new Set(current.map((e) => e.edgeId).filter((id): id is string => !!id));
   const removed = baseline.filter((e) => e.edgeId && !kept.has(e.edgeId));
   const added = current.filter((e) => !e.edgeId);
   // Removing an edge and adding the same target and name back is no change, so
   // it neither deletes the edge nor loses what the edge carries (its condition
-  // and priority). One for one, so duplicates cancel singly. After a failed save
-  // `applyEdgeOutcome` keeps the baseline true to the node, so this still holds:
-  // an edge the save really removed is no longer in it, and its re-add is an add
-  // (portal#2834). A caller turns it off only while a failure's outcome is
-  // unknown: the baseline may then be stale, an edge it removed may already be
-  // gone, and cancelling would send nothing.
+  // and priority). One for one, so duplicates cancel singly. This holds only
+  // against a baseline that is true to the node. After a failed save
+  // `applyEdgeOutcome` keeps it so (portal#2834); where the outcome could not be
+  // confirmed the editor offers no save until `reconcileEdges` has laid the rows
+  // over a fresh read (portal#2909).
   const cancelled = new Set<string>();
   const stillAdded: EdgeDraft[] = [];
   for (const a of added) {
-    const match = options.cancelReadd === false ? undefined : removed.find((r) => !cancelled.has(r.edgeId!) && keyOf(r) === keyOf(a));
+    const match = removed.find((r) => !cancelled.has(r.edgeId!) && keyOf(r) === keyOf(a));
     if (match) cancelled.add(match.edgeId!);
     else stillAdded.push(a);
   }
@@ -98,4 +93,47 @@ export function applyEdgeOutcome<T extends EdgeDraft>(
     nextBaseline.push({ ...(i >= 0 ? nextRows[i] : { targetId: a.targetId, name }), edgeId: a.edgeId } as T);
   }
   return { baseline: nextBaseline, rows: nextRows };
+}
+
+/**
+ * portal#2909: lay the editor's pending changes over a fresh read of the node, after a save whose outcome could not
+ * be confirmed. `held` is the edges the editor can list; `present` is the id of every outgoing edge the node has,
+ * listable or not.
+ *
+ * - A row whose edge is still there is refreshed from the node. One whose edge can no longer be listed stays as it
+ *   was, and one whose edge is gone leaves the list (`dropped`).
+ * - A pending removal stands while its edge is there, and is forgotten once it is gone.
+ * - An edge the editor did not know is one the save created without answering, or another writer's. A pending add of
+ *   the same target and name takes its id. Otherwise it gets a row (`found`), so it is never removed unseen.
+ * - Every other pending add stays pending.
+ *
+ * The new baseline is what the node holds, so `edgeDelta` against it is true again.
+ */
+export function reconcileEdges<T extends EdgeDraft>(
+  baseline: T[],
+  rows: T[],
+  held: T[],
+  present: ReadonlySet<string>,
+): { baseline: T[]; rows: T[]; dropped: T[]; found: T[] } {
+  const heldById = new Map(held.map((e) => [e.edgeId, e]));
+  const known = new Set(baseline.map((e) => e.edgeId));
+  const dropped: T[] = [];
+  const nextRows: T[] = [];
+  for (const r of rows) {
+    if (!r.edgeId) nextRows.push(r);
+    else if (present.has(r.edgeId)) nextRows.push(heldById.get(r.edgeId) ?? r);
+    else dropped.push(r);
+  }
+  const found: T[] = [];
+  for (const h of held) {
+    if (known.has(h.edgeId)) continue;
+    const i = nextRows.findIndex((r) => !r.edgeId && keyOf(r) === keyOf(h));
+    if (i >= 0) nextRows[i] = h;
+    else {
+      nextRows.push(h);
+      found.push(h);
+    }
+  }
+  const unlisted = baseline.filter((e) => e.edgeId && present.has(e.edgeId) && !heldById.has(e.edgeId));
+  return { baseline: [...held, ...unlisted], rows: nextRows, dropped, found };
 }
