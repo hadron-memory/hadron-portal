@@ -22,9 +22,23 @@ describe('canSeeShares (read)', () => {
     expect(canSeeShares(principal, { id: 'someone-else' })).toBe(false);
   });
 
-  it('lets a platform ADMIN or OWNER through, mirroring the resolver', () => {
-    expect(canSeeShares(principal, { id: 'x', roles: ['ADMIN'] })).toBe(true);
-    expect(canSeeShares(principal, { id: 'x', roles: ['OWNER'] })).toBe(true);
+  it('refuses a platform ADMIN or OWNER who is not the principal (#2824)', () => {
+    // cor:dmo:060:08: only the owner reads the share list; the server answers `[]` to a platform admin, so the
+    // page must not read that `[]` as "not shared with anyone yet".
+    expect(canSeeShares(principal, { id: 'x', roles: ['ADMIN'] })).toBe(false);
+    expect(canSeeShares(principal, { id: 'x', roles: ['OWNER'] })).toBe(false);
+  });
+
+  it('still lets the principal through when they also hold a platform role', () => {
+    expect(canSeeShares(principal, { id: 'owner-1', roles: ['ADMIN'] })).toBe(true);
+    expect(canSeeShares(principal, { id: 'owner-1', roles: ['OWNER'] })).toBe(true);
+  });
+
+  it('refuses the principal while the session is impersonating (#2824)', () => {
+    // cor:acl:100:03: identity-scoped reads stay closed under impersonation, even as the owner's own identity.
+    expect(canSeeShares(principal, { id: 'owner-1' }, true)).toBe(false);
+    expect(canSeeShares(principal, { id: 'owner-1' }, false)).toBe(true);
+    expect(canSeeShares(principal, { id: 'owner-1' })).toBe(true);
   });
 
   it('does not treat an ordinary role as platform admin', () => {
@@ -72,9 +86,9 @@ describe('canEditShares (write) — principal only', () => {
     expect(canEditShares(principal, { id: 'owner-1' })).toBe(true);
   });
 
-  it('refuses a platform admin, who may still SEE the list', () => {
+  it('refuses a platform admin, who may neither see nor change the list (#2824)', () => {
     const admin = { id: 'x', roles: ['ADMIN'] };
-    expect(canSeeShares(principal, admin)).toBe(true);
+    expect(canSeeShares(principal, admin)).toBe(false);
     expect(canEditShares(principal, admin)).toBe(false);
   });
 
