@@ -100,7 +100,7 @@
     <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">{t('memory-settings.marketplace.help', 'Listed memories appear in the public marketplace catalogue. The catalogue only shows public memories, so the memory must also have Visibility set to Public.')}</p>
   </div>
   {#if marketplaceActionError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{marketplaceActionError}</div>
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{marketplaceActionError}</div>
   {/if}
   <LiveRegion>
     {#if !marketplaceActionError && marketplaceActionSuccess}

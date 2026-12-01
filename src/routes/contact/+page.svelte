@@ -50,7 +50,7 @@
   </LiveRegion>
   {#if !successMessage}
     {#if actionError}
-      <div role="alert" class="mb-4 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{actionError}</div>
+      <div role="alert" class="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{actionError}</div>
     {/if}
     <form method="POST" use:contactEnhance class="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900" novalidate>
       <div>

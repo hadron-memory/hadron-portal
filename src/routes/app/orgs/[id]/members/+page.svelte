@@ -3,6 +3,7 @@
   import { tick, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import type { PortalColumnDef } from '$lib/table/features';
   import { createSvelteTable } from '$lib/table/createSvelteTable.svelte';
   import DataTable from '$lib/components/table/DataTable.svelte';
@@ -58,9 +59,12 @@
     return true;
   }
   const ownerCount = $derived(members.filter((m) => m.role === 'OWNER').length);
-  const memberCount = $derived(members.length);
   const isOnlyOwner = $derived(isOwner && ownerCount === 1);
-  const isOnlyMember = $derived(memberCount === 1);
+  // Leave is offered to a live ADMIN, or an OWNER who is not the sole owner:
+  // the server's removeOrgMember is ADMIN-gated and refuses the last owner, so
+  // anything else would show a form that is refused (or, for a non-member,
+  // one that names nobody). Presentation only; the server gate is unchanged.
+  const canLeave = $derived((callerRole === 'ADMIN' || callerRole === 'OWNER') && !isOnlyOwner);
 
   // Display name: prefer the real name, then GitHub handle, Hadron handle,
   // email, finally the opaque id so a row is never blank.
@@ -137,6 +141,8 @@
     submitting: addSubmitting,
     enhance: addEnhance,
   } = superForm<AddOrgMemberForm, App.Superforms.Message, AddOrgMemberForm>(initialAddForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => addMessage, postFailureText({ kind: 'create', what: t('form.org-member-add.unconfirmed', 'the member'), checkIn: t('form.org-member-add.unconfirmed.check', 'the members on this page') })),
     validators: zod4Client(addOrgMemberSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -167,6 +173,8 @@
     submitting: updateSubmitting,
     enhance: updateEnhance,
   } = superForm<UpdateOrgMemberForm, App.Superforms.Message, UpdateOrgMemberForm>(initialUpdateForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => updateMessage, postFailureText({ kind: 'change', what: t('form.org-member-update.unconfirmed', 'the role was changed') })),
     validators: zod4Client(updateOrgMemberSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -190,6 +198,8 @@
     message: impersonateMessage,
     enhance: impersonateEnhance,
   } = superForm<ImpersonateMemberForm, App.Superforms.Message, ImpersonateMemberForm>(initialImpersonateForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => impersonateMessage, postFailureText({ kind: 'change', what: t('form.org-member-impersonate.unconfirmed', 'the session started') })),
     validators: zod4Client(impersonateMemberSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -209,6 +219,8 @@
     submitting: removeSubmitting,
     enhance: removeEnhance,
   } = superForm<RemoveOrgMemberForm, App.Superforms.Message, RemoveOrgMemberForm>(initialRemoveForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => removeMessage, postFailureText({ kind: 'change', what: t('form.org-member-remove.unconfirmed', 'the member was removed') })),
     validators: zod4Client(removeOrgMemberSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -231,6 +243,8 @@
     submitting: inviteSubmitting,
     enhance: inviteEnhance,
   } = superForm(initialInviteForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => inviteMessage, postFailureText({ kind: 'create', what: t('form.org-member-invite.unconfirmed', 'the invite link'), checkIn: t('form.org-member-invite.unconfirmed.check', 'whether an invite link is shown above this form') })),
     validators: zod4Client(inviteMemberSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -258,11 +272,16 @@
     submitting: leaveSubmitting,
     enhance: leaveEnhance,
   } = superForm<LeaveOrgForm, App.Superforms.Message, LeaveOrgForm>(initialLeaveForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => leaveMessage, postFailureText({ kind: 'change', what: t('form.org-member-leave.unconfirmed', 'you left the organization') })),
     validators: zod4Client(leaveOrgSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onSubmit: ({ cancel }) => {
+      if (!confirm(`Leave "${org.name}"? You will lose access to this organization.`)) cancel();
+    },
   });
   const leaveActionError = $derived(
     $leaveMessage?.type === 'error' ? $leaveMessage.text : $leaveErrors._kind?.[0] ?? null,
@@ -339,7 +358,7 @@
   <h1 class="sr-only">Team</h1>
 
   {#if updateActionError || removeActionError || leaveActionError || impersonateActionError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
       {updateActionError ?? removeActionError ?? leaveActionError ?? impersonateActionError}
     </div>
   {/if}
@@ -431,7 +450,7 @@
     <h2 class="mb-3 font-semibold text-zinc-900 dark:text-white">Add existing user</h2>
     <form method="POST" action="?/add" use:addEnhance class="flex flex-wrap items-start gap-3" novalidate>
       {#if addActionError}
-        <div class="basis-full rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{addActionError}</div>
+        <div class="basis-full rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{addActionError}</div>
       {:else if addActionSuccess}
         <div class="basis-full rounded-lg border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{addActionSuccess}</div>
       {/if}
@@ -506,7 +525,7 @@
       <form method="POST" action="?/invite" use:inviteEnhance class="flex flex-wrap items-start gap-3" novalidate>
         <input type="hidden" name="_kind" value="inviteOrgMember" />
         {#if inviteActionError}
-          <div class="basis-full rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{inviteActionError}</div>
+          <div class="basis-full rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{inviteActionError}</div>
         {/if}
         <div class="flex-1 min-w-[200px]">
           <label for="inviteName" class="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">Name <span class="text-zinc-600">(optional)</span></label>
@@ -547,21 +566,13 @@
   </section>
 
   <!-- Leave organization -->
-  {#if !isOnlyOwner}
+  {#if canLeave}
     <section class="border-t border-zinc-200 pt-6 dark:border-zinc-800">
       <h2 class="mb-3 text-sm font-semibold text-red-500">Leave organization</h2>
-      {#if isOnlyMember}
-        <p class="mb-3 text-xs text-red-400">You are the only member. Leaving will delete the organization and all its content.</p>
-      {/if}
-      <form method="POST" action="?/leave" use:leaveEnhance onsubmit={(e) => {
-        const msg = isOnlyMember
-          ? `Leave and DELETE "${org.name}"? This will remove all memories, agents, and data. This cannot be undone.`
-          : `Leave "${org.name}"? You will lose access to this organization.`;
-        if (!confirm(msg)) e.preventDefault();
-      }}>
+      <form method="POST" action="?/leave" use:leaveEnhance>
         <input type="hidden" name="_kind" value="leaveOrg" />
         <button type="submit" disabled={$leaveSubmitting} class="rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-500 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">
-          {isOnlyMember ? 'Leave and delete organization' : 'Leave organization'}
+          Leave organization
         </button>
       </form>
     </section>

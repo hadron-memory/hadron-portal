@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
+import { createRequire } from 'node:module';
 import AiConfigTestFeedback from './AiConfigTestFeedback.svelte';
 import { testResultView, type AiConfigTestResult } from '$lib/ai-config-test';
+
+const { JSDOM } = createRequire(import.meta.url)('jsdom') as {
+  JSDOM: new (html: string) => { window: { document: Document } };
+};
 
 const base: AiConfigTestResult = {
   ok: true, provider: 'p', model: 'm', endpoint: 'https://e.example', apiStyle: null,
@@ -9,6 +14,14 @@ const base: AiConfigTestResult = {
   latencyMs: 1, reply: null, error: null,
 };
 const html = (r: AiConfigTestResult) => render(AiConfigTestFeedback, { props: { result: testResultView(r) } }).body;
+const runCard = (h: string) => {
+  const card = new JSDOM(h).window.document.querySelector('[data-testid="ai-config-test-run"]');
+  expect(card).not.toBeNull();
+  return card!;
+};
+const expectRunLabel = (h: string) => {
+  expect(Array.from(runCard(h).querySelectorAll('p')).some((p) => p.textContent?.trim() === 'Run')).toBe(true);
+};
 const chatCard = (h: string) => h.slice(h.indexOf('data-testid="ai-config-test-chat"'));
 
 describe('#2217 chat card headline carries the same × as a failed Run card', () => {
@@ -24,5 +37,60 @@ describe('#2217 chat card headline carries the same × as a failed Run card', ()
   it('duplicate detail strings render both', () => {
     const { body } = render(AiConfigTestFeedback, { props: { result: { ok: true, headline: 'h', details: ['same', 'same'] } } });
     expect(body.match(/>same</g)).toHaveLength(2);
+  });
+});
+
+describe('#2835 a single test explains both Run and Chat checks', () => {
+  it('Run passes and Chat fails: reports the overall result and retains both named legs', () => {
+    const h = html({ ...base, chat: { status: 'FAIL_MALFORMED' } });
+    expect(h).toContain('data-testid="ai-config-test-overall"');
+    expect(h).toContain('Test did not fully pass');
+    expect(h).toContain('Run checks a provider call');
+    expect(h).toContain('Chat checks a tool-calling response');
+    expect(h).toContain('One can pass while the other does not');
+    expect(h).toContain('data-testid="ai-config-test-run"');
+    expect(h).toContain('data-testid="ai-config-test-chat"');
+    expectRunLabel(h);
+    expect(h).toContain('>Chat</p>');
+    expect(h).toContain('Works: p / m');
+    expect(h).toContain('Failed: the model returned an invalid response.');
+  });
+
+  it('both fail: reports one overall result and retains each failure without provider error text', () => {
+    const h = html({ ...base, ok: false, error: { code: 'LLM_CALL_FAILED', message: 'SECRET_PROVIDER_TEXT', transient: false }, chat: { status: 'FAIL_TEXT_ONLY' } });
+    expect(h).toContain('data-testid="ai-config-test-overall"');
+    expect(h).toContain('Test did not fully pass');
+    expect(h).toContain('data-testid="ai-config-test-run"');
+    expect(h).toContain('data-testid="ai-config-test-chat"');
+    expect(h).toContain('The provider call failed.');
+    expect(h).toContain('Failed: the model answered in text instead of using its response tool.');
+    expect(h).not.toContain('SECRET_PROVIDER_TEXT');
+  });
+
+  it('Run fails and Chat passes: still reports an incomplete test and preserves both outcomes', () => {
+    const h = html({ ...base, ok: false, error: { code: 'NO_API_KEY', message: 'SECRET', transient: false }, chat: { status: 'PASS' } });
+    expect(h).toContain('Test did not fully pass');
+    expect(h).toContain('This configuration has no key stored.');
+    expect(h).toContain('Passed: the model returned one valid response.');
+    expect(h).not.toContain('SECRET');
+  });
+
+  it('a failed Run without Chat retains its single-leg result without the two-leg summary', () => {
+    const h = html({ ...base, ok: false, error: { code: 'NO_API_KEY', message: 'SECRET_PROVIDER_TEXT', transient: false }, chat: null });
+    expect(h).not.toContain('ai-config-test-overall');
+    expect(h).not.toContain('ai-config-test-chat');
+    expect(h).toContain('data-testid="ai-config-test-run"');
+    expectRunLabel(h);
+    expect(Array.from(runCard(h).classList)).toEqual(expect.arrayContaining([
+      'border-red-300', 'bg-red-50', 'text-red-700',
+      'dark:border-red-900', 'dark:bg-red-950/40', 'dark:text-red-300',
+    ]));
+    expect(h).toContain('× This configuration has no key stored. Enter one to test it.');
+    expect(h).not.toContain('SECRET_PROVIDER_TEXT');
+  });
+
+  it('both pass and single-leg tests do not acquire a failure summary', () => {
+    expect(html({ ...base, chat: { status: 'PASS' } })).not.toContain('ai-config-test-overall');
+    expect(html({ ...base, chat: null })).not.toContain('ai-config-test-overall');
   });
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cellText } from '$lib/empty-cell';
+  import { cellText, cellTitle } from '$lib/empty-cell';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import { formatPortalDate } from '$lib/format-portal-date';
   // #668 — the PRINCIPAL side of memory sharing (spec 023 US3). The grantee
@@ -20,6 +20,7 @@
   import { scopedActionError } from '$lib/forms/scoped-message';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { t } from '$lib/i18n/t';
+  import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { canEditShares, canSeeShares as maySeeShares } from '$lib/memory/can-manage-shares';
   import { type SearchUser, searchUsersPage, userLabel } from '$lib/users/search-user';
   import type { PageData, ActionData } from './$types';
@@ -46,12 +47,12 @@
   // So the list is only read as a fact about the memory once we know the
   // caller is entitled to it. ONE predicate, shared with the tab in the layout
   // — two copies of this would drift and one of them would start lying again.
-  const canSeeShares = $derived(maySeeShares(memory, data.user));
-  // @copilot on #839: READ and EDIT are different server gates. `Memory.shares`
-  // admits a platform admin; every share MUTATION goes through
-  // `requireMemorySharePrincipal`, which is `memory.userId === ctx.userId` with
-  // no admin bypass. One predicate for both would have offered an admin three
-  // controls whose every submission is FORBIDDEN.
+  const canSeeShares = $derived(maySeeShares(memory, data.user, data.impersonation != null));
+  // Every share MUTATION goes through `requireMemorySharePrincipal`, which is
+  // `memory.userId === ctx.userId` with no admin bypass. Since #2824 the read
+  // gate is the same principal (hrn:node:hadronmemory.com:specs:cor:dmo:060:08), plus "not impersonating", so
+  // the add-share form inside `{#if canSeeShares}` hides under impersonation
+  // with it; `canEdit` itself is unchanged.
   const canEdit = $derived(canEditShares(memory, data.user));
 
   type ShareRow = {
@@ -95,7 +96,7 @@
   const formatGranted = (value: string | number) => {
     const ms = Number(value);
     const d = new Date(Number.isFinite(ms) && value !== '' ? ms : value);
-    return Number.isNaN(d.getTime()) ? '—' : formatPortalDate(d.toISOString());
+    return Number.isNaN(d.getTime()) ? '' : formatPortalDate(d.toISOString());
   };
 
   let globalFilter = $state('');
@@ -160,6 +161,8 @@
     enhance: createEnhance,
   } = superForm<CreateShareForm, App.Superforms.Message, CreateShareForm>(initialCreateForm, {
     validators: zod4Client(createShareSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => createMessage, postFailureText({ kind: 'create', what: t('form.share-grant.unconfirmed', 'the grant'), checkIn: t('form.share-grant.unconfirmed.check', 'the people listed on this page') })),
     validationMethod: 'oninput',
     clearOnSubmit: 'none',
     onResult: ({ result }) => {
@@ -173,7 +176,7 @@
     },
   });
   const createError = $derived(
-    scopedActionError<CreateShareForm>(form, 'createShare', $createMessage, $createErrors, ['granteeRef', 'role', '_kind']),
+    scopedActionError<CreateShareForm>(form, 'createShare', $createMessage, $createErrors, ['granteeRef', 'role', '_kind']) ?? unconfirmedPostText($createMessage),
   );
 
   // ── Change role / revoke ─────────────────────────────────────────────────
@@ -186,16 +189,26 @@
   );
   const { submitting: roleSubmitting, message: roleMessage, enhance: roleEnhance } = superForm<
     UpdateShareRoleForm, App.Superforms.Message, UpdateShareRoleForm
-  >(initialRoleForm, { validators: zod4Client(updateShareRoleSchema), clearOnSubmit: 'none' });
-  const roleError = $derived(scopedActionError<UpdateShareRoleForm>(form, 'updateShareRole', $roleMessage));
+  >(initialRoleForm, {
+    validators: zod4Client(updateShareRoleSchema),
+    clearOnSubmit: 'none',
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => roleMessage, postFailureText({ kind: 'change', what: t('form.share-role.unconfirmed', 'the role was changed') })),
+  });
+  const roleError = $derived(scopedActionError<UpdateShareRoleForm>(form, 'updateShareRole', $roleMessage) ?? unconfirmedPostText($roleMessage));
 
   const initialRevokeForm = untrack(
     () => (submittedForm<RevokeShareForm>(form, 'revokeShare') as RevokeShareSuperform | null) ?? data.revokeForm,
   );
   const { submitting: revokeSubmitting, message: revokeMessage, enhance: revokeEnhance } = superForm<
     RevokeShareForm, App.Superforms.Message, RevokeShareForm
-  >(initialRevokeForm, { validators: zod4Client(revokeShareSchema), clearOnSubmit: 'none' });
-  const revokeError = $derived(scopedActionError<RevokeShareForm>(form, 'revokeShare', $revokeMessage));
+  >(initialRevokeForm, {
+    validators: zod4Client(revokeShareSchema),
+    clearOnSubmit: 'none',
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => revokeMessage, postFailureText({ kind: 'change', what: t('form.share-revoke.unconfirmed', 'access was removed') })),
+  });
+  const revokeError = $derived(scopedActionError<RevokeShareForm>(form, 'revokeShare', $revokeMessage) ?? unconfirmedPostText($revokeMessage));
 
   // Revoking removes someone's access to a memory and is not undoable from
   // here — it takes a second click, keyed on the grantee so one open confirm
@@ -265,10 +278,10 @@
 
   {#if canSeeShares}
     {#if roleError}
-      <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{roleError}</div>
+      <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{roleError}</div>
     {/if}
     {#if revokeError}
-      <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{revokeError}</div>
+      <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{revokeError}</div>
     {/if}
 
     {#if rows.length === 0}
@@ -298,9 +311,9 @@
             {/if}
           {:else if cell.column.id === 'role'}
             {#if !canEdit}
-              <!-- A platform admin may READ this list; the mutations are
-                   principal-only, so they see the role rather than a control
-                   whose every submission is FORBIDDEN (@copilot on #839). -->
+              <!-- The mutations are principal-only, so a viewer who is not the
+                   principal sees the role rather than a control whose every
+                   submission is FORBIDDEN (@copilot on #839). -->
               <span class="text-zinc-600 dark:text-zinc-300">{roleLabel(row.role)}</span>
             {:else}
             <form method="POST" action="?/updateShareRole" use:roleEnhance class="flex items-center gap-2" novalidate>
@@ -362,13 +375,13 @@
                  chip truncates itself. No overflow clip (#2413): a clipping
                  ancestor cuts the copy buttons' focus ring. -->
             <div class="flex max-w-full min-w-0 flex-col">
-              <span class="truncate" title={row.grantedBy}>{row.grantedBy}</span>
+              <span class="truncate" title={cellTitle(row.grantedBy)}>{cellText(row.grantedBy)}</span>
               {#if row.grantorUrn}
                 <span class="block max-w-full min-w-0"><Urn value={row.grantorUrn} type="user" size={8} compact /></span>
               {/if}
             </div>
           {:else if cell.column.id === 'granted'}
-            <div class="truncate">{fmt.granted?.(row.granted)}</div>
+            <div class="truncate">{cellText(row.granted, fmt.granted)}</div>
           {:else}
             <div class="truncate">{cellText(cell.getValue())}</div>
           {/if}
@@ -387,7 +400,7 @@
           <input type="hidden" name="granteeRef" value={$createForm.granteeRef} />
 
           {#if createError}
-            <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{createError}</div>
+            <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{createError}</div>
           {/if}
 
           <div class="flex flex-wrap items-center gap-2">

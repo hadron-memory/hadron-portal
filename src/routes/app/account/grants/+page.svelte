@@ -26,7 +26,6 @@
   const unloaded = () => t('grants.mine.app.unavailable', 'App details could not be loaded');
   const appLabel = (g: MyGrant) => g.app?.name ?? (g.appStatus === 'unavailable' ? unloaded() : unopenable());
   const shortDate = (v: number) => new Date(v).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-  const dash = '—';
     const ms = (iso: string | null) => {
     const v = iso ? new Date(iso).getTime() : NaN;
     return Number.isNaN(v) ? null : v;
@@ -35,7 +34,7 @@
   // `values` is a string, a list or an object: show key: value text, never raw JSON.
   const valuesText = (g: MyGrant): string => {
     const v = g.values;
-    if (v == null) return dash;
+    if (v == null) return '';
     if (typeof v === 'string') return v;
     if (Array.isArray(v)) return v.map(String).join(', ');
     if (typeof v === 'object')
@@ -61,11 +60,11 @@
   ];
 
   const fmt: Record<string, (v: unknown) => string> = {
-    createdAt: (v) => (v == null ? dash : shortDate(v as number)),
-    activatedAt: (v) => (v == null ? dash : shortDate(v as number)),
-    startsAt: (v) => (v == null ? dash : shortDate(v as number)),
-    expiresAt: (v) => (v == null ? dash : shortDate(v as number)),
-    revokedAt: (v) => (v == null ? dash : shortDate(v as number)),
+    createdAt: (v) => (v == null ? '' : shortDate(v as number)),
+    activatedAt: (v) => (v == null ? '' : shortDate(v as number)),
+    startsAt: (v) => (v == null ? '' : shortDate(v as number)),
+    expiresAt: (v) => (v == null ? '' : shortDate(v as number)),
+    revokedAt: (v) => (v == null ? '' : shortDate(v as number)),
   };
 
   const table = createSvelteTable<MyGrant>({

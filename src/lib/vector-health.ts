@@ -15,6 +15,8 @@
 export const VECTOR_HEALTH_LIMIT = 1000;
 
 export interface ValidateMemoryResult {
+  /** True only when every check ran and none found a problem (hrn:node:hadronmemory.com:specs:cor:api:280:01). */
+  ok: boolean;
   findings: Array<{ kind: string; nodeId: string; nodeLoc: string; nodeUrn: string | null; detail: string }>;
   /** Problems only — informational declarations are counted separately (server#2996, portal#1533). */
   totalFindings: number;

@@ -8,6 +8,7 @@
   import { untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
+  import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import AddIntegrationRow from '$lib/components/AddIntegrationRow.svelte';
   import AiServiceConfigSection from '$lib/components/AiServiceConfigSection.svelte';
   import { scopedActionError, scopedActionSuccess } from '$lib/forms/scoped-message';
@@ -94,6 +95,8 @@
     submitting: githubAppSubmitting,
     enhance: githubAppEnhance,
   } = superForm<GithubAppCredentialsForm, App.Superforms.Message, GithubAppCredentialsForm>(initialGithubAppForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => githubAppMessage, postFailureText({ kind: 'change', what: t('form.org-github-app.unconfirmed', 'the GitHub app credentials were saved') })),
     validators: zod4Client(githubAppCredentialsSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -103,7 +106,7 @@
   });
   const githubAppIdError = $derived($githubAppErrors.appId?.[0] ?? null);
   const githubPrivateKeyError = $derived($githubAppErrors.privateKey?.[0] ?? null);
-  const githubAppActionError = $derived(scopedActionError<GithubAppCredentialsForm>(form, 'updateGithubApp', $githubAppMessage));
+  const githubAppActionError = $derived(scopedActionError<GithubAppCredentialsForm>(form, 'updateGithubApp', $githubAppMessage) ?? unconfirmedPostText($githubAppMessage));
   const githubAppActionSuccess = $derived(scopedActionSuccess<GithubAppCredentialsForm>(form, 'updateGithubApp', $githubAppMessage));
 
   const initialGithubInstallationForm = untrack(() => submittedForm<GithubInstallationForm>(form, 'linkGithub') as GithubInstallationSuperform | null ?? data.githubInstallationForm);
@@ -115,6 +118,8 @@
     submitting: githubInstallationSubmitting,
     enhance: githubInstallationEnhance,
   } = superForm<GithubInstallationForm, App.Superforms.Message, GithubInstallationForm>(initialGithubInstallationForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => githubInstallationMessage, postFailureText({ kind: 'change', what: t('form.org-github-link.unconfirmed', 'the GitHub installation was linked') })),
     validators: zod4Client(githubInstallationSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -123,7 +128,7 @@
     onUpdated: afterIntegrationFormUpdate,
   });
   const githubInstallationError = $derived($githubInstallationErrors.installationId?.[0] ?? null);
-  const githubInstallationActionError = $derived(scopedActionError<GithubInstallationForm>(form, 'linkGithub', $githubInstallationMessage));
+  const githubInstallationActionError = $derived(scopedActionError<GithubInstallationForm>(form, 'linkGithub', $githubInstallationMessage) ?? unconfirmedPostText($githubInstallationMessage));
   const githubInstallationActionSuccess = $derived(scopedActionSuccess<GithubInstallationForm>(form, 'linkGithub', $githubInstallationMessage));
 
   const initialUnlinkGithubForm = untrack(() => submittedForm<UnlinkGithubForm>(form, 'unlinkGithub') as UnlinkGithubSuperform | null ?? data.unlinkGithubForm);
@@ -134,12 +139,17 @@
     submitting: unlinkGithubSubmitting,
     enhance: unlinkGithubEnhance,
   } = superForm<UnlinkGithubForm, App.Superforms.Message, UnlinkGithubForm>(initialUnlinkGithubForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => unlinkGithubMessage, postFailureText({ kind: 'change', what: t('form.org-github-unlink.unconfirmed', 'the GitHub installation was unlinked') })),
     validators: zod4Client(unlinkGithubSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     onUpdated: afterIntegrationFormUpdate,
+    onSubmit: ({ cancel }) => {
+      if (!confirm('Disconnect GitHub? This removes the installation ID and any stored credentials.')) cancel();
+    },
   });
   const initialConnectExchangeForm = untrack(() => submittedForm<ConnectExchangeForm>(form, 'connectExchange') as ConnectExchangeSuperform | null ?? data.connectExchangeForm);
   const {
@@ -149,6 +159,8 @@
     submitting: connectExchangeSubmitting,
     enhance: connectExchangeEnhance,
   } = superForm<ConnectExchangeForm, App.Superforms.Message, ConnectExchangeForm>(initialConnectExchangeForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => connectExchangeMessage, postFailureText({ kind: 'create', what: t('form.org-exchange-connect.unconfirmed', 'the connection'), checkIn: t('form.org-exchange-connect.unconfirmed.check', 'the connections on this page') })),
     validators: zod4Client(connectExchangeSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -164,6 +176,8 @@
     submitting: testExchangeConnectionSubmitting,
     enhance: testExchangeConnectionEnhance,
   } = superForm<TestExchangeConnectionForm, App.Superforms.Message, TestExchangeConnectionForm>(initialTestExchangeConnectionForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => testExchangeConnectionMessage, postFailureText({ kind: 'change', what: t('form.org-exchange-test.unconfirmed', 'the connection test ran') })),
     validators: zod4Client(testExchangeConnectionSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -179,12 +193,22 @@
     submitting: deleteExchangeConnectionSubmitting,
     enhance: deleteExchangeConnectionEnhance,
   } = superForm<DeleteExchangeConnectionForm, App.Superforms.Message, DeleteExchangeConnectionForm>(initialDeleteExchangeConnectionForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => deleteExchangeConnectionMessage, postFailureText({ kind: 'change', what: t('form.org-exchange-delete.unconfirmed', 'the connection was deleted') })),
     validators: zod4Client(deleteExchangeConnectionSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     onUpdated: afterIntegrationFormUpdate,
+    onSubmit: ({ formData, cancel }) => {
+      if (!confirm('Disconnect this Microsoft account?')) {
+        setDeleteExchangeConnection('');
+        cancel();
+        return;
+      }
+      setDeleteExchangeConnection(String(formData.get('connectionId') ?? ''));
+    },
   });
 
   function setTestExchangeConnection(connectionId: string) {
@@ -195,12 +219,12 @@
     deleteExchangeConnectionForm.update((current) => ({ ...current, connectionId }), { taint: false });
   }
 
-  const unlinkGithubActionError = $derived(scopedActionError<UnlinkGithubForm>(form, 'unlinkGithub', $unlinkGithubMessage, $unlinkGithubErrors));
+  const unlinkGithubActionError = $derived(scopedActionError<UnlinkGithubForm>(form, 'unlinkGithub', $unlinkGithubMessage, $unlinkGithubErrors) ?? unconfirmedPostText($unlinkGithubMessage));
   const unlinkGithubActionSuccess = $derived(scopedActionSuccess<UnlinkGithubForm>(form, 'unlinkGithub', $unlinkGithubMessage));
-  const connectExchangeActionError = $derived(scopedActionError<ConnectExchangeForm>(form, 'connectExchange', $connectExchangeMessage, $connectExchangeErrors));
-  const testExchangeConnectionActionError = $derived(scopedActionError<TestExchangeConnectionForm>(form, 'testExchangeConnection', $testExchangeConnectionMessage, $testExchangeConnectionErrors, ['connectionId', '_kind']));
+  const connectExchangeActionError = $derived(scopedActionError<ConnectExchangeForm>(form, 'connectExchange', $connectExchangeMessage, $connectExchangeErrors) ?? unconfirmedPostText($connectExchangeMessage));
+  const testExchangeConnectionActionError = $derived(scopedActionError<TestExchangeConnectionForm>(form, 'testExchangeConnection', $testExchangeConnectionMessage, $testExchangeConnectionErrors, ['connectionId', '_kind']) ?? unconfirmedPostText($testExchangeConnectionMessage));
   const testExchangeConnectionActionSuccess = $derived(scopedActionSuccess<TestExchangeConnectionForm>(form, 'testExchangeConnection', $testExchangeConnectionMessage));
-  const deleteExchangeConnectionActionError = $derived(scopedActionError<DeleteExchangeConnectionForm>(form, 'deleteExchangeConnection', $deleteExchangeConnectionMessage, $deleteExchangeConnectionErrors, ['connectionId', '_kind']));
+  const deleteExchangeConnectionActionError = $derived(scopedActionError<DeleteExchangeConnectionForm>(form, 'deleteExchangeConnection', $deleteExchangeConnectionMessage, $deleteExchangeConnectionErrors, ['connectionId', '_kind']) ?? unconfirmedPostText($deleteExchangeConnectionMessage));
   const deleteExchangeConnectionActionSuccess = $derived(scopedActionSuccess<DeleteExchangeConnectionForm>(form, 'deleteExchangeConnection', $deleteExchangeConnectionMessage));
 </script>
 
@@ -222,7 +246,7 @@
       {/if}
     </LiveRegion>
     {#if unlinkGithubActionError}
-      <div role="alert" class="mb-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{unlinkGithubActionError}</div>
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{unlinkGithubActionError}</div>
     {/if}
     <LiveRegion>
       {#if !unlinkGithubActionError && unlinkGithubActionSuccess}
@@ -235,7 +259,7 @@
       {/if}
     </LiveRegion>
     {#if connectExchangeActionError}
-      <div role="alert" class="mb-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{connectExchangeActionError}</div>
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{connectExchangeActionError}</div>
     {/if}
     <LiveRegion>
       {#if $page.url.searchParams.get('exchangeConnected') === '1'}
@@ -243,10 +267,10 @@
       {/if}
     </LiveRegion>
     {#if $page.url.searchParams.get('exchangeError')}
-      <div role="alert" class="mb-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">Exchange error: {$page.url.searchParams.get('exchangeError')}</div>
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">Exchange error: {$page.url.searchParams.get('exchangeError')}</div>
     {/if}
     {#if deleteExchangeConnectionActionError}
-      <div role="alert" class="mb-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{deleteExchangeConnectionActionError}</div>
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{deleteExchangeConnectionActionError}</div>
     {/if}
     <LiveRegion>
       {#if !deleteExchangeConnectionActionError && deleteExchangeConnectionActionSuccess}
@@ -254,7 +278,7 @@
       {/if}
     </LiveRegion>
     {#if testExchangeConnectionActionError}
-      <div role="alert" class="mb-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{testExchangeConnectionActionError}</div>
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{testExchangeConnectionActionError}</div>
     {/if}
     <LiveRegion>
       {#if !testExchangeConnectionActionError && testExchangeConnectionActionSuccess}
@@ -287,9 +311,7 @@
             >
               {showGithubConfig ? 'Hide' : 'Edit'}
             </button>
-            <form method="POST" action="?/unlinkGithub" use:unlinkGithubEnhance novalidate
-              onsubmit={(e) => { if (!confirm('Disconnect GitHub? This removes the installation ID and any stored credentials.')) e.preventDefault(); }}
-            >
+            <form method="POST" action="?/unlinkGithub" use:unlinkGithubEnhance novalidate>
               <input type="hidden" name="_kind" value={$unlinkGithubForm._kind} />
               <button type="submit" disabled={$unlinkGithubSubmitting} class="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">Disconnect</button>
             </form>
@@ -336,12 +358,10 @@
               <input type="hidden" name="connectionId" value={conn.id} />
               <button type="submit" disabled={$testExchangeConnectionSubmitting} onclick={() => setTestExchangeConnection(conn.id)} class="rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">Test</button>
             </form>
-            <form method="POST" action="?/deleteExchangeConnection" use:deleteExchangeConnectionEnhance novalidate
-              onsubmit={(e) => { setDeleteExchangeConnection(conn.id); if (!confirm('Disconnect this Microsoft account?')) e.preventDefault(); }}
-            >
+            <form method="POST" action="?/deleteExchangeConnection" use:deleteExchangeConnectionEnhance novalidate>
               <input type="hidden" name="_kind" value={$deleteExchangeConnectionForm._kind} />
               <input type="hidden" name="connectionId" value={conn.id} />
-              <button type="submit" disabled={$deleteExchangeConnectionSubmitting} onclick={() => setDeleteExchangeConnection(conn.id)} class="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">Disconnect</button>
+              <button type="submit" disabled={$deleteExchangeConnectionSubmitting} class="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">Disconnect</button>
             </form>
           </div>
         </div>
@@ -551,7 +571,7 @@
         <form method="POST" action="?/updateGithubApp" use:githubAppEnhance class="max-w-lg space-y-3" novalidate>
           <input type="hidden" name="_kind" value={$githubAppForm._kind} />
           {#if githubAppActionError}
-            <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{githubAppActionError}</div>
+            <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{githubAppActionError}</div>
           {/if}
           <div>
             <label for="appId" class="mb-1 block text-xs text-zinc-500 dark:text-zinc-400">App ID</label>

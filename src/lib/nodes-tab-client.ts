@@ -3,24 +3,28 @@
 // rejects: null means the page could not be read (a rejected fetch, a non-OK
 // status, a `{ failed: true }` answer or a payload that is not a page), and the
 // caller keeps what it already shows and offers the same read again.
+import type { PropertySort } from '$lib/search/property-sort';
 import type { MemoryNode } from '$lib/types';
 
-export type NodesPage = { rows: MemoryNode[]; hasMore: boolean };
+export type NodesPage = { rows: MemoryNode[]; hasMore: boolean; encryptedLeftOut?: boolean };
 
 /** The server refused the reader's own pattern (regex mode): the reader's to fix, not a retry. */
 export type InvalidPattern = 'invalid';
+/** portal#2839: the server refused the property filter or sort as asked. Not a retry either. */
+export type RefusedQuery = 'refused';
 
-async function readPage(url: string, signal?: AbortSignal): Promise<NodesPage | InvalidPattern | null> {
+async function readPage(url: string, signal?: AbortSignal): Promise<NodesPage | InvalidPattern | RefusedQuery | null> {
   try {
     const response = await fetch(url, { headers: { accept: 'application/json' }, cache: 'no-store', signal });
     if (!response.ok) return null;
-    const body = (await response.json()) as { rows?: unknown; hasMore?: unknown; invalid?: unknown } | null;
+    const body = (await response.json()) as { rows?: unknown; hasMore?: unknown; invalid?: unknown; refused?: unknown; encryptedLeftOut?: unknown } | null;
     if (body && body.invalid === true) return 'invalid';
+    if (body && body.refused === true) return 'refused';
     if (!body || !Array.isArray(body.rows) || typeof body.hasMore !== 'boolean') return null;
     const valid = body.rows.every(
       (r) => !!r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string' && typeof (r as { loc?: unknown }).loc === 'string',
     );
-    return valid ? { rows: body.rows as MemoryNode[], hasMore: body.hasMore } : null;
+    return valid ? { rows: body.rows as MemoryNode[], hasMore: body.hasMore, ...(body.encryptedLeftOut === true ? { encryptedLeftOut: true } : {}) } : null;
   } catch {
     return null;
   }
@@ -71,12 +75,18 @@ export interface TableCriteria {
   scope: '' | 'comments' | 'all';
   /** '' = the default order. */
   sort: '' | 'loc' | 'updated' | 'relevance';
+  /** portal#2838: the collection (Node.objectType) to list; '' = any. */
+  objectType: string;
+  /** portal#2839: the property filter as canonical JSON text; '' = none. */
+  where: string;
+  /** portal#2839: the sort by a property; null = none. Never with `sort`. */
+  sortProperty: PropertySort | null;
 }
 
-export const NO_CRITERIA: TableCriteria = { q: '', regex: false, types: [], tags: [], changed: '', mine: false, scope: '', sort: '' };
+export const NO_CRITERIA: TableCriteria = { q: '', regex: false, types: [], tags: [], changed: '', mine: false, scope: '', sort: '', objectType: '', where: '', sortProperty: null };
 
 export const hasCriteria = (c: TableCriteria): boolean =>
-  c.q !== '' || c.types.length > 0 || c.tags.length > 0 || c.changed !== '' || c.mine || c.scope !== '' || c.sort !== '';
+  c.q !== '' || c.types.length > 0 || c.tags.length > 0 || c.changed !== '' || c.mine || c.scope !== '' || c.sort !== '' || c.objectType !== '' || c.where !== '' || c.sortProperty !== null;
 
 export function tableQuery(c: TableCriteria): string {
   const p = new URLSearchParams();
@@ -88,6 +98,9 @@ export function tableQuery(c: TableCriteria): string {
   if (c.mine) p.set('mine', '1');
   if (c.scope) p.set('scope', c.scope);
   if (c.sort) p.set('sort', c.sort);
+  if (c.objectType) p.set('objectType', c.objectType);
+  if (c.where) p.set('where', c.where);
+  if (c.sortProperty) p.set('sortProperty', JSON.stringify(c.sortProperty));
   const s = p.toString();
   return s ? `&${s}` : '';
 }

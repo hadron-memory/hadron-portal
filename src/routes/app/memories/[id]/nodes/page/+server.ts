@@ -7,7 +7,7 @@
 // read is a retryable failure, never an empty page.
 import { json } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
-import { isInvalidPatternError, parseOffset, parsePageQuery, readTablePage, resolveMemoryId } from '$lib/server/nodes-tab-pages';
+import { isInvalidPatternError, isRefusedQueryError, parseOffset, parsePageQuery, readTablePage, resolveMemoryId } from '$lib/server/nodes-tab-pages';
 import type { RequestHandler } from './$types';
 
 const headers = { 'cache-control': 'no-store' };
@@ -28,6 +28,9 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
     const page = await readTablePage(client, memoryId, offset, search);
     return json(page, { headers });
   } catch (e) {
+    // portal#2839: a read carrying a filter or sort that the server refused as input is the reader's to
+    // change, never a retry. Its text is not echoed or logged either (it can carry their values).
+    if ((search?.where || search?.sortProperty) && isRefusedQueryError(e)) return json({ refused: true }, { headers });
     // A pattern the server refused is the reader's to fix, not a retry; its text is never echoed or logged.
     // hrn:node:hadronmemory.com:specs:cor:api:090:01 gives every pattern refusal BAD_USER_INPUT with fixed text and no reason field, so in regex
     // mode that code reads "refused as input". The portal builds limit, offset and scope itself, so in practice it

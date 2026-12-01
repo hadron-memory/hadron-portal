@@ -15,6 +15,7 @@
   import { untrack } from 'svelte';
   import { superForm } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { enhance } from '$app/forms';
   import Urn from '$lib/components/Urn.svelte';
   import SigningStatus from '$lib/components/org/SigningStatus.svelte';
@@ -53,6 +54,8 @@
     submitting: profileSubmitting,
     enhance: profileEnhance,
   } = superForm(initialProfileForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => profileMessage, postFailureText({ kind: 'change', what: t('form.org-profile.unconfirmed', 'the organization was updated') })),
     validators: zod4Client(orgProfileSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -108,7 +111,7 @@
     {#if isEditing}
       <form method="POST" action="?/update" use:profileEnhance class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900 space-y-4" novalidate>
         {#if profileActionError}
-          <div class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{profileActionError}</div>
+          <div class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{profileActionError}</div>
         {/if}
         <div>
           <label for="orgName" class="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('org-detail.profile.name', 'Name')}</label>

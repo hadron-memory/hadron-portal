@@ -101,7 +101,7 @@
         novalidate
       >
         {#if profileActionError}
-          <div class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{profileActionError}</div>
+          <div class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{profileActionError}</div>
         {/if}
 
         <div class="flex items-center gap-4 mb-2">
@@ -255,7 +255,7 @@
       </p>
 
       {#if deleteError}
-        <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">
+        <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
           <p>{deleteError}</p>
           {#if blockingOrgs.length > 0}
             <ul class="mt-2 list-disc space-y-1 pl-5">

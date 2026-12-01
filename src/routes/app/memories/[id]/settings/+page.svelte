@@ -23,6 +23,9 @@
   import { canEditMemorySettings } from '$lib/memory/can-access-settings';
   import { enhance } from '$app/forms';
   import VectorHealthTable from '$lib/components/VectorHealthTable.svelte';
+  import SchemaBuilder from '$lib/components/SchemaBuilder.svelte';
+  import { hasBuilderShape as canBuildSchema } from '$lib/schema/schema-builder';
+  import { schemaBuilderStrings } from '$lib/i18n/schema-builder-strings';
   import type { SubmitFunction } from '@sveltejs/kit';
   import { objectTypeNames, readMemorySchema } from '$lib/schema/memory-schema';
   import type { PageData, ActionData } from './$types';
@@ -619,6 +622,13 @@
   const schemaActionError = $derived(scopedActionError<MemorySchemaSettingsForm>(form, 'updateSchema', $schemaMessage, $schemaErrors));
   const schemaActionSuccess = $derived(scopedActionSuccess<MemorySchemaSettingsForm>(form, 'updateSchema', $schemaMessage));
   let confirmSchemaClear = $state(false);
+  // The disclosure is its own state: an error or an unmodelable shape OPENS it,
+  // but nothing closes it, so a user typing through an invalid intermediate
+  // state keeps their textarea.
+  let advancedSchemaOpen = $state(false);
+  $effect(() => {
+    if (schemaFieldError || !canBuildSchema($schemaForm.schemaJson)) advancedSchemaOpen = true;
+  });
   let schemaFormEl: HTMLFormElement;
   // Clearing an existing schema is a meaningful downgrade (nodes stop being
   // validated; typed editors fall back to free-form JSON) — confirm first,
@@ -754,7 +764,7 @@
         <fieldset disabled={!canEditSettings} class="min-w-0 space-y-4">
         <input type="hidden" name="_kind" value={$settingsForm._kind} />
         {#if settingsActionError}
-          <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{settingsActionError}</div>
+          <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{settingsActionError}</div>
         {/if}
         {#if isAgentSystem}
           <p class="rounded border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950">
@@ -1008,7 +1018,7 @@
       <input type="hidden" name="acknowledgeVectorInversionRisk" value={String($vectorForm.acknowledgeVectorInversionRisk)} />
 
       {#if vectorActionError}
-        <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{vectorActionError}</div>
+        <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{vectorActionError}</div>
       {/if}
       <LiveRegion>
         {#if !vectorActionError && vectorActionSuccess}
@@ -1171,7 +1181,7 @@
         </div>
 
         {#if retryEmbedsError}
-          <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{retryEmbedsError}</div>
+          <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{retryEmbedsError}</div>
         {/if}
         <LiveRegion>
           {#if retriedCount !== null && !retryEmbedsError}
@@ -1239,7 +1249,7 @@
         </form>
 
         {#if vectorHealthError}
-          <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{vectorHealthError}</div>
+          <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{vectorHealthError}</div>
         {/if}
         <!-- portal#2376: one persistent region per note (not one for both: they are separate
              children of this `space-y` column and keep their gap that way). -->
@@ -1266,18 +1276,33 @@
     {/if}
   </section>
 
-  <!-- #588 (server #725): Property schema — declared collections + typed
-       fields for structured storage. v1 is a validated raw-JSON editor; a
-       structured form-builder is a fast-follow. -->
-  <section class="max-w-lg">
+  <!-- #588 (server #725) / #2836: Property schema — declared collections and
+       typed fields for structured storage. Managers get the form builder over
+       the same JSON text, with the raw JSON kept under Advanced. Anyone else
+       sees no editor: the server's updateMemory gate is the authority, this
+       only mirrors it. -->
+  <section class="max-w-2xl">
     <h2 class="mb-4 font-semibold text-zinc-900 dark:text-white">Property schema</h2>
+    {#if !canEditSettings}
+      <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        {#if declaredCollections.length > 0}
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs text-zinc-500 dark:text-zinc-400">Collections:</span>
+            {#each declaredCollections as name (name)}
+              <span class="rounded-full bg-indigo-100 px-2 py-0.5 font-mono text-xs text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">{name}</span>
+            {/each}
+          </div>
+        {:else}
+          <p class="text-sm text-zinc-500 dark:text-zinc-400">No schema declared.</p>
+        {/if}
+      </div>
+    {:else}
     <form bind:this={schemaFormEl} method="POST" action="?/updateSchema" use:schemaEnhance
       class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900 space-y-4" novalidate>
-      <fieldset disabled={!canEditSettings} class="min-w-0 space-y-4">
       <input type="hidden" name="_kind" value={$schemaForm._kind} />
 
       {#if schemaActionError}
-        <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{schemaActionError}</div>
+        <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{schemaActionError}</div>
       {/if}
       <LiveRegion>
         {#if !schemaActionError && schemaActionSuccess}
@@ -1292,33 +1317,29 @@
         empty for an unstructured memory.
       </p>
 
-      {#if declaredCollections.length > 0}
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-xs text-zinc-500 dark:text-zinc-400">Collections:</span>
-          {#each declaredCollections as name (name)}
-            <span class="rounded-full bg-indigo-100 px-2 py-0.5 font-mono text-xs text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">{name}</span>
-          {/each}
-        </div>
-      {/if}
+      <SchemaBuilder value={$schemaForm.schemaJson}
+        onchange={(next) => schemaForm.update((current) => ({ ...current, schemaJson: next }))} />
 
-      <div>
-        <label for="schemaJson" class="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Schema (JSON)</label>
-        <textarea id="schemaJson" name="schemaJson" rows="12" bind:value={$schemaForm.schemaJson}
-          aria-invalid={!!schemaFieldError}
-          aria-describedby={schemaFieldError ? 'schemaJsonError' : 'schemaJsonHint'}
-          spellcheck="false"
-          placeholder={'{\n  "objectTypes": {\n    "competitor": {\n      "fields": {\n        "name": { "type": "text", "required": true },\n        "stage": { "type": "enum", "values": ["seed", "series-a"] },\n        "firstSeen": { "type": "datetime" }\n      }\n    }\n  }\n}'}
-          class="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 placeholder-zinc-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:placeholder-zinc-600 {schemaFieldError ? 'border-red-500 focus:border-red-500' : ''}"
-          style="resize: vertical;"></textarea>
-        {#if schemaFieldError}
-          <p id="schemaJsonError" class="mt-1 text-xs text-red-600 dark:text-red-400">{schemaFieldError}</p>
-        {:else}
-          <p id="schemaJsonHint" class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            Field types: text, number, datetime, boolean, enum (with values).
-            A declared field's type is also its query cast.
-          </p>
-        {/if}
-      </div>
+      <details class="group" bind:open={advancedSchemaOpen}>
+        <summary class="cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-300">Advanced JSON</summary>
+        <div class="mt-3">
+          <label for="schemaJson" class="sr-only">Schema JSON</label>
+          <textarea id="schemaJson" name="schemaJson" rows="12" bind:value={$schemaForm.schemaJson}
+            aria-invalid={!!schemaFieldError}
+            aria-describedby={schemaFieldError ? 'schemaJsonError' : 'schemaJsonHint'}
+            spellcheck="false"
+            placeholder={'{\n  "objectTypes": {\n    "competitor": {\n      "fields": {\n        "name": { "type": "text", "required": true },\n        "stage": { "type": "enum", "values": ["seed", "series-a"] },\n        "firstSeen": { "type": "datetime" }\n      }\n    }\n  }\n}'}
+            class="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 placeholder-zinc-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:placeholder-zinc-600 {schemaFieldError ? 'border-red-500 focus:border-red-500' : ''}"
+            style="resize: vertical;"></textarea>
+        </div>
+      </details>
+      {#if schemaFieldError}
+        <p id="schemaJsonError" class="text-xs text-red-600 dark:text-red-400">{schemaFieldError}</p>
+      {:else}
+        <p id="schemaJsonHint" class="text-xs text-zinc-500 dark:text-zinc-400">
+          {schemaBuilderStrings.notRetroactive()}
+        </p>
+      {/if}
 
       <!-- Clear confirmation — removing the schema stops write-time validation
            and downgrades typed editors to free-form JSON. -->
@@ -1347,8 +1368,8 @@
           </button>
         </div>
       {/if}
-      </fieldset>
     </form>
+    {/if}
   </section>
 
   {#if canTransfer}
@@ -1368,7 +1389,7 @@
         </p>
       {/if}
       {#if transferError}
-        <p role="alert" class="mb-4 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{transferError}</p>
+        <p role="alert" class="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{transferError}</p>
       {/if}
       {#if transferPreview}
         <div class="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
@@ -1388,7 +1409,7 @@
             {/snippet}
           </DataTable>
           {#if transferPreview.blockers.length > 0}
-            <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">
+            <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
               <p class="font-medium">{t('memory-transfer.blocked', 'Transfer cannot be applied yet:')}</p>
               {#each transferPreview.blockers as blocker (blocker.code + blocker.message)}
                 <p>{blocker.message}</p>
@@ -1479,7 +1500,7 @@
           <input type="hidden" name="_kind" value={$deleteForm._kind} />
           <input type="hidden" name="organizationId" value={$deleteForm.organizationId} />
           {#if deleteActionError}
-            <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{deleteActionError}</div>
+            <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{deleteActionError}</div>
           {/if}
           <div class="flex items-center gap-2">
             <span class="text-sm text-red-500">{deleteMemoryStrings.confirmPrompt(g.name)}</span>

@@ -10,6 +10,7 @@
   import type { InstalledAgent } from '$lib/app-installed-agents';
   import Urn from '$lib/components/Urn.svelte';
   import { scopedActionError } from '$lib/forms/scoped-message';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { t } from '$lib/i18n/t';
   import ListPageNav from '$lib/components/ListPageNav.svelte';
@@ -32,6 +33,7 @@
     submitting: runSubmitting,
     enhance: runEnhance,
   } = superForm<RunAppFlowForm, App.Superforms.Message, RunAppFlowForm>(initialRunForm, {
+    onError: postFailureOnError((): MessageSink => runMessage, postFailureText({ kind: 'create', what: t('form.app-run.unconfirmed', 'the run'), checkIn: t('form.app-run.unconfirmed.check', 'the Runs list') })),
     validators: zod4Client(runAppFlowSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -47,7 +49,7 @@
     seenAppId = id;
     runFormData.update((current) => ({ ...current, agentRef: '' }), { taint: false });
   });
-  const runActionError = $derived(scopedActionError<RunAppFlowForm>(form, 'runFlow', $runMessage, $runErrors, ['entryUrn', 'agentRef', '_kind']));
+  const runActionError = $derived(scopedActionError<RunAppFlowForm>(form, 'runFlow', $runMessage, $runErrors, ['entryUrn', 'agentRef', '_kind']) ?? unconfirmedPostText($runMessage));
   // A native action replaces the query string. Carry the COMPLETE current Runs
   // location — Flow offset, Runs page, status and sort — through either POST path.
   const runAction = $derived.by(() => {
@@ -105,7 +107,7 @@
         </div>
       {/if}
       {#if runActionError}
-        <div role="alert" class="mt-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{runActionError}</div>
+        <div role="alert" class="mt-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{runActionError}</div>
       {/if}
       {#if data.flowsError}
         <!-- announced by the region above the section -->

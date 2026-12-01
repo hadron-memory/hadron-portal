@@ -28,7 +28,11 @@ const mem = (id: string, name: string, extra: Record<string, unknown> = {}) => (
   lastSyncedAt: null, vectorIndexEnabled: false, embeddingSource: null, ...extra,
 });
 
-async function mountMemories(initialTab: 'org' | 'subscriptions') {
+async function mountMemories(
+  initialTab: 'org' | 'personal' | 'subscriptions',
+  canDelete?: boolean | null,
+  over: Record<string, unknown> = {},
+) {
   setStubPage('https://example.test/app/orgs/org-1/memories', { id: 'org-1' });
   const [subscribeForm, deleteForm, syncAllForm, unsubscribeForm] = await Promise.all(
     [orgMemorySubscribeSchema, deleteOrgMemorySchema, syncOrgMemoriesSchema, unsubscribeOrgMemorySchema]
@@ -48,7 +52,9 @@ async function mountMemories(initialTab: 'org' | 'subscriptions') {
       personalMemories: [],
       availableMemories: [],
       initialTab,
+      ...(canDelete === undefined ? {} : { canDelete }),
       subscribeForm, deleteForm, syncAllForm, unsubscribeForm,
+      ...over,
     },
     form: null,
   } as never) as Mounted<Record<string, unknown>>;
@@ -133,3 +139,43 @@ it('portal#2316: the Subscriptions sub-tab renders each subscription as a row of
   expect(rowMenuItems(target, 'Unsubscribe')).toHaveLength(2);
 });
 
+
+describe('org Memories row ⋯ menu: Delete follows the viewer (portal#2842)', () => {
+  it('a viewer who cannot delete is offered no Delete, and still gets Edit', async () => {
+    const target = await mountMemories('org', false);
+    expect(rowMenuItems(target, 'Delete')).toHaveLength(0);
+    expect(rowMenuItems(target, 'Edit')).toHaveLength(3);
+  });
+  it('a viewer who can is offered Delete on the org rows', async () => {
+    const target = await mountMemories('org', true);
+    expect(rowMenuItems(target, 'Delete')).toHaveLength(2);
+  });
+  it('an unknown answer still offers it: the server stays the gate', async () => {
+    const target = await mountMemories('org', null);
+    expect(rowMenuItems(target, 'Delete')).toHaveLength(2);
+  });
+
+  // #2850: canDelete answers only for org-owned rows; true must not widen the menu to the others.
+  const triggers = (target: Element) =>
+    [...target.querySelectorAll('button[aria-label^="Actions for"]')].map((b) => b.getAttribute('aria-label'));
+
+  it('a system row gets no Delete even when canDelete is true (#2850)', async () => {
+    const target = await mountMemories('org', true);
+    expect(triggers(target)).toContain('Actions for System Core');
+    // The two org rows only.
+    expect(rowMenuItems(target, 'Delete')).toHaveLength(2);
+    expect(rowMenuItems(target, 'Edit')).toHaveLength(3);
+  });
+  it('a personal row gets no Delete even when canDelete is true (#2850)', async () => {
+    const target = await mountMemories('personal', true, { personalMemories: [mem('p1', 'Mine', { class: 'personal' })] });
+    expect(triggers(target)).toEqual(['Actions for Mine']);
+    expect(rowMenuItems(target, 'Edit')).toHaveLength(1);
+    expect(rowMenuItems(target, 'Delete')).toHaveLength(0);
+  });
+  it('an available (public) memory is offered no Delete even when canDelete is true (#2850)', async () => {
+    const target = await mountMemories('subscriptions', true, { availableMemories: [mem('a1', 'Public One')] });
+    expect(target.querySelector('#subscribe-memory-button')).not.toBeNull();
+    expect(triggers(target)).not.toContain('Actions for Public One');
+    expect(rowMenuItems(target, 'Delete')).toHaveLength(0);
+  });
+});

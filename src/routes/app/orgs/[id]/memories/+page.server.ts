@@ -8,6 +8,7 @@ import { loadOrgDetail } from '$lib/server/org-detail';
 import { fetchAllItems } from '$lib/server/paginate';
 import { extractGqlError, extractGqlErrorCode, hasClientErrorResponse } from '$lib/server/gqlError';
 import { requireNonConsumer } from '$lib/server/guards';
+import { loadOrgDeleteGate } from '$lib/server/org-delete-gate';
 import { t } from '$lib/i18n/t';
 import {
   ORG_SYSTEM_MEMORIES_QUERY,
@@ -209,8 +210,11 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
       { errors: false },
     ),
   ]);
+  // portal#2842: Delete on an org row is offered only to a viewer deleteMemory admits (org ADMIN/OWNER).
+  const canDelete = await loadOrgDeleteGate(client, params.id, locals);
   return {
     org,
+    canDelete,
     systemMemories,
     availableMemories,
     personalMemories,

@@ -7,6 +7,7 @@
   import Urn from '$lib/components/Urn.svelte';
   import ConditionBuilder from '$lib/edge-conditions/ConditionBuilder.svelte';
   import { scopedActionError, scopedActionSuccess } from '$lib/forms/scoped-message';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { describeCondition } from '$lib/edge-conditions/describe';
   import type { UiCondition } from '$lib/edge-conditions/types';
@@ -43,6 +44,7 @@
     submitting,
     enhance,
   } = superForm(initialForm, {
+    onError: postFailureOnError((): MessageSink => message, postFailureText({ kind: 'change', what: t('form.edge-update.unconfirmed', 'the edge was saved') })),
     validators: zod4Client(edgeUpdateSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -57,6 +59,7 @@
     submitting: deleteSubmitting,
     enhance: deleteEnhance,
   } = superForm<EdgeDeleteForm, App.Superforms.Message, EdgeDeleteForm>(initialDeleteForm, {
+    onError: postFailureOnError((): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.edge-delete.unconfirmed', 'the edge was deleted') })),
     validators: zod4Client(edgeDeleteSchema),
     // The delete form has no editable fields, so submit-only validation avoids
     // the oninput cadence used by forms with user-entered values.
@@ -72,14 +75,13 @@
     $message,
     $errors,
     ['_kind', 'priority', 'condition', 'data'],
-  ));
+  ) ?? unconfirmedPostText($message));
   const deleteActionError = $derived(scopedActionError<EdgeDeleteForm>(
     form,
     'deleteEdge',
     $deleteMessage,
     $deleteErrors,
-  ));
-  const actionError = $derived(updateActionError ?? deleteActionError);
+  ) ?? unconfirmedPostText($deleteMessage));
   const actionSuccess = $derived(scopedActionSuccess<EdgeUpdateForm>(form, 'updateEdge', $message));
   const priorityError = $derived($errors.priority?.[0] ?? null);
   const conditionFieldError = $derived($errors.condition?.[0] ?? null);
@@ -257,8 +259,12 @@
     </div>
   </section>
 
-  {#if actionError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{actionError}</div>
+  <!-- One banner per form: save and delete have separate stores, so a stale save warning must not hide a later delete failure. -->
+  {#if updateActionError}
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{updateActionError}</div>
+  {/if}
+  {#if deleteActionError}
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{deleteActionError}</div>
   {/if}
   <LiveRegion>
     {#if actionSuccess}

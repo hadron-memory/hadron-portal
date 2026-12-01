@@ -13,10 +13,12 @@
   import { createSvelteTable } from "$lib/table/createSvelteTable.svelte";
   import type { PortalColumnDef } from "$lib/table/features";
   import {
+    grantAskValuesError,
     grantError,
     grantNodeRef,
     grantHolderKey,
     GRANT_REASON_MAX,
+    GRANT_VALUES_MAX_IDS,
     grantReasonLimitMessage,
     type Grant,
     type GrantListPayload,
@@ -215,12 +217,29 @@
   let askPicker = $state(false);
   let askReason = $state("");
   const askReasonLength = $derived([...askReason.trim()].length);
+  // The 101st distinct pick is refused here, with the same one message the
+  // server gives every bad target; it clears once a pick is taken back.
+  let askOverCeiling = $state(false);
+  // The note belongs to the open picker or to a changed choice: closing the
+  // picker (Done) or switching the radio ends it, whatever the count is now.
+  $effect(() => {
+    if (!askPicker) askOverCeiling = false;
+  });
+  $effect(() => {
+    void askChoice;
+    askOverCeiling = false;
+  });
   function askRemove(id: string) {
     askPicked = askPicked.filter((m) => m.id !== id);
+    askOverCeiling = false;
   }
   function askSelect(memory: MemoryChoice) {
-    if (!askPicked.some((m) => m.id === memory.id))
-      askPicked = [...askPicked, memory];
+    if (askPicked.some((m) => m.id === memory.id)) return;
+    if (askPicked.length >= GRANT_VALUES_MAX_IDS) {
+      askOverCeiling = true;
+      return;
+    }
+    askPicked = [...askPicked, memory];
   }
   // Both grant doors share one submit pipeline: snapshot the picked identities,
   // acknowledge, refresh the bounded section read, and reset only on success.
@@ -243,6 +262,9 @@
         return;
       }
       cancelRefresh();
+      // A submit starts with a clean slate: the stale ceiling note must not
+      // hide this attempt's outcome.
+      if (door === "ask") askOverCeiling = false;
       const appId = data.routeRef,
         epoch = ownershipEpoch,
         mine = ++submits;
@@ -310,6 +332,7 @@
     }),
     () => {
       askPicked = [];
+      askOverCeiling = false;
       askReason = "";
       // kit's update({ reset: true }) runs form.reset(), whose bind:group
       // handler sets the group to null (no radio carries a checked default),
@@ -344,6 +367,7 @@
       picker = false;
       askChoice = data.app.organizationId ? "org" : "memories";
       askPicked = [];
+      askOverCeiling = false;
       askPicker = false;
       askReason = "";
       awaitingCeremony = null;
@@ -794,7 +818,7 @@
                     onselect={askSelect}
                     keepOpen
                     addedIds={new Set(askPicked.map((m) => m.id))}
-                    note={t("grants.ask.picker-note", "One person must manage every memory named.")}
+                    note={askOverCeiling && askChoice === "memories" ? grantAskValuesError() : t("grants.ask.picker-note", "One person must manage every memory named.")}
                   />
                 {/await}
                 <!-- Delta (a) is said twice, no more: once in the radio's help
@@ -880,7 +904,7 @@
                  pipeline states carry lastDoor so each form announces only its
                  own outcome. -->
             <p role="alert" class="text-sm text-red-800 dark:text-red-200">
-              {#if feedback && form && "operation" in form && form.operation === "askRead"}{feedback}{:else if localFailure && lastDoor === "ask"}{localFailure}{/if}
+              {#if feedback && form && "operation" in form && form.operation === "askRead"}{feedback}{:else if localFailure && lastDoor === "ask"}{localFailure}{:else if askOverCeiling && askChoice === "memories"}{grantAskValuesError()}{/if}
             </p>
             <p role="alert">
               {#if refreshFailed && refreshPurpose === "create" && lastDoor === "ask"}{t(

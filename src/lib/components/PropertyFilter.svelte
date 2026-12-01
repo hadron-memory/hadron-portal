@@ -5,8 +5,15 @@
   import { buildPropertyFilter, readPropertyFilter, propertyOperators } from '$lib/search/property-filter';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
 
-  interface Props { collection: MemorySchemaObjectType | null; value?: string; onstatus?: (message: string) => void }
-  let { collection, value = $bindable(''), onstatus }: Props = $props();
+  interface Props {
+    collection: MemorySchemaObjectType | null; value?: string; onstatus?: (message: string) => void;
+    /** portal#2839: why a filter cannot be applied here (a host's own limits), or null. */
+    check?: (value: string) => string | null;
+    /** portal#2839: the applied value is changing under the reader; keep an unapplied draft. */
+    holdDrafts?: boolean;
+  }
+  let { collection, value = $bindable(''), onstatus, check, holdDrafts = false }: Props = $props();
+  let refused = $state<string | null>(null);
   const initial = untrack(() => readPropertyFilter(collection, value));
   let mode = $state<'fields' | 'advanced'>(initial ? 'fields' : 'advanced');
   let field = $state(initial?.field ?? '');
@@ -49,11 +56,12 @@
   ) : null);
   $effect(() => {
     void value; void declarationKey;
-    untrack(seed);
+    untrack(() => { if (!(holdDrafts && dirty)) seed(); });
   });
-  function markDirty() { dirty = true; onstatus?.(''); }
+  function markDirty() { dirty = true; refused = null; onstatus?.(''); }
   function chooseField() { operator = 'eq'; input = ''; markDirty(); }
   async function discard() {
+    refused = null;
     seed();
     onstatus?.(t('property-filter.discarded', 'Changes discarded. The current filter is unchanged.'));
     await tick();
@@ -66,13 +74,16 @@
   }
   function apply() {
     if (!canApply) return;
-    value = mode === 'fields' ? JSON.stringify(built.value) : raw.value!;
+    const next = mode === 'fields' ? JSON.stringify(built.value) : raw.value!;
+    refused = next.trim() ? (check?.(next) ?? null) : null;
+    if (refused) return;
+    value = next;
     dirty = false;
     onstatus?.(value.trim()
       ? t('property-filter.applied', 'Filter applied.')
       : t('property-filter.cleared', 'Filter cleared.'));
   }
-  function clear() { value = ''; seed(); onstatus?.(t('property-filter.cleared', 'Filter cleared.')); }
+  function clear() { refused = null; value = ''; seed(); onstatus?.(t('property-filter.cleared', 'Filter cleared.')); }
   function opLabel(op: string): string {
     switch (op) {
       case 'eq': return t('property-filter.eq', 'Equals');
@@ -150,6 +161,9 @@
       spellcheck="false" aria-invalid={!!raw.error} aria-describedby={raw.error ? 'structured-where-error' : 'structured-where-hint'}></textarea>
     {#if raw.error}<p id="structured-where-error" role="alert" class="text-xs text-red-600 dark:text-red-400">{raw.error}</p>
     {:else}<p id="structured-where-hint" class="text-xs text-zinc-500 dark:text-zinc-400">{t('property-filter.raw-hint', 'Use the existing path/operator or and/or/not grammar. The server validates applied filters.')}</p>{/if}
+  {/if}
+  {#if check}
+    <p class="empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="property-filter-refused">{#if refused}{refused}{/if}</p>
   {/if}
   <div class="flex flex-wrap gap-2">
     {#if dirty}<button type="button" onclick={discard} class="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs dark:border-zinc-700">{t('property-filter.discard', 'Discard changes')}</button>{/if}

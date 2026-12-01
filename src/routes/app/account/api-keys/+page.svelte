@@ -19,6 +19,8 @@
 <script lang="ts">
   import { cellText } from '$lib/empty-cell';
   import { onDestroy, tick, untrack } from 'svelte';
+  import { focusTrap } from '$lib/a11y/focus-trap';
+  import { consumeEscapeAtDialog, dialogEscapeFallback, type DialogEscapeOptions } from '$lib/a11y/dialog-escape';
   import { invalidateAll } from '$app/navigation';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -32,6 +34,7 @@
   import ApiKeyDeleteDialog from '$lib/components/ApiKeyDeleteDialog.svelte';
   import { t } from '$lib/i18n/t';
   import { scopedActionError } from '$lib/forms/scoped-message';
+  import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { apiKeysStrings as i18n } from '$lib/i18n/api-keys-strings';
   import type { UserApiKey } from '$lib/types';
@@ -82,6 +85,37 @@
   const focusScopes = new Set<() => void>();
   let destroyed = false;
   onDestroy(() => { destroyed = true; view++; for (const end of focusScopes) end(); });
+  // portal#2849: while a revoke is pending, remember a focus move the person
+  // made outside the dialog. Focus inside the dialog is ignored. `opener` is
+  // what was focused at submit, normally the Revoke button, so it is not the
+  // trap's restore target: after Cancel the trap restores focus to the row's
+  // trigger, which is recorded here too. That is harmless, because a revoked
+  // row no longer renders that trigger, so `moved.isConnected` is false and
+  // the target rule applies (portal#2867).
+  let revokeFocusEnd: (() => void) | null = null;
+  let revokeMovedFocus: HTMLElement | null = null;
+  let revokeSubmittedId: string | null = null;
+  function startRevokeFocusWatch() {
+    endRevokeFocusWatch();
+    const opener = document.activeElement;
+    revokeMovedFocus = null;
+    revokeSubmittedId = confirmId;
+    const remember = (event: FocusEvent) => {
+      const el = event.target;
+      if (el instanceof HTMLElement && el !== document.body && el !== opener && !el.closest('[data-testid="revoke-confirm"]')) revokeMovedFocus = el;
+    };
+    document.addEventListener('focusin', remember);
+    const end = () => { document.removeEventListener('focusin', remember); focusScopes.delete(end); };
+    focusScopes.add(end);
+    revokeFocusEnd = end;
+  }
+  function endRevokeFocusWatch(): HTMLElement | null {
+    revokeFocusEnd?.();
+    revokeFocusEnd = null;
+    const moved = revokeMovedFocus;
+    revokeMovedFocus = null;
+    return moved;
+  }
   // The re-read for a confirmed delete: false only when it failed, so the
   // dialog says the list is stale. It reads the view current at reply time.
   // Only the newest re-read lands (an older answer is the older list), and
@@ -217,6 +251,8 @@
     submitting: createSubmitting,
     enhance: createEnhance,
   } = superForm(initialCreateForm, {
+    // portal#2751: a second create would mint a second key, so send the person to the list first.
+    onError: postFailureOnError((): MessageSink => createMessage, postFailureText({ kind: 'create', what: t('form.api-key-create.unconfirmed', 'the API key'), checkIn: t('form.api-key-create.unconfirmed.check', 'the keys on this page') })),
     validators: zod4Client(createUserApiKeySchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -232,6 +268,11 @@
     submitting: revokeSubmitting,
     enhance: revokeEnhance,
   } = superForm<RevokeUserApiKeyForm, App.Superforms.Message, RevokeUserApiKeyForm>(initialRevokeForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: (event) => {
+      endRevokeFocusWatch();
+      return postFailureOnError((): MessageSink => revokeMessage, postFailureText({ kind: 'change', what: t('form.api-key-revoke.unconfirmed', 'the key was revoked') }))(event);
+    },
     validators: zod4Client(revokeUserApiKeySchema),
     validationMethod: 'onsubmit',
     scrollToError: 'smooth',
@@ -240,12 +281,31 @@
     clearOnSubmit: 'none',
     resetForm: true,
     onUpdated({ form }) {
-      if (form.message?.type === 'success') closeConfirm();
+      const moved = endRevokeFocusWatch();
+      if (form.message?.type !== 'success') return;
+      const id = revokeSubmittedId ?? confirmId;
+      closeConfirm();
+      // portal#2849: a revoked row swaps its ⋯ trigger for ApiKeyVisibilityAction,
+      // so the dialog's opener is gone and the focus trap has nothing to restore
+      // to. Kit has already reset focus to <body> by now, so a deliberate move
+      // made while the submit was pending is put back, not overridden.
+      void tick().then(() => {
+        if (destroyed) return;
+        if (moved?.isConnected) {
+          moved.focus();
+          // A control that went disabled or hidden cannot take focus: fall through to the target.
+          if (document.activeElement === moved) return;
+        }
+        if (!id) return;
+        const row = document.querySelector<HTMLElement>(`[data-key-id="${CSS.escape(id)}"] button[aria-haspopup="menu"]`);
+        (row ?? hiddenToggle)?.focus();
+      });
     },
+    onSubmit: () => startRevokeFocusWatch(),
   });
   const labelError = $derived($createErrors.label?.[0] ?? null);
   const createActionError = $derived(
-    scopedActionError<CreateUserApiKeyForm>(form, 'createUserApiKey', $createMessage, $createErrors),
+    scopedActionError<CreateUserApiKeyForm>(form, 'createUserApiKey', $createMessage, $createErrors) ?? unconfirmedPostText($createMessage),
   );
   const revokeActionError = $derived(
     scopedActionError<RevokeUserApiKeyForm>(
@@ -254,12 +314,11 @@
       $revokeMessage,
       $revokeErrors,
       ['id', '_kind'],
-    ),
+    ) ?? unconfirmedPostText($revokeMessage),
   );
   const labelInputClass = $derived(
     `${inputClass} ${labelError ? 'border-red-500 focus:border-red-500' : ''}`,
   );
-  const actionError = $derived(createActionError ?? revokeActionError);
 
   // Cleared on the next navigation; persists across the post-mint render.
   // Narrowing on the `success: 'mint'` discriminator (set by
@@ -293,6 +352,12 @@
     confirmPreview = '';
     revokeFormData.update((current) => ({ ...current, id: '' }), { taint: false });
   }
+  // Escape is consumed at the dialog's own layer (hrn:node:hadronmemory.com:hadron-portal:review:a-modal-consumes-escape-at-its-own-layer);
+  // as in ApiKeyDeleteDialog, it does not dismiss a pending write.
+  const revokeEscape: DialogEscapeOptions = {
+    close: closeConfirm,
+    suppressed: () => $revokeSubmitting,
+  };
 
   // Epoch milliseconds (or null when absent/unparseable) so the date columns sort
   // by instant rather than by the raw wire string. The `DateTime` scalar only
@@ -383,14 +448,18 @@
 
   <!-- Surface load errors as a non-blocking inline banner. -->
   {#if loadError}
-    <div class="max-w-3xl rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{loadError}</div>
+    <div class="max-w-3xl rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{loadError}</div>
   {/if}
 
   <!-- Action error (mint or revoke failure) — generic banner. `error`
        comes from `fail()` in +page.server.ts; success returns don't
        carry it, so `'error' in form` is the right discriminator here. -->
-  {#if actionError}
-    <div class="max-w-3xl rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{actionError}</div>
+  <!-- One banner per form: a stale create message must not mask a later revoke one (portal#2751). -->
+  {#if createActionError}
+    <div class="max-w-3xl rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{createActionError}</div>
+  {/if}
+  {#if revokeActionError}
+    <div class="max-w-3xl rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{revokeActionError}</div>
   {/if}
 
   <!-- One-shot reveal: shown after a successful mint. The key value is in
@@ -534,13 +603,18 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="revoke-dialog-title"
+    aria-describedby="revoke-dialog-body"
     data-testid="revoke-confirm"
+    tabindex="-1"
+    use:focusTrap
+    use:dialogEscapeFallback={revokeEscape}
+    onkeydown={(event) => consumeEscapeAtDialog(event, revokeEscape)}
   >
     <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-zinc-900">
       <h2 id="revoke-dialog-title" class="mb-2 text-lg font-semibold text-zinc-900 dark:text-white">
         {i18n.revokeConfirmTitle()}
       </h2>
-      <p class="mb-4 text-sm text-zinc-600 dark:text-zinc-400">{i18n.revokeConfirmBody()}</p>
+      <p id="revoke-dialog-body" class="mb-4 text-sm text-zinc-600 dark:text-zinc-400">{i18n.revokeConfirmBody()}</p>
       <p class="mb-4 text-xs text-zinc-500 dark:text-zinc-500">
         {i18n.revokeConfirmKeyPrefix()} <span class="font-mono">…{confirmPreview}</span>
       </p>

@@ -34,6 +34,7 @@
   import SelectMemory from '$lib/components/SelectMemory.svelte';
   import { scheduleTypeahead, targetUrnOptions, type TypeaheadNode } from '$lib/memory/node-typeahead';
   import { composeNodeUrn } from '$lib/urn/compose-node-urn';
+  import { edgeDelta } from '$lib/edge-delta';
   import { isOwnershipChainUrn, moveHintGrammar } from '$lib/urn/move-hint-grammar';
   import { cleanLocInput } from '$lib/urn/clean-loc-input';
   import RevisionLabelDialog from '$lib/components/RevisionLabelDialog.svelte';
@@ -41,6 +42,7 @@
   import NodeSkillExport from '$lib/components/NodeSkillExport.svelte';
   import NodeRoleValue from '$lib/components/NodeRoleValue.svelte';
   import NodeProvenanceRows from '$lib/components/NodeProvenanceRows.svelte';
+  import NodeSchemaCheck from '$lib/components/NodeSchemaCheck.svelte';
   import NodeAuthorshipText from '$lib/components/NodeAuthorshipText.svelte';
   import RevisionEditedBy from '$lib/components/RevisionEditedBy.svelte';
   import { revisionEditorView } from '$lib/revision-editor';
@@ -1836,10 +1838,14 @@
   const canPostChat = $derived(!!data.canPostChat);
 
   // ── Edge editing ────────────────────────────────────────────────────
-  // Edge editing replaces the full outgoing set via updateNode(edges: [...]).
-  // We keep a local editable copy and commit via the updateEdges action.
+  // portal#2800: the editor keeps a local copy of the outgoing edges it can show
+  // and commits only what changed, via the updateEdges action, which makes one
+  // createEdge / deleteEdge per change (hrn:node:hadronmemory.com:specs:cor:api:210:02). It never replaces the
+  // whole set, so an edge it cannot list is never at risk.
 
   interface EditableEdge {
+    /** Set for an edge that existed when the editor opened; an added edge has none. */
+    edgeId?: string;
     targetId: string;
     targetName: string;
     targetLoc: string;
@@ -1864,22 +1870,29 @@
   let newEdgeName = $state('');
 
   // #656: an outgoing edge whose target sits in a memory the caller can't read
-  // comes back with target === null (server #783), so it carries NO targetId.
-  // updateEdges REPLACES the whole outgoing set, and an edge we can't round-trip
-  // would be silently deleted by any save — so edge editing is blocked while one
-  // is present rather than risking that data loss.
-  const hasUnreadableOutgoing = $derived(node.outgoingEdges.some((e) => !e.target));
+  // comes back with target === null (server #783), and so does one to a deleted
+  // node. The editor does not list either, and a save names only the edges that
+  // changed, so neither is touched. Which one it is comes only from the server's
+  // own report (recoveryEdges, data.deletedEdges); anything else stays masked.
+  const hiddenOutgoingCount = $derived(node.outgoingEdges.filter((e) => !e.target).length);
+  // The edges the editor opened with: the baseline the submitted change is computed against.
+  let editedBaseline = $state<EditableEdge[]>([]);
+  // A save that failed part-way leaves the baseline stale: an edge the editor removed
+  // may already be gone, so a re-add must not be cancelled against it.
+  let saveFailed = $state(false);
 
   function startEditEdges() {
-    if (hasUnreadableOutgoing) return;
     editableEdges = node.outgoingEdges
       .filter((e) => e.target != null)
       .map((e) => ({
+        edgeId: e.id,
         targetId: e.target!.id,
         targetName: e.target!.name ?? e.target!.loc,
         targetLoc: e.target!.loc,
         name: e.name ?? '',
       }));
+    editedBaseline = editableEdges.map((e) => ({ ...e }));
+    saveFailed = false;
     newEdgeTargetQuery = '';
     newEdgeName = '';
     addEdgeError = null;
@@ -1954,9 +1967,7 @@
   }
 
   let addEdgeError = $state<string | null>(null);
-  const editableEdgesJson = $derived(JSON.stringify(
-    editableEdges.map((e) => ({ targetId: e.targetId, name: e.name || null })),
-  ));
+  const editableEdgesJson = $derived(JSON.stringify(edgeDelta(editedBaseline, editableEdges, { cancelReadd: !saveFailed })));
   const initialEdgesForm = untrack(() => submittedForm<NodeUpdateEdgesForm>(form, 'updateEdges') as NodeUpdateEdgesSuperform | null ?? data.edgesForm);
   const {
     form: edgesFormData,
@@ -1971,7 +1982,8 @@
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     onResult: ({ result }) => {
-      if (result.type !== 'failure') editingEdges = false;
+      if (result.type === 'failure') saveFailed = true;
+      else editingEdges = false;
     },
   });
 
@@ -2864,7 +2876,7 @@
   ]} />
   <!-- Create missing parent nodes -->
   {#if createParentActionError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{createParentActionError}</div>
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{createParentActionError}</div>
   {/if}
   {#each data.breadcrumb.slice(0, -1) as seg}
     {#if !seg.nodeId && data.ancestorsKnown}
@@ -3019,6 +3031,13 @@
       <Urn value={fullUrn} type="node" />
       <NodeEmbeddingBadges enabled={data.graph.vectorIndexEnabled === true}
         pendingAt={node.embeddingPendingAt} failedAt={node.embeddingFailedAt} error={node.embeddingError} />
+      <!-- hadron-portal#2837: only a typed node in a memory with a schema can violate one.
+           Keyed, so a result (or a late one) never outlives the node revision it was asked for. -->
+      {#if data.graph.schema && node.objectType?.trim()}
+        {#key `${node.id}:${node.revision}:${node.updatedAt}`}
+          <NodeSchemaCheck revision={node.revision} />
+        {/key}
+      {/if}
       {#if isComment || isQuestion}
         <!-- portal#2234: a question is approved one question at a time by a decider (portal slice P3), never by the generic row; the server refuses it until then.
              portal#1014: a comment is feedback, never approved or minted (hrn:node:hadronmemory.com:specs:cor:dmo:110:06),
@@ -3119,7 +3138,7 @@
       <!-- Panels/dialogs opened from the actions menu, anchored to the header. -->
       <div class="relative">
           {#if duplicateActionError || convertToTaskActionError}
-            <div role="alert" class="absolute right-0 z-20 mt-2 w-80 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">
+            <div role="alert" class="absolute right-0 z-20 mt-2 w-80 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
               {duplicateActionError ?? convertToTaskActionError}
             </div>
           {/if}
@@ -3500,7 +3519,7 @@
   </div>
 
   {#if pageActionError}
-    <div class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{pageActionError}</div>
+    <div class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{pageActionError}</div>
   {/if}
 
   <!-- portal#696: a reference node's file, downloadable from the node itself.
@@ -4120,6 +4139,7 @@
         action="?tab=properties&/updateStorage"
         skillCheck={data.skillCheck}
         runnableBlockedBy={data.runnableBlockedBy}
+        onTransportError={(error) => { handledMetaError = error; }}
         noWriteDoor={readOnly ? t('memory-detail.read-only', 'Read only — editing is unavailable for this memory.') : isCompiledPrompt ? t('node.compiled-prompt.read-only', 'A compiled boot prompt is generated from its sources and can’t be edited here.') : data.noWriteDoor}
       />
       </fieldset>
@@ -4143,7 +4163,7 @@
         </a>
 
         {#if flowActionError}
-          <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{flowActionError}</div>
+          <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{flowActionError}</div>
         {/if}
         <LiveRegion>
           {#if flowActionSuccess}
@@ -4309,7 +4329,7 @@
     <!-- ═══ CHILDREN TAB ═══ -->
     {#if activeTab === 'children' && hasChildren}
       {#if childDragError}
-        <p class="mb-2 rounded-md border border-red-800 bg-red-950 px-3 py-2 text-xs text-red-300">{childDragError}</p>
+        <p class="mb-2 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{childDragError}</p>
       {/if}
       {#if childrenReorderable}
         <!-- #309: default to the grid (saved views, search, sort, columns,
@@ -4404,20 +4424,14 @@
       <div class="mb-4 flex items-center justify-between">
         <h3 class="text-xs font-semibold uppercase tracking-wide text-zinc-500">Edges</h3>
         {#if !editingEdges}
-          <button type="button" onclick={startEditEdges} disabled={writeLocked || hasUnreadableOutgoing}
-            title={hasUnreadableOutgoing ? t('node-edges.edit-blocked', 'This node has an edge into a memory you can’t access. Editing would remove it, so edge editing is disabled here.') : undefined}
+          <button type="button" onclick={startEditEdges} disabled={writeLocked}
             class="rounded-md border border-zinc-300 px-3 py-1 text-xs text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800">
             Edit edges
           </button>
         {/if}
       </div>
-      {#if hasUnreadableOutgoing && !editingEdges}
-        <p class="mb-3 text-xs text-zinc-500 dark:text-zinc-400">
-          {t('node-edges.edit-blocked', 'This node has an edge into a memory you can’t access. Editing would remove it, so edge editing is disabled here.')}
-        </p>
-      {/if}
       {#if edgesActionError}
-        <div role="alert" class="mb-3 rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{edgesActionError}</div>
+        <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{edgesActionError}</div>
       {/if}
       <LiveRegion>
         {#if edgesActionSuccess && !editingEdges}
@@ -4493,6 +4507,13 @@
             </div>
           {:else}
             <p class="text-sm text-zinc-400">No outgoing edges.</p>
+          {/if}
+          {#if hiddenOutgoingCount > 0}
+            <p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400" data-testid="edges-hidden-note">
+              {hiddenOutgoingCount === 1
+                ? t('node-edges.hidden-one', '1 other edge isn’t shown here and stays as it is.')
+                : t('node-edges.hidden-many', '{count} other edges aren’t shown here and stay as they are.', { count: hiddenOutgoingCount })}
+            </p>
           {/if}
 
           <!-- Add a new edge -->
@@ -4773,7 +4794,7 @@
               <input type="hidden" name="_kind" bind:value={$updateMetaFormData._kind} />
               <input type="hidden" name="baseline" value={metaBaseline} />
               {#if moveRefusal || metaUnconfirmed || updateMetaActionError}
-                <div role="alert" data-testid="node-meta-error" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{moveRefusal?.text ?? (metaUnconfirmed ? t('node.meta.unconfirmed', "The save wasn't confirmed. Check your connection, then Save again.") : updateMetaActionError)}</div>
+                <div role="alert" data-testid="node-meta-error" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{moveRefusal?.text ?? (metaUnconfirmed ? t('node.meta.unconfirmed', "The save wasn't confirmed. Check your connection, then Save again.") : updateMetaActionError)}</div>
               {/if}
               <div>
                 <label for="editName" class="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Name</label>

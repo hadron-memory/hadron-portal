@@ -4,6 +4,8 @@
   import DOMPurify from 'dompurify';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
+  import { t } from '$lib/i18n/t';
+  import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import Breadcrumb from '$lib/components/Breadcrumb.svelte';
   import { scopedActionError, scopedActionSuccess } from '$lib/forms/scoped-message';
   import { submittedForm } from '$lib/forms/submitted-form';
@@ -47,6 +49,8 @@
     enhance: replyEnhance,
   } = superForm<ReplyExchangeMessageForm, App.Superforms.Message, ReplyExchangeMessageForm>(initialReplyForm, {
     validators: zod4Client(replyExchangeMessageSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => replyMessage, postFailureText({ kind: 'send', what: t('form.exchange-reply.unconfirmed', 'your reply was sent') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
@@ -64,15 +68,17 @@
     enhance: moveEnhance,
   } = superForm<MoveExchangeMessageForm, App.Superforms.Message, MoveExchangeMessageForm>(initialMoveForm, {
     validators: zod4Client(moveExchangeMessageSchema),
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => moveMessage, postFailureText({ kind: 'change', what: t('form.exchange-move.unconfirmed', 'the message was moved') })),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
   });
   const replyBodyError = $derived($replyErrors.body?.[0] ?? null);
-  const replyActionError = $derived(scopedActionError<ReplyExchangeMessageForm>(form, 'reply', $replyMessage, $replyErrors, ['body', 'messageId', '_kind']));
+  const replyActionError = $derived(scopedActionError<ReplyExchangeMessageForm>(form, 'reply', $replyMessage, $replyErrors, ['body', 'messageId', '_kind']) ?? unconfirmedPostText($replyMessage));
   const replyActionSuccess = $derived(scopedActionSuccess<ReplyExchangeMessageForm>(form, 'reply', $replyMessage));
-  const moveActionError = $derived(scopedActionError<MoveExchangeMessageForm>(form, 'move', $moveMessage, $moveErrors, ['messageId', 'folderId', '_kind']));
+  const moveActionError = $derived(scopedActionError<MoveExchangeMessageForm>(form, 'move', $moveMessage, $moveErrors, ['messageId', 'folderId', '_kind']) ?? unconfirmedPostText($moveMessage));
   const moveActionSuccess = $derived(scopedActionSuccess<MoveExchangeMessageForm>(form, 'move', $moveMessage));
 
   function toggleExpand(id: string) {
@@ -141,7 +147,7 @@
   </div>
 
   {#if replyActionError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{replyActionError}</div>
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{replyActionError}</div>
   {/if}
   <LiveRegion>
     {#if !replyActionError && replyActionSuccess}
@@ -149,7 +155,7 @@
     {/if}
   </LiveRegion>
   {#if moveActionError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{moveActionError}</div>
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{moveActionError}</div>
   {/if}
   <LiveRegion>
     {#if !moveActionError && moveActionSuccess}
@@ -157,7 +163,7 @@
     {/if}
   </LiveRegion>
   {#if data.loadError}
-    <div role="alert" class="rounded-lg border border-red-800 bg-red-950 px-4 py-3 text-sm text-red-300">{data.loadError}</div>
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{data.loadError}</div>
   {/if}
 
   <!-- Email list -->

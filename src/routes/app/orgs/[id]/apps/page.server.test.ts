@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   APPS_QUERY,
   APP_KEYS_QUERY,
   DELETE_APP_MUTATION,
   ORGANIZATION_QUERY,
+  ORG_VIEWER_ROLE_QUERY,
 } from '$lib/server/queries';
 
 const mockRequest = vi.fn();
@@ -19,6 +20,10 @@ beforeEach(() => {
   mockRequest.mockReset();
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 async function importServer() {
   return import('./+page.server');
 }
@@ -28,6 +33,8 @@ function route() {
     if (query === ORGANIZATION_QUERY) {
       return { organization: { id: 'org-1', name: 'Org' } };
     }
+    // portal#2842: the viewer's own role read; an empty member list is "could not tell".
+    if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
     if (query === APP_KEYS_QUERY) {
       return { appKeysPage: { items: [{ id: 'k1' }, { id: 'k2' }], total: 2, hasMore: false } };
     }
@@ -68,11 +75,13 @@ function superFormFrom(result: unknown) {
 describe('org apps load()', () => {
   it('returns apps and seeds the delete Superform', async () => {
     route();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { load } = await importServer();
 
     const result = await load({
       params: { id: 'org-1' },
-      locals: { token: 'tok' },
+      // A signed-in viewer, so the Delete gate really issues its role read (#2850).
+      locals: { token: 'tok', user: { id: 'u-me', roles: [] } },
       parent: async () => ({ org: PARENT_ORG }),
     } as unknown as Parameters<typeof load>[0]) as {
       org: unknown;
@@ -91,6 +100,8 @@ describe('org apps load()', () => {
       _kind: 'deleteApp',
       id: '',
     });
+    expect(mockRequest.mock.calls.filter(([q]) => q === ORG_VIEWER_ROLE_QUERY)).toHaveLength(1);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 
@@ -186,5 +197,52 @@ describe('org apps load() — the org comes from the layout, not a second query 
     // And it still asks for what it actually needs, so "no queries at all"
     // cannot pass this.
     expect(mockRequest.mock.calls.filter(([q]) => q === APPS_QUERY)).toHaveLength(1);
+  });
+});
+
+describe('org apps load(): the Delete gate (portal#2842)', () => {
+  // The server's deleteApp gate is requireOwnerOrOrgRole('ADMIN'): an org ADMIN/OWNER or a platform
+  // admin. A CONTRIBUTOR is refused, so the list must not offer them Delete.
+  async function gateFor(
+    role: string | null,
+    user = { id: 'u-me', roles: [] as string[] },
+    { impersonation = null as unknown, readError = null as Error | null } = {},
+  ) {
+    route();
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (query: string, vars: unknown) => {
+      if (query === ORG_VIEWER_ROLE_QUERY) {
+        if (readError) throw readError;
+        return { organization: { members: [{ role, user: { id: 'u-me' } }] } };
+      }
+      return base(query, vars);
+    });
+    const { load } = await importServer();
+    const result = await load({
+      params: { id: 'org-1' },
+      locals: { token: 'tok', user, impersonation },
+      parent: async () => ({ org: PARENT_ORG }),
+    } as unknown as Parameters<typeof load>[0]) as { canDelete: boolean | null };
+    return result.canDelete;
+  }
+
+  it('a CONTRIBUTOR and a READER cannot delete', async () => {
+    expect(await gateFor('CONTRIBUTOR')).toBe(false);
+    expect(await gateFor('READER')).toBe(false);
+  });
+  it('an ADMIN and an OWNER can', async () => {
+    expect(await gateFor('ADMIN')).toBe(true);
+    expect(await gateFor('OWNER')).toBe(true);
+  });
+  it('a platform admin can whatever the org role', async () => {
+    expect(await gateFor('READER', { id: 'u-me', roles: ['ADMIN'] })).toBe(true);
+  });
+  it('a role read that throws is unknown, so Delete is still offered (#2850)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await gateFor('READER', undefined, { readError: new Error('boom') })).toBeNull();
+  });
+  it('an impersonated session with a platform role gets no bypass (#2850)', async () => {
+    const impersonation = { sessionId: 's', actorUserId: 'a', orgId: 'org-1' };
+    expect(await gateFor('READER', { id: 'u-me', roles: ['ADMIN'] }, { impersonation })).toBe(false);
   });
 });

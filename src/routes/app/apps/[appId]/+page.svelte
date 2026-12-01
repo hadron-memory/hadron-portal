@@ -1,5 +1,6 @@
 <script lang="ts">
   import { EMPTY_CELL, cellText, cellTitle } from '$lib/empty-cell';
+  import { APP_KEY_SCOPES, type AppKeyScope } from '$lib/app-key-scopes';
   import InstallGrantReport from '$lib/components/InstallGrantReport.svelte';
   import { installReportSummary } from '$lib/grants/install-report';
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
@@ -1897,6 +1898,18 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onSubmit: ({ formElement, formData, cancel }) => {
+      // The hidden table form is already confirmed by revokeAppKey.
+      if (formElement === revokeKeyFormEl) return;
+      const keyId = String(formData.get('keyId') ?? '');
+      const label = formElement.dataset.confirmKeyLabel ?? 'Unnamed key';
+      if (!confirm(`Revoke key "${label}"? It will stop working immediately.`)) {
+        setRevokeKey('');
+        cancel();
+        return;
+      }
+      setRevokeKey(keyId);
+    },
   });
 
   // ── Grant a scope (portal#1487) ──────────────────────────────────────
@@ -2109,10 +2122,11 @@
   // The distinct scopes a key holds, in the order the Scopes column shows
   // them. A host:operate grant is one scope however it is labelled, and the
   // server's revoke takes the scope alone. grant:read (#2688) joins the list.
-  const heldScopesOf = (id: string): ('attention:deliver' | 'host:operate' | 'grant:read')[] => {
-    const out: ('attention:deliver' | 'host:operate' | 'grant:read')[] = [];
+  const heldScopesOf = (id: string): AppKeyScope[] => {
+    const out: AppKeyScope[] = [];
     for (const s of keyScopesOf(id)) {
-      if ((s.scope === 'attention:deliver' || s.scope === 'host:operate' || s.scope === 'grant:read') && !out.includes(s.scope)) out.push(s.scope);
+      // The constant only types the list; a scope the server returns that it does not name is not revocable here.
+      if ((APP_KEY_SCOPES as readonly string[]).includes(s.scope) && !out.includes(s.scope as AppKeyScope)) out.push(s.scope as AppKeyScope);
     }
     return out;
   };
@@ -2202,6 +2216,9 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onSubmit: ({ cancel }) => {
+      if (!confirm(`Delete app "${app.name}"? The API key will stop working immediately. This cannot be undone.`)) cancel();
+    },
   });
 
   // ── Casting (#974) ───────────────────────────────────────────────────
@@ -2988,7 +3005,7 @@
     {/if}
   </div>
   {#if installOutcome?.grantRequests}
-    <InstallGrantReport report={installOutcome.grantRequests} appId={app.id} hideEmptyMessage />
+    <InstallGrantReport report={installOutcome.grantRequests} appId={app.id} />
   {/if}
 
   <!-- #1777: keep the region mounted; only its content changes. -->
@@ -4615,9 +4632,9 @@
               <div>
                 <label for="grant-scope" class="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('app.keys.grant.scope', 'Scope')}</label>
                 <select id="grant-scope" name="scope" bind:value={$grantKeyScopeForm.scope} onchange={clearGrantHostError} aria-describedby={[hostsBlocked ? 'grant-scope-help' : null, $grantKeyScopeForm.scope === 'grant:read' ? 'grant-scope-read-help' : null].filter(Boolean).join(' ') || undefined} class={inputClass}>
-                  <option value="attention:deliver">attention:deliver</option>
-                  <option value="host:operate" disabled={hostsBlocked || hostsState.kind === 'loading'}>host:operate</option>
-                  <option value="grant:read">grant:read</option>
+                  {#each APP_KEY_SCOPES as scope (scope)}
+                    <option value={scope} disabled={scope === 'host:operate' && (hostsBlocked || hostsState.kind === 'loading')}>{scope}</option>
+                  {/each}
                 </select>
                 {#if hostsBlocked}
                   <p id="grant-scope-help" data-testid="grant-host-blocked" class="mt-1 text-xs text-zinc-500">
@@ -5051,9 +5068,7 @@
       <!-- Danger zone -->
       <CollapsibleSection id="danger-zone" title={t('app.settings.section.danger', 'Danger zone')} tone="danger" bind:open={openSections['danger-zone']}>
       <div class="max-w-lg">
-        <form method="POST" action="?/deleteApp" use:deleteAppEnhance onsubmit={(e) => {
-          if (!confirm(`Delete app "${app.name}"? The API key will stop working immediately. This cannot be undone.`)) e.preventDefault();
-        }} novalidate>
+        <form method="POST" action="?/deleteApp" use:deleteAppEnhance novalidate>
           <input type="hidden" name="_kind" value="deleteApp" />
           <button type="submit" disabled={$deleteAppSubmitting} class="rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-500 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">
             Delete app
@@ -5106,20 +5121,11 @@
                     {/if}
                   </p>
                 </div>
-                <!-- Keep both handlers: onclick updates before client validation for button activation;
-                     onsubmit covers keyboard/requestSubmit paths and the confirmation. -->
                 {#if keyControls !== 'withheld'}
-                <form method="POST" action="?/revokeKey" use:revokeKeyEnhance onsubmit={(e) => {
-                  if (!confirm(`Revoke key "${key.label ?? 'Unnamed key'}"? It will stop working immediately.`)) {
-                    e.preventDefault();
-                    setRevokeKey('');
-                    return;
-                  }
-                  setRevokeKey(key.id);
-                }} novalidate>
+                <form method="POST" action="?/revokeKey" use:revokeKeyEnhance data-confirm-key-label={key.label ?? 'Unnamed key'} novalidate>
                   <input type="hidden" name="_kind" value="revokeKey" />
                   <input type="hidden" name="keyId" value={key.id} />
-                  <button type="submit" disabled={$revokeKeySubmitting} onclick={() => setRevokeKey(key.id)} class="text-xs text-red-400 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50">Revoke</button>
+                  <button type="submit" disabled={$revokeKeySubmitting} class="text-xs text-red-400 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50">Revoke</button>
                 </form>
                 {/if}
               </div>

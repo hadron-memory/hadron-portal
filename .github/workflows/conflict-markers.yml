@@ -1,0 +1,24 @@
+# #2832 — fail when a tracked text file carries a committed conflict-marker line.
+# The rule, and what it does not read, are in scripts/check-conflict-markers.sh.
+#
+# Its own small job, like `hook-teardown` and `no-station-refs`, so it reports
+# separately from `ci`. It judges the tree as it stands, so it needs git only:
+# no history, no install.
+name: conflict-markers
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  conflict-markers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+      - name: No tracked text file carries a conflict-marker line
+        run: bash scripts/check-conflict-markers.sh

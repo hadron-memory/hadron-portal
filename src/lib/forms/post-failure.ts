@@ -1,6 +1,7 @@
 /**
  * portal#2751: one shared `onError` for a form POST that fails before any ActionResult comes back (a rejected
- * fetch, an edge HTML 5xx, kit's CSRF 403).
+ * fetch, an edge HTML 5xx, kit's CSRF 403, or an error an action throws outside its own catch). An answered
+ * failure (`fail()` or `message()` with a status) goes to `onUpdated`, never here.
  *
  * Superforms' default `onError` is `throw event.result.error`, and it runs before the submit completes: the form
  * stays "submitting" for the page's lifetime, `multipleSubmits: 'prevent'` drops every later submit, and nothing
@@ -38,6 +39,16 @@ export type MessageSink = { set: (message: App.Superforms.Message) => void };
  */
 export function postFailureOnError(message: () => MessageSink, text: string) {
   return (_event?: unknown): void => {
-    message().set({ type: 'error', text });
+    message().set({ type: 'error', text, unconfirmed: true });
   };
+}
+
+/**
+ * The text of a message `postFailureOnError` set, or null for anything else. A page that reads its message only
+ * through `scopedActionError` shows nothing for a POST that got no answer (no action result was submitted), so it
+ * falls back to this. It matches only the unconfirmed marker, so an answered failure stays with
+ * `scopedActionError`'s scoping and is never shown twice.
+ */
+export function unconfirmedPostText(message: App.Superforms.Message | null | undefined): string | null {
+  return message?.type === 'error' && message.unconfirmed ? message.text : null;
 }

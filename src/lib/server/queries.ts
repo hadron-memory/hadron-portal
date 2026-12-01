@@ -769,6 +769,22 @@ export const APP_ORG_AGENT_GRANTS_QUERY = /* GraphQL */ `
   }
 `;
 
+/**
+ * portal#2842 — the viewer's own org role, for deciding whether to offer a row's Delete.
+ * `OrgMember.role` is withheld (null) for every row but the viewer's own unless the viewer
+ * is an org ADMIN/OWNER (#384), so the viewer's own row is the one that always answers.
+ */
+export const ORG_VIEWER_ROLE_QUERY = /* GraphQL */ `
+  query OrgViewerRole($ref: ID!) {
+    organization(ref: $ref) {
+      members {
+        role
+        user { id }
+      }
+    }
+  }
+`;
+
 export const ORG_CHROME_QUERY = /* GraphQL */ `
   query OrgChrome($ref: ID!) {
     organization(ref: $ref) {
@@ -1729,6 +1745,28 @@ export const DELETE_MEMORY_MUTATION = /* GraphQL */ `
   mutation DeleteMemory($ref: ID!) { deleteMemory(ref: $ref) }
 `;
 
+// portal#1346: the "Vector index health" panel. validateMemory has NO check
+// filter: it runs every check over the whole memory and `limit` caps the
+// combined findings, so the portal keeps EMBED_FAILED client-side. Read-only,
+// and a whole-memory scan, so the settings panel runs it only when the reader
+// asks. Gate: the memory READ gate (any reader), not the owner/org-ADMIN one
+// that retryFailedEmbeddings uses.
+// hadron-portal#2837 reads the same document for the Info tab's report and the
+// node page's schema check; `ok` is the health verdict (hrn:node:hadronmemory.com:specs:cor:api:280:01).
+export const VALIDATE_MEMORY_QUERY = /* GraphQL */ `
+  query ValidateMemory($memoryRef: ID!, $limit: Int) {
+    validateMemory(memoryRef: $memoryRef, limit: $limit) {
+      ok
+      nodesChecked
+      totalFindings
+      totalInformational
+      truncated
+      findings { kind nodeId nodeLoc nodeUrn detail }
+      skippedChecks { check reason }
+    }
+  }
+`;
+
 // #695 (server #882, merged in server #883): operator recovery for embeddings
 // that failed PERMANENTLY. Re-stamps every live node carrying
 // embeddingFailedAt, clears the failure state, wakes the embedding worker, and
@@ -1744,23 +1782,6 @@ export const DELETE_MEMORY_MUTATION = /* GraphQL */ `
 // must not render the first as an explanation.
 //
 // Gate: memory owner or org-ADMIN, the same one `updateMemory` uses.
-// portal#1346: the "Vector index health" panel. validateMemory has NO check
-// filter: it runs every check over the whole memory and `limit` caps the
-// combined findings, so the portal keeps EMBED_FAILED client-side. Read-only,
-// and a whole-memory scan, so it only runs when the reader asks.
-export const VALIDATE_MEMORY_QUERY = /* GraphQL */ `
-  query ValidateMemory($memoryRef: ID!, $limit: Int) {
-    validateMemory(memoryRef: $memoryRef, limit: $limit) {
-      nodesChecked
-      totalFindings
-      totalInformational
-      truncated
-      findings { kind nodeId nodeLoc nodeUrn detail }
-      skippedChecks { check reason }
-    }
-  }
-`;
-
 export const RETRY_FAILED_EMBEDDINGS_MUTATION = /* GraphQL */ `
   mutation RetryFailedEmbeddings($memoryRef: ID!) { retryFailedEmbeddings(memoryRef: $memoryRef) }
 `;
@@ -3537,6 +3558,11 @@ export const NODES_SEARCH_PAGE_QUERY = /* GraphQL */ `
     $nodeTypes: [String!]
     $tags: [String!]
     $contentScope: NodeContentScope
+    # portal#2838: the Nodes tab's object type choice (the #725 collection facet).
+    $objectType: String
+    # portal#2839: the property filter and the sort by property, both checked and capped by the door.
+    $where: NodeWhereInput
+    $sortProperty: NodePropertySort
     $limit: Int!
     $offset: Int!
   ) {
@@ -3544,10 +3570,12 @@ export const NODES_SEARCH_PAGE_QUERY = /* GraphQL */ `
       query: $query
       mode: $mode
       sort: $sort
-      filter: { memoryRefs: [$memoryId], createdBy: $createdBy, updatedAfter: $updatedAfter, nodeTypes: $nodeTypes, tags: $tags, contentScope: $contentScope }
+      sortProperty: $sortProperty
+      filter: { memoryRefs: [$memoryId], createdBy: $createdBy, updatedAfter: $updatedAfter, nodeTypes: $nodeTypes, tags: $tags, contentScope: $contentScope, objectType: $objectType, where: $where }
       limit: $limit
       offset: $offset
     ) {
+      degraded
       hits {
         node {
           id urn loc name description nodeType tags seq isRunnable memoryId updatedAt memory { id urn name } commentSummary { openThreads }
@@ -3679,6 +3707,26 @@ export const NODE_COLUMNS_NO_SIGNING_QUERY = /* GraphQL */ `
         updatedByUser { handle urn }
         updatedByAgent { id name urn }
         updatedByWorker { id name urn }
+      }
+      unavailable
+      omitted
+      truncated
+    }
+  }
+`;
+
+// portal#2838: the node list's property columns for a set of nodes, through
+// `nodeBatch` (cap 200 refs). Only `properties`: the typed record, plaintext at
+// rest (hrn:node:hadronmemory.com:specs:cor:dmo:020:05). Never `data`, which is
+// ciphertext on an encrypted memory. Kept out of NODE_FIELDS and every list
+// read on purpose (#518): the list asks for it only while a property column is
+// on, and only for the rows on screen.
+export const NODE_PROPERTIES_QUERY = /* GraphQL */ `
+  query NodeProperties($refs: [ID!]) {
+    nodeBatch(refs: $refs) {
+      nodes {
+        id
+        properties
       }
       unavailable
       omitted
@@ -3912,6 +3960,20 @@ export const NODE_DATA_READ_QUERY = /* GraphQL */ `
       role
       tags
       data
+    }
+  }
+`;
+
+// hadron-portal#2837: the saved node behind "Check schema": which node the route names,
+// whether the schema check applies to it, and the revision the answer is about.
+export const NODE_SCHEMA_TARGET_QUERY = /* GraphQL */ `
+  query NodeSchemaTarget($ref: ID!) {
+    node(ref: $ref, raw: true) {
+      id
+      memoryId
+      objectType
+      revision
+      memory { schema }
     }
   }
 `;

@@ -21,12 +21,19 @@ import { createServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { chromium } from 'playwright';
+import { watchViteReloads } from './lib/vite-reload-guard.mjs';
 
 const stub = (name) => resolve('src/lib/test/stubs', name);
 const server = await createServer({
   configFile: false,
   cacheDir: 'node_modules/.vite-members-panel-urn-layout',
-  optimizeDeps: { entries: ['src/lib/test/fixtures/members-panel-urn-layout-harness.ts'], exclude: ['sveltekit-superforms'] },
+  // portal#2818: `@sveltejs/kit` is imported only by the excluded superforms, which the entry scan does
+  // not look inside: without `include` a cold cacheDir finds it mid-mount, re-optimises and reloads.
+  optimizeDeps: {
+    entries: ['src/lib/test/fixtures/members-panel-urn-layout-harness.ts'],
+    exclude: ['sveltekit-superforms'],
+    include: ['@sveltejs/kit'],
+  },
   server: { host: '127.0.0.1', port: 0 },
   resolve: { alias: {
     $lib: resolve('src/lib'),
@@ -39,6 +46,8 @@ const server = await createServer({
   } },
   plugins: [tailwindcss(), svelte()],
 });
+// portal#2818: watched from before the first request, so no reload goes unseen.
+const reloads = watchViteReloads(server);
 
 const WIDTH = 390;
 const VARIANTS = ['roles', 'empty'];
@@ -120,6 +129,7 @@ try {
       // Collected, not thrown: a throw inside an emitter callback is an uncaught exception that kills the
       // process with a stack that says nothing about which leg failed. The list is asserted below.
       const pageErrors = [];
+      const reloadMark = reloads.mark();
       // Closed on a failure too: the browser close below would reap it, but a failing leg should not
       // leave its page open while the error unwinds.
       try {
@@ -187,12 +197,16 @@ try {
         // Tearing the panel down must not throw either: an effect that fails on unmount lands in pageerror.
         await page.evaluate(async () => { window.unmountPanel(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); });
         assert.deepEqual(pageErrors, [], `${label}: the page raised uncaught errors`);
+        // portal#2818: a leg that measured clean across a reload is refused too.
+        const reloaded = reloads.explain(reloadMark, label);
+        if (reloaded) throw reloaded;
         console.log(`ok ${label}: ${got.lines} Agent line(s): chip truncated, both copy buttons 8x8 inside the panel, no clipping ancestor, rings whole, no page errors`);
       } catch (e) {
         // A failure before the final assertion (a timeout, a missing selector) is often caused by a page
         // error; print what was collected so the real cause is not hidden behind the symptom.
         if (pageErrors.length) console.error(`${label}: page errors before the failure:\n${pageErrors.join('\n')}`);
-        throw e;
+        // portal#2818: with a reload under the leg, the failure is its symptom: throw the named cause.
+        throw reloads.explain(reloadMark, label, e);
       } finally {
         // Must not mask the error above if the page is already gone.
         await page.close().catch(() => {});
