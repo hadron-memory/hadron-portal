@@ -189,32 +189,194 @@ describe('the Edges editor with edges it cannot show (portal#2800)', () => {
   });
 });
 
-// A save that fails part-way leaves the editor open on a stale baseline: the edge it removed may already be gone,
-// so removing it and adding it back must send both, not cancel to nothing.
+// portal#2834: a save that fails part-way leaves the editor open, and the next save is judged against what the
+// server holds, not against what the editor opened with. The action reports what it applied (`edgesApplied`);
+// the editor folds that into its baseline and its rows, keeping the person's pending changes.
 describe('the editor after a failed save', () => {
-  it('sends a removal and its re-add together instead of cancelling them', async () => {
-    const { target } = await mountPage('?tab=references');
-    editButton(target).click();
-    await settle();
-    byText(target, 'button', 'Remove')!.click();
-    await settle();
-    // The form action answers with a failure. The page then stays open on its old baseline.
-    await submitEnhancedWithResult(
-      target.querySelector<HTMLFormElement>('form[action="?/updateEdges"]')!,
-      { type: 'failure', status: 500, data: { form: { id: 'edges', valid: true, posted: true, errors: {}, data: { _kind: 'updateEdges', edges: '{"add":[],"remove":[]}' }, message: { type: 'error', text: '1 of 2 changes saved. boom' } } } },
-    );
-    await settle();
-    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(new Response(JSON.stringify({ found: true, node: { id: LIVE.id, loc: LIVE.loc, name: LIVE.name } }), { status: 200 }));
-    const input = target.querySelector<HTMLInputElement>('#newEdgeTarget')!;
-    input.value = 'live';
+  const FORM_ACTION = 'form[action="?/updateEdges"]';
+  type Applied = { removed: string[]; added: Array<{ edgeId: string; targetId: string; name: string | null }>; incomplete?: true };
+  const failure = (text: string, edgesApplied?: Applied) => ({
+    type: 'failure' as const,
+    status: 500,
+    data: { form: { id: 'edges', valid: true, posted: true, errors: {}, data: { _kind: 'updateEdges', edges: '{"add":[],"remove":[]}' }, message: { type: 'error', text, ...(edgesApplied ? { edgesApplied } : {}) } } },
+  });
+  const removeButtons = (t: HTMLElement) => [...t.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.textContent?.trim() === 'Remove');
+  async function addRow(t: HTMLElement, found: { id: string; loc: string; name: string }, edgeName = '') {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(new Response(JSON.stringify({ found: true, node: found }), { status: 200 }));
+    const input = t.querySelector<HTMLInputElement>('#newEdgeTarget')!;
+    input.value = found.loc;
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    const name = target.querySelector<HTMLInputElement>('#newEdgeName')!;
-    name.value = 'cites';
+    const name = t.querySelector<HTMLInputElement>('#newEdgeName')!;
+    name.value = edgeName;
     name.dispatchEvent(new Event('input', { bubbles: true }));
     await settle();
-    byText(target, 'button', '+ Add')!.click();
+    byText(t, 'button', '+ Add')!.click();
     await settle();
+  }
+  const A = { id: 'a-pk', loc: 'a', name: 'A' };
+  const B = { id: 'b-pk', loc: 'b', name: 'B' };
+  const C = { id: 'c-pk', loc: 'c', name: 'C' };
+  const save = async (m: { target: HTMLElement }, result: ReturnType<typeof failure>) => {
+    await submitEnhancedWithResult(m.target.querySelector<HTMLFormElement>(FORM_ACTION)!, result);
+    await settle();
+  };
+
+  // A was created and B was not. A's row must learn A's edge id, so removing both rows removes A.
+  it('removing a row whose edge the failed save created removes that edge', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    await addRow(target, A);
+    await addRow(target, B);
+    await save(mt, failure('1 of 2 changes saved. boom', { removed: [], added: [{ edgeId: 'e-A', targetId: 'a-pk', name: null }] }));
+    // rows: live, A, B. Remove B, then A.
+    removeButtons(target)[2].click();
+    await settle();
+    removeButtons(target)[1].click();
+    await settle();
+    expect(payload(target)).toEqual({ add: [], remove: ['e-A'] });
+  });
+
+  // Nothing was applied, so the edge the person removed and added back is still on the server, untouched.
+  it('an edge removed and added back is not deleted or recreated by the retry', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    removeButtons(target)[0].click();
+    await settle();
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
+    await addRow(target, C);
+    expect(payload(target)).toEqual({ add: [{ targetId: 'c-pk', name: null }], remove: [] });
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [] }));
+    // rows: live (re-added), C. Remove C, then save again: no change at all.
+    removeButtons(target)[1].click();
+    await settle();
+    expect(payload(target)).toEqual({ add: [], remove: [] });
+  });
+
+  // The removal landed and the add did not, so the edge is gone and the retry must create it again.
+  it('an edge the failed save really removed is created again by the retry', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    removeButtons(target)[0].click();
+    await settle();
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'renamed');
+    await save(mt, failure('1 of 2 changes saved. boom', { removed: ['e-live'], added: [] }));
+    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'renamed' }], remove: [] });
+  });
+
+  // The error text itself is superforms' message store, which this lane's stub does not drive; the browser QA leg reads it.
+  // No report means the outcome is unknown (the read-back failed, or the POST got no answer): the edge may be gone
+  // already, so a removal and its re-add are both sent rather than cancelled to nothing.
+  it('after a failure that reports nothing, a removal and its re-add are both sent', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    removeButtons(target)[0].click();
+    await settle();
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
+    await save(mt, failure('Something went wrong on our side.'));
     expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }], remove: ['e-live'] });
+  });
+
+  // The delete failed, so the edge is still on the node; the read-back says it is held. Nothing to send.
+  it('an edge whose removal failed is reported held, and removing then re-adding it sends nothing', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    removeButtons(target)[0].click();
+    await settle();
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [{ edgeId: 'e-live', targetId: 'live-pk', name: 'cites' }] }));
+    expect(payload(target)).toEqual({ add: [], remove: [] });
+  });
+
+  // A report covers what its own request asked for, so it cannot settle an earlier failure that reported nothing.
+  it('an unknown outcome stays unknown until the editor is reopened, whatever a later report says', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    removeButtons(target)[0].click();
+    await settle();
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
+    await save(mt, failure('Something went wrong on our side.'));
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [] }));
+    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }], remove: ['e-live'] });
+  });
+
+  // An incomplete report still carries what answered: the created edge's row takes its id, so keeping the row keeps
+  // the edge, and removing the row removes it.
+  it('an incomplete report still gives a created edge its row, and removing that row removes the edge', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    await addRow(target, A);
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [{ edgeId: 'e-A', targetId: 'a-pk', name: null }], incomplete: true }));
+    expect(payload(target)).toEqual({ add: [], remove: [] });
+    removeButtons(target)[1].click();
+    await settle();
+    expect(payload(target)).toEqual({ add: [], remove: ['e-A'] });
+  });
+
+  // Incomplete means a change may have taken effect without an answer, so a removed-and-re-added edge is not cancelled.
+  it('an incomplete report keeps a removal and its re-add both sent', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    removeButtons(target)[0].click();
+    await settle();
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [], incomplete: true }));
+    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }], remove: ['e-live'] });
+  });
+
+  it('an unknown outcome does not follow the person into the next editing session', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    await save(mt, failure('Something went wrong on our side.'));
+    byText(target, 'button', 'Cancel')!.click();
+    await settle();
+    editButton(target).click();
+    await settle();
+    removeButtons(target)[0].click();
+    await settle();
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
+    expect(payload(target)).toEqual({ add: [], remove: [] });
+  });
+
+  it('a full failure keeps the editor open and keeps the pending change, without saying Edges saved', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    await addRow(target, A);
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [] }));
+    expect(target.querySelector('#newEdgeTarget')).not.toBeNull();
+    expect(target.textContent).not.toContain('Edges saved.');
+    expect(payload(target)).toEqual({ add: [{ targetId: 'a-pk', name: null }], remove: [] });
+  });
+
+  it('removing an edge the person really removes still deletes it after a failure', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    await addRow(target, A);
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [] }));
+    removeButtons(target)[0].click();
+    await settle();
+    expect(payload(target)).toEqual({ add: [{ targetId: 'a-pk', name: null }], remove: ['e-live'] });
   });
 });
 

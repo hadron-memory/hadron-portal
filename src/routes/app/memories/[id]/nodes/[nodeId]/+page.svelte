@@ -34,7 +34,7 @@
   import SelectMemory from '$lib/components/SelectMemory.svelte';
   import { scheduleTypeahead, targetUrnOptions, type TypeaheadNode } from '$lib/memory/node-typeahead';
   import { composeNodeUrn } from '$lib/urn/compose-node-urn';
-  import { edgeDelta } from '$lib/edge-delta';
+  import { applyEdgeOutcome, edgeDelta } from '$lib/edge-delta';
   import { isOwnershipChainUrn, moveHintGrammar } from '$lib/urn/move-hint-grammar';
   import { cleanLocInput } from '$lib/urn/clean-loc-input';
   import RevisionLabelDialog from '$lib/components/RevisionLabelDialog.svelte';
@@ -1876,10 +1876,11 @@
   // own report (recoveryEdges, data.deletedEdges); anything else stays masked.
   const hiddenOutgoingCount = $derived(node.outgoingEdges.filter((e) => !e.target).length);
   // The edges the editor opened with: the baseline the submitted change is computed against.
+  // A save that fails part-way is folded in (`applyEdgeOutcome`, portal#2834), so it stays true to the node.
   let editedBaseline = $state<EditableEdge[]>([]);
-  // A save that failed part-way leaves the baseline stale: an edge the editor removed
-  // may already be gone, so a re-add must not be cancelled against it.
-  let saveFailed = $state(false);
+  // A failure that carried no report, or only an incomplete one, leaves the baseline possibly stale (an edge the editor removed may already
+  // be gone), so a re-add is not cancelled against it until a report says where things stand.
+  let outcomeUnknown = $state(false);
 
   function startEditEdges() {
     editableEdges = node.outgoingEdges
@@ -1892,7 +1893,7 @@
         name: e.name ?? '',
       }));
     editedBaseline = editableEdges.map((e) => ({ ...e }));
-    saveFailed = false;
+    outcomeUnknown = false;
     newEdgeTargetQuery = '';
     newEdgeName = '';
     addEdgeError = null;
@@ -1967,7 +1968,7 @@
   }
 
   let addEdgeError = $state<string | null>(null);
-  const editableEdgesJson = $derived(JSON.stringify(edgeDelta(editedBaseline, editableEdges, { cancelReadd: !saveFailed })));
+  const editableEdgesJson = $derived(JSON.stringify(edgeDelta(editedBaseline, editableEdges, { cancelReadd: !outcomeUnknown })));
   const initialEdgesForm = untrack(() => submittedForm<NodeUpdateEdgesForm>(form, 'updateEdges') as NodeUpdateEdgesSuperform | null ?? data.edgesForm);
   const {
     form: edgesFormData,
@@ -1982,8 +1983,19 @@
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     onResult: ({ result }) => {
-      if (result.type === 'failure') saveFailed = true;
-      else editingEdges = false;
+      if (result.type === 'failure') {
+        // The save stopped part-way. The action reads the node back and says where it stands; the editor keeps
+        // the person's pending changes and judges the next save against that. No report means unknown.
+        const applied = (result.data as { form?: { message?: App.Superforms.Message } } | undefined)?.form?.message?.edgesApplied;
+        // Unknown stays unknown until the editor is reopened: a report covers what its own request asked for, so it
+        // cannot settle an earlier failure that reported nothing, or only part.
+        outcomeUnknown = outcomeUnknown || !applied || !!applied.incomplete;
+        if (applied) {
+          const next = applyEdgeOutcome(editedBaseline, editableEdges, applied);
+          editedBaseline = next.baseline;
+          editableEdges = next.rows;
+        }
+      } else editingEdges = false;
     },
   });
 
