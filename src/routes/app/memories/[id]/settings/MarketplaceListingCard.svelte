@@ -8,6 +8,7 @@
   // component, the form instance dies with its memory — a late A result finds
   // no live form on B (Gene's P2-1 on #1244).
   import { untrack } from 'svelte';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import { t } from '$lib/i18n/t';
@@ -55,11 +56,12 @@
     // on a changed persisted flag, and the {#key g.id} remount on a memory
     // navigation.
     applyAction: 'never',
+    onError: postFailureOnError((): MessageSink => marketplaceMessage, postFailureText({ kind: 'change', what: t('form.marketplace-listing.unconfirmed', 'the listing was saved') })),
   });
   const submittedForThisMemory = $derived(!!thisMemorySubmission());
-  const marketplaceActionError = $derived(submittedForThisMemory
+  const marketplaceActionError = $derived((submittedForThisMemory
     ? scopedActionError<MarketplaceListingForm>(form, 'updateMarketplaceListing', $marketplaceMessage)
-    : null);
+    : null) ?? unconfirmedPostText($marketplaceMessage));
   const marketplaceActionSuccess = $derived(submittedForThisMemory
     ? scopedActionSuccess<MarketplaceListingForm>(form, 'updateMarketplaceListing', $marketplaceMessage)
     : null);
