@@ -54,6 +54,13 @@ describe('readScheduleAgentRoster tells an unavailable roster from a confirmed o
     expect(await read([{ agent: A }])).toEqual({ ok: true, choice: null });
     expect(await read([{ agent: A }, { agent: B }])).toEqual({ ok: true, choice: [A, B] });
   });
+  it('a missing App or a withheld roster is unavailable too, never a confirmed empty one', async () => {
+    const read = (r: unknown) => readScheduleAgentRoster(clientOf(async () => r), 'app-1');
+    expect(await read({ app: null })).toEqual({ ok: false });
+    expect(await read({ app: { id: 'app-1', appAgents: null } })).toEqual({ ok: false });
+    // the picker's page load still reads either as no picker
+    expect(await loadScheduleAgentChoice(clientOf(async () => ({ app: null })), 'app-1')).toBeNull();
+  });
   it('a failed read is unavailable, never a roster', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(await readScheduleAgentRoster(clientOf(async () => { throw new Error('boom'); }), 'app-1')).toEqual({ ok: false });

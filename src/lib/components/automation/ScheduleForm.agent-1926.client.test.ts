@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import ScheduleForm from './ScheduleForm.svelte';
+import Harness from './ScheduleFormAgentHarness.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn(), beforeNavigate: () => {} }));
 vi.mock('$app/environment', () => ({ browser: true, dev: false, building: false, version: 'test' }));
@@ -91,7 +92,7 @@ describe('edit', () => {
     expect(choose(t)!.textContent).toContain('Change…');
     expect(agentField(t)!.value).toBe('');
   });
-  it('choosing a different Agent posts it; choosing the stored one again posts nothing', async () => {
+  it('choosing a different Agent posts it; choosing the stored one again posts it too (the server compares with what it holds NOW)', async () => {
     const t = await show({ ...edit, agents: [A, B], initial: { ...initial, name: 'Digest', agentId: 'a1' } });
     click(choose(t));
     click(document.body.querySelector('button[aria-label*="Beta"]'));
@@ -100,7 +101,26 @@ describe('edit', () => {
     click(choose(t));
     click(document.body.querySelector('button[aria-label*="Alpha"]'));
     await tick(3);
+    expect(agentField(t)!.value).toBe('a1');
+  });
+  it('after a save that moved the stored Agent (no remount), picking the first-loaded Agent again is posted (local F3)', async () => {
+    const m = mountComponent(Harness as never, { agents: [A, B], storedAgentId: 'a1' } as never) as Mounted<Record<string, unknown>>;
+    mounted = m;
+    await tick(3);
+    const t = m.target;
+    click(choose(t));
+    click(document.body.querySelector('button[aria-label*="Beta"]'));
+    await tick(3);
+    expect(agentField(t)!.value).toBe('a2');
+    (m.instance as unknown as { reload: (id: string | null) => void }).reload('a2');
+    flushSync();
+    await tick(3);
     expect(agentField(t)!.value).toBe('');
+    expect(section(t)!.textContent).toContain('Beta');
+    click(choose(t));
+    click(document.body.querySelector('button[aria-label*="Alpha"]'));
+    await tick(3);
+    expect(agentField(t)!.value).toBe('a1');
   });
   it('a legacy schedule with no Agent shows None chosen and posts no id: a rename is not an Agent change', async () => {
     const t = await show({ ...edit, agents: [A, B], initial: { ...initial, name: 'Digest', agentId: null } });

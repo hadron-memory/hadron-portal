@@ -100,6 +100,13 @@ describe('an unavailable roster never silently drops a chosen Agent', () => {
     expect(await save({ ...same, agentRef: 'a2' })).toMatchObject({ status: 503 });
     warn.mockRestore();
   });
+  it.each([['a withheld roster (appAgents null)', { app: { id: 'app-1', appAgents: null } }], ['a missing App', { app: null }]])('%s with an Agent posted: refused, nothing written', async (_n, answer) => {
+    serve(stored({ agentId: 'a1' }), []);
+    const inner = request.getMockImplementation()!;
+    request.mockImplementation(async (q: string, v: unknown) => (q === APP_INSTALLED_AGENTS_QUERY ? answer : inner(q, v)));
+    expect(await save({ ...same, name: 'Renamed', agentRef: 'a2' })).toMatchObject({ status: 503, data: { failure: { field: 'agent' } } });
+    expect(updates()).toEqual([]);
+  });
   it('with no Agent choice posted the edit goes through as before', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     failRoster(stored({ agentId: 'a1' }));
