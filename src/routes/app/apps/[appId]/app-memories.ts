@@ -145,7 +145,8 @@ export const DETACH_MEMORY_FROM_APP_MUTATION = /* GraphQL */ `
 
 /**
  * Remove a link (hrn:node:hadronmemory.com:specs:cor:dmo:060:20): the attachment only, never the memory. The server decides who may
- * (whoever made the link, the memory's strict owner, whoever manages the App) and answers a link that is already gone with
+ * (whoever made the link, the memory's strict owner, whoever manages the App, and an administrator or owner of the memory's
+ * organization for its knowledge, group and app memories only, cor:dmo:060:22) and answers a link that is already gone with
  * success, so the portal adds no check and speaks only fixed copy.
  */
 export async function detachMemory({ request, params, locals }: { request: Request; params: { appId: string }; locals: { token?: string | null } }) {
@@ -158,7 +159,7 @@ export async function detachMemory({ request, params, locals }: { request: Reque
   } catch (e: unknown) {
     // Only known codes select fixed copy; no raw GraphQL or transport text.
     const code = extractGqlErrorCode(e);
-    const refusal = code === 'FORBIDDEN' ? [403, t('app.memory.detach-forbidden', 'Only whoever made the attachment, the memory’s strict owner, or whoever manages this App can remove it.')] as const
+    const refusal = code === 'FORBIDDEN' ? [403, t('app.memory.detach-forbidden', 'Only whoever made the attachment, the memory’s strict owner, whoever manages this App or, for a knowledge, group or app memory, an administrator or owner of its organization can remove it.')] as const
       : code === 'UNAUTHENTICATED' ? [401, t('app.memory.sign-in-detach', 'Sign in again to remove an attachment.')] as const
       : code === 'MEMORY_NOT_FOUND' ? [404, t('app.memory.detach-not-found', 'That memory couldn’t be found, or you can’t read it.')] as const
       : [500, t('app.memory.detach-failed', 'Could not remove the attachment. Please try again.')] as const;
