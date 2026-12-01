@@ -19,10 +19,9 @@ export async function refreshedNodeLoc(
   const locs = new Set<string>();
   // portal#2685: the door pages by the server's segment cursor, not by offset.
   let after: string | null = null;
-  let nodeOffset = 0;
   for (;;) {
     signal.throwIfAborted();
-    const query = new URLSearchParams({ parent, nodeOffset: String(nodeOffset) });
+    const query = new URLSearchParams({ parent });
     if (after !== null) query.set('after', after);
     const response = await fetcher(`/app/memories/${encodeURIComponent(memoryId)}/nodes/children?${query}`, {
       signal, cache: 'no-store', headers: { accept: 'application/json' },
@@ -30,7 +29,7 @@ export async function refreshedNodeLoc(
     if (!response.ok) throw new Error('Sibling read failed');
     const page = await response.json();
     if (page?.failed || !Array.isArray(page?.rows) || typeof page.hasMore !== 'boolean' ||
-      (page.hasMore && (typeof page.endCursor !== 'string' || page.endCursor === '' || typeof page.nodeConsumed !== 'number' || !Number.isInteger(page.nodeConsumed) || page.nodeConsumed < 0)) ||
+      (page.hasMore && (typeof page.endCursor !== 'string' || page.endCursor === '')) ||
       page.rows.some((row: { id?: unknown; loc?: unknown } | null) => !row || typeof row.id !== 'string' || typeof row.loc !== 'string' ||
         row.loc.slice(0, row.loc.lastIndexOf(':') + 1) !== prefix)) throw new Error('Invalid sibling page');
     for (const row of page.rows) if (row.id !== nodeId) locs.add(row.loc);
@@ -38,7 +37,6 @@ export async function refreshedNodeLoc(
     if (page.rows.length === 0) throw new Error('Sibling read made no progress');
     if (page.endCursor === after) throw new Error('Sibling read made no progress');
     after = page.endCursor;
-    nodeOffset += page.nodeConsumed;
   }
   signal.throwIfAborted();
   const next = prefix + deriveDefaultLoc(name, parent, [...locs]);
