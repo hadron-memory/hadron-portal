@@ -42,7 +42,10 @@
   // typing in one collection's row never leaks into another's.
   let newCollection = $state('');
   let collectionError = $state<string | null>(null);
+  // Keys carry a prefix: a collection may be called `__proto__`, which must not
+  // reach a plain object as a bare key.
   let newField = $state<Record<string, { name: string; type: MemorySchemaFieldType; error: string | null }>>({});
+  const draftKey = (collection: string) => `c:${collection}`;
 
   function nameProblem(name: string, taken: boolean): string | null {
     if (!NAME_RE.test(name)) return s.nameInvalid();
@@ -54,12 +57,14 @@
     const taken = model?.objectTypes.some((o) => o.name === name) ?? false;
     collectionError = nameProblem(name, taken);
     if (collectionError) return;
-    onchange(addObjectType(value, name));
+    const next = addObjectType(value, name);
+    if (next === value) return;
+    onchange(next);
     newCollection = '';
   }
 
   function draftFor(collection: string) {
-    return newField[collection] ?? { name: '', type: 'text' as MemorySchemaFieldType, error: null };
+    return newField[draftKey(collection)] ?? { name: '', type: 'text' as MemorySchemaFieldType, error: null };
   }
 
   function submitField(collection: string) {
@@ -68,11 +73,13 @@
     const taken = model?.objectTypes.find((o) => o.name === collection)?.fields.some((f) => f.name === name) ?? false;
     const error = nameProblem(name, taken);
     if (error) {
-      newField[collection] = { ...draft, error };
+      newField[draftKey(collection)] = { ...draft, error };
       return;
     }
-    onchange(addField(value, collection, name, draft.type));
-    newField[collection] = { name: '', type: draft.type, error: null };
+    const next = addField(value, collection, name, draft.type);
+    if (next === value) return;
+    onchange(next);
+    newField[draftKey(collection)] = { name: '', type: draft.type, error: null };
   }
 
   function typeLabel(type: string): string {
@@ -114,6 +121,9 @@
                 <span class="min-w-0 flex-1 truncate font-mono text-sm text-zinc-800 dark:text-zinc-200">{f.name}</span>
                 <select class="{inputClass} w-auto" aria-label={s.fieldTypeLabel(f.name)} value={f.type}
                   onchange={(e) => onchange(setFieldType(value, ot.name, f.name, e.currentTarget.value as MemorySchemaFieldType))}>
+                  {#if !FIELD_TYPES.includes(f.type as MemorySchemaFieldType)}
+                    <option value={f.type}>{f.type}</option>
+                  {/if}
                   {#each FIELD_TYPES as type (type)}
                     <option value={type}>{typeLabel(type)}</option>
                   {/each}
@@ -128,13 +138,15 @@
               </div>
               {#if f.type === 'enum'}
                 <div>
-                  <label class="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300" for={`values-${ot.name}-${f.name}`}>{s.values()}</label>
+                  <label class="block">
+                  <span class="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">{s.values()}</span>
                   <!-- Committed on change (blur), not per keystroke: parsing a
                        trailing newline away on every input would make a second
                        line impossible to start. -->
-                  <textarea id={`values-${ot.name}-${f.name}`} rows="3" class="{inputClass} w-full font-mono text-xs"
+ <textarea rows="3" class="{inputClass} w-full font-mono text-xs"
                     aria-label={s.valuesLabel(f.name)} spellcheck="false" value={f.values.join('\n')}
                     onchange={(e) => onchange(setEnumValues(value, ot.name, f.name, parseEnumValues(e.currentTarget.value)))}></textarea>
+                  </label>
                   <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{s.valuesHelp()}</p>
                 </div>
               {/if}
@@ -146,10 +158,10 @@
           <div class="flex flex-wrap items-start gap-2">
             <input class="{inputClass} min-w-0 flex-1" aria-label={s.fieldName()} placeholder={s.fieldName()}
               aria-invalid={draft.error ? 'true' : undefined} value={draft.name}
-              oninput={(e) => (newField[ot.name] = { ...draftFor(ot.name), name: e.currentTarget.value, error: null })}
+              oninput={(e) => (newField[draftKey(ot.name)] = { ...draftFor(ot.name), name: e.currentTarget.value, error: null })}
               onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitField(ot.name); } }} />
             <select class="{inputClass} w-auto" aria-label={s.fieldType()} value={draft.type}
-              onchange={(e) => (newField[ot.name] = { ...draftFor(ot.name), type: e.currentTarget.value as MemorySchemaFieldType })}>
+              onchange={(e) => (newField[draftKey(ot.name)] = { ...draftFor(ot.name), type: e.currentTarget.value as MemorySchemaFieldType })}>
               {#each FIELD_TYPES as type (type)}
                 <option value={type}>{typeLabel(type)}</option>
               {/each}

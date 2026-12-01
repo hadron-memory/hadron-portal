@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { flushSync } from 'svelte';
 import SchemaBuilder from './SchemaBuilder.svelte';
 import { mountComponent, type Mounted } from '$lib/test/mountComponent';
+import { controlledProps } from '$lib/test/controlledProps.svelte';
 
 // #2836: the builder is a controlled view over the schema text. These tests
 // drive the real DOM and assert on what `onchange` receives, which is exactly
@@ -25,9 +26,9 @@ afterEach(() => {
 });
 
 function setup(value: string) {
-  const emitted: string[] = [];
-  mounted = mountComponent(SchemaBuilder as never, { value, onchange: (n: string) => emitted.push(n) } as never) as Mounted<Record<string, unknown>>;
-  return { root: mounted.target, emitted };
+  const { props, emitted } = controlledProps(value);
+  mounted = mountComponent(SchemaBuilder as never, props as never) as Mounted<Record<string, unknown>>;
+  return { root: mounted.target, emitted, props };
 }
 
 function fire(el: Element, type: string) {
@@ -63,8 +64,8 @@ describe('SchemaBuilder', () => {
     expect(JSON.parse(emitted[0]).objectTypes.competitor.fields.stage.values).toEqual(['seed', 'series-a']);
   });
 
-  it('adds a field and a collection, and refuses a bad or duplicate name without emitting', () => {
-    const { root, emitted } = setup(base);
+  it('adds a field and a collection, and the edits accumulate', () => {
+    const { root, emitted, props } = setup(base);
     const add = (label: string, name: string, button: string) => {
       const input = root.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
       input.value = name;
@@ -72,23 +73,84 @@ describe('SchemaBuilder', () => {
       [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === button)!.click();
       flushSync();
     };
-    add('Field name', 'name', 'Add field');
-    expect(emitted).toEqual([]);
-    expect(root.querySelector('[role=alert]')?.textContent).toContain('already used');
-    add('Collection name', 'has space', 'Add collection');
-    expect(emitted).toEqual([]);
     add('Field name', 'website', 'Add field');
-    expect(JSON.parse(emitted[0]).objectTypes.competitor.fields.website).toEqual({ type: 'text' });
     add('Collection name', 'person', 'Add collection');
-    expect(JSON.parse(emitted[1]).objectTypes.person).toEqual({ fields: {} });
+    const json = JSON.parse(props.value);
+    // Both edits are in the final text: the second was applied on top of the first.
+    expect(json.objectTypes.competitor.fields.website).toEqual({ type: 'text' });
+    expect(json.objectTypes.person).toEqual({ fields: {} });
+    expect(emitted).toHaveLength(2);
+    // And the DOM shows both.
+    expect([...root.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['competitor', 'person']);
+    expect(root.textContent).toContain('website');
   });
 
-  it('removes a field and a collection', () => {
+  it('refuses a bad or duplicate name without emitting or clearing the input', () => {
     const { root, emitted } = setup(base);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Field name"]')!;
+    input.value = 'name';
+    fire(input, 'input');
+    [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add field')!.click();
+    flushSync();
+    expect(emitted).toEqual([]);
+    expect(root.querySelector('[role=alert]')?.textContent).toContain('already used');
+    const coll = root.querySelector<HTMLInputElement>('input[aria-label="Collection name"]')!;
+    coll.value = 'has space';
+    fire(coll, 'input');
+    [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add collection')!.click();
+    flushSync();
+    expect(emitted).toEqual([]);
+  });
+
+  it('removes a field, then a collection, each on top of the last', () => {
+    const { root, emitted, props } = setup(base);
     root.querySelector<HTMLButtonElement>('button[aria-label="Remove field name"]')!.click();
+    flushSync();
+    expect(Object.keys(JSON.parse(props.value).objectTypes.competitor.fields)).toEqual(['stage']);
+    expect(root.querySelector('button[aria-label="Remove field name"]')).toBeNull();
     root.querySelector<HTMLButtonElement>('button[aria-label="Remove collection competitor"]')!.click();
-    expect(Object.keys(JSON.parse(emitted[0]).objectTypes.competitor.fields)).toEqual(['stage']);
-    expect(emitted[1]).toBe('');
+    flushSync();
+    expect(props.value).toBe('');
+    expect(emitted).toHaveLength(2);
+    expect(root.textContent).toContain('No collections yet.');
+  });
+
+  it('a collection and field named __proto__ are added and shown, not swallowed', () => {
+    const { root, props } = setup('');
+    const add = (label: string, name: string, button: string) => {
+      const input = root.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+      input.value = name;
+      fire(input, 'input');
+      [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === button)!.click();
+      flushSync();
+    };
+    add('Collection name', '__proto__', 'Add collection');
+    add('Field name', '__proto__', 'Add field');
+    const parsed = JSON.parse(props.value);
+    expect(Object.keys(parsed.objectTypes)).toEqual(['__proto__']);
+    expect(Object.keys(parsed.objectTypes['__proto__'].fields)).toEqual(['__proto__']);
+    expect(root.querySelector('h3')?.textContent).toBe('__proto__');
+    expect((root.querySelector('input[aria-label="Collection name"]') as HTMLInputElement).value).toBe('');
+  });
+
+  it('shows an unsupported field type as itself and keeps it selected', () => {
+    const { root } = setup(text({ objectTypes: { a: { fields: { x: { type: 'blob' } } } } }));
+    expect(root.querySelector<HTMLSelectElement>('select[aria-label="Type of x"]')!.value).toBe('blob');
+  });
+
+  it('text with a non-string enum value is left to the JSON view without throwing', () => {
+    const { root } = setup('{"objectTypes":{"a":{"fields":{"x":{"type":"text","values":[{"toString":null}]}}}}}');
+    expect(root.textContent).toContain('not a schema the form can show');
+  });
+
+  it('enum labels focus their own textarea even when names collide once joined', () => {
+    const { root } = setup(text({ objectTypes: { 'a-b': { fields: { c: { type: 'enum', values: [] } } }, a: { fields: { 'b-c': { type: 'enum', values: [] } } } } }));
+    const areas = [...root.querySelectorAll('textarea')];
+    expect(areas).toHaveLength(2);
+    for (const area of areas) expect(area.closest('label')).not.toBeNull();
+    // Wrapped in their labels, so no id is needed and none can collide.
+    const ids = areas.map((a) => a.id).filter(Boolean);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it('says so, and offers no controls, for text it cannot model', () => {

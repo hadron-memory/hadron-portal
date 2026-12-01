@@ -24,7 +24,7 @@
   import { enhance } from '$app/forms';
   import VectorHealthTable from '$lib/components/VectorHealthTable.svelte';
   import SchemaBuilder from '$lib/components/SchemaBuilder.svelte';
-  import { canBuild as canBuildSchema } from '$lib/schema/schema-builder';
+  import { hasBuilderShape as canBuildSchema } from '$lib/schema/schema-builder';
   import { schemaBuilderStrings } from '$lib/i18n/schema-builder-strings';
   import type { SubmitFunction } from '@sveltejs/kit';
   import { objectTypeNames, readMemorySchema } from '$lib/schema/memory-schema';
@@ -622,6 +622,13 @@
   const schemaActionError = $derived(scopedActionError<MemorySchemaSettingsForm>(form, 'updateSchema', $schemaMessage, $schemaErrors));
   const schemaActionSuccess = $derived(scopedActionSuccess<MemorySchemaSettingsForm>(form, 'updateSchema', $schemaMessage));
   let confirmSchemaClear = $state(false);
+  // The disclosure is its own state: an error or an unmodelable shape OPENS it,
+  // but nothing closes it, so a user typing through an invalid intermediate
+  // state keeps their textarea.
+  let advancedSchemaOpen = $state(false);
+  $effect(() => {
+    if (schemaFieldError || !canBuildSchema($schemaForm.schemaJson)) advancedSchemaOpen = true;
+  });
   let schemaFormEl: HTMLFormElement;
   // Clearing an existing schema is a meaningful downgrade (nodes stop being
   // validated; typed editors fall back to free-form JSON) — confirm first,
@@ -1313,7 +1320,7 @@
       <SchemaBuilder value={$schemaForm.schemaJson}
         onchange={(next) => schemaForm.update((current) => ({ ...current, schemaJson: next }))} />
 
-      <details class="group" open={!!schemaFieldError || !canBuildSchema($schemaForm.schemaJson)}>
+      <details class="group" bind:open={advancedSchemaOpen}>
         <summary class="cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-300">Advanced JSON</summary>
         <div class="mt-3">
           <label for="schemaJson" class="sr-only">Schema JSON</label>

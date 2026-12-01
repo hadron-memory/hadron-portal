@@ -64,7 +64,13 @@ function parseRaw(json: string): Raw | null {
   if (!isPlain(parsed) || !isPlain(parsed.objectTypes)) return null;
   for (const ot of Object.values(parsed.objectTypes)) {
     if (!isPlain(ot) || !isPlain(ot.fields)) return null;
-    for (const f of Object.values(ot.fields)) if (!isPlain(f)) return null;
+    for (const f of Object.values(ot.fields)) {
+      if (!isPlain(f)) return null;
+      // A `values` entry that is not a string cannot be shown or edited as a
+      // line of text; leave such a schema to the JSON view (and the validator)
+      // rather than coercing it or throwing while rendering.
+      if (f.values !== undefined && !(Array.isArray(f.values) && f.values.every((v) => typeof v === 'string'))) return null;
+    }
   }
   return parsed;
 }
@@ -77,12 +83,16 @@ function serialize(raw: Raw): string {
   return JSON.stringify(raw, null, 2);
 }
 
-/** Whether the form can edit this text. False sends the user to the JSON view. */
-export function canBuild(json: string): boolean {
+/**
+ * Whether the text has the container shape the form can edit. It does not
+ * check field types: an unsupported `type` is shown as itself and left alone.
+ * False sends the user to the JSON view.
+ */
+export function hasBuilderShape(json: string): boolean {
   return parseRaw(json) !== null;
 }
 
-/** The form's view of the text, or null when {@link canBuild} is false. */
+/** The form's view of the text, or null when {@link hasBuilderShape} is false. */
 export function readBuilderModel(json: string): BuilderModel | null {
   const raw = parseRaw(json);
   if (!raw) return null;
@@ -98,7 +108,7 @@ export function readBuilderModel(json: string): BuilderModel | null {
             name: fname,
             type: typeof field.type === 'string' ? field.type : '',
             required: field.required === true,
-            values: Array.isArray(field.values) ? field.values.map((v) => String(v)) : [],
+            values: Array.isArray(field.values) ? (field.values as string[]) : [],
           };
         }),
       };
@@ -114,25 +124,41 @@ export function readBuilderModel(json: string): BuilderModel | null {
 function edit(json: string, change: (types: Raw, raw: Raw) => boolean | void): string {
   const raw = parseRaw(json);
   if (!raw) return json;
+  const before = JSON.stringify(raw);
   if (change(raw.objectTypes as Raw, raw) === false) return json;
+  // An edit that changes nothing (an already-set flag) hands back the text
+  // exactly as typed, not a reformatted copy of it.
+  if (JSON.stringify(raw) === before) return json;
   return serialize(raw);
 }
 
+// Names are user data and can be `__proto__` or `constructor`. Reads look at
+// own properties only and writes create own data properties, so such a name is
+// an ordinary key: a plain `obj[name] = v` with `__proto__` would set the
+// prototype and silently add nothing.
+function own(obj: Raw, key: string): unknown {
+  return Object.hasOwn(obj, key) ? obj[key] : undefined;
+}
+
+function put(obj: Raw, key: string, value: unknown): void {
+  Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
 function typeOf(types: Raw, name: string): Raw | null {
-  const ot = types[name];
+  const ot = own(types, name);
   return isPlain(ot) ? ot : null;
 }
 
 function fieldOf(types: Raw, objectType: string, field: string): Raw | null {
   const ot = typeOf(types, objectType);
-  const f = ot ? (ot.fields as Raw)[field] : undefined;
+  const f = ot ? own(ot.fields as Raw, field) : undefined;
   return isPlain(f) ? f : null;
 }
 
 export function addObjectType(json: string, name: string): string {
   return edit(json, (types) => {
     if (!name || Object.hasOwn(types, name)) return false;
-    types[name] = { fields: {} };
+    put(types, name, { fields: {} });
   });
 }
 
@@ -160,7 +186,7 @@ export function addField(json: string, objectType: string, name: string, type: M
     if (!ot || !name) return false;
     const fields = ot.fields as Raw;
     if (Object.hasOwn(fields, name)) return false;
-    fields[name] = type === 'enum' ? { type, values: [] } : { type };
+    put(fields, name, type === 'enum' ? { type, values: [] } : { type });
   });
 }
 

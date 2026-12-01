@@ -3,7 +3,7 @@ import { parseMemorySchema } from './memory-schema';
 import {
   addField,
   addObjectType,
-  canBuild,
+  hasBuilderShape,
   parseEnumValues,
   readBuilderModel,
   removeField,
@@ -93,9 +93,13 @@ describe('form edits write the same JSON as a hand-edit (#2836 acceptance 1)', (
     expect(() => parseMemorySchema(JSON.parse(json))).not.toThrow();
   });
 
-  it('an untouched round trip is byte-identical', () => {
-    // A no-op edit re-serialises; it must not reformat what the user has.
-    expect(setRequired(base, 'competitor', 'name', true)).toBe(base);
+  it('an edit that changes nothing returns the text exactly as typed', () => {
+    // Compact, non-canonical input: a re-serialising no-op would reformat it.
+    const compact = '{"objectTypes":{"a":{"fields":{"x":{"type":"text","required":true}}}}}';
+    expect(setRequired(compact, 'a', 'x', true)).toBe(compact);
+    expect(setStrict(compact, 'a', false)).toBe(compact);
+    // A real edit does reformat, to the canonical two-space form.
+    expect(setRequired(compact, 'a', 'x', false)).toBe(text({ objectTypes: { a: { fields: { x: { type: 'text' } } } } }));
   });
 });
 
@@ -139,9 +143,9 @@ describe('add and remove', () => {
 });
 
 describe('what the form refuses to edit', () => {
-  it('canBuild is false for text it cannot model, and every edit leaves that text alone', () => {
+  it('hasBuilderShape is false for text it cannot model, and every edit leaves that text alone', () => {
     for (const bad of ['{', '[]', '"x"', '{"objectTypes":[]}', '{"objectTypes":{"a":1}}', '{"objectTypes":{"a":{"fields":{"x":1}}}}']) {
-      expect(canBuild(bad)).toBe(false);
+      expect(hasBuilderShape(bad)).toBe(false);
       expect(readBuilderModel(bad)).toBeNull();
       expect(addObjectType(bad, 'a')).toBe(bad);
       expect(setRequired(bad, 'a', 'x', true)).toBe(bad);
@@ -149,7 +153,7 @@ describe('what the form refuses to edit', () => {
   });
 
   it('empty text is an empty schema the form can start from', () => {
-    expect(canBuild('')).toBe(true);
+    expect(hasBuilderShape('')).toBe(true);
     expect(readBuilderModel('')).toEqual({ objectTypes: [] });
   });
 
@@ -181,8 +185,52 @@ describe('readBuilderModel and parseEnumValues', () => {
   });
 });
 
-describe('a prototype-named key is data, not a lookup', () => {
-  it('does not treat inherited properties as existing collections', () => {
-    expect(JSON.parse(addObjectType('', 'constructor')).objectTypes).toHaveProperty('constructor');
+describe('prototype-named keys are ordinary data (blind review P2)', () => {
+  for (const name of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+    it(`${name} works as a collection and as a field, and is read back`, () => {
+      let json = addObjectType('', name);
+      expect(Object.keys(JSON.parse(json).objectTypes)).toEqual([name]);
+      json = addField(json, name, name, 'enum');
+      json = setEnumValues(json, name, name, ['a']);
+      json = setRequired(json, name, name, true);
+      const parsed = JSON.parse(json);
+      expect(Object.keys(parsed.objectTypes[name].fields)).toEqual([name]);
+      expect(parsed.objectTypes[name].fields[name]).toEqual({ type: 'enum', values: ['a'], required: true });
+      expect(readBuilderModel(json)!.objectTypes[0]).toMatchObject({ name, fields: [{ name, required: true, values: ['a'] }] });
+      // Removing it removes exactly it.
+      expect(removeField(json, name, name)).not.toContain('"required"');
+      expect(removeObjectType(json, name)).toBe('');
+    });
+  }
+
+  it('an inherited name is not an existing collection or field', () => {
+    const json = text({ objectTypes: { a: { fields: { x: { type: 'text' } } } } });
+    expect(removeObjectType(json, 'constructor')).toBe(json);
+    expect(setRequired(json, 'a', 'toString', true)).toBe(json);
+    expect(addObjectType(json, 'toString')).not.toBe(json);
+  });
+
+  it('a collection loaded from JSON with an own __proto__ key is editable', () => {
+    const json = '{"objectTypes":{"__proto__":{"fields":{"x":{"type":"text"}}}}}';
+    expect(hasBuilderShape(json)).toBe(true);
+    expect(readBuilderModel(json)!.objectTypes.map((o) => o.name)).toEqual(['__proto__']);
+    expect(JSON.parse(setRequired(json, '__proto__', 'x', true)).objectTypes.__proto__.fields.x.required).toBe(true);
+  });
+});
+
+describe('values the form cannot represent go to the JSON view (blind review P2)', () => {
+  it('a non-string value, on any field type, is not buildable and never throws', () => {
+    for (const v of ['[{"toString":null}]', '[1]', '"seed"', '{}']) {
+      const json = `{"objectTypes":{"a":{"fields":{"x":{"type":"text","values":${v}}}}}}`;
+      expect(hasBuilderShape(json)).toBe(false);
+      expect(() => readBuilderModel(json)).not.toThrow();
+      expect(readBuilderModel(json)).toBeNull();
+    }
+  });
+
+  it('an unsupported field type is kept as itself', () => {
+    const json = text({ objectTypes: { a: { fields: { x: { type: 'blob' } } } } });
+    expect(readBuilderModel(json)!.objectTypes[0].fields[0].type).toBe('blob');
+    expect(setRequired(json, 'a', 'x', true)).toContain('"blob"');
   });
 });
