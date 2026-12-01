@@ -671,7 +671,7 @@
         <select
           data-testid="nodes-object-type"
           aria-label={t('nodes-tab.object-type', 'Object type')}
-          class="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 pointer-coarse:min-h-11"
+          class="min-w-0 max-w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 pointer-coarse:min-h-11"
           value={criteria.objectType}
           onchange={(e) => setObjectType(e.currentTarget.value)}
         >
