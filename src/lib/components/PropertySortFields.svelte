@@ -49,9 +49,13 @@
 
   // A declared field's type is its comparison type (an enum compares as text), when every
   // declaration of that name agrees.
-  function onPath() {
+  // Read again when the path or the column changes: only `properties` has declarations.
+  function inferType() {
     edited();
-    if (field !== 'properties') return;
+    if (field !== 'properties') {
+      if (as === '') as = 'text';
+      return;
+    }
     const name = path.trim();
     const types = new Set(
       collections.filter((c) => Object.hasOwn(c.fields, name)).map((c) => c.fields[name].type).map((type) => (type === 'enum' ? 'text' : type)),
@@ -84,7 +88,7 @@
 
 <div class="space-y-2">
   <label for={`${uid}-path`} class={label}>{t('property-sort.path', 'Field')}</label>
-  <input id={`${uid}-path`} data-testid="property-sort-path" type="text" class={`${control} font-mono`} bind:value={path} oninput={onPath}
+  <input id={`${uid}-path`} data-testid="property-sort-path" type="text" class={`${control} font-mono`} bind:value={path} oninput={inferType}
     list={suggestions.length > 0 ? `${uid}-fields` : undefined} aria-invalid={refused === 'path' ? 'true' : undefined}
     aria-describedby={`${uid}-help`}
     onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); apply(); } }} />
@@ -106,7 +110,7 @@
     <option value="boolean">{t('property-sort.boolean', 'True or false')}</option>
   </select>
   <label for={`${uid}-field`} class={label}>{t('property-sort.column', 'Stored in')}</label>
-  <select id={`${uid}-field`} data-testid="property-sort-field" class={control} bind:value={field} onchange={edited}>
+  <select id={`${uid}-field`} data-testid="property-sort-field" class={control} bind:value={field} onchange={inferType}>
     <option value="properties">{t('property-sort.properties', 'Properties')}</option>
     <option value="data">{t('property-sort.data', 'Data')}</option>
   </select>

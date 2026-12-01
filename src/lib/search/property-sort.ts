@@ -12,14 +12,14 @@ const COLUMNS = new Set<unknown>(['properties', 'data']);
 const CASTS = new Set<unknown>(['text', 'number', 'datetime', 'boolean']);
 const DIRECTIONS = new Set<unknown>(['asc', 'desc']);
 
-export function isPlainObject(v: unknown): v is Record<string, unknown> {
+export function isNonArrayObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
 /** null = none asked for; 'invalid' = something was there and it is not a sort. */
 export function parsePropertySort(raw: unknown): PropertySort | null | 'invalid' {
   if (raw == null) return null;
-  if (!isPlainObject(raw)) return 'invalid';
+  if (!isNonArrayObject(raw)) return 'invalid';
   const { path, field, as, direction } = raw;
   if (!Array.isArray(path) || path.length === 0 || !path.every((p) => typeof p === 'string' && p !== '')) {
     return 'invalid';

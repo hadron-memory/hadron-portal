@@ -250,8 +250,11 @@
   let viewNotice = $state<'invalid' | 'refused' | null>(null);
   // The values were just removed by a refusal, not by the reader: an editor holding an unapplied draft keeps it.
   let holdDrafts = $state(false);
-  // Whether the filter or sort now asked came from a saved view, untouched since.
-  let queryFromView = false;
+  // Where each of the filter and sort now asked came from: a saved view the server has not answered
+  // yet ('view'), one it has since accepted, or the reader.
+  type Origin = 'view' | 'accepted' | 'typed';
+  const QUERY_KEYS = ['where', 'sortProperty'] as const;
+  const origin: Record<(typeof QUERY_KEYS)[number], Origin> = { where: 'typed', sortProperty: 'typed' };
   let filterStatus = $state('');
   let editorVersion = $state(0);
   let encryptedLeftOut = $state(false);
@@ -271,7 +274,8 @@
   }
 
   function changeQuery(patch: Pick<Partial<TableCriteria>, 'where' | 'sortProperty'>) {
-    queryFromView = false;
+    if (patch.where !== undefined) origin.where = 'typed';
+    if (patch.sortProperty !== undefined) origin.sortProperty = 'typed';
     viewNotice = null;
     holdDrafts = false;
     setCriteria(patch);
@@ -335,7 +339,7 @@
       if (!alive) return;
       const { criteria: next, dropped } = readViewCriteria(view, TYPE_CHOICES);
       viewNotice = dropped ? 'invalid' : null;
-      queryFromView = next.where !== '' || next.sortProperty !== null;
+      origin.where = origin.sortProperty = 'view';
       holdDrafts = false;
       filterStatus = '';
       editorVersion++;
@@ -415,7 +419,7 @@
     objectTypeRefused = false;
     filterStatus = '';
     viewNotice = null;
-    queryFromView = false;
+    origin.where = origin.sortProperty = 'typed';
     holdDrafts = false;
     editorVersion++;
     setCriteria(NO_CRITERIA);
@@ -440,20 +444,24 @@
     if (page === 'refused') {
       // "Filter applied." would contradict the refusal.
       filterStatus = '';
-      // With a pattern in the same read the server may have refused that: nothing is removed on a guess.
-      if (!queryFromView || criteria.regex) {
+      // portal#2839: a view's filter or sort the server refuses is removed, not sent again. The suspects
+      // are the saved values it has not answered yet; failing those, saved ones with nothing typed beside
+      // them. With a pattern in the same read it may have refused that: nothing is removed on a guess.
+      const asked = QUERY_KEYS.filter((k) => criteria[k]);
+      let drop = asked.filter((k) => origin[k] === 'view');
+      if (drop.length === 0 && asked.every((k) => origin[k] === 'accepted')) drop = asked;
+      if (drop.length === 0 || criteria.regex) {
         tableStatus = 'refused';
         return;
       }
-      // portal#2839: a view's filter or sort the server refuses is removed, not sent again.
-      queryFromView = false;
       viewNotice = 'refused';
       holdDrafts = true;
       tableStatus = 'idle';
-      setCriteria({ where: '', sortProperty: null });
+      setCriteria({ ...(drop.includes('where') ? { where: '' } : {}), ...(drop.includes('sortProperty') ? { sortProperty: null } : {}) });
       return;
     }
     if (tableConsumed !== offset) return;
+    for (const k of QUERY_KEYS) if (origin[k] === 'view') origin[k] = 'accepted';
     encryptedLeftOut = page.encryptedLeftOut === true;
     tableRows = appendUnique(tableRows, page.rows);
     tableConsumed = offset + page.rows.length;

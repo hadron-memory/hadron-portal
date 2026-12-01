@@ -3,7 +3,7 @@
 // arguments from what these return; a value over a cap is refused, never cut. The grammar and the
 // tree caps mirror hadron-server's NodeWhereInput (src/lib/retrieval/nodeWhere.ts); operand values
 // are the server's to judge, and the server stays the authority when they drift.
-import { isPlainObject, parsePropertySort, type PropertySort } from './property-sort';
+import { isNonArrayObject, parsePropertySort, type PropertySort } from './property-sort';
 
 export const WHERE_MAX_BYTES = 4096;
 /** Root is depth 1. */
@@ -33,7 +33,7 @@ const isPath = (p: unknown): boolean =>
 function isTree(root: unknown): boolean {
   let leaves = 0;
   const walk = (node: unknown, depth: number): boolean => {
-    if (depth > WHERE_MAX_DEPTH || !isPlainObject(node)) return false;
+    if (depth > WHERE_MAX_DEPTH || !isNonArrayObject(node)) return false;
     const keys = Object.keys(node);
     const branch = keys.find((k) => BRANCHES.includes(k));
     if (branch !== undefined) {

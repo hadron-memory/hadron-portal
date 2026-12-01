@@ -5,7 +5,7 @@ import { extractGqlErrorCode } from '$lib/server/gqlError';
 import { NODE_FIND_QUERY, RECOVERY_NODES_QUERY } from '$lib/server/queries';
 import type { MemoryNode, SearchHitMeta } from '$lib/types';
 import { NODE_FIELD_MASK_SET } from '$lib/search/node-fields';
-import { isPlainObject, parsePropertySort } from '$lib/search/property-sort';
+import { isNonArrayObject, parsePropertySort } from '$lib/search/property-sort';
 import { CONTENT_SCOPES, type CommentHit, type ContentScope } from '$lib/comments';
 import type { RequestHandler } from './$types';
 
@@ -87,7 +87,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   // BAD_USER_INPUT, which maps to a 400 below. Only its outer shape is
   // checked here so a scalar/array can't reach GraphQL variable coercion.
   const objectType = typeof filter?.objectType === 'string' && filter.objectType ? filter.objectType : null;
-  if (filter?.where != null && !isPlainObject(filter.where)) {
+  if (filter?.where != null && !isNonArrayObject(filter.where)) {
     return json({ error: 'Invalid filter.' }, { status: 400 });
   }
   const where = filter?.where != null ? (filter.where as Record<string, unknown>) : null;
