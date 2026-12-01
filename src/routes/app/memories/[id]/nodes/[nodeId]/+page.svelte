@@ -1878,7 +1878,7 @@
   // The edges the editor opened with: the baseline the submitted change is computed against.
   // A save that fails part-way is folded in (`applyEdgeOutcome`, portal#2834), so it stays true to the node.
   let editedBaseline = $state<EditableEdge[]>([]);
-  // A failure that carried no report leaves the baseline possibly stale (an edge the editor removed may already
+  // A failure that carried no report, or only an incomplete one, leaves the baseline possibly stale (an edge the editor removed may already
   // be gone), so a re-add is not cancelled against it until a report says where things stand.
   let outcomeUnknown = $state(false);
 
@@ -1987,7 +1987,9 @@
         // The save stopped part-way. The action reads the node back and says where it stands; the editor keeps
         // the person's pending changes and judges the next save against that. No report means unknown.
         const applied = (result.data as { form?: { message?: App.Superforms.Message } } | undefined)?.form?.message?.edgesApplied;
-        outcomeUnknown = !applied;
+        // Unknown stays unknown until the editor is reopened: a report covers what its own request asked for, so it
+        // cannot settle an earlier failure that reported nothing, or only part.
+        outcomeUnknown = outcomeUnknown || !applied || !!applied.incomplete;
         if (applied) {
           const next = applyEdgeOutcome(editedBaseline, editableEdges, applied);
           editedBaseline = next.baseline;

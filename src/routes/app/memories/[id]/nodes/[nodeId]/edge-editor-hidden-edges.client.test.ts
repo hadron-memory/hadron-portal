@@ -326,6 +326,19 @@ describe('the editor after a failed save', () => {
     expect(payload(target)).toEqual({ add: [], remove: ['e-A'] });
   });
 
+  // Incomplete means a change may have taken effect without an answer, so a removed-and-re-added edge is not cancelled.
+  it('an incomplete report keeps a removal and its re-add both sent', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    removeButtons(target)[0].click();
+    await settle();
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [], incomplete: true }));
+    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }], remove: ['e-live'] });
+  });
+
   it('an unknown outcome does not follow the person into the next editing session', async () => {
     const mt = await mountPage('?tab=references');
     const { target } = mt;

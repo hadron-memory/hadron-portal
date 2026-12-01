@@ -53,11 +53,17 @@ export function edgeDelta(
 /**
  * What the node held after a failed save, as the action reads it back, judged
  * against what the save asked for: the requested removals the node no longer
- * has, and the requested adds it now holds, each with its edge's id.
+ * has, and the requested adds it now holds, each with its edge's id. When the
+ * read-back itself failed it is what the save's own calls answered, `incomplete`.
  */
 export interface EdgeOutcome {
   removed: string[];
   added: Array<{ edgeId: string; targetId: string; name: string | null }>;
+  /**
+   * The read-back failed, so this is only what the save's own calls answered. It is true as far as it goes, and
+   * the caller must not treat the rest as settled: a change may have taken effect without an answer.
+   */
+  incomplete?: true;
 }
 
 /**
