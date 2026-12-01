@@ -1,7 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
 import { loadTasksApp } from '$lib/server/agent-tasks';
-import { createSchedule, loadScheduleAgentChoice } from '$lib/server/automation-schedule';
+import { createSchedule, loadScheduleAgentChoice, readScheduleAgentRoster } from '$lib/server/automation-schedule';
 import { loadNodeMemories } from '$lib/server/node-memories';
 import { createScheduleInput } from '$lib/automation/schedule-write';
 import { parseAgentForm, parseTimingForm } from '$lib/automation/schedule-form';
@@ -48,8 +48,9 @@ export const actions: Actions = {
     if (!app) throw error(404, 'App not found');
 
     // portal#1926: judged against the roster read here, not the form's claim of it.
-    const agent = parseAgentForm(form, await loadScheduleAgentChoice(client, app.id), true);
-    if (!agent.ok) return failed(400, 'agent', agent.message);
+    const roster = await readScheduleAgentRoster(client, app.id);
+    const agent = parseAgentForm(form, roster.ok ? roster.choice : 'unavailable', true);
+    if (!agent.ok) return failed(agent.retry ? 503 : 400, 'agent', agent.message);
 
     const result = await createSchedule(client, createScheduleInput({ appRef: app.id, name, entryNodeUrn, zone, timing: timing.timing, agentRef: agent.agentRef }));
     if (!result.ok) return failed(result.reason === 'forbidden' ? 403 : result.reason === 'not-found' ? 404 : 400, 'create', refusalText('create', result.reason));

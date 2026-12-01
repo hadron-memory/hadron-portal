@@ -15,7 +15,7 @@
     | { state: 'failed' };
 
   /** portal#1926: the form has an Agent picker, so Create also waits for an Agent and the waiting text says so. */
-  let { view, withAgent = false }: { view: PreviewView; withAgent?: boolean } = $props();
+  let { view, hasAgentPicker = false }: { view: PreviewView; hasAgentPicker?: boolean } = $props();
 
   const none = () => t('app.automations.none', 'None');
   const sections = $derived(
@@ -46,7 +46,7 @@
     <p class="text-sm text-zinc-600 dark:text-zinc-400">{t('app.automations.preview.loading', 'Checking what this would do…')}</p>
   {:else if view.state === 'incomplete'}
     <p class="text-sm text-zinc-600 dark:text-zinc-400" data-testid="schedule-preview-incomplete">
-      {withAgent
+      {hasAgentPicker
         ? t('app.automations.preview.incomplete-agent', 'Choose what runs, which Agent runs it, and when. What it would do shows here before you create it.')
         : t('app.automations.preview.incomplete', 'Choose what runs and when. What it would do shows here before you create it.')}
     </p>

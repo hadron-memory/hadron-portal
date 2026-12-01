@@ -1,7 +1,7 @@
 import { error, fail } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
 import { loadTasksApp } from '$lib/server/agent-tasks';
-import { loadScheduleAgentChoice, loadSchedules, updateSchedule } from '$lib/server/automation-schedule';
+import { loadScheduleAgentChoice, loadSchedules, readScheduleAgentRoster, updateSchedule } from '$lib/server/automation-schedule';
 import { loadAutomationApproval } from '$lib/server/automation-approval';
 import { loadNodeMemories } from '$lib/server/node-memories';
 import { updateScheduleInput } from '$lib/automation/schedule-write';
@@ -83,8 +83,9 @@ export const actions: Actions = {
     }
 
     // portal#1926: an Agent is sent only when chosen and different from the stored one (see schedule-write.ts).
-    const agent = parseAgentForm(form, await loadScheduleAgentChoice(client, app.id), false);
-    if (!agent.ok) return failed(400, 'agent', agent.message);
+    const roster = await readScheduleAgentRoster(client, app.id);
+    const agent = parseAgentForm(form, roster.ok ? roster.choice : 'unavailable', false);
+    if (!agent.ok) return failed(agent.retry ? 503 : 400, 'agent', agent.message);
 
     const input = updateScheduleInput(stored, { name, entryNodeUrn, timing, agentRef: agent.agentRef });
     if (Object.keys(input).length === 0) return { nothingToChange: true as const };

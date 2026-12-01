@@ -50,13 +50,20 @@ export function parseTimingForm(form: FormData, zone: string): TimingParse {
  * portal#1926 — the Agent a posted form names, judged against the roster the SERVER read, never the form's own claim
  * of it. With no picker (`choice` null: none or one installed Agent) nothing is sent, even if a body carries one, and
  * the server's own default or refusal decides. With a picker the posted id must be one of the offered Agents; a create
- * needs one (`required`), an edit may leave it alone.
+ * needs one (`required`), an edit may leave it alone. A roster that could not be read (`unavailable`) is not "no
+ * picker": an Agent the user chose is refused as retryable instead of being dropped, so a rename cannot succeed while
+ * the Agent change is silently lost.
  */
-export type AgentParse = { ok: true; agentRef?: string } | { ok: false; message: string };
+export type AgentParse = { ok: true; agentRef?: string } | { ok: false; message: string; retry?: boolean };
+export type AgentRoster = ReadonlyArray<{ id: string }> | null | 'unavailable';
 
-export function parseAgentForm(form: FormData, choice: ReadonlyArray<{ id: string }> | null, required: boolean): AgentParse {
-  if (!choice) return { ok: true };
+export function parseAgentForm(form: FormData, roster: AgentRoster, required: boolean): AgentParse {
   const posted = String(form.get('agentRef') ?? '').trim();
+  if (roster === 'unavailable') {
+    return posted ? { ok: false, retry: true, message: t('app.automations.form.err.agent-roster', 'We could not check which Agents this App has, so nothing was saved. Try again.') } : { ok: true };
+  }
+  const choice = roster;
+  if (!choice) return { ok: true };
   if (!posted) return required ? { ok: false, message: t('app.automations.form.err.agent', 'Choose which Agent runs this.') } : { ok: true };
   if (!choice.some((a) => a.id === posted)) return { ok: false, message: t('app.automations.form.err.agent-unknown', 'That Agent is not installed in this App. Choose another.') };
   return { ok: true, agentRef: posted };

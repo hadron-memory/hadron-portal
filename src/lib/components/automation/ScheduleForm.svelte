@@ -64,6 +64,9 @@
   let agentId = $state<string | null>(seed.agentId ?? null);
   let pickingAgent = $state(false);
   const agent = $derived(agents?.find((a) => a.id === agentId) ?? null);
+  // Only a CHANGE is posted: an untouched edit sends no Agent, so a form opened before another editor switched the
+  // Agent cannot revert that switch by saving a rename.
+  const postedAgent = $derived(agent && agent.id !== (seed.agentId ?? null) ? agent.id : '');
   // Only an edit has a stored Agent to be unreadable: a create whose App changed under it just has none chosen.
   const agentUnreadable = $derived(mode === 'edit' && !!agents && !!agentId && !agent);
 
@@ -150,9 +153,12 @@
         {agent || agentUnreadable ? t('app.automations.form.agent.change', 'Change…') : t('app.automations.form.agent.choose', 'Choose…')}
       </button>
       {#if errorFor('agent')}<p role="alert" class="text-sm text-red-700 dark:text-red-300">{errorFor('agent')}</p>{/if}
-      <input type="hidden" name="agentRef" value={agent?.id ?? ''} />
+      <input type="hidden" name="agentRef" value={postedAgent} />
       <SelectAgent {agents} bind:open={pickingAgent} onselect={pickAgent} />
     </div>
+  {:else if errorFor('agent')}
+    <!-- The Agent refusals (no Agent installed, several and none chosen) can come back to a form with no picker. -->
+    <p role="alert" class="text-sm text-red-700 dark:text-red-300" data-testid="schedule-form-agent-failure">{errorFor('agent')}</p>
   {/if}
 
   {#if mode === 'edit'}

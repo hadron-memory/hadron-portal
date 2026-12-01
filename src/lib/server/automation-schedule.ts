@@ -97,14 +97,26 @@ const REASONS: Record<string, ScheduleRefusal> = {
  * server's own default or refusal decides. A failed or withheld read is no picker too, never a failed page: the
  * server's refusal says the rest, in plain words.
  */
-export async function loadScheduleAgentChoice(client: GraphQLClient, appRef: string): Promise<InstalledAgent[] | null> {
+export type ScheduleAgentRoster = { ok: true; choice: InstalledAgent[] | null } | { ok: false };
+
+/**
+ * The roster read, with a failed read told apart from a confirmed one: an action that is handed an Agent to send must
+ * not read "the roster is down" as "there is no picker" and quietly drop it (portal#1926 blind review).
+ */
+export async function readScheduleAgentRoster(client: GraphQLClient, appRef: string): Promise<ScheduleAgentRoster> {
   try {
     const r = await client.request<{ app: { appAgents: { agent: InstalledAgent | null }[] | null } | null }>(APP_INSTALLED_AGENTS_QUERY, { ref: appRef });
-    return runAgentChoice(r.app?.appAgents);
+    return { ok: true, choice: runAgentChoice(r.app?.appAgents) };
   } catch (e) {
     console.warn('[automation-schedule] installed Agents read failed', e);
-    return null;
+    return { ok: false };
   }
+}
+
+/** The picker's Agents for a page load: a failed read is no picker, never a failed page. */
+export async function loadScheduleAgentChoice(client: GraphQLClient, appRef: string): Promise<InstalledAgent[] | null> {
+  const roster = await readScheduleAgentRoster(client, appRef);
+  return roster.ok ? roster.choice : null;
 }
 
 /** One mutation call, never a retry. */

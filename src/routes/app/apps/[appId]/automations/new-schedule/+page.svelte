@@ -96,7 +96,7 @@
       canSubmit={canCreate}
       onpick={changed}
     >
-      {#snippet preview()}<SchedulePreview {view} withAgent={!!data.agents} />{/snippet}
+      {#snippet preview()}<SchedulePreview {view} hasAgentPicker={!!data.agents} />{/snippet}
     </ScheduleForm>
   </form>
 </div>
