@@ -194,7 +194,7 @@ describe('the Edges editor with edges it cannot show (portal#2800)', () => {
 // the editor folds that into its baseline and its rows, keeping the person's pending changes.
 describe('the editor after a failed save', () => {
   const FORM_ACTION = 'form[action="?/updateEdges"]';
-  type Applied = { removed: string[]; added: Array<{ edgeId: string; targetId: string; name: string | null }> };
+  type Applied = { removed: string[]; added: Array<{ edgeId: string; targetId: string; name: string | null }>; incomplete?: true };
   const failure = (text: string, edgesApplied?: Applied) => ({
     type: 'failure' as const,
     status: 500,
@@ -284,7 +284,21 @@ describe('the editor after a failed save', () => {
     expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }], remove: ['e-live'] });
   });
 
-  it('a report that follows an unknown outcome makes the next save cancel again', async () => {
+  // The delete failed, so the edge is still on the node; the read-back says it is held. Nothing to send.
+  it('an edge whose removal failed is reported held, and removing then re-adding it sends nothing', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    removeButtons(target)[0].click();
+    await settle();
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [{ edgeId: 'e-live', targetId: 'live-pk', name: 'cites' }] }));
+    expect(payload(target)).toEqual({ add: [], remove: [] });
+  });
+
+  // A report covers what its own request asked for, so it cannot settle an earlier failure that reported nothing.
+  it('an unknown outcome stays unknown until the editor is reopened, whatever a later report says', async () => {
     const mt = await mountPage('?tab=references');
     const { target } = mt;
     editButton(target).click();
@@ -294,19 +308,22 @@ describe('the editor after a failed save', () => {
     await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
     await save(mt, failure('Something went wrong on our side.'));
     await save(mt, failure('Something went wrong on our side.', { removed: [], added: [] }));
-    expect(payload(target)).toEqual({ add: [], remove: [] });
+    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }], remove: ['e-live'] });
   });
 
-  // The edge the person kept is gone from the node (their rows changed while the save was in flight): the row
-  // that still shows it becomes an add again, so keeping it survives the retry.
-  it('a row still showing an edge the node no longer has is saved as an add again', async () => {
+  // An incomplete report still carries what answered: the created edge's row takes its id, so keeping the row keeps
+  // the edge, and removing the row removes it.
+  it('an incomplete report still gives a created edge its row, and removing that row removes the edge', async () => {
     const mt = await mountPage('?tab=references');
     const { target } = mt;
     editButton(target).click();
     await settle();
     await addRow(target, A);
-    await save(mt, failure('1 of 2 changes saved. boom', { removed: ['e-live'], added: [] }));
-    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }, { targetId: 'a-pk', name: null }], remove: [] });
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [{ edgeId: 'e-A', targetId: 'a-pk', name: null }], incomplete: true }));
+    expect(payload(target)).toEqual({ add: [], remove: [] });
+    removeButtons(target)[1].click();
+    await settle();
+    expect(payload(target)).toEqual({ add: [], remove: ['e-A'] });
   });
 
   it('an unknown outcome does not follow the person into the next editing session', async () => {
