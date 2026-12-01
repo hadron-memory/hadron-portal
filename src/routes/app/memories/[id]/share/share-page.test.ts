@@ -73,6 +73,8 @@ async function renderShare(opts: {
   user?: { id: string; handle: string; roles: string[] };
   /** An admin impersonating the viewer: the layout's `data.impersonation` is non-null. */
   impersonating?: boolean;
+  /** The server's `Memory.canSeeShares`. Default: what the server answers for the owner, not impersonated. */
+  canSeeShares?: boolean | null;
 }) {
   const [createForm, roleForm, revokeForm] = await Promise.all([
     superValidate({ granteeRef: '', role: 'reader' as const }, zod4(createShareSchema), { errors: false }),
@@ -83,6 +85,9 @@ async function renderShare(opts: {
     id: 'mem-1', name: 'Notes', urn: 'hrn:mem:acme.com:notes',
     class: opts.memoryClass === undefined ? 'personal' : opts.memoryClass, userId: 'owner-1',
     shareable: opts.shareable ?? true,
+    canSeeShares: opts.canSeeShares === undefined
+      ? (opts.user ?? OWNER).id === 'owner-1' && !opts.impersonating
+      : opts.canSeeShares,
     shares: opts.shares,
   };
   return render(Page, {
@@ -285,4 +290,40 @@ it.each(['iso', 'legacy milliseconds'])('uses the Info date style for a share gr
   const date = new Date(2026, 9, 19, 12);
   const html = await renderShare({ shares: [share({ createdAt: kind === 'iso' ? date.toISOString() : String(date.getTime()) })] });
   expect(html).toContain('Oct 19, 2026');
+});
+
+describe('#2927 the page reads Memory.canSeeShares and the add-share form has its own condition', () => {
+  it('the principal, not impersonating, with the field false: no list, no form', async () => {
+    const html = await renderShare({ shares: [share()], canSeeShares: false });
+    expect(html).toContain(NOT_VISIBLE);
+    expect(html).not.toContain('Ada Lovelace');
+    expect(html).not.toContain(ADD_FORM);
+  });
+
+  it('a non-principal with the field true sees the list but no share-change control', async () => {
+    const html = await renderShare({ shares: [share()], user: STRANGER, canSeeShares: true });
+    expect(html).not.toContain(NOT_VISIBLE);
+    expect(html).toContain('Ada Lovelace');
+    expect(html).not.toContain(ADD_FORM);
+    expect(html).not.toContain('?/updateShareRole');
+    expect(html).not.toContain(REVOKE_BUTTON);
+  });
+
+  it('a null field hides the list', async () => {
+    const html = await renderShare({ shares: [share()], canSeeShares: null });
+    expect(html).toContain(NOT_VISIBLE);
+    expect(html).not.toContain('Ada Lovelace');
+  });
+
+  it('the principal, not impersonating, with the field true sees the form', async () => {
+    expect(await renderShare({ shares: [], canSeeShares: true })).toContain(ADD_FORM);
+  });
+
+  it('under impersonation there is no form and no row control, whatever the field says', async () => {
+    const html = await renderShare({ shares: [share()], impersonating: true, canSeeShares: true });
+    expect(html).toContain('Ada Lovelace');
+    expect(html).not.toContain(ADD_FORM);
+    expect(html).not.toContain('?/updateShareRole');
+    expect(html).not.toContain(REVOKE_BUTTON);
+  });
 });
