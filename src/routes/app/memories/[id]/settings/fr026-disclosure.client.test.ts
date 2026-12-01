@@ -52,6 +52,17 @@ describe('FR-026 disclosure copy (#2533)', () => {
     expect(text).toMatch(/passage text/i);
   });
 
+  // The note shown for every encrypted memory, before the checkbox is ticked. It said the passage text is stored
+  // unencrypted, which has been false since hadron-server#5094 (portal#2862); pin it exactly, not by one phrase.
+  it('the note for an encrypted memory says the passage text is not stored', async () => {
+    const { target } = await renderEncrypted();
+    const note = [...target.querySelectorAll('p')].find((p) => p.textContent?.includes('This memory is encrypted'));
+    expect(note, 'the encrypted-memory note').toBeDefined();
+    expect(note!.textContent!.replace(/\s+/g, ' ').trim()).toBe(
+      'This memory is encrypted. Enabling the vector index requires acknowledging that stored vectors are plaintext and can partly reveal the text they came from. The passage text itself is not stored (see disclosure on save).',
+    );
+  });
+
   it('shows the server four points verbatim when the acknowledgement is asked for', async () => {
     const { target } = await renderEncrypted();
     const box = target.querySelector<HTMLInputElement>('form[action="?/updateVectorIndex"] input[type="checkbox"]')!;
