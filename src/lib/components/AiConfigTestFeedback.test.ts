@@ -1,12 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
-import { createRequire } from 'node:module';
+import { JSDOM } from 'jsdom';
 import AiConfigTestFeedback from './AiConfigTestFeedback.svelte';
 import { testResultView, type AiConfigTestResult } from '$lib/ai-config-test';
-
-const { JSDOM } = createRequire(import.meta.url)('jsdom') as {
-  JSDOM: new (html: string) => { window: { document: Document } };
-};
 
 const base: AiConfigTestResult = {
   ok: true, provider: 'p', model: 'm', endpoint: 'https://e.example', apiStyle: null,
@@ -14,14 +10,43 @@ const base: AiConfigTestResult = {
   latencyMs: 1, reply: null, error: null,
 };
 const html = (r: AiConfigTestResult) => render(AiConfigTestFeedback, { props: { result: testResultView(r) } }).body;
-const runCard = (h: string) => {
-  const card = new JSDOM(h).window.document.querySelector('[data-testid="ai-config-test-run"]');
-  expect(card).not.toBeNull();
-  return card!;
+
+// portal#2868: one parse per rendered result, and every window it opens is
+// closed after the test, whether the test passed or failed.
+const openWindows: JSDOM['window'][] = [];
+// Every close failure afterEach reported, so a test can check which it was.
+const closeFailures: AggregateError[] = [];
+afterEach(() => {
+  // Close every window even if one close throws, then report the failures.
+  const errors: unknown[] = [];
+  for (const window of openWindows.splice(0)) {
+    try { window.close(); } catch (error) { errors.push(error); }
+  }
+  if (errors.length > 0) {
+    const failure = new AggregateError(errors, 'closing a parsed window failed');
+    closeFailures.push(failure);
+    throw failure;
+  }
+});
+const parse = (h: string) => {
+  const dom = new JSDOM(h);
+  openWindows.push(dom.window);
+  return dom.window;
 };
-const expectRunLabel = (h: string) => {
-  expect(Array.from(runCard(h).querySelectorAll('p')).some((p) => p.textContent?.trim() === 'Run')).toBe(true);
+const card = (doc: Document, leg: 'run' | 'chat') => {
+  const el = doc.querySelector(`[data-testid="ai-config-test-${leg}"]`);
+  expect(el).not.toBeNull();
+  return el!;
 };
+// Any element in the card whose trimmed text is exactly the given text, so a
+// wrapper or a p → div change does not break it, but text outside the card does
+// not count. #2868 items 4-5 ask for exactly this; it does not require a heading.
+const hasExactDescendantText = (el: Element, label: string) =>
+  Array.from(el.querySelectorAll('*')).some((child) => child.textContent?.trim() === label);
+const SUCCESS_PALETTE = [
+  'border-green-300', 'bg-green-50', 'text-green-700',
+  'dark:border-green-900', 'dark:bg-green-950/40', 'dark:text-green-300',
+];
 const chatCard = (h: string) => h.slice(h.indexOf('data-testid="ai-config-test-chat"'));
 
 describe('#2217 chat card headline carries the same × as a failed Run card', () => {
@@ -50,8 +75,9 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
     expect(h).toContain('One can pass while the other does not');
     expect(h).toContain('data-testid="ai-config-test-run"');
     expect(h).toContain('data-testid="ai-config-test-chat"');
-    expectRunLabel(h);
-    expect(h).toContain('>Chat</p>');
+    const { document } = parse(h);
+    expect(hasExactDescendantText(card(document, 'run'), 'Run')).toBe(true);
+    expect(hasExactDescendantText(card(document, 'chat'), 'Chat')).toBe(true);
     expect(h).toContain('Works: p / m');
     expect(h).toContain('Failed: the model returned an invalid response.');
   });
@@ -80,11 +106,14 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
     expect(h).not.toContain('ai-config-test-overall');
     expect(h).not.toContain('ai-config-test-chat');
     expect(h).toContain('data-testid="ai-config-test-run"');
-    expectRunLabel(h);
-    expect(Array.from(runCard(h).classList)).toEqual(expect.arrayContaining([
+    const run = card(parse(h).document, 'run');
+    expect(hasExactDescendantText(run, 'Run')).toBe(true);
+    const classes = Array.from(run.classList);
+    expect(classes).toEqual(expect.arrayContaining([
       'border-red-300', 'bg-red-50', 'text-red-700',
       'dark:border-red-900', 'dark:bg-red-950/40', 'dark:text-red-300',
     ]));
+    for (const success of SUCCESS_PALETTE) expect(classes).not.toContain(success);
     expect(h).toContain('× This configuration has no key stored. Enter one to test it.');
     expect(h).not.toContain('SECRET_PROVIDER_TEXT');
   });
@@ -92,5 +121,68 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
   it('both pass and single-leg tests do not acquire a failure summary', () => {
     expect(html({ ...base, chat: { status: 'PASS' } })).not.toContain('ai-config-test-overall');
     expect(html({ ...base, chat: null })).not.toContain('ai-config-test-overall');
+  });
+});
+
+describe('#2868 each parsed window is closed after its test', () => {
+  // Each test records the windows it opens; the check runs in afterAll, after
+  // the file-level afterEach of whichever tests ran, so any one test can run
+  // alone, by name or in a shuffled order.
+  const tracked: { closes: number }[] = [];
+  let failingTestRan = false;
+  let plantedFailure: string | undefined;
+  let closeThrowsRecords: { closes: number }[] | undefined;
+  const parseTracked = (h: string, closeThrows = false) => {
+    const window = parse(h);
+    const record = { closes: 0 };
+    const close = window.close.bind(window);
+    window.close = () => {
+      record.closes += 1;
+      close();
+      if (closeThrows) throw new Error('planted close failure');
+    };
+    tracked.push(record);
+    return record;
+  };
+  afterAll(() => {
+    expect(tracked.map((r) => r.closes)).toEqual(tracked.map(() => 1));
+    if (failingTestRan) expect(plantedFailure).toContain('this test is expected to fail');
+    if (closeThrowsRecords) {
+      // Both windows were opened and closed, and the failure afterEach
+      // reported is the planted close, not an unrelated error.
+      expect(closeThrowsRecords.map((r) => r.closes)).toEqual([1, 1]);
+      expect(closeFailures).toHaveLength(1);
+      expect(closeFailures[0].errors.map((e) => (e as Error).message)).toEqual(['planted close failure']);
+    }
+  });
+
+  it('a passing test opens two windows, still open during the test', () => {
+    parseTracked(html(base));
+    parseTracked(html({ ...base, chat: { status: 'PASS' } }));
+    expect(tracked.slice(-2).map((r) => r.closes)).toEqual([0, 0]);
+  });
+
+  // it.fails would also accept an unrelated exception (and would invert a
+  // failing check inside the test), so the test records the error it reached
+  // and afterAll confirms it was the planted one.
+  it.fails('a failing test opens one window', () => {
+    failingTestRan = true;
+    parseTracked(html(base));
+    try {
+      expect('planted failure').toBe('this test is expected to fail');
+    } catch (error) {
+      plantedFailure = (error as Error).message;
+      throw error;
+    }
+  });
+
+  // The first window's close throws; afterEach still closes the second and
+  // then fails the test, which it.fails expects. The records live outside the
+  // inverted body, so afterAll can check that this test opened both windows
+  // and that the planted close is the failure afterEach reported.
+  it.fails('a window whose close throws does not stop the others closing', () => {
+    closeThrowsRecords = [];
+    closeThrowsRecords.push(parseTracked(html(base), true));
+    closeThrowsRecords.push(parseTracked(html({ ...base, chat: { status: 'PASS' } })));
   });
 });
