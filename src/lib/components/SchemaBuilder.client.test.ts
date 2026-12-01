@@ -100,6 +100,43 @@ describe('SchemaBuilder', () => {
     [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add collection')!.click();
     flushSync();
     expect(emitted).toEqual([]);
+    expect(input.value).toBe('name');
+    expect(coll.value).toBe('has space');
+    expect(coll.getAttribute('aria-invalid')).toBe('true');
+    expect([...root.querySelectorAll('[role=alert]')].map((a) => a.textContent)).toHaveLength(2);
+  });
+
+  it('removing a collection drops its field draft, so a same-named collection starts clean', () => {
+    const { root, props } = setup(base);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Field name"]')!;
+    input.value = 'bad name';
+    fire(input, 'input');
+    [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add field')!.click();
+    flushSync();
+    expect(root.querySelector('[role=alert]')).not.toBeNull();
+    root.querySelector<HTMLButtonElement>('button[aria-label="Remove collection competitor"]')!.click();
+    flushSync();
+    props.value = base;
+    flushSync();
+    const again = root.querySelector<HTMLInputElement>('input[aria-label="Field name"]')!;
+    expect(again.value).toBe('');
+    expect(root.querySelector('[role=alert]')).toBeNull();
+  });
+
+  it('values the line editor cannot hold exactly are not editable there, and nothing is rewritten', () => {
+    const tricky = text({ objectTypes: { a: { fields: { x: { type: 'enum', values: ['a\nb', ' pad '] } } } } });
+    const { root, emitted } = setup(tricky);
+    expect(root.querySelector('textarea[aria-label="Allowed values of x"]')).toBeNull();
+    expect(root.textContent).toContain('Advanced JSON');
+    expect(emitted).toEqual([]);
+  });
+
+  it('editing one enum entry keeps the others exactly', () => {
+    const { root, emitted } = setup(text({ objectTypes: { a: { fields: { x: { type: 'enum', values: ['one', 'two'] } } } } }));
+    const area = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Allowed values of x"]')!;
+    area.value = 'one\nthree';
+    fire(area, 'change');
+    expect(JSON.parse(emitted[0]).objectTypes.a.fields.x.values).toEqual(['one', 'three']);
   });
 
   it('removes a field, then a collection, each on top of the last', () => {

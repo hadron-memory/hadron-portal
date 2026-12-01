@@ -172,8 +172,8 @@ describe('readBuilderModel and parseEnumValues', () => {
           name: 'competitor',
           strict: true,
           fields: [
-            { name: 'name', type: 'text', required: true, values: [] },
-            { name: 'stage', type: 'enum', required: false, values: ['seed', 'series-a'] },
+            { name: 'name', type: 'text', required: true, values: [], valuesEditable: true },
+            { name: 'stage', type: 'enum', required: false, values: ['seed', 'series-a'], valuesEditable: true },
           ],
         },
       ],
@@ -232,5 +232,33 @@ describe('values the form cannot represent go to the JSON view (blind review P2)
     const json = text({ objectTypes: { a: { fields: { x: { type: 'blob' } } } } });
     expect(readBuilderModel(json)!.objectTypes[0].fields[0].type).toBe('blob');
     expect(setRequired(json, 'a', 'x', true)).toContain('"blob"');
+  });
+});
+
+describe('lossless round trip (blind review of #2864)', () => {
+  it('leaves a document with an integer beyond double precision to the JSON view', () => {
+    const doc = '{"objectTypes":{"a":{"fields":{"x":{"type":"number","note":9007199254740993}}}}}';
+    expect(hasBuilderShape(doc)).toBe(false);
+    expect(setRequired(doc, 'a', 'x', true)).toBe(doc);
+  });
+
+  it('still edits documents whose numbers are exact', () => {
+    const doc = text({ objectTypes: { a: { fields: { x: { type: 'number', note: 12345, ratio: 0.5 } } } } });
+    expect(hasBuilderShape(doc)).toBe(true);
+    expect(JSON.parse(setRequired(doc, 'a', 'x', true)).objectTypes.a.fields.x.note).toBe(12345);
+  });
+
+  it('ignores digits inside strings', () => {
+    const doc = text({ objectTypes: { a: { description: '9007199254740993', fields: {} } } });
+    expect(hasBuilderShape(doc)).toBe(true);
+  });
+
+  it('marks values the one-per-line editor cannot hold exactly', () => {
+    const m = (values: string[]) =>
+      readBuilderModel(text({ objectTypes: { a: { fields: { x: { type: 'enum', values } } } } }))!.objectTypes[0].fields[0].valuesEditable;
+    expect(m(['a', 'b c'])).toBe(true);
+    expect(m(['a\nb'])).toBe(false);
+    expect(m([' pad'])).toBe(false);
+    expect(m([''])).toBe(false);
   });
 });

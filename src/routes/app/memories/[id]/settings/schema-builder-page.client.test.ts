@@ -67,6 +67,19 @@ describe('schema builder inside the settings page (#2836)', () => {
     expect(submitted).toBe(JSON.stringify(JSON.parse(submitted), null, 2));
   });
 
+  it('the form payload carries the built schema with Advanced JSON closed, and a final removal sends the clear', async () => {
+    const root = await mountPage({ objectTypes: { a: { fields: { x: { type: 'text' } } } } });
+    const form = section(root);
+    expect((form.querySelector('details') as HTMLDetailsElement).open).toBe(false);
+    const box = form.querySelector<HTMLInputElement>('input[aria-label="x is required"]')!;
+    box.checked = true;
+    fire(box, 'change');
+    expect(JSON.parse(String(new FormData(form).get('schemaJson'))).objectTypes.a.fields.x.required).toBe(true);
+    form.querySelector<HTMLButtonElement>('button[aria-label="Remove collection a"]')!.click();
+    flushSync();
+    expect(new FormData(form).get('schemaJson')).toBe('');
+  });
+
   it('Advanced JSON stays open while the text passes through an invalid state', async () => {
     const root = await mountPage({ objectTypes: { a: { fields: { x: { type: 'text' } } } } });
     const details = section(root).querySelector('details') as HTMLDetailsElement;

@@ -31,6 +31,12 @@ export interface BuilderField {
   required: boolean;
   /** Allowed values; only meaningful for `enum`. */
   values: string[];
+  /**
+   * Whether the one-value-per-line editor can hold `values` exactly. False for
+   * a value with a newline, edge whitespace or no text: editing the lines
+   * would split, trim or drop it, so such a list is edited in Advanced JSON.
+   */
+  valuesEditable: boolean;
 }
 
 export interface BuilderObjectType {
@@ -41,6 +47,22 @@ export interface BuilderObjectType {
 
 export interface BuilderModel {
   objectTypes: BuilderObjectType[];
+}
+
+/**
+ * True when every number in the text survives `JSON.parse` + `JSON.stringify`
+ * unchanged. A form edit reserialises the whole document, so an integer past
+ * double precision (9007199254740993) would be silently rewritten in a key the
+ * builder never touched. More than 15 significant digits is the cut: past that
+ * a double can no longer be trusted to hold the literal.
+ */
+function numbersAreLossless(json: string): boolean {
+  const bare = json.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  for (const tok of bare.match(/-?\d[\d.eE+-]*/g) ?? []) {
+    const mantissa = tok.split(/[eE]/)[0].replace(/[-.]/g, '').replace(/^0+/, '');
+    if (mantissa.length > 15) return false;
+  }
+  return true;
 }
 
 function isPlain(v: unknown): v is Raw {
@@ -62,6 +84,7 @@ function parseRaw(json: string): Raw | null {
     return null;
   }
   if (!isPlain(parsed) || !isPlain(parsed.objectTypes)) return null;
+  if (!numbersAreLossless(trimmed)) return null;
   for (const ot of Object.values(parsed.objectTypes)) {
     if (!isPlain(ot) || !isPlain(ot.fields)) return null;
     for (const f of Object.values(ot.fields)) {
@@ -109,6 +132,7 @@ export function readBuilderModel(json: string): BuilderModel | null {
             type: typeof field.type === 'string' ? field.type : '',
             required: field.required === true,
             values: Array.isArray(field.values) ? (field.values as string[]) : [],
+            valuesEditable: !Array.isArray(field.values) || (field.values as string[]).every((v) => v !== '' && v === v.trim() && !v.includes('\n')),
           };
         }),
       };

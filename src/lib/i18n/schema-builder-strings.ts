@@ -39,6 +39,8 @@ export const schemaBuilderStrings = {
   valuesLabel: (name: string): string => t(`${p}.values-label`, 'Allowed values of {name}', { name }),
   typesHelp: (): string =>
     t(`${p}.types-help`, "Field types: text, number, datetime, boolean, enum. A declared field's type is also its query cast."),
+  valuesAdvanced: (): string =>
+    t(`${p}.values-advanced`, 'These values contain line breaks or edge spaces. Edit them in Advanced JSON.'),
   valuesHelp: (): string => t(`${p}.values-help`, 'One value per line.'),
 
   nameInvalid: (): string =>
