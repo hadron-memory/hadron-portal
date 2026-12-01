@@ -43,11 +43,9 @@ export function createNodeColumns<R extends IdRow = NodeColumnRow>(fetchChunk: (
       return chunk;
     };
     const out = await loadNodeColumns<R>(ids, wrapped, { signal: ctl.signal });
-    if (destroyed || mine !== generation) {
-      // Stale or unmounted: its numbers belong to a state that is gone.
-      if (!destroyed && mine !== generation) loading = Math.max(0, loading - ids.length);
-      return;
-    }
+    // Stale or unmounted: its numbers belong to a state that is gone. A stale batch must not touch
+    // `loading` either: reset() already zeroed it, and a newer batch may be pending (portal#2886).
+    if (destroyed || mine !== generation) return;
     loading -= ids.length;
     for (const id of ids) {
       if (id in out.rows) failedIds.delete(id);

@@ -544,7 +544,7 @@
             {:else if row.status === 'loading'}
               <span class="text-xs text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</span>
             {:else if row.status === 'failed'}
-              <span class="text-xs text-red-500">{t('nodes-tab.failed', 'Could not load this page.')}</span>
+              <span class="text-xs text-red-600 dark:text-red-400">{t('nodes-tab.failed', 'Could not load this page.')}</span>
               <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
             {:else if row.status === 'empty'}
               <span class="text-xs text-zinc-500">{row.loc === TOP ? t('nodes-tab.none', 'No matching or visible nodes.') : t('nodes-tab.no-children', 'No child nodes.')}</span>
@@ -585,7 +585,7 @@
     <!-- the reader's own pattern: said once, here beside the box, never echoed, and nothing to retry.
          Said whenever the status is invalid, not only with the box ticked: a refused read never goes silent.
          portal#2775 + the portal#1627 live-region law: the region stays mounted and only its content changes. -->
-    <p id={alertId} class="empty:m-0 text-sm text-red-500" role="alert" data-testid="nodes-regex-invalid">{#if tableStatus === 'invalid'}{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}{/if}</p>
+    <p id={alertId} class="empty:m-0 text-sm text-red-600 dark:text-red-400" role="alert" data-testid="nodes-regex-invalid">{#if tableStatus === 'invalid'}{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}{/if}</p>
     <div class="flex flex-wrap items-center gap-2" data-testid="nodes-filters">
       <div role="group" aria-label={t('nodes-tab.filter-types', 'Node type')} class="flex flex-wrap gap-1">
         {#each TYPE_CHOICES as type (type)}
@@ -659,9 +659,9 @@
          only their content changes — a region inserted into the DOM already populated is not
          reliably announced. They sit OUTSIDE the gap-2 row above (an idle span inside it would be a
          phantom flex item) and drop their margin while empty, so an idle region draws nothing. -->
-    <span id={tagRefusedId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-refused">{#if tagRefused}{t('nodes-tab.tag-refused', 'A tag cannot contain control characters or be longer than {max} characters.', { max: TAG_MAX })}{/if}</span>
-    <span id={tagDuplicateId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-duplicate">{#if tagDuplicate}{t('nodes-tab.tag-duplicate', 'That tag is already applied.')}{/if}</span>
-    <span id={tagOverLimitId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-over-limit">{#if tagOverLimit}{t('nodes-tab.tag-over-limit', 'You can filter by at most {max} tags. Remove one to add another.', { max: FILTER_MAX })}{/if}</span>
+    <span id={tagRefusedId} class="block empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="nodes-tag-refused">{#if tagRefused}{t('nodes-tab.tag-refused', 'A tag cannot contain a tab or other control character, or be longer than {max} characters.', { max: TAG_MAX })}{/if}</span>
+    <span id={tagDuplicateId} class="block empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="nodes-tag-duplicate">{#if tagDuplicate}{t('nodes-tab.tag-duplicate', 'That tag is already applied.')}{/if}</span>
+    <span id={tagOverLimitId} class="block empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="nodes-tag-over-limit">{#if tagOverLimit}{t('nodes-tab.tag-over-limit', 'You can filter by at most {max} tags. Remove one to add another.', { max: FILTER_MAX })}{/if}</span>
     <!-- portal#2763 item 2: the chips come after the two messages, so a reason stays next to the box
          however many tags are applied. -->
     {#if criteria.tags.length > 0}
@@ -744,18 +744,20 @@
               />
               <button type="button" data-testid="nodes-property-add" class="rounded-md px-2 py-1 text-indigo-500 hover:underline disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:px-3" disabled={propertyDraft.trim() === ''} onclick={addProperty}>{t('nodes-tab.property-add', 'Add')}</button>
             </div>
+          {/if}
+          <!-- Mounted whether or not there is an add box (the portal#1627 live-region law): only its content changes. Directly after the add row, before the help text (portal#2886). -->
+          <span id={propertyAlertId} class="block empty:m-0 text-red-600 dark:text-red-400" role="alert" data-testid="nodes-property-add-refused">{#if propertyRefused}{t('nodes-tab.property-add-refused', 'A field name cannot contain a tab or other control character.')}{/if}</span>
+          {#if columnChoices.canAdd}
             <p class="text-zinc-500 dark:text-zinc-400">{t('nodes-tab.property-add-help', 'Values come from the node properties. Fields the schema does not declare can be added by name.')}</p>
           {/if}
-          <!-- Mounted whether or not there is an add box (the portal#1627 live-region law): only its content changes. -->
-          <span id={propertyAlertId} class="block empty:m-0 text-red-500" role="alert" data-testid="nodes-property-add-refused">{#if propertyRefused}{t('nodes-tab.property-add-refused', 'A field name cannot contain control characters.')}{/if}</span>
         </div>
       </details>
     </div>
-    <span id={objectTypeAlertId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-object-type-refused">{#if objectTypeRefused}{t('nodes-tab.object-type-refused', 'An object type cannot contain control characters or be longer than {max} characters.', { max: OBJECT_TYPE_MAX })}{/if}</span>
+    <span id={objectTypeAlertId} class="block empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="nodes-object-type-refused">{#if objectTypeRefused}{t('nodes-tab.object-type-refused', 'An object type cannot contain a tab or other control character, or be longer than {max} characters.', { max: OBJECT_TYPE_MAX })}{/if}</span>
     <LiveRegion data-testid="nodes-property-status">
       {#if propertyColumns.length > 0 && nodeProperties.loading > 0}<p class="text-xs text-zinc-500">{t('nodes-tab.property-loading', 'Loading property values…')}</p>{/if}
       {#if propertyColumns.length > 0 && nodeProperties.failed > 0}
-        <p class="text-xs text-red-500">
+        <p class="text-xs text-red-600 dark:text-red-400">
           {t('nodes-tab.property-failed', "Property values for {n} nodes couldn't be loaded.", { n: nodeProperties.failed })}
           <button type="button" class="ml-1 font-medium text-indigo-500 hover:underline" onclick={() => void nodeProperties.retry()}>{t('nodes-tab.retry', 'Retry')}</button>
         </p>
@@ -825,7 +827,7 @@
     {/if}
     <LiveRegion>{#if tableStatus === 'loading'}<p class="text-sm text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</p>{/if}</LiveRegion>
     <!-- portal#2775 + the portal#1627 live-region law: the failed message and its Retry sit inside a region that stays mounted. -->
-    <p class="empty:m-0 text-sm text-red-500" role="alert" data-testid="nodes-table-failed">{#if tableStatus === 'failed'}
+    <p class="empty:m-0 text-sm text-red-600 dark:text-red-400" role="alert" data-testid="nodes-table-failed">{#if tableStatus === 'failed'}
       {t('nodes-tab.failed', 'Could not load this page.')}
       <button type="button" class="text-indigo-500 hover:underline" onclick={() => { tableStatus = 'idle'; void loadTablePage(); }}>{t('nodes-tab.retry', 'Retry')}</button>
     {/if}</p>
