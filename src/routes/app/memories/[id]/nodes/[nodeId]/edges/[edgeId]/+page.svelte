@@ -7,6 +7,7 @@
   import Urn from '$lib/components/Urn.svelte';
   import ConditionBuilder from '$lib/edge-conditions/ConditionBuilder.svelte';
   import { scopedActionError, scopedActionSuccess } from '$lib/forms/scoped-message';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { describeCondition } from '$lib/edge-conditions/describe';
   import type { UiCondition } from '$lib/edge-conditions/types';
@@ -43,6 +44,7 @@
     submitting,
     enhance,
   } = superForm(initialForm, {
+    onError: postFailureOnError((): MessageSink => message, postFailureText({ kind: 'change', what: t('form.edge-update.unconfirmed', 'the edge was saved') })),
     validators: zod4Client(edgeUpdateSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -57,6 +59,7 @@
     submitting: deleteSubmitting,
     enhance: deleteEnhance,
   } = superForm<EdgeDeleteForm, App.Superforms.Message, EdgeDeleteForm>(initialDeleteForm, {
+    onError: postFailureOnError((): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.edge-delete.unconfirmed', 'the edge was deleted') })),
     validators: zod4Client(edgeDeleteSchema),
     // The delete form has no editable fields, so submit-only validation avoids
     // the oninput cadence used by forms with user-entered values.
@@ -72,13 +75,13 @@
     $message,
     $errors,
     ['_kind', 'priority', 'condition', 'data'],
-  ));
+  ) ?? unconfirmedPostText($message));
   const deleteActionError = $derived(scopedActionError<EdgeDeleteForm>(
     form,
     'deleteEdge',
     $deleteMessage,
     $deleteErrors,
-  ));
+  ) ?? unconfirmedPostText($deleteMessage));
   const actionError = $derived(updateActionError ?? deleteActionError);
   const actionSuccess = $derived(scopedActionSuccess<EdgeUpdateForm>(form, 'updateEdge', $message));
   const priorityError = $derived($errors.priority?.[0] ?? null);
