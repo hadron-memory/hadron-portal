@@ -16,6 +16,7 @@
   import ColumnToggle from './table/ColumnToggle.svelte';
   import { composeNodeUrn } from '$lib/urn/compose-node-urn';
   import { approvedCellText, changedByView, signedCellText, type NodeColumnRow } from '$lib/node-columns';
+  import { propertyCellText, propertyColumnId, propertyFieldOf } from '$lib/node-properties';
   import { t } from '$lib/i18n/t';
   import type { MemoryNode, SearchHitMeta } from '$lib/types';
 
@@ -43,6 +44,8 @@
     serverView,
     onviewinit,
     emptyMessage = 'No nodes.',
+    propertyColumns = [],
+    propertyData = {},
   }: {
     nodes: MemoryNode[];
     /** portal#2705: the owner's server-run search, as the two slices a saved view can hold.
@@ -109,6 +112,14 @@
     onvisiblenodes?: (ids: string[]) => void;
     /** The owner fetched and ordered this complete window; its pager is the only one. */
     serverPaged?: boolean;
+    /**
+     * portal#2838: the property fields shown as columns, live (unlike `showColumns`,
+     * they come and go without a remount). Empty: no column, and `onvisiblenodes`
+     * stays quiet, so the owner reads no `properties` at all.
+     */
+    propertyColumns?: string[];
+    /** nodeId → that node's properties as they load; null when it carries none. A node absent here has not loaded. */
+    propertyData?: Record<string, Record<string, unknown> | null>;
   } = $props();
   const deletedSet = $derived(new Set(deletedIds));
 
@@ -201,11 +212,27 @@
       : []),
   ];
 
+  // portal#2838: one column per chosen property field, after the built-in ones.
+  // Page-only like the #1174 columns: the values are read for the displayed page,
+  // so a client sort or filter over them would pretend to cover the memory.
+  const propertyColumnDefs = $derived(
+    [...new Set(propertyColumns)].map((field): PortalColumnDef<MemoryNode> => ({
+      ...PAGE_ONLY,
+      id: propertyColumnId(field),
+      accessorFn: (n) => propertyCellText(propertyData[n.id]?.[field]),
+      header: field,
+      size: 180,
+    })),
+  );
+  const allColumns = $derived([...columns, ...propertyColumnDefs]);
+
   const table = createSvelteTable<MemoryNode>({
     get data() {
       return nodes;
     },
-    columns,
+    get columns() {
+      return allColumns;
+    },
     // A server-owned window is already paged, sorted and filtered. TanStack
     // must not add a second, page-local implementation of any of them.
     get manualPagination() { return serverPaged; },
@@ -287,8 +314,10 @@
   // extra columns, and only theirs. Reads displayRows alone; the owner's
   // `ensure` skips ids it already asked about, so a late-arriving column that
   // rebuilds the rows does not ask again.
+  // portal#2838: a property column needs the same report; with neither on, nothing is read.
+  const wantsVisibleIds = $derived(showColumns || propertyColumns.length > 0);
   $effect(() => {
-    if (!showColumns || !onvisiblenodes) return;
+    if (!wantsVisibleIds || !onvisiblenodes) return;
     const ids = displayRows.map((r) => r.original.id);
     untrack(() => onvisiblenodes(ids));
   });
@@ -582,6 +611,10 @@
                   <td class="border-r last:border-r-0 border-zinc-200 px-4 py-2.5 text-xs text-zinc-700 dark:border-zinc-800 dark:text-zinc-300">{approvedCellText(c) || (c ? '—' : '')}</td>
                 {:else if cell.column.id === 'signed'}
                   <td class="border-r last:border-r-0 border-zinc-200 px-4 py-2.5 text-xs text-zinc-700 dark:border-zinc-800 dark:text-zinc-300">{#if !signingOffered}<span class="text-zinc-400" title={t('node-list.signing-off-title', 'Signing is not enabled on this server')}>{t('node-list.signing-off', 'Off')}</span>{:else}{signedCellText(c) || (c ? '—' : '')}{/if}</td>
+                {:else if propertyFieldOf(cell.column.id) !== null}
+                  {@const field = propertyFieldOf(cell.column.id)!}
+                  <!-- portal#2838: blank while loading and when the node has no value (acceptance 3). -->
+                  <td data-property-column={field} class="border-r last:border-r-0 border-zinc-200 px-4 py-2.5 text-xs text-zinc-700 dark:border-zinc-800 dark:text-zinc-300"><div class="truncate" title={propertyCellText(propertyData[n.id]?.[field]) || undefined}>{propertyCellText(propertyData[n.id]?.[field])}</div></td>
                 {:else if cell.column.id === 'nodeType'}
                   <td class="border-r last:border-r-0 border-zinc-200 px-4 py-2.5 dark:border-zinc-800">
                     <span class="rounded bg-zinc-100 px-1.5 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">{n.nodeType}</span>

@@ -17,11 +17,16 @@
   import type { SavedView } from '$lib/table/savedView';
   import { localStorageViewStore } from '$lib/table/localStorageViewStore';
   import { resolveInitialView } from '$lib/table/viewStore';
-  import { FILTERABLE_NODE_TYPES, FILTER_MAX, SEARCH_DEBOUNCE_MS, SEARCH_MAX, TAG_MAX, criteriaToServerView, isRefusedTag, nodesListKey, viewToCriteria } from '$lib/nodes-tab-views';
+  import { FILTERABLE_NODE_TYPES, FILTER_MAX, OBJECT_TYPE_MAX, SEARCH_DEBOUNCE_MS, SEARCH_MAX, TAG_MAX, criteriaToServerView, isRefusedObjectType, isRefusedTag, nodesListKey, viewToCriteria } from '$lib/nodes-tab-views';
+  import { objectTypeNames, readMemorySchema } from '$lib/schema/memory-schema';
+  import { keepPropertyColumns, propertyColumnChoices, type NodePropertiesRow } from '$lib/node-properties';
+  import { createNodeColumns } from '$lib/node-columns.svelte';
 
   // portal#2705: `viewerId` scopes the saved views (browser storage is per profile, not per person);
   // with no id there is no strip, never a shared key.
-  let { memoryId, viewerId = '' }: { memoryId: string; viewerId?: string } = $props();
+  // portal#2838: `schema` is the memory's Memory.schema (the layout's memory read already carries it):
+  // its declared collections feed the object type choice and its declared fields the property columns.
+  let { memoryId, viewerId = '', schema = null }: { memoryId: string; viewerId?: string; schema?: unknown } = $props();
 
   type Status = 'idle' | 'loading' | 'failed' | 'invalid' | 'done';
   interface Folder {
@@ -199,6 +204,59 @@
     tagOverLimit = false;
   }
   let criteria = $state<TableCriteria>(NO_CRITERIA);
+
+  // ── Object type and property columns (portal#2838) ────────────────────
+  // The object type narrows the list on the server (findNodes filter.objectType). The property columns
+  // show values from each node's `properties` (plaintext at rest, hrn:node:hadronmemory.com:specs:cor:dmo:020:05), read lazily for the
+  // rows on screen and only while a column is on, so with none on the list reads exactly what it did.
+  // Never `data`: a different, unschematised field, ciphertext on an encrypted memory (hrn:node:hadronmemory.com:specs:cor:sec:040:05).
+  const memorySchema = $derived(readMemorySchema(schema));
+  const collectionNames = $derived(objectTypeNames(memorySchema));
+  const columnChoices = $derived(propertyColumnChoices(memorySchema, criteria.objectType));
+  let propertyColumns = $state<string[]>([]);
+  // The declared fields, then any field added by name, so an added one can be turned off again.
+  const offeredFields = $derived([...new Set([...columnChoices.declared, ...propertyColumns])]);
+  let propertyDraft = $state('');
+  // A schema-less memory takes the object type as text; it applies on Enter.
+  let objectTypeDraft = $state('');
+  let objectTypeRefused = $state(false);
+  const objectTypeAlertId = `nodes-object-type-alert-${uid}`;
+  const nodeProperties = createNodeColumns<NodePropertiesRow>(async (refs) => {
+    const res = await fetch('/api/nodes/properties', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refs }),
+    });
+    if (!res.ok) throw new Error(`properties ${res.status}`);
+    return (await res.json()) as { rows: NodePropertiesRow[]; unavailable: string[]; omitted: string[] };
+  });
+  onDestroy(() => nodeProperties.destroy());
+  const propertyData = $derived(Object.fromEntries(Object.entries(nodeProperties.rows).map(([id, r]) => [id, r.properties])));
+  const readVisibleProperties = (ids: string[]) => void nodeProperties.ensure(ids);
+
+  // A new object type re-scopes the chosen columns: a strict collection keeps only what it declares.
+  function rescopePropertyColumns() {
+    propertyColumns = keepPropertyColumns(propertyColumns, propertyColumnChoices(memorySchema, criteria.objectType));
+  }
+
+  function setObjectType(value: string) {
+    const v = value.trim();
+    objectTypeRefused = isRefusedObjectType(v);
+    if (objectTypeRefused) return;
+    setCriteria({ objectType: v });
+    rescopePropertyColumns();
+  }
+
+  function toggleProperty(field: string) {
+    propertyColumns = propertyColumns.includes(field) ? propertyColumns.filter((f) => f !== field) : [...propertyColumns, field];
+  }
+
+  function addProperty() {
+    const field = propertyDraft.trim();
+    if (field === '') return;
+    if (!propertyColumns.includes(field)) propertyColumns = [...propertyColumns, field];
+    propertyDraft = '';
+  }
   const narrowed = $derived(hasCriteria(criteria));
   // portal#2702: a sort changes the order and filters nothing, so it must not say it searched or filtered.
   const sortOnly = $derived(criteria.sort !== '' && !hasCriteria({ ...criteria, sort: '' }));
@@ -234,7 +292,10 @@
       regexOn = next.regex;
       tagDraft = '';
       retireTagReasons();
+      objectTypeDraft = next.objectType;
+      objectTypeRefused = false;
       setCriteria(next);
+      rescopePropertyColumns();
       // An empty-criteria view changes nothing, yet the list still has to be read once.
       ensureLoaded();
     },
@@ -297,6 +358,8 @@
     tagDraft = '';
     retireTagReasons();
     regexOn = false;
+    objectTypeDraft = '';
+    objectTypeRefused = false;
     setCriteria(NO_CRITERIA);
   }
 
@@ -602,6 +665,84 @@
         {/each}
       </div>
     {/if}
+    <!-- portal#2838: what the user wants is to see chosen property values as columns, optionally for one object type. -->
+    <div class="flex flex-wrap items-start gap-2" data-testid="nodes-properties">
+      {#if collectionNames.length > 0}
+        <select
+          data-testid="nodes-object-type"
+          aria-label={t('nodes-tab.object-type', 'Object type')}
+          class="min-w-0 max-w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 pointer-coarse:min-h-11"
+          value={criteria.objectType}
+          onchange={(e) => setObjectType(e.currentTarget.value)}
+        >
+          <option value="">{t('nodes-tab.object-type-any', 'Any object type')}</option>
+          {#each collectionNames as name (name)}
+            <option value={name}>{name}</option>
+          {/each}
+        </select>
+      {:else}
+        <input
+          type="text"
+          data-testid="nodes-object-type-input"
+          class="w-40 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-900 placeholder-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white pointer-coarse:min-h-11"
+          placeholder={t('nodes-tab.object-type-placeholder', 'Filter by object type')}
+          aria-label={t('nodes-tab.object-type-label', 'Filter by an object type')}
+          maxlength={OBJECT_TYPE_MAX}
+          aria-invalid={objectTypeRefused ? 'true' : undefined}
+          aria-describedby={objectTypeRefused ? objectTypeAlertId : undefined}
+          bind:value={objectTypeDraft}
+          oninput={() => { objectTypeRefused = false; }}
+          onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); setObjectType(objectTypeDraft); } }}
+        />
+      {/if}
+      <details class="text-xs" data-testid="nodes-property-columns">
+        <summary class="cursor-pointer rounded-lg border border-zinc-300 px-2.5 py-1.5 text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-300 pointer-coarse:min-h-11">
+          {propertyColumns.length > 0
+            ? t('nodes-tab.property-columns-count', 'Property columns ({n})', { n: propertyColumns.length })
+            : t('nodes-tab.property-columns', 'Property columns')}
+        </summary>
+        <div class="mt-2 w-72 max-w-full space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+          {#if offeredFields.length === 0}
+            <p class="text-zinc-500 dark:text-zinc-400">{t('nodes-tab.property-none-declared', 'No fields are declared for this object type.')}</p>
+          {:else}
+            <div class="space-y-1">
+              {#each offeredFields as field (field)}
+                <label class="flex items-center gap-2 text-zinc-700 dark:text-zinc-300 pointer-coarse:min-h-11">
+                  <input type="checkbox" data-testid="nodes-property-column" value={field} checked={propertyColumns.includes(field)} onchange={() => toggleProperty(field)} />
+                  <span class="min-w-0 truncate font-mono">{field}</span>
+                </label>
+              {/each}
+            </div>
+          {/if}
+          {#if columnChoices.canAdd}
+            <div class="flex items-center gap-1">
+              <input
+                type="text"
+                data-testid="nodes-property-add-input"
+                class="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2 py-1.5 font-mono text-xs text-zinc-900 placeholder-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white pointer-coarse:min-h-11"
+                placeholder={t('nodes-tab.property-add-placeholder', 'Field name')}
+                aria-label={t('nodes-tab.property-add-label', 'Add a column for a field')}
+                maxlength={200}
+                bind:value={propertyDraft}
+                onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); addProperty(); } }}
+              />
+              <button type="button" data-testid="nodes-property-add" class="rounded-md px-2 py-1 text-indigo-500 hover:underline disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:px-3" disabled={propertyDraft.trim() === ''} onclick={addProperty}>{t('nodes-tab.property-add', 'Add')}</button>
+            </div>
+            <p class="text-zinc-500 dark:text-zinc-400">{t('nodes-tab.property-add-help', 'Values come from the node properties. Fields the schema does not declare can be added by name.')}</p>
+          {/if}
+        </div>
+      </details>
+    </div>
+    <span id={objectTypeAlertId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-object-type-refused">{#if objectTypeRefused}{t('nodes-tab.object-type-refused', 'An object type cannot contain control characters or be longer than {max} characters.', { max: OBJECT_TYPE_MAX })}{/if}</span>
+    <LiveRegion data-testid="nodes-property-status">
+      {#if propertyColumns.length > 0 && nodeProperties.loading > 0}<p class="text-xs text-zinc-500">{t('nodes-tab.property-loading', 'Loading property values…')}</p>{/if}
+      {#if propertyColumns.length > 0 && nodeProperties.failed > 0}
+        <p class="text-xs text-red-500">
+          {t('nodes-tab.property-failed', "Property values for {n} nodes couldn't be loaded.", { n: nodeProperties.failed })}
+          <button type="button" class="ml-1 font-medium text-indigo-500 hover:underline" onclick={() => void nodeProperties.retry()}>{t('nodes-tab.retry', 'Retry')}</button>
+        </p>
+      {/if}
+    </LiveRegion>
     <LiveRegion data-testid="nodes-tab-none">
       {#if tableStatus === 'done' && tableRows.length === 0}
         <p class="text-sm text-zinc-500">{emptyText}</p>
@@ -648,6 +789,9 @@
         {listKey}
         {serverView}
         emptyMessage=""
+        {propertyColumns}
+        {propertyData}
+        onvisiblenodes={readVisibleProperties}
         onviewinit={(applied) => {
           // #2713 item 9: startWithViews skipped the plain first read on the promise
           // that the strip's init applies a stored view. When that init settles
@@ -659,7 +803,7 @@
       />
     {:else if tableRows.length > 0}
       <!-- keyed on the criteria: a new search starts a fresh table (page, sort and scroll reset) -->
-      {#key criteria}<NodeList nodes={tableView} hideSearch viewMemoryId={memoryId} />{/key}
+      {#key criteria}<NodeList nodes={tableView} hideSearch viewMemoryId={memoryId} {propertyColumns} {propertyData} onvisiblenodes={readVisibleProperties} />{/key}
     {/if}
     <LiveRegion>{#if tableStatus === 'loading'}<p class="text-sm text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</p>{/if}</LiveRegion>
     <!-- portal#2775 + the portal#1627 live-region law: the failed message and its Retry sit inside a region that stays mounted. -->

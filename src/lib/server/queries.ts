@@ -3553,6 +3553,8 @@ export const NODES_SEARCH_PAGE_QUERY = /* GraphQL */ `
     $nodeTypes: [String!]
     $tags: [String!]
     $contentScope: NodeContentScope
+    # portal#2838: the Nodes tab's object type choice (the #725 collection facet).
+    $objectType: String
     $limit: Int!
     $offset: Int!
   ) {
@@ -3560,7 +3562,7 @@ export const NODES_SEARCH_PAGE_QUERY = /* GraphQL */ `
       query: $query
       mode: $mode
       sort: $sort
-      filter: { memoryRefs: [$memoryId], createdBy: $createdBy, updatedAfter: $updatedAfter, nodeTypes: $nodeTypes, tags: $tags, contentScope: $contentScope }
+      filter: { memoryRefs: [$memoryId], createdBy: $createdBy, updatedAfter: $updatedAfter, nodeTypes: $nodeTypes, tags: $tags, contentScope: $contentScope, objectType: $objectType }
       limit: $limit
       offset: $offset
     ) {
@@ -3695,6 +3697,26 @@ export const NODE_COLUMNS_NO_SIGNING_QUERY = /* GraphQL */ `
         updatedByUser { handle urn }
         updatedByAgent { id name urn }
         updatedByWorker { id name urn }
+      }
+      unavailable
+      omitted
+      truncated
+    }
+  }
+`;
+
+// portal#2838: the node list's property columns for a set of nodes, through
+// `nodeBatch` (cap 200 refs). Only `properties`: the typed record, plaintext at
+// rest (hrn:node:hadronmemory.com:specs:cor:dmo:020:05). Never `data`, which is
+// ciphertext on an encrypted memory. Kept out of NODE_FIELDS and every list
+// read on purpose (#518): the list asks for it only while a property column is
+// on, and only for the rows on screen.
+export const NODE_PROPERTIES_QUERY = /* GraphQL */ `
+  query NodeProperties($refs: [ID!]) {
+    nodeBatch(refs: $refs) {
+      nodes {
+        id
+        properties
       }
       unavailable
       omitted

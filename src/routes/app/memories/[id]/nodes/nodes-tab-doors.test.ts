@@ -596,3 +596,33 @@ describe('GET nodes/children: the parent argument', () => {
     expect((await call('children', `?parent=${'x'.repeat(513)}&nodeOffset=0`)).status).toBe(400);
   });
 });
+
+describe('GET nodes/page objectType (portal#2838)', () => {
+  const vars = () => mockRequest.mock.calls.find(([d]) => d === NODES_SEARCH_PAGE_QUERY)![1] as Record<string, unknown>;
+
+  it('narrows by the collection through findNodes filter.objectType', async () => {
+    serve();
+    const r = await call('page', '?offset=0&objectType=competitor');
+    expect(r.status).toBe(200);
+    expect(vars()).toMatchObject({ objectType: 'competitor', query: null, mode: null });
+    expect(NODES_SEARCH_PAGE_QUERY).toMatch(/objectType:\s*\$objectType/);
+  });
+
+  it('no objectType param sends none: the narrowed read is the same request as before', async () => {
+    serve();
+    await call('page', '?offset=0&type=info');
+    expect(vars()).not.toHaveProperty('objectType');
+  });
+
+  it.each(['&objectType=a&objectType=b', `&objectType=${'x'.repeat(101)}`, '&objectType=a%00b'])('%s is a 400 before any read', async (extra) => {
+    serve();
+    const r = await call('page', `?offset=0${extra}`);
+    expect(r.status).toBe(400);
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it('the cap itself passes', async () => {
+    serve();
+    expect((await call('page', `?offset=0&objectType=${'x'.repeat(100)}`)).status).toBe(200);
+  });
+});

@@ -10,6 +10,8 @@ import { createServer } from 'vite';
 import { chromium } from 'playwright';
 
 const MEM = 'mem-30k';
+// portal#2838: a declared collection, so the Table offers an object type and property columns.
+const SCHEMA = { objectTypes: { competitor: { fields: { stage: { type: 'text' }, headquarters: { type: 'text' } } } } };
 const RELOADED = /Execution context was destroyed|navigation/i;
 const TOP = 3000;
 const KIDS = 9;
@@ -62,10 +64,10 @@ async function mountOnce(page, origin, css, pane) {
         try { localStorage.setItem('hadron:memoryBrowser:nodesPane', pane); } catch {}
         document.body.innerHTML = `<style>${css}</style><main id="col" style="max-width:960px;margin:0 auto;padding:0 16px"></main>`;
       }, [css, pane]);
-      await page.evaluate(async (mem) => {
+      await page.evaluate(async ([mem, schema]) => {
         const { mountLazyNodes } = await import('/src/lib/test/fixtures/lazy-nodes-harness.ts');
-        mountLazyNodes(document.getElementById('col'), mem);
-      }, MEM);
+        mountLazyNodes(document.getElementById('col'), mem, schema);
+      }, [MEM, SCHEMA]);
       return;
     } catch (e) {
       if (attempt >= 5 || !RELOADED.test(String(e))) throw e;
@@ -118,6 +120,28 @@ async function tagBoxKeepsDraft(p, label) {
   if (process.env.NODES_TAB_SHOTS) await p.screenshot({ path: `${process.env.NODES_TAB_SHOTS}/tag-limit-${label.replace(/ /g, '-')}.png` });
 }
 
+// portal#2838: property columns in the real layout. Nothing reads properties until a column is on; then
+// one read for the rows on screen, the values land in their column, a missing one stays blank, and a
+// long value does not push the page wide at 390px.
+async function propertyColumns(p, label, propertyReads) {
+  assert.equal(propertyReads.length, 0, `${label} properties: nothing read before a column is on`);
+  await p.selectOption('[data-testid="nodes-object-type"]', 'competitor');
+  await p.waitForFunction(() => /\bloaded\b/.test(document.querySelector('[data-testid="table-partial"]')?.textContent ?? ''));
+  await p.click('[data-testid="nodes-property-columns"] summary');
+  await p.check('[data-testid="nodes-property-column"][value="stage"]');
+  await p.waitForSelector('td[data-property-column="stage"]:has-text("series-b")');
+  assert.equal(propertyReads.length, 1, `${label} properties: one read for the rows on screen (${propertyReads.length})`);
+  assert.ok(propertyReads[0].length <= 50, `${label} properties: only the displayed page is read (${propertyReads[0].length})`);
+  await p.fill('[data-testid="nodes-property-add-input"]', 'notes');
+  await p.click('[data-testid="nodes-property-add"]');
+  await p.waitForSelector('th:has-text("notes")');
+  const blank = await p.locator('tbody tr').nth(1).locator('td[data-property-column="stage"]').innerText();
+  assert.equal(blank.trim(), '', `${label} properties: a missing value is blank`);
+  const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(overflow <= 0, `${label} properties: horizontal overflow ${overflow}px`);
+  if (process.env.NODES_TAB_SHOTS) await p.screenshot({ path: `${process.env.NODES_TAB_SHOTS}/property-columns-${label.replace(/ /g, '-')}.png` });
+}
+
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 } });
 let browser;
 try {
@@ -136,6 +160,14 @@ try {
         p.on('request', (r) => { if (/memoryNodes|memoryEdges|\/graph|graphql/i.test(r.url()) || /memoryNodes|memoryEdges/.test(r.postData() ?? '')) forbidden.push(r.url()); });
         await p.route('**/nodes/page*', (route) => answer(route, requests));
         await p.route('**/nodes/children*', (route) => answer(route, requests));
+        const propertyReads = [];
+        await p.route('**/api/nodes/properties', async (route) => {
+          const { refs } = JSON.parse(route.request().postData() ?? '{}');
+          propertyReads.push(refs);
+          // Every other row has a stage; the first also carries a long note, the cell must truncate it.
+          const rows = refs.map((id, i) => ({ id, properties: i % 2 === 0 ? { stage: 'series-b', notes: i === 0 ? 'A very long free-text note that must stay inside its cell and never widen the page '.repeat(3) : null } : {} }));
+          await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ rows, unavailable: [], omitted: [] }) });
+        });
         await mountOnce(p, origin, css, pane);
         await p.evaluate((dark) => {
           document.documentElement.classList.toggle('dark', dark);
@@ -153,6 +185,9 @@ try {
           const rows = await p.locator('table tbody tr').count();
           assert.ok(rows <= 60, `${label} table: ${rows} mounted rows after 300 loaded (must stay a page, not the list)`);
           await tagBoxKeepsDraft(p, label);
+          await p.click('[data-testid="nodes-search-clear"]');
+          await p.waitForFunction(() => document.querySelectorAll('[data-testid="nodes-tag-chip"]').length === 0);
+          await propertyColumns(p, label, propertyReads);
         } else {
           await p.waitForSelector('[data-testid="tree-node"]');
           assert.equal(await p.locator('[data-testid="tree-branch"]').count(), 1, `${label} tree: the node-less branch is listed and marked`);
