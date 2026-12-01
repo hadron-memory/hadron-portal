@@ -56,7 +56,7 @@
      *  (#2713 item 1). Owners that DO distinguish initial applies (AppRunsTable's
      *  navigation guards) build their own `meta.applyServerView`, which keeps the
      *  two-argument contract. */
-    serverView?: { get: () => Pick<SavedView, 'sorting' | 'columnFilters'>; apply: (view: SavedView) => void };
+    serverView?: { get: () => Pick<SavedView, 'sorting' | 'columnFilters'>; apply: (view: SavedView, options?: { viewId?: string }) => void };
     /** #2713 item 9: forwarded to the ViewTabs strip, fired once its initial view
      *  resolution settles — `true` when a stored view was applied. An owner that
      *  skipped its plain first read on that promise restores it on `false`. */
@@ -274,10 +274,10 @@
     meta: untrack(() => serverView)
       ? {
           getServerView: () => serverView!.get(),
-          // One argument, matching the prop's contract: applyView may still CALL this
-          // with `{ initial: true }` (it serves the two-argument meta consumers too);
-          // this list's owner makes no distinction, so the argument is simply not consumed.
-          applyServerView: (v: SavedView) => serverView!.apply(v),
+          // applyView may CALL this with `{ initial: true }` (it serves the two-argument meta
+          // consumers too); this list's owner makes no distinction, so only the id of the
+          // record the view came from is forwarded (portal#2910).
+          applyServerView: (v: SavedView, options?: { viewId?: string }) => serverView!.apply(v, options?.viewId ? { viewId: options.viewId } : undefined),
         }
       : {},
   });

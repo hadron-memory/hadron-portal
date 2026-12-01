@@ -21,6 +21,9 @@
   let field = $state<PropertySort['field']>('properties');
   // '' = the path is declared with different types, so the reader has to choose.
   let as = $state<PropertySort['as'] | ''>('text');
+  // portal#2910: the type is the reader's own choice (kept) or read from a declaration (reset once the
+  // path or column no longer has one). Only the Compare as control sets it.
+  let asExplicit = false;
   let dirty = false;
   let direction = $state<PropertySort['direction']>('asc');
   let refused = $state<'path' | 'type' | null>(null);
@@ -37,6 +40,9 @@
       path = value?.path.join('.') ?? '';
       field = value?.field ?? 'properties';
       as = value?.as ?? 'text';
+      // An applied type that its own declaration would not give was chosen by the reader.
+      const declared = value ? declaredTypes(value.field, value.path.join('.')) : null;
+      asExplicit = value !== null && !(declared?.size === 1 && declared.has(value.as));
       direction = value?.direction ?? 'asc';
       refused = null;
     });
@@ -47,22 +53,30 @@
     refused = null;
   }
 
-  // A declared field's type is its comparison type (an enum compares as text), when every
-  // declaration of that name agrees.
-  // Read again when the path or the column changes: only `properties` has declarations.
-  function inferType() {
-    edited();
-    if (field !== 'properties') {
-      if (as === '') as = 'text';
-      return;
-    }
-    const name = path.trim();
-    const types = new Set(
+  // The comparison types a path is declared with, an enum comparing as text; only `properties` has declarations.
+  function declaredTypes(source: PropertySort['field'], name: string): Set<string> | null {
+    if (source !== 'properties') return null;
+    return new Set(
       collections.filter((c) => Object.hasOwn(c.fields, name)).map((c) => c.fields[name].type).map((type) => (type === 'enum' ? 'text' : type)),
     );
-    if (types.size === 1) as = [...types][0];
-    else if (types.size > 1) as = '';
-    else if (as === '') as = 'text';
+  }
+
+  // A declared field's type is its comparison type (when every declaration of that name agrees), read again
+  // when the path or the column changes. A type read from a declaration resets to the default once nothing
+  // declares it; one the reader chose stays.
+  function inferType() {
+    edited();
+    const types = declaredTypes(field, path.trim());
+    if (!types || types.size === 0) {
+      if (!asExplicit) as = 'text';
+    } else if (!asExplicit) {
+      as = types.size === 1 ? ([...types][0] as PropertySort['as']) : '';
+    }
+  }
+
+  function chooseType() {
+    asExplicit = as !== '';
+    edited();
   }
 
   function apply() {
@@ -79,6 +93,7 @@
     path = '';
     refused = null;
     dirty = false;
+    asExplicit = false;
     onapply(null);
   }
 
@@ -102,7 +117,7 @@
     <option value="desc">{t('property-sort.desc', 'Descending')}</option>
   </select>
   <label for={`${uid}-as`} class={label}>{t('property-sort.as', 'Compare as')}</label>
-  <select id={`${uid}-as`} data-testid="property-sort-as" class={control} bind:value={as} onchange={edited}>
+  <select id={`${uid}-as`} data-testid="property-sort-as" class={control} bind:value={as} onchange={chooseType}>
     {#if as === ''}<option value="">{t('property-sort.choose-type', 'Choose a type')}</option>{/if}
     <option value="text">{t('property-sort.text', 'Text')}</option>
     <option value="number">{t('property-sort.number', 'Number')}</option>
