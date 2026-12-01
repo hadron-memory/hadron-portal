@@ -71,12 +71,14 @@ export interface TableCriteria {
   scope: '' | 'comments' | 'all';
   /** '' = the default order. */
   sort: '' | 'loc' | 'updated' | 'relevance';
+  /** portal#2838: the collection (Node.objectType) to list; '' = any. */
+  objectType: string;
 }
 
-export const NO_CRITERIA: TableCriteria = { q: '', regex: false, types: [], tags: [], changed: '', mine: false, scope: '', sort: '' };
+export const NO_CRITERIA: TableCriteria = { q: '', regex: false, types: [], tags: [], changed: '', mine: false, scope: '', sort: '', objectType: '' };
 
 export const hasCriteria = (c: TableCriteria): boolean =>
-  c.q !== '' || c.types.length > 0 || c.tags.length > 0 || c.changed !== '' || c.mine || c.scope !== '' || c.sort !== '';
+  c.q !== '' || c.types.length > 0 || c.tags.length > 0 || c.changed !== '' || c.mine || c.scope !== '' || c.sort !== '' || c.objectType !== '';
 
 export function tableQuery(c: TableCriteria): string {
   const p = new URLSearchParams();
@@ -88,6 +90,7 @@ export function tableQuery(c: TableCriteria): string {
   if (c.mine) p.set('mine', '1');
   if (c.scope) p.set('scope', c.scope);
   if (c.sort) p.set('sort', c.sort);
+  if (c.objectType) p.set('objectType', c.objectType);
   const s = p.toString();
   return s ? `&${s}` : '';
 }

@@ -1,7 +1,7 @@
 import type { gqlClient } from '$lib/server/api';
 import { MEMORY_SCOPE_QUERY, NODES_PAGE_QUERY, NODES_SEARCH_PAGE_QUERY } from '$lib/server/queries';
 import { CHILDREN_PAGE_SIZE, readSegmentsPage, type TreeRow } from '$lib/server/node-children';
-import { FILTERABLE_NODE_TYPES, isRefusedTag } from '$lib/nodes-tab-views';
+import { FILTERABLE_NODE_TYPES, isRefusedObjectType, isRefusedTag } from '$lib/nodes-tab-views';
 import type { MemoryNode } from '$lib/types';
 
 /**
@@ -65,6 +65,8 @@ export interface PageQuery {
   updatedAfter?: string;
   createdBy?: string;
   contentScope?: (typeof SCOPES)[keyof typeof SCOPES];
+  /** portal#2838: the collection facet (findNodes filter.objectType). */
+  objectType?: string;
 }
 
 /** The one value of a single-valued param: undefined = absent or blank, null = repeated. */
@@ -114,6 +116,9 @@ export function parsePageQuery(url: URL, viewerId: string | null, now = Date.now
   const scope = one(url, 'scope');
   if (scope === null || (scope !== undefined && scope !== 'content' && !Object.hasOwn(SCOPES, scope))) return null;
   if (scope !== undefined && scope !== 'content') out.contentScope = SCOPES[scope as keyof typeof SCOPES];
+  const objectType = one(url, 'objectType');
+  if (objectType === null || (objectType !== undefined && isRefusedObjectType(objectType))) return null;
+  if (objectType !== undefined) out.objectType = objectType;
   const mine = one(url, 'mine');
   if (mine === null || (mine !== undefined && mine !== '1')) return null;
   if (mine !== undefined) {
@@ -152,6 +157,8 @@ export async function readTablePage(
           nodeTypes: query.nodeTypes ?? null,
           tags: query.tags ?? null,
           contentScope: query.contentScope ?? null,
+          // portal#2838: sent only when chosen, so every other narrowed read is the same request as before.
+          ...(query.objectType !== undefined ? { objectType: query.objectType } : {}),
           limit: TABLE_PAGE_SIZE + 1,
           offset,
         },

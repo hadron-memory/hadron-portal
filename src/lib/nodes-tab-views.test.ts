@@ -4,7 +4,7 @@ import { criteriaToServerView, nodesListKey, viewToCriteria } from './nodes-tab-
 import type { SavedView } from '$lib/table/savedView';
 
 const TYPES = ['info', 'reference', 'prompt'];
-const full: TableCriteria = { q: 'auth', regex: true, types: ['info'], tags: ['a', 'b'], changed: '7d', mine: true, scope: 'all', sort: 'updated' };
+const full: TableCriteria = { q: 'auth', regex: true, types: ['info'], tags: ['a', 'b'], changed: '7d', mine: true, scope: 'all', sort: 'updated', objectType: 'competitor' };
 const asView = (c: TableCriteria): SavedView => ({
   ...criteriaToServerView(c), globalFilter: '', columnVisibility: {}, columnOrder: [], columnSizing: {}, pagination: { pageIndex: 0, pageSize: 25 },
 });
@@ -75,5 +75,24 @@ describe('nodes-tab saved views (#2705)', () => {
 
   it('Best match without a text search is dropped, as the box itself does', () => {
     expect(viewToCriteria({ ...asView(NO_CRITERIA), sorting: [{ id: 'relevance', desc: false }] }, TYPES).sort).toBe('');
+  });
+});
+
+describe('nodes-tab saved views: objectType (#2838)', () => {
+  it('a view keeps the chosen object type', () => {
+    const c: TableCriteria = { ...NO_CRITERIA, objectType: 'competitor' };
+    expect(criteriaToServerView(c).columnFilters).toContainEqual({ id: 'objectType', value: 'competitor' });
+    expect(viewToCriteria(asView(c), TYPES).objectType).toBe('competitor');
+  });
+
+  it('a stored object type the door would refuse is dropped, never passed on', () => {
+    for (const value of ['a\u0000b', 'x'.repeat(101), 7, null]) {
+      expect(viewToCriteria({ ...asView(NO_CRITERIA), columnFilters: [{ id: 'objectType', value }] }, TYPES).objectType).toBe('');
+    }
+  });
+
+  it('no object type: nothing stored, and the empty criteria still mean the plain list', () => {
+    expect(criteriaToServerView(NO_CRITERIA).columnFilters.find((f) => f.id === 'objectType')).toBeUndefined();
+    expect(NO_CRITERIA.objectType).toBe('');
   });
 });

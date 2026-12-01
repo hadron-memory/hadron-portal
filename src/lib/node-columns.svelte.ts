@@ -10,10 +10,12 @@
  * batch still in flight from before the reset is dropped when it lands. A batch
  * that lands after `destroy()` writes nothing (the list was unmounted).
  */
-import { loadNodeColumns, type ColumnChunk, type NodeColumnRow } from './node-columns';
+import { loadNodeColumns, type ColumnChunk, type IdRow, type NodeColumnRow } from './node-columns';
 
-export function createNodeColumns(fetchChunk: (refs: string[]) => Promise<ColumnChunk>) {
-  let rows = $state<Record<string, NodeColumnRow>>({});
+// portal#2838: generic over the row, so the node list's property columns read
+// through the same batching, staleness and teardown rules as the #1174 columns.
+export function createNodeColumns<R extends IdRow = NodeColumnRow>(fetchChunk: (refs: string[]) => Promise<ColumnChunk<R>>) {
+  let rows = $state<Record<string, R>>({});
   let failed = $state(0);
   let unavailable = $state(0);
   let loading = $state(0);
@@ -40,7 +42,7 @@ export function createNodeColumns(fetchChunk: (refs: string[]) => Promise<Column
       for (const id of chunk.unavailable) refused.add(id);
       return chunk;
     };
-    const out = await loadNodeColumns(ids, wrapped, { signal: ctl.signal });
+    const out = await loadNodeColumns<R>(ids, wrapped, { signal: ctl.signal });
     if (destroyed || mine !== generation) {
       // Stale or unmounted: its numbers belong to a state that is gone.
       if (!destroyed && mine !== generation) loading = Math.max(0, loading - ids.length);
