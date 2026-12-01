@@ -163,3 +163,47 @@ describe('org members row ⋯ menu (#1020)', () => {
     expect(button?.querySelector('b')).toBeNull();
   });
 });
+
+/**
+ * #2881: Leave is offered only to a live ADMIN, or an OWNER who is not the
+ * sole owner, and its confirm never claims the organization is deleted (the
+ * leave action soft-removes one membership; it deletes nothing).
+ */
+describe('org members Leave section (#2881)', () => {
+  const leaveForm = (t: HTMLElement) => t.querySelector<HTMLFormElement>('form[action="?/leave"]');
+
+  it('a non-member viewer of a one-member org sees no Leave section and no deletion copy', async () => {
+    const target = await mountMembers('OWNER', [member('u2', 'Ada', 'OWNER')]);
+    expect(leaveForm(target)).toBeNull();
+    expect(target.textContent).not.toMatch(/delete the organization|Leave and delete/i);
+  });
+
+  it('the sole owner sees no Leave section', async () => {
+    const target = await mountMembers('OWNER', [member('me', 'Me', 'OWNER'), member('u2', 'Ada', 'ADMIN')]);
+    expect(leaveForm(target)).toBeNull();
+  });
+
+  it.each(['READER', 'CONTRIBUTOR'])('a %s member sees no Leave section', async (role) => {
+    const target = await mountMembers(role, [member('me', 'Me', role), member('u2', 'Ada', 'OWNER')]);
+    expect(leaveForm(target)).toBeNull();
+  });
+
+  it.each([
+    ['ADMIN', [member('me', 'Me', 'ADMIN'), member('u2', 'Ada', 'OWNER')]],
+    ['a non-sole OWNER', [member('me', 'Me', 'OWNER'), member('u2', 'Ada', 'OWNER')]],
+  ])('%s gets the plain confirm and one ?/leave post; declining posts nothing', async (_label, members) => {
+    const target = await mountMembers(members[0].role, members);
+    const form = leaveForm(target)!;
+    expect(form.textContent?.trim()).toBe('Leave organization');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const declined = new Event('submit', { cancelable: true });
+    form.dispatchEvent(declined);
+    expect(declined.defaultPrevented).toBe(true);
+    expect(confirm).toHaveBeenLastCalledWith('Leave "Acme"? You will lose access to this organization.');
+    confirm.mockReturnValue(true);
+    const accepted = new Event('submit', { cancelable: true });
+    form.dispatchEvent(accepted);
+    expect(accepted.defaultPrevented).toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+});
