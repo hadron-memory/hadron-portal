@@ -108,7 +108,7 @@ export async function applyAndActivate<T extends RowData>(
   view: SavedViewRecord,
 ): Promise<SavedViewRecord> {
   const migrated = await migrateStoredView(store, table, listKey, view);
-  applyView(table, migrated.view);
+  applyView(table, migrated.view, { viewId: view.id });
   await store.setActiveId(listKey, view.id);
   return migrated;
 }
@@ -134,7 +134,7 @@ export async function removeAndResolve<T extends RowData>(
   if (defaultView) {
     const migrated = await migrateStoredView(store, table, listKey, defaultView);
     views = migrated !== defaultView ? views.map((v) => (v.id === migrated.id ? migrated : v)) : views;
-    applyView(table, migrated.view);
+    applyView(table, migrated.view, { viewId: migrated.id });
     await store.setActiveId(listKey, migrated.id);
     return { views, activeId: migrated.id };
   }
@@ -162,7 +162,7 @@ export async function duplicateView<T extends RowData>(
   // migrates for real the next time it is applied.
   const migrated = migrateInView(table, src);
   const record = await store.create(listKey, name, migrated.view);
-  applyView(table, record.view);
+  applyView(table, record.view, { viewId: record.id });
   await store.setActiveId(listKey, record.id);
   return record;
 }
