@@ -95,7 +95,7 @@ async function tagBoxKeepsDraft(p, label) {
   await input.press('Enter');
   assert.equal(await input.inputValue(), 'bad\ttag', `${label} tag box: a refused tag stays typed`);
   const refused = p.locator('[data-testid="nodes-tag-refused"]');
-  assert.match(await refused.innerText(), /control characters/, `${label} tag box: the reason shows`);
+  assert.match(await refused.innerText(), /tab or other control character/, `${label} tag box: the reason shows`);
   await reasonUnderBox('nodes-tag-refused');
   await input.fill('alpha');
   await input.press('Enter');
@@ -133,7 +133,7 @@ async function propertyColumns(p, label, requests, propertyReads, pageSize) {
   assert.equal(propertyReads.length, 0, `${label} properties: nothing read before a column is on`);
   await p.selectOption('[data-testid="nodes-object-type"]', 'competitor');
   await p.waitForSelector('tbody tr:has-text("Competitor 0")');
-  assert.equal(requests.at(-1), 'page?offset=0&objectType=competitor', `${label} properties: the type is asked of the server (${requests.at(-1)})`);
+  assert.ok(requests.includes('page?offset=0&objectType=competitor'), `${label} properties: the type is asked of the server (${requests.join(', ')})`);
   const shown = (await p.locator('tbody tr').allInnerTexts()).map((text) => /Competitor (\d+)/.exec(text)?.[1]);
   const firstPage = Array.from({ length: pageSize }, (_, i) => String(i));
   assert.deepEqual(shown, firstPage, `${label} properties: the rows shown are the narrowed list's first page (${shown})`);

@@ -30,6 +30,7 @@
   import { copyText } from '$lib/clipboard';
   import { ROSTER_FETCH_TIMEOUT_MS } from '$lib/roster-fetch';
   import { applyAction } from '$app/forms';
+  import { postFailureOnError, type MessageSink } from '$lib/forms/post-failure';
   import { page } from '$app/stores';
   import { dropNamedActions } from './app-list-pages';
   import { beforeNavigate, goto, afterNavigate, invalidateAll, preloadData, replaceState } from '$app/navigation';
@@ -1900,16 +1901,43 @@
     clearOnSubmit: 'none',
     onSubmit: ({ formElement, formData, cancel }) => {
       // The hidden table form is already confirmed by revokeAppKey.
-      if (formElement === revokeKeyFormEl) return;
-      const keyId = String(formData.get('keyId') ?? '');
-      const label = formElement.dataset.confirmKeyLabel ?? 'Unnamed key';
-      if (!confirm(`Revoke key "${label}"? It will stop working immediately.`)) {
-        setRevokeKey('');
-        cancel();
-        return;
+      if (formElement !== revokeKeyFormEl) {
+        const keyId = String(formData.get('keyId') ?? '');
+        const label = formElement.dataset.confirmKeyLabel ?? 'Unnamed key';
+        if (!confirm(`Revoke key "${label}"? It will stop working immediately.`)) {
+          setRevokeKey('');
+          cancel();
+          return;
+        }
+        setRevokeKey(keyId);
       }
-      setRevokeKey(keyId);
+      revokeKeyAttemptGeneration = revokeKeyGeneration;
+      clearUnconfirmedRevokeKey();
     },
+    // portal#2890: superforms' default rethrows, leaving every Revoke disabled with
+    // nothing shown. No answer came back, so the key's state isn't known: claim neither.
+    onError: () => {
+      if (revokeKeyAttemptGeneration !== revokeKeyGeneration) return;
+      revokeKeyPostFailed();
+    },
+  });
+  const revokeKeyPostFailed = postFailureOnError(
+    (): MessageSink => revokeKeyMessage,
+    t('app.keys.revoke.unconfirmed', 'The revoke could not be confirmed. The key may or may not have been revoked. Reload the page to check its current state.'),
+  );
+  // `clearOnSubmit: 'none'` keeps messages, so the unknown-outcome one is dropped by hand:
+  // on the next attempt (a second failure is then announced again) and on leaving the App.
+  function clearUnconfirmedRevokeKey() {
+    if ($revokeKeyMessage?.unconfirmed) revokeKeyMessage.set(undefined);
+  }
+  let revokeKeyContextApp = untrack(() => data.app.id);
+  let revokeKeyGeneration = 0;
+  let revokeKeyAttemptGeneration = -1;
+  $effect(() => {
+    if (app.id === revokeKeyContextApp) return;
+    revokeKeyContextApp = app.id;
+    revokeKeyGeneration += 1;
+    untrack(clearUnconfirmedRevokeKey);
   });
 
   // ── Grant a scope (portal#1487) ──────────────────────────────────────
