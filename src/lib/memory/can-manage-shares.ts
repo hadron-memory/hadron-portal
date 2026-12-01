@@ -2,11 +2,11 @@
  * May this caller see and manage a memory's shares? (#668, @codex P1 on #839; #2824)
  *
  * Governing rules:
- * - `cor:dmo:060:08` "Who reads shares" (**Proposed**, built in hadron-server#2005): only the memory's owner reads its list of
+ * - `hrn:node:hadronmemory.com:specs:cor:dmo:060:08` "Who reads shares" (**Proposed**, built in hadron-server#2005): only the memory's owner reads its list of
  *   shares; anyone else gets an empty list rather than a refusal, including a platform or organization admin and anyone
  *   impersonating the owner. The portal follows what the server already answers; if that rule changes, this gate re-gates.
- * - `cor:acl:010:02` (Decided): the platform admin role gives no way into another user's personal memory.
- * - `cor:acl:100:03`: identity-scoped things stay closed under impersonation, even as the owner's own identity.
+ * - `hrn:node:hadronmemory.com:specs:cor:acl:010:02` (Decided): the platform admin role gives no way into another user's personal memory.
+ * - `hrn:node:hadronmemory.com:specs:cor:acl:100:03`: identity-scoped things stay closed under impersonation, even as the owner's own identity.
  *
  * ## Why the portal derives this at all
  *
@@ -52,7 +52,7 @@ export interface ShareGateMemory {
 
 export interface ShareGateUser {
   id?: string | null;
-  /** Platform roles. No role reads another user's shares (cor:dmo:060:08); kept because the other gates read it. */
+  /** Platform roles. No role reads another user's shares (hrn:node:hadronmemory.com:specs:cor:dmo:060:08); kept because the other gates read it. */
   roles?: string[] | null;
 }
 

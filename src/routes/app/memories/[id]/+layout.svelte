@@ -176,7 +176,7 @@
 
   // #668 / @codex P1 on #839; #2824: the same READ predicate the Sharing page gates its list on, imported rather than
   // restated. `Memory.shares` is non-null and returns `[]` to everyone but the owner (a platform admin and an impersonated
-  // owner included, cor:dmo:060:08), so neither surface can tell entitlement from emptiness on its own; two copies of the
+  // owner included, hrn:node:hadronmemory.com:specs:cor:dmo:060:08), so neither surface can tell entitlement from emptiness on its own; two copies of the
   // rule would drift. The tab hides for those viewers.
   const canShare = $derived(canSeeShares(data.graph, data.user, impersonating));
 

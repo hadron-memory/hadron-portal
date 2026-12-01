@@ -121,7 +121,7 @@ describe('#668 Sharing tab — the three states are distinguishable', () => {
   });
 
   it('a platform admin who is not the owner gets the not-visible note, never "nobody has access" (#2824)', async () => {
-    // cor:dmo:060:08 / cor:acl:010:02: the server answers `[]` to a platform admin, exactly as to a stranger. The page used
+    // hrn:node:hadronmemory.com:specs:cor:dmo:060:08 / hrn:node:hadronmemory.com:specs:cor:acl:010:02: the server answers `[]` to a platform admin, exactly as to a stranger. The page used
     // to read that `[]` as "not shared with anyone yet" and offered a grant form whose submit is refused.
     const html = await renderShare({ shares: [], user: { ...STRANGER, roles: ['ADMIN'] } });
     expect(html).toContain(NOT_VISIBLE);
@@ -138,7 +138,7 @@ describe('#668 Sharing tab — the three states are distinguishable', () => {
   });
 
   it('the owner impersonated by an admin gets the not-visible note and no grant form (#2824)', async () => {
-    // cor:acl:100:03: the server answers `[]` under impersonation even for the owner's own identity. The add-share form sits
+    // hrn:node:hadronmemory.com:specs:cor:acl:100:03: the server answers `[]` under impersonation even for the owner's own identity. The add-share form sits
     // inside the canSeeShares branch, so it hides with the flip.
     const html = await renderShare({ shares: [], impersonating: true });
     expect(html).toContain(NOT_VISIBLE);

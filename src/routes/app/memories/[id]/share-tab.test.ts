@@ -86,13 +86,13 @@ describe('#668 Sharing tab visibility', () => {
     expect(html).not.toContain(`href="/app/memories/mem-1/settings"`);
   });
 
-  it('withholds it from a platform admin who is not the owner (#2824, cor:dmo:060:08)', () => {
+  it('withholds it from a platform admin who is not the owner (#2824, hrn:node:hadronmemory.com:specs:cor:dmo:060:08)', () => {
     // The server answers `[]` to a platform admin, so the tab's only honest content would be "you cannot see this".
     expect(renderLayout({ user: { ...STRANGER, roles: ['ADMIN'] } })).not.toContain(SHARING_TAB);
     expect(renderLayout({ user: { ...STRANGER, roles: ['OWNER'] } })).not.toContain(SHARING_TAB);
   });
 
-  it('withholds it from the owner while an admin impersonates them (#2824, cor:acl:100:03)', () => {
+  it('withholds it from the owner while an admin impersonates them (#2824, hrn:node:hadronmemory.com:specs:cor:acl:100:03)', () => {
     expect(renderLayout({ impersonation: { adminId: 'admin-1' } })).not.toContain(SHARING_TAB);
     expect(renderLayout({ impersonation: null })).toContain(SHARING_TAB);
   });

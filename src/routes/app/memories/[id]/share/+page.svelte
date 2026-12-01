@@ -50,7 +50,7 @@
   const canSeeShares = $derived(maySeeShares(memory, data.user, data.impersonation != null));
   // Every share MUTATION goes through `requireMemorySharePrincipal`, which is
   // `memory.userId === ctx.userId` with no admin bypass. Since #2824 the read
-  // gate is the same principal (cor:dmo:060:08), plus "not impersonating", so
+  // gate is the same principal (hrn:node:hadronmemory.com:specs:cor:dmo:060:08), plus "not impersonating", so
   // the add-share form inside `{#if canSeeShares}` hides under impersonation
   // with it; `canEdit` itself is unchanged.
   const canEdit = $derived(canEditShares(memory, data.user));

@@ -23,7 +23,7 @@ describe('canSeeShares (read)', () => {
   });
 
   it('refuses a platform ADMIN or OWNER who is not the principal (#2824)', () => {
-    // cor:dmo:060:08: only the owner reads the share list; the server answers `[]` to a platform admin, so the
+    // hrn:node:hadronmemory.com:specs:cor:dmo:060:08: only the owner reads the share list; the server answers `[]` to a platform admin, so the
     // page must not read that `[]` as "not shared with anyone yet".
     expect(canSeeShares(principal, { id: 'x', roles: ['ADMIN'] })).toBe(false);
     expect(canSeeShares(principal, { id: 'x', roles: ['OWNER'] })).toBe(false);
@@ -35,7 +35,7 @@ describe('canSeeShares (read)', () => {
   });
 
   it('refuses the principal while the session is impersonating (#2824)', () => {
-    // cor:acl:100:03: identity-scoped reads stay closed under impersonation, even as the owner's own identity.
+    // hrn:node:hadronmemory.com:specs:cor:acl:100:03: identity-scoped reads stay closed under impersonation, even as the owner's own identity.
     expect(canSeeShares(principal, { id: 'owner-1' }, true)).toBe(false);
     expect(canSeeShares(principal, { id: 'owner-1' }, false)).toBe(true);
     expect(canSeeShares(principal, { id: 'owner-1' })).toBe(true);
