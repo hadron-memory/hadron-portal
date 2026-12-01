@@ -66,6 +66,18 @@ describe('create with none or one installed Agent: no picker, no agentRef', () =
   });
 });
 
+describe('an unavailable roster never silently drops a chosen Agent', () => {
+  it('a create that posts an Agent while the roster read fails is refused as retryable and writes nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    serve([agent(1), agent(2)]);
+    const inner = request.getMockImplementation()!;
+    request.mockImplementation(async (q: string, v: unknown) => { if (q === APP_INSTALLED_AGENTS_QUERY) throw new Error('roster down'); return inner(q, v); });
+    expect(await submit({ ...good, agentRef: 'a2' })).toMatchObject({ status: 503, data: { failure: { field: 'agent', message: expect.stringMatching(/try again/i) } } });
+    expect(sent()).toBeUndefined();
+    warn.mockRestore();
+  });
+});
+
 describe('the server\'s refusals, in plain words', () => {
   it('RUN_AGENT_REQUIRED (the roster read failed, the server still knows) says to choose an Agent', async () => {
     serve(null, () => { throw refusal('RUN_AGENT_REQUIRED'); });

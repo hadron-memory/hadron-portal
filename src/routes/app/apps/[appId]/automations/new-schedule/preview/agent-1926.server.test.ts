@@ -56,6 +56,18 @@ describe('preview with none or one installed Agent', () => {
   });
 });
 
+describe('an unavailable roster', () => {
+  it('with an Agent posted the preview is incomplete (Create stays off) and nothing is asked', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    serve([agent(1), agent(2)]);
+    const inner = request.getMockImplementation()!;
+    request.mockImplementation(async (q: string, v: unknown) => { if (q === APP_INSTALLED_AGENTS_QUERY) throw new Error('roster down'); return inner(q, v); });
+    expect(await post({ ...good, agentRef: 'a1' })).toEqual({ state: 'incomplete' });
+    expect(asked()).toBeUndefined();
+    warn.mockRestore();
+  });
+});
+
 describe('refusals', () => {
   it('RUN_AGENT_REQUIRED and BOOT_PROMPT_NOT_SET are refused in distinct plain words', async () => {
     serve([], () => { throw gqlError('RUN_AGENT_REQUIRED'); });

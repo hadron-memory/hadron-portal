@@ -70,13 +70,37 @@ describe('create', () => {
   });
 });
 
+describe('an Agent refusal with no picker still shows', () => {
+  it.each([[null], [undefined]])('agents %s: the agent-field failure renders as a form-level alert', async (agents) => {
+    const t = await show({ mode: 'edit', submitLabel: 'Save', agents, initial: { ...initial, name: 'Digest' }, failure: { field: 'agent', message: 'No Agent is installed in this App.' } });
+    const alert = t.querySelector('[data-testid="schedule-form-agent-failure"]');
+    expect(alert?.getAttribute('role')).toBe('alert');
+    expect(alert?.textContent).toContain('No Agent is installed in this App.');
+  });
+  it('with a picker the message shows once, under the picker', async () => {
+    const t = await show({ mode: 'edit', submitLabel: 'Save', agents: [A, B], initial: { ...initial, name: 'Digest' }, failure: { field: 'agent', message: 'Choose an Agent.' } });
+    expect(t.textContent!.split('Choose an Agent.').length - 1).toBe(1);
+  });
+});
+
 describe('edit', () => {
   const edit = { mode: 'edit', submitLabel: 'Save' };
-  it('seeds the stored Agent: its id posts unchanged and the button says Change…', async () => {
+  it('seeds the stored Agent and the button says Change…, but an untouched picker posts NO id (a stale form must not revert another editor\'s Agent)', async () => {
     const t = await show({ ...edit, agents: [A, B], initial: { ...initial, name: 'Digest', agentId: 'a1' } });
-    expect(agentField(t)!.value).toBe('a1');
     expect(section(t)!.textContent).toContain('Alpha');
     expect(choose(t)!.textContent).toContain('Change…');
+    expect(agentField(t)!.value).toBe('');
+  });
+  it('choosing a different Agent posts it; choosing the stored one again posts nothing', async () => {
+    const t = await show({ ...edit, agents: [A, B], initial: { ...initial, name: 'Digest', agentId: 'a1' } });
+    click(choose(t));
+    click(document.body.querySelector('button[aria-label*="Beta"]'));
+    await tick(3);
+    expect(agentField(t)!.value).toBe('a2');
+    click(choose(t));
+    click(document.body.querySelector('button[aria-label*="Alpha"]'));
+    await tick(3);
+    expect(agentField(t)!.value).toBe('');
   });
   it('a legacy schedule with no Agent shows None chosen and posts no id: a rename is not an Agent change', async () => {
     const t = await show({ ...edit, agents: [A, B], initial: { ...initial, name: 'Digest', agentId: null } });

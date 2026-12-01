@@ -1,7 +1,7 @@
 import { ClientError } from 'graphql-request';
 import { describe, expect, it, vi } from 'vitest';
 import { APP_INSTALLED_AGENTS_QUERY } from './queries';
-import { AGENT_SCHEDULES_QUERY, createSchedule, loadScheduleAgentChoice, previewSchedule, setScheduleEnabled, updateSchedule } from './automation-schedule';
+import { AGENT_SCHEDULES_QUERY, createSchedule, loadScheduleAgentChoice, previewSchedule, readScheduleAgentRoster, setScheduleEnabled, updateSchedule } from './automation-schedule';
 
 /** portal#1926 — the typed refusals of hadron-server#3911, and which installed Agents the picker offers. */
 const refusal = (code: string) => new ClientError({ status: 200, errors: [{ message: 'raw server words', extensions: { code } }] } as never, { query: 'mutation X { y }', variables: {} });
@@ -43,6 +43,20 @@ describe('loadScheduleAgentChoice: the picker is for an App with SEVERAL install
   it('a failed read is no picker, never a thrown page error: the server\'s refusal says the rest', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(await loadScheduleAgentChoice(clientOf(async () => { throw new Error('boom'); }), 'app-1')).toBeNull();
+    warn.mockRestore();
+  });
+});
+
+describe('readScheduleAgentRoster tells an unavailable roster from a confirmed one', () => {
+  it('a confirmed zero-, one- or several-Agent roster is ok, with the picker choice', async () => {
+    const read = (appAgents: unknown) => readScheduleAgentRoster(clientOf(async () => ({ app: { id: 'app-1', appAgents } })), 'app-1');
+    expect(await read([])).toEqual({ ok: true, choice: null });
+    expect(await read([{ agent: A }])).toEqual({ ok: true, choice: null });
+    expect(await read([{ agent: A }, { agent: B }])).toEqual({ ok: true, choice: [A, B] });
+  });
+  it('a failed read is unavailable, never a roster', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await readScheduleAgentRoster(clientOf(async () => { throw new Error('boom'); }), 'app-1')).toEqual({ ok: false });
     warn.mockRestore();
   });
 });

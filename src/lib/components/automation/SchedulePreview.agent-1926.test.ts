@@ -7,10 +7,10 @@ const html = (props: Record<string, unknown>) => render(SchedulePreview as never
 
 describe('the incomplete preview text', () => {
   it('names the Agent when the form has a picker', () => {
-    expect(html({ withAgent: true })).toContain('which Agent runs it');
+    expect(html({ hasAgentPicker: true })).toContain('which Agent runs it');
   });
   it('is the old text with no picker', () => {
-    const body = html({ withAgent: false });
+    const body = html({ hasAgentPicker: false });
     expect(body).toContain('Choose what runs and when.');
     expect(body).not.toContain('Agent');
   });

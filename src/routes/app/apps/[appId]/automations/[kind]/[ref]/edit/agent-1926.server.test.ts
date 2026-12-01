@@ -80,6 +80,35 @@ describe('edit with none or one installed Agent: no picker, no agentRef', () => 
   });
 });
 
+describe('an unavailable roster never silently drops a chosen Agent', () => {
+  const failRoster = (schedule: unknown) => {
+    serve(schedule, []);
+    const inner = request.getMockImplementation()!;
+    request.mockImplementation(async (q: string, v: unknown) => { if (q === APP_INSTALLED_AGENTS_QUERY) throw new Error('roster down'); return inner(q, v); });
+  };
+  it('a rename that carries an Agent choice is refused as retryable and writes nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    failRoster(stored({ agentId: 'a1' }));
+    const r = await save({ ...same, name: 'Renamed', agentRef: 'a2' });
+    expect(r).toMatchObject({ status: 503, data: { failure: { field: 'agent', message: expect.stringMatching(/try again/i) } } });
+    expect(updates()).toEqual([]);
+    warn.mockRestore();
+  });
+  it('an Agent-only edit is refused, not answered "nothing to change"', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    failRoster(stored());
+    expect(await save({ ...same, agentRef: 'a2' })).toMatchObject({ status: 503 });
+    warn.mockRestore();
+  });
+  it('with no Agent choice posted the edit goes through as before', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    failRoster(stored({ agentId: 'a1' }));
+    await save({ ...same, name: 'Renamed' });
+    expect(updates()).toEqual([{ id: 'sch-1', input: { name: 'Renamed' } }]);
+    warn.mockRestore();
+  });
+});
+
 describe('refusals', () => {
   it('RUN_AGENT_REQUIRED shows under the Agent picker in plain words; BOOT_PROMPT_NOT_SET is distinct', async () => {
     serve(stored(), [agent(1), agent(2)], () => { throw gqlError('RUN_AGENT_REQUIRED'); });
