@@ -14,13 +14,19 @@ const html = (r: AiConfigTestResult) => render(AiConfigTestFeedback, { props: { 
 // portal#2868: one parse per rendered result, and every window it opens is
 // closed after the test, whether the test passed or failed.
 const openWindows: JSDOM['window'][] = [];
+// Every close failure afterEach reported, so a test can check which it was.
+const closeFailures: AggregateError[] = [];
 afterEach(() => {
   // Close every window even if one close throws, then report the failures.
   const errors: unknown[] = [];
   for (const window of openWindows.splice(0)) {
     try { window.close(); } catch (error) { errors.push(error); }
   }
-  if (errors.length > 0) throw new AggregateError(errors, 'closing a parsed window failed');
+  if (errors.length > 0) {
+    const failure = new AggregateError(errors, 'closing a parsed window failed');
+    closeFailures.push(failure);
+    throw failure;
+  }
 });
 const parse = (h: string) => {
   const dom = new JSDOM(h);
@@ -125,6 +131,7 @@ describe('#2868 each parsed window is closed after its test', () => {
   const tracked: { closes: number }[] = [];
   let failingTestRan = false;
   let plantedFailure: string | undefined;
+  let closeThrowsRecords: { closes: number }[] | undefined;
   const parseTracked = (h: string, closeThrows = false) => {
     const window = parse(h);
     const record = { closes: 0 };
@@ -135,11 +142,18 @@ describe('#2868 each parsed window is closed after its test', () => {
       if (closeThrows) throw new Error('planted close failure');
     };
     tracked.push(record);
-    return window;
+    return record;
   };
   afterAll(() => {
     expect(tracked.map((r) => r.closes)).toEqual(tracked.map(() => 1));
     if (failingTestRan) expect(plantedFailure).toContain('this test is expected to fail');
+    if (closeThrowsRecords) {
+      // Both windows were opened and closed, and the failure afterEach
+      // reported is the planted close, not an unrelated error.
+      expect(closeThrowsRecords.map((r) => r.closes)).toEqual([1, 1]);
+      expect(closeFailures).toHaveLength(1);
+      expect(closeFailures[0].errors.map((e) => (e as Error).message)).toEqual(['planted close failure']);
+    }
   });
 
   it('a passing test opens two windows, still open during the test', () => {
@@ -163,9 +177,12 @@ describe('#2868 each parsed window is closed after its test', () => {
   });
 
   // The first window's close throws; afterEach still closes the second and
-  // then fails the test, which it.fails expects. afterAll checks both closed.
+  // then fails the test, which it.fails expects. The records live outside the
+  // inverted body, so afterAll can check that this test opened both windows
+  // and that the planted close is the failure afterEach reported.
   it.fails('a window whose close throws does not stop the others closing', () => {
-    parseTracked(html(base), true);
-    parseTracked(html({ ...base, chat: { status: 'PASS' } }));
+    closeThrowsRecords = [];
+    closeThrowsRecords.push(parseTracked(html(base), true));
+    closeThrowsRecords.push(parseTracked(html({ ...base, chat: { status: 'PASS' } })));
   });
 });
