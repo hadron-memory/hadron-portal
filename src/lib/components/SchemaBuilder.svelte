@@ -94,6 +94,15 @@
     onchange(removeObjectType(value, name));
   }
 
+  // The draft is shown only while it still parses to the field's values. A
+  // removed or restored field, or an edit made elsewhere, makes it stale
+  // without a blur ever firing.
+  function shownValues(collection: string, field: string, values: string[]): string {
+    const draft = valuesDrafts[valuesKey(collection, field)];
+    const current = draft !== undefined && JSON.stringify(parseEnumValues(draft)) === JSON.stringify(values);
+    return current ? draft : values.join('\n');
+  }
+
   // Input and change both commit; the change after a blur is then a no-op
   // because the text it would produce is already the current value.
   function commitValues(collection: string, field: string, text: string) {
@@ -168,7 +177,7 @@
                        impossible to start. Blur drops the draft. -->
                   <textarea rows="3" class="{inputClass} w-full font-mono text-xs"
                     aria-label={s.valuesLabel(f.name)} spellcheck="false"
-                    value={valuesDrafts[valuesKey(ot.name, f.name)] ?? f.values.join('\n')}
+                    value={shownValues(ot.name, f.name, f.values)}
                     oninput={(e) => {
                       valuesDrafts[valuesKey(ot.name, f.name)] = e.currentTarget.value;
                       commitValues(ot.name, f.name, e.currentTarget.value);
