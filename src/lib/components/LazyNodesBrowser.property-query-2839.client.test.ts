@@ -411,4 +411,27 @@ describe('Nodes tab property filter and sort (#2839)', () => {
     expect(text(m, 'nodes-view-dropped')).toContain('property filter and its sort');
     expect(text(m, 'nodes-query-refused')).toBe('');
   });
+
+  // LOCAL delta at 00733518: switching to an identical view sends no read, so nothing is unanswered.
+  it('switching to an identical view does not make accepted values suspects', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    await localStorageViewStore.create(nodesListKey(VIEWER, MEM), 'Twin', view([{ id: 'where', value: WHERE }]));
+    const m = await mount(VIEWER);
+    const button = (label: string) => [...m.target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes(label));
+    button('Views & columns')?.click();
+    await settle();
+    const before = reads.length;
+    expect(button('Twin')).toBeTruthy();
+    button('Twin')!.click();
+    await settle();
+    expect(reads).toHaveLength(before);
+    answer = () => ({ refused: true });
+    (q(m, '[data-testid="nodes-regex"]') as HTMLInputElement).click();
+    await set(m, '[data-testid="nodes-search"]', '(');
+    q(m, '[data-testid="nodes-search"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(sent('where')).toEqual(WHERE);
+    expect(text(m, 'nodes-view-dropped')).toBe('');
+    expect(text(m, 'nodes-query-refused')).toContain('the pattern');
+  });
 });
