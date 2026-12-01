@@ -122,6 +122,23 @@ for (const entry of ['inline', 'table'] as const) {
     await page.expectUsable();
   });
 
+  // An `error` result is not a refusal: the action answers every refusal with `message()`, so this is a throw
+  // outside its catch, or something between the browser and the action. Either may follow a committed revoke.
+  it.each([
+    ['a serialized action error', JSON.stringify({ type: 'error', error: { message: 'Internal Error' } }), 500],
+    ['an HTML error page', '<!doctype html><title>524: a timeout occurred</title>', 524],
+  ])(`${entry}: %s is an unknown outcome too, in the page's own words`, async (_name, body, status) => {
+    const page = await mountEntry(entry);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(body, { status }));
+    await page.chooseRevoke();
+    await vi.waitFor(() => expect(announcedAlertText(page.target) ?? '').toMatch(UNCERTAIN));
+    expect(page.target.textContent).not.toMatch(/internal error|timeout occurred|unexpected token/i);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(sentKeyIds(fetchSpy.mock.calls as never)).toEqual(['k1']);
+    await page.expectUsable();
+  });
+
   it(`${entry}: after a dropped revoke, a second confirmed revoke sends exactly one request for the same key`, async () => {
     const page = await mountEntry(entry);
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
