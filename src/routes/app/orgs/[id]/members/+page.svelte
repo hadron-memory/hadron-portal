@@ -59,9 +59,12 @@
     return true;
   }
   const ownerCount = $derived(members.filter((m) => m.role === 'OWNER').length);
-  const memberCount = $derived(members.length);
   const isOnlyOwner = $derived(isOwner && ownerCount === 1);
-  const isOnlyMember = $derived(memberCount === 1);
+  // Leave is offered to a live ADMIN, or an OWNER who is not the sole owner:
+  // the server's removeOrgMember is ADMIN-gated and refuses the last owner, so
+  // anything else would show a form that is refused (or, for a non-member,
+  // one that names nobody). Presentation only; the server gate is unchanged.
+  const canLeave = $derived((callerRole === 'ADMIN' || callerRole === 'OWNER') && !isOnlyOwner);
 
   // Display name: prefer the real name, then GitHub handle, Hadron handle,
   // email, finally the opaque id so a row is never blank.
@@ -560,21 +563,15 @@
   </section>
 
   <!-- Leave organization -->
-  {#if !isOnlyOwner}
+  {#if canLeave}
     <section class="border-t border-zinc-200 pt-6 dark:border-zinc-800">
       <h2 class="mb-3 text-sm font-semibold text-red-500">Leave organization</h2>
-      {#if isOnlyMember}
-        <p class="mb-3 text-xs text-red-400">You are the only member. Leaving will delete the organization and all its content.</p>
-      {/if}
       <form method="POST" action="?/leave" use:leaveEnhance onsubmit={(e) => {
-        const msg = isOnlyMember
-          ? `Leave and DELETE "${org.name}"? This will remove all memories, agents, and data. This cannot be undone.`
-          : `Leave "${org.name}"? You will lose access to this organization.`;
-        if (!confirm(msg)) e.preventDefault();
+        if (!confirm(`Leave "${org.name}"? You will lose access to this organization.`)) e.preventDefault();
       }}>
         <input type="hidden" name="_kind" value="leaveOrg" />
         <button type="submit" disabled={$leaveSubmitting} class="rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-500 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">
-          {isOnlyMember ? 'Leave and delete organization' : 'Leave organization'}
+          Leave organization
         </button>
       </form>
     </section>
