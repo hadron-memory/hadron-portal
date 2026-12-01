@@ -61,10 +61,14 @@ export function validationCheckLabel(kind: string): string {
 }
 
 export type NodeConformance =
-  | { checked: false }
+  | { reportAvailable: false }
   | {
-      checked: true;
-      /** This node's SCHEMA findings, as listed. Empty proves nothing when `skipped` or `capped` is set. */
+      reportAvailable: true;
+      /**
+       * This node's SCHEMA findings, as listed: the server records at most one per node
+       * (the first violation), so a listed one means the cap cut nothing of this node's.
+       * Empty proves nothing when `skipped` or `capped` is set.
+       */
       violations: string[];
       /** The reason the schema check did not run. */
       skipped: string | null;
@@ -76,7 +80,7 @@ export function nodeConformanceView(res: ValidateMemoryResult, nodeId: string): 
   const problems = res.findings.filter((f) => !isDeclaration(f));
   const violations = problems.filter((f) => f.kind === 'SCHEMA' && f.nodeId === nodeId).map((f) => f.detail);
   return {
-    checked: true,
+    reportAvailable: true,
     violations,
     skipped: res.skippedChecks.find((c) => c.check === 'SCHEMA')?.reason ?? null,
     capped: violations.length === 0 && res.totalFindings > problems.length

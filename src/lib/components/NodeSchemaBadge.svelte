@@ -15,7 +15,7 @@
 
 {#if result}
   {#await result then c}
-    {#if !c.checked}
+    {#if !c.reportAvailable}
       <p data-testid="node-schema-unchecked" class="mt-1 text-xs {note}">{t('node.schema.unavailable', "Schema conformance couldn't be checked.")}</p>
     {:else}
       {#each c.violations as detail, i (i)}

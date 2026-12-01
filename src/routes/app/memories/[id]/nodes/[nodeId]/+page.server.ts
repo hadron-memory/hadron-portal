@@ -428,7 +428,7 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
             return nodeConformanceView(r.validateMemory, node.id);
           } catch (e) {
             console.warn('[node-detail] schema conformance check failed:', e);
-            return { checked: false };
+            return { reportAvailable: false };
           }
         })()
       : null;

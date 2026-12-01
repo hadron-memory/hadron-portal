@@ -55,8 +55,8 @@
     </button>
   </form>
 
-  <!-- Always mounted, so a refusal is announced; hidden from the layout while empty. -->
-  <div role="alert" data-testid="validation-error-region" class="empty:hidden">
+  <!-- Always mounted and never display:none, so a refusal is announced; idle, it takes no margin. -->
+  <div role="alert" data-testid="validation-error-region" class="empty:!m-0">
     {#if error}
       <div class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{error}</div>
     {/if}
