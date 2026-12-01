@@ -954,6 +954,32 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
     });
   });
 
+  it('updateEdges: a removal that never answered, with a failed read-back, is marked incomplete', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([heldEdge('e1', 'pk-t', null)]));
+    mockRequest.mockRejectedValueOnce(new Error('delete exploded'));
+    mockRequest.mockRejectedValueOnce(new Error('read-back exploded'));
+
+    const actions = await importActions();
+    const result = await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([], ['e1']) } }));
+
+    expect(superFormFrom(result)?.message).toMatchObject({ edgesApplied: { removed: [], added: [], incomplete: true } });
+  });
+
+  // portal#2909: nothing was sent, so nothing can have taken effect without an answer.
+  it('updateEdges: a failure before any mutation is not marked incomplete', async () => {
+    mockRequest.mockRejectedValueOnce(new Error('read exploded'));
+    mockRequest.mockRejectedValueOnce(new Error('read-back exploded'));
+
+    const actions = await importActions();
+    const result = await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([{ targetId: 'pk-a', name: null }]) } }));
+
+    expect(superFormFrom(result)?.message).toEqual({
+      type: 'error',
+      text: 'read exploded',
+      edgesApplied: { removed: [], added: [] },
+    });
+  });
+
   // portal#2889 (hrn:node:hadronmemory.com:specs:cor:dmo:010:04, D-2026-12-01-R13): the page listed the row while its target was
   // live, and the target was soft-deleted before the save. The fresh read still lists the edge, with a null target
   // (hrn:node:hadronmemory.com:specs:cor:dmo:060:03). The person's explicit removal wins: the edge is deleted.

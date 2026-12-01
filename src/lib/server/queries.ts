@@ -4156,6 +4156,23 @@ export const NODE_BY_ID_QUERY = /* GraphQL */ `
   }
 `;
 
+// portal#2909: one node's outgoing edges, re-read by the Edges editor after a failed save. The fields are the ones
+// NodeFields lists an edge by, and the read is raw as NodeById is.
+export const NODE_OUTGOING_EDGES_QUERY = /* GraphQL */ `
+  query NodeOutgoingEdges($ref: ID!) {
+    node(ref: $ref, raw: true) {
+      id
+      outgoingEdges {
+        id
+        name
+        loc
+        isRunnable
+        target { id loc name description tags memory { id urn } }
+      }
+    }
+  }
+`;
+
 // Server-rendered single-node export (#421 / hadron-server #386). The server
 // owns the format — full:true is the canonical file (byte-identical to
 // `hadron node export`), full:false renders the selected presentation sections.
