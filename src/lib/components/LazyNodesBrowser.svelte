@@ -341,7 +341,9 @@
       if (!alive) return;
       const { criteria: next, dropped } = readViewCriteria(view, TYPE_CHOICES);
       viewNotice = dropped ? 'invalid' : null;
-      origin.where = origin.sortProperty = 'view';
+      // A view whose read the server has already answered (an identical view sends none) has nothing
+      // unanswered in it.
+      origin.where = origin.sortProperty = answeredReads.has(JSON.stringify(next)) ? 'accepted' : 'view';
       holdDrafts = false;
       filterStatus = '';
       editorVersion++;
