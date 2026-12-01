@@ -21,6 +21,7 @@
   import type { SavedView } from '$lib/table/savedView';
   import { localStorageViewStore } from '$lib/table/localStorageViewStore';
   import { resolveInitialView } from '$lib/table/viewStore';
+  import { forgetRefusal, readRefusal, rememberRefusal } from '$lib/nodes-tab-refusal';
   import { FILTERABLE_NODE_TYPES, FILTER_MAX, OBJECT_TYPE_MAX, SEARCH_DEBOUNCE_MS, SEARCH_MAX, TAG_MAX, criteriaToServerView, hasControlCharacter, isRefusedObjectType, isRefusedTag, nodesListKey, readViewCriteria } from '$lib/nodes-tab-views';
   import { objectTypeNames, readMemorySchema } from '$lib/schema/memory-schema';
   import { keepPropertyColumns, propertyColumnChoices, type NodePropertiesRow } from '$lib/node-properties';
@@ -259,6 +260,10 @@
   const origin: Record<(typeof QUERY_KEYS)[number], Origin> = { where: 'typed', sortProperty: 'typed' };
   // Every read the server has answered.
   const answeredReads = new Set<string>();
+  // portal#2910: the saved view the live filter and sort were last restored from, and what it stored,
+  // so a refusal of exactly those values can be remembered for that view (see $lib/nodes-tab-refusal).
+  let appliedViewId: string | null = null;
+  let appliedQuery: { where: string; sortProperty: string } = { where: '', sortProperty: '' };
   let filterStatus = $state('');
   let editorVersion = $state(0);
   let encryptedLeftOut = $state(false);
@@ -280,6 +285,8 @@
   function changeQuery(patch: Pick<Partial<TableCriteria>, 'where' | 'sortProperty'>) {
     if (patch.where !== undefined) origin.where = 'typed';
     if (patch.sortProperty !== undefined) origin.sortProperty = 'typed';
+    // A value the reader types or applies is sent, whatever was remembered as refused for the view (only a
+    // restore consults the marker). The marker stays until the server accepts that exact value (see loadTablePage).
     viewNotice = null;
     holdDrafts = false;
     setCriteria(patch);
@@ -342,11 +349,25 @@
   const listKey = $derived(viewerId ? nodesListKey(viewerId, memoryId) : undefined);
   const serverView = {
     get: () => criteriaToServerView(criteria),
-    apply: (view: SavedView) => {
+    apply: (view: SavedView, options?: { viewId?: string }) => {
       // ViewTabs' init resumes after an awaited storage read: it can land after teardown.
       if (!alive) return;
       const { criteria: next, dropped } = readViewCriteria(view, TYPE_CHOICES);
-      viewNotice = dropped ? 'invalid' : null;
+      appliedViewId = options?.viewId ?? null;
+      appliedQuery = { where: next.where, sortProperty: next.sortProperty ? JSON.stringify(next.sortProperty) : '' };
+      // portal#2910: values the server already refused for this view in this session are not sent again.
+      const refused = listKey && appliedViewId ? readRefusal(listKey, appliedViewId) : {};
+      const lostWhere = refused.where !== undefined && refused.where === appliedQuery.where;
+      const lostSort = refused.sortProperty !== undefined && refused.sortProperty === appliedQuery.sortProperty;
+      if (lostWhere) next.where = '';
+      if (lostSort) next.sortProperty = null;
+      // Both going (one refused earlier, the other no longer valid) names both; a lone loss names itself.
+      const storedHas = (id: string) => Array.isArray(view?.columnFilters) && view.columnFilters.some((f) => typeof f === 'object' && f !== null && f.id === id && f.value != null);
+      const goneWhere = lostWhere || (dropped && storedHas('where') && next.where === '');
+      const goneSort = lostSort || (dropped && storedHas('sortProperty') && next.sortProperty === null);
+      viewNotice = lostWhere || lostSort
+        ? goneWhere && goneSort ? 'refused-both' : lostWhere ? 'refused-filter' : 'refused-sort'
+        : dropped ? 'invalid' : null;
       // A view whose read the server has already answered (an identical view sends none) has nothing
       // unanswered in it.
       origin.where = origin.sortProperty = answeredReads.has(JSON.stringify(next)) ? 'accepted' : 'view';
@@ -465,6 +486,12 @@
         return;
       }
       viewNotice = drop.length > 1 ? 'refused-both' : drop[0] === 'where' ? 'refused-filter' : 'refused-sort';
+      // portal#2910: what the stored view held and the server refused, so a reopen or remount drops it too.
+      if (listKey && appliedViewId) {
+        const sent = { where: criteria.where, sortProperty: criteria.sortProperty ? JSON.stringify(criteria.sortProperty) : '' };
+        const held = QUERY_KEYS.filter((k) => drop.includes(k) && sent[k] !== '' && sent[k] === appliedQuery[k]);
+        if (held.length > 0) rememberRefusal(listKey, appliedViewId, Object.fromEntries(held.map((k) => [k, sent[k]])));
+      }
       holdDrafts = true;
       tableStatus = 'idle';
       setCriteria({ ...(drop.includes('where') ? { where: '' } : {}), ...(drop.includes('sortProperty') ? { sortProperty: null } : {}) });
@@ -473,6 +500,13 @@
     if (tableConsumed !== offset) return;
     for (const k of QUERY_KEYS) if (origin[k] === 'view') origin[k] = 'accepted';
     answeredReads.add(JSON.stringify(criteria));
+    // portal#2910: the server accepted a value the view had remembered as refused (the reader entered it by hand):
+    // the marker for it no longer stands. A retry still refused, or still in flight, leaves it.
+    if (listKey && appliedViewId) {
+      const held = readRefusal(listKey, appliedViewId);
+      const accepted = QUERY_KEYS.filter((k) => held[k] !== undefined && (k === 'where' ? criteria.where : criteria.sortProperty ? JSON.stringify(criteria.sortProperty) : '') === held[k]);
+      if (accepted.length > 0) forgetRefusal(listKey, appliedViewId, accepted);
+    }
     encryptedLeftOut = page.encryptedLeftOut === true;
     tableRows = appendUnique(tableRows, page.rows);
     tableConsumed = offset + page.rows.length;

@@ -1,0 +1,265 @@
+/**
+ * portal#2910: a saved view's property filter or sort that the server refused stays dropped when the
+ * view is reopened or the tab remounts with it active (a per-session marker, no stored-view rewrite).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { mountComponent, wait, type Mounted } from '$lib/test/mountComponent';
+import { nodesListKey } from '$lib/nodes-tab-views';
+import { localStorageViewStore } from '$lib/table/localStorageViewStore';
+import type { SavedView } from '$lib/table/savedView';
+import LazyNodesBrowser from './LazyNodesBrowser.svelte';
+
+const MEM = 'mem-1';
+const VIEWER = 'user-1';
+const node = (i: number) => ({
+  id: `n${i}`, loc: `a:n${i}`, name: `Node ${i}`, description: null, nodeType: 'info', tags: [], memoryId: MEM,
+  memory: { id: MEM, urn: 'hrn:mem:acme.com:m', name: 'M' },
+});
+const SCHEMA = {
+  objectTypes: {
+    competitor: { fields: { stage: { type: 'text' }, funding: { type: 'number' } } },
+    vendor: { fields: { region: { type: 'text' } } },
+  },
+};
+const WHERE = { path: ['stage'], eq: 'seed' };
+const SORT = { path: ['funding'], field: 'properties', as: 'number', direction: 'desc' };
+
+let reads: URLSearchParams[];
+let answer: (p: URLSearchParams) => unknown;
+
+beforeEach(() => {
+  reads = [];
+  answer = () => ({ rows: [node(1)], hasMore: false });
+  vi.stubGlobal('fetch', async (url: string) => {
+    const p = new URL(url, 'http://portal.test').searchParams;
+    reads.push(p);
+    return new Response(JSON.stringify(answer(p)), { status: 200 });
+  });
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
+
+const mounted: Array<{ unmount: () => void }> = [];
+afterEach(() => {
+  while (mounted.length) mounted.pop()!.unmount();
+  vi.unstubAllGlobals();
+});
+
+const settle = async () => { for (let i = 0; i < 4; i++) { await wait(5); flushSync(); } };
+type M = Mounted<Record<string, unknown>>;
+async function mount(viewerId = '', schema: unknown = SCHEMA) {
+  const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM, viewerId, schema } as never) as M;
+  mounted.push(m);
+  await settle();
+  return m;
+}
+const q = <T extends Element = HTMLElement>(m: M, sel: string) => m.target.querySelector(sel) as T | null;
+const text = (m: M, id: string) => q(m, `[data-testid="${id}"]`)?.textContent?.trim() ?? '';
+async function set(m: M, sel: string, value: string) {
+  const el = q<HTMLInputElement>(m, sel);
+  expect(el, `no control ${sel}`).toBeTruthy();
+  el!.value = value;
+  el!.dispatchEvent(new Event(el!.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  await settle();
+}
+async function press(m: M, within: string, label: string) {
+  const b = [...(q(m, within)?.querySelectorAll('button') ?? [])].find((x) => x.textContent?.trim() === label);
+  expect(b, `no button ${label} in ${within}`).toBeTruthy();
+  b!.click();
+  await settle();
+}
+const FILTER = '[data-testid="nodes-property-filter"]';
+const SORTING = '[data-testid="nodes-property-sort"]';
+async function applyRaw(m: M, where: unknown) {
+  // A chosen collection opens on the field builder.
+  if (!q(m, `${FILTER} textarea`)) await press(m, FILTER, 'Advanced JSON');
+  await set(m, `${FILTER} textarea`, typeof where === 'string' ? where : JSON.stringify(where));
+  await press(m, FILTER, 'Apply filter');
+}
+async function applySort(m: M, path: string) {
+  await set(m, '[data-testid="property-sort-path"]', path);
+  await press(m, SORTING, 'Apply sort');
+}
+const last = () => reads[reads.length - 1];
+const sent = (name: string) => { const v = last().get(name); return v === null ? null : JSON.parse(v); };
+
+const view = (columnFilters: SavedView['columnFilters']): SavedView => ({
+  sorting: [], columnFilters, globalFilter: '', columnVisibility: {}, columnOrder: [], columnSizing: {}, pagination: { pageIndex: 0, pageSize: 25 },
+});
+async function stored(v: SavedView) {
+  const key = nodesListKey(VIEWER, MEM);
+  const saved = await localStorageViewStore.create(key, 'Stored', v);
+  await localStorageViewStore.setActiveId(key, saved.id);
+}
+
+
+const DROPPED = 'nodes-view-dropped';
+const refusing = (p: URLSearchParams) => (p.has('where') || p.has('sortProperty') ? { refused: true } : { rows: [node(1)], hasMore: false });
+const withQuery = (p: URLSearchParams) => p.has('where') || p.has('sortProperty');
+const markerKeys = () => Object.keys(window.sessionStorage).filter((k) => k.startsWith('nodes-tab:refused:'));
+async function remount() {
+  mounted.pop()!.unmount();
+  reads = [];
+  return mount(VIEWER);
+}
+
+describe('a refused saved-view filter or sort stays dropped (#2910)', () => {
+  it('a remount with the view active sends no read with the refused values, and says so', async () => {
+    await stored(view([{ id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }]));
+    answer = refusing;
+    await mount(VIEWER);
+    expect(reads.map(withQuery)).toEqual([true, false]);
+    const m = await remount();
+    expect(reads).toHaveLength(1);
+    expect(reads.some(withQuery)).toBe(false);
+    expect(text(m, DROPPED)).toContain('property filter and its sort');
+  });
+
+  it('reopening the view from the strip sends no read with the refused values, and says so', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    await localStorageViewStore.create(nodesListKey(VIEWER, MEM), 'Plain', view([{ id: 'q', value: 'auth' }]));
+    answer = refusing;
+    const m = await mount(VIEWER);
+    const button = (label: string) => [...m.target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes(label));
+    button('Views & columns')?.click();
+    await settle();
+    button('Plain')!.click();
+    await settle();
+    expect(text(m, DROPPED)).toBe('');
+    reads = [];
+    button('Stored')!.click();
+    await settle();
+    expect(reads.some(withQuery)).toBe(false);
+    expect(text(m, DROPPED)).toContain('property filter, so it was removed');
+  });
+
+  it('a refused sort alone is dropped on a remount, and the notice names the sort', async () => {
+    await stored(view([{ id: 'sortProperty', value: SORT }]));
+    answer = refusing;
+    await mount(VIEWER);
+    const m = await remount();
+    expect(reads.some(withQuery)).toBe(false);
+    expect(text(m, DROPPED)).toContain('sort by property, so it was removed');
+  });
+
+  it('the notice shows on every load that drops a value, not only the first', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    answer = refusing;
+    await mount(VIEWER);
+    for (let i = 0; i < 2; i++) {
+      const m = await remount();
+      expect(text(m, DROPPED)).toContain('property filter');
+    }
+  });
+
+  it('a view the server accepts restores unchanged and is sent, and leaves no marker', async () => {
+    await stored(view([{ id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }]));
+    await mount(VIEWER);
+    const m = await remount();
+    expect(sent('where')).toEqual(WHERE);
+    expect(sent('sortProperty')).toEqual(SORT);
+    expect(text(m, DROPPED)).toBe('');
+    expect(markerKeys()).toEqual([]);
+  });
+
+  it('a value typed after the refusal is sent, whatever the marker says', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    answer = refusing;
+    await mount(VIEWER);
+    const m = await remount();
+    expect(reads.some(withQuery)).toBe(false);
+    answer = () => ({ rows: [node(1)], hasMore: false });
+    await applyRaw(m, WHERE);
+    expect(sent('where')).toEqual(WHERE);
+    expect(text(m, DROPPED)).toBe('');
+  });
+
+  it('the marker is scoped to its view: a second real view with the same filter is still tried', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    await localStorageViewStore.create(nodesListKey(VIEWER, MEM), 'Twin', view([{ id: 'where', value: WHERE }]));
+    answer = refusing;
+    const m = await mount(VIEWER);
+    expect(markerKeys()).toHaveLength(1);
+    const button = (label: string) => [...m.target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes(label));
+    button('Views & columns')?.click();
+    await settle();
+    reads = [];
+    button('Twin')!.click();
+    await settle();
+    // The second view's own value was never refused for it: it is sent (and refused) once, then dropped.
+    expect(reads.map(withQuery)).toEqual([true, false]);
+    expect(markerKeys()).toHaveLength(2);
+    reads = [];
+    button('Stored')!.click();
+    await settle();
+    expect(reads.some(withQuery)).toBe(false);
+  });
+
+  it('a different value applied by hand leaves the marker, so reopening the view still drops the refused one', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    answer = refusing;
+    await mount(VIEWER);
+    const m = await remount();
+    answer = () => ({ rows: [node(1)], hasMore: false });
+    await applyRaw(m, { path: ['stage'], eq: 'other' });
+    expect(sent('where')).toEqual({ path: ['stage'], eq: 'other' });
+    const again = await remount();
+    expect(reads.some(withQuery)).toBe(false);
+    expect(text(again, DROPPED)).toContain('property filter');
+  });
+
+  // BLIND delta: the marker goes only once the server accepted the exact value, not when it is entered.
+  it('an exact retry the server refuses again, or has not answered, leaves the marker', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    answer = refusing;
+    await mount(VIEWER);
+    const m = await remount();
+    await applyRaw(m, WHERE);
+    expect(sent('where')).toEqual(WHERE);
+    const again = await remount();
+    expect(reads.some(withQuery)).toBe(false);
+    expect(text(again, DROPPED)).toContain('property filter');
+  });
+
+  // LOCAL F2: a refused filter and a sort that is no longer valid go together, and the notice names both.
+  it('a remembered filter and a malformed sort dropped together name both', async () => {
+    await stored(view([{ id: 'where', value: WHERE }, { id: 'sortProperty', value: { path: ['a..b'], field: 'properties', as: 'text', direction: 'asc' } }]));
+    answer = refusing;
+    await mount(VIEWER);
+    const m = await remount();
+    expect(reads.some(withQuery)).toBe(false);
+    expect(text(m, DROPPED)).toContain('property filter and its sort');
+  });
+
+  // LOCAL F3: saving the view after the drop leaves the marker inert, and entering the value again sends it.
+  it('saving the view after the drop leaves nothing to resend, and the value entered again is sent', async () => {
+    await stored(view([{ id: 'where', value: WHERE }, { id: 'q', value: 'auth' }]));
+    answer = refusing;
+    const m = await mount(VIEWER);
+    const button = (label: string) => [...m.target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label);
+    expect(button('Save')).toBeTruthy();
+    button('Save')!.click();
+    await settle();
+    const again = await remount();
+    expect(reads.some(withQuery)).toBe(false);
+    expect(text(again, DROPPED)).toBe('');
+    answer = () => ({ rows: [node(1)], hasMore: false });
+    await applyRaw(again, WHERE);
+    expect(sent('where')).toEqual(WHERE);
+  });
+
+  // Condition 3: a blocked or empty store degrades to send once, drop, notice.
+  it('a sessionStorage that throws degrades to one read, a drop and the notice, never a crash', async () => {
+    const throwing = () => { throw new DOMException('blocked', 'SecurityError'); };
+    vi.stubGlobal('sessionStorage', { getItem: throwing, setItem: throwing, removeItem: throwing, clear: throwing, key: throwing, length: 0 } as unknown as Storage);
+    await stored(view([{ id: 'where', value: WHERE }]));
+    answer = refusing;
+    const m = await mount(VIEWER);
+    expect(reads.map(withQuery)).toEqual([true, false]);
+    expect(text(m, DROPPED)).toContain('refused');
+    const again = await remount();
+    expect(reads.map(withQuery)).toEqual([true, false]);
+    expect(text(again, DROPPED)).toContain('refused');
+  });
+});
