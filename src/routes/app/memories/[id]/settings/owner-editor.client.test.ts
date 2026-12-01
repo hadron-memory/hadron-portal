@@ -56,7 +56,10 @@ function expectClosedAndDisabled(target: HTMLElement) {
   expect([...target.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'Edit')).toBe(false);
   expect(target.querySelector('a[href$="/settings/node-roles"]')).toBeNull();
   expect(target.querySelector<HTMLFieldSetElement>('form[action="?/updateVectorIndex"] fieldset')!.disabled).toBe(true);
-  expect(target.querySelector<HTMLFieldSetElement>('form[action="?/updateSchema"] fieldset')!.disabled).toBe(true);
+  // #2836 acceptance 3: a reader gets no schema editor at all (form builder
+  // and Advanced JSON both), not a disabled one.
+  expect(target.querySelector('form[action="?/updateSchema"]')).toBeNull();
+  expect(target.querySelector('#schemaJson')).toBeNull();
   expect(target.querySelector('form[action="?/updateMarketplaceListing"]')).toBeNull();
 }
 
@@ -93,7 +96,8 @@ describe('memory Settings management gate (#1846)', () => {
     expect(target.querySelector('form#graph-settings')).not.toBeNull();
     expect(target.querySelector<HTMLFieldSetElement>('form#graph-settings fieldset')!.disabled).toBe(false);
     expect(target.querySelector<HTMLFieldSetElement>('form[action="?/updateVectorIndex"] fieldset')!.disabled).toBe(false);
-    expect(target.querySelector<HTMLFieldSetElement>('form[action="?/updateSchema"] fieldset')!.disabled).toBe(false);
+    expect(target.querySelector('form[action="?/updateSchema"]')).not.toBeNull();
+    expect(target.querySelector('#schemaJson')).not.toBeNull();
     expect(target.querySelector('a[href$="/settings/node-roles"]')).not.toBeNull();
   });
 
