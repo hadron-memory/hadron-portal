@@ -202,4 +202,24 @@ describe('Nodes tab property filter and sort (#2839)', () => {
     await press(m, FILTER, 'Clear filter');
     expect(text(m, 'nodes-encrypted-left-out')).toBe('');
   });
+
+  it('the left-out notice does not outlive its answer, even when the next read fails', async () => {
+    const m = await mount();
+    answer = () => ({ rows: [], hasMore: false, encryptedLeftOut: true });
+    await applyRaw(m, { field: 'data', path: ['a'], eq: 'b' });
+    answer = () => ({ failed: true });
+    await press(m, FILTER, 'Clear filter');
+    expect(text(m, 'nodes-encrypted-left-out')).toBe('');
+  });
+
+  it('Clear also drops drafts that were never applied', async () => {
+    const m = await mount();
+    await applyRaw(m, WHERE);
+    await set(m, `${FILTER} textarea`, '{');
+    await set(m, '[data-testid="property-sort-path"]', 'half');
+    (q(m, '[data-testid="nodes-search-clear"]') as HTMLButtonElement).click();
+    await settle();
+    expect(q<HTMLTextAreaElement>(m, `${FILTER} textarea`)!.value).toBe('');
+    expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('');
+  });
 });

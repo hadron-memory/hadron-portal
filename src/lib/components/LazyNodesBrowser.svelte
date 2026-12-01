@@ -303,9 +303,8 @@
 
   function setCriteria(patch: Partial<TableCriteria>) {
     const next = { ...criteria, ...patch };
-    // One order at a time: whichever the reader chose last.
-    if (patch.sort) next.sortProperty = null;
-    else if (next.sortProperty) next.sort = '';
+    // One order at a time. The plain sort's own control passes sortProperty: null.
+    if (next.sortProperty) next.sort = '';
     if (next.q === '') next.regex = false;
     // Relevance only means something for a text search, and a pattern match has no ranking.
     if (next.sort === 'relevance' && (next.q === '' || next.regex)) next.sort = '';
@@ -846,9 +845,7 @@
       {/if}
     </LiveRegion>
     <p class="text-xs text-zinc-500" data-testid="table-partial">
-      {#if encryptedLeftOut}
-        <!-- the notice below says what was left out; "searched the whole memory" would be untrue -->
-      {:else if narrowed && tableStatus === 'done' && tableRows.length > 0}
+      {#if narrowed && tableStatus === 'done' && tableRows.length > 0}
         {#if criteria.q !== '' && criteria.regex}
           {regexStatusLine}
         {:else if criteria.q !== ''}
