@@ -47,12 +47,12 @@
   // So the list is only read as a fact about the memory once we know the
   // caller is entitled to it. ONE predicate, shared with the tab in the layout
   // — two copies of this would drift and one of them would start lying again.
-  const canSeeShares = $derived(maySeeShares(memory, data.user));
-  // @copilot on #839: READ and EDIT are different server gates. `Memory.shares`
-  // admits a platform admin; every share MUTATION goes through
-  // `requireMemorySharePrincipal`, which is `memory.userId === ctx.userId` with
-  // no admin bypass. One predicate for both would have offered an admin three
-  // controls whose every submission is FORBIDDEN.
+  const canSeeShares = $derived(maySeeShares(memory, data.user, data.impersonation != null));
+  // Every share MUTATION goes through `requireMemorySharePrincipal`, which is
+  // `memory.userId === ctx.userId` with no admin bypass. Since #2824 the read
+  // gate is the same principal (cor:dmo:060:08), plus "not impersonating", so
+  // the add-share form inside `{#if canSeeShares}` hides under impersonation
+  // with it; `canEdit` itself is unchanged.
   const canEdit = $derived(canEditShares(memory, data.user));
 
   type ShareRow = {
@@ -311,9 +311,9 @@
             {/if}
           {:else if cell.column.id === 'role'}
             {#if !canEdit}
-              <!-- A platform admin may READ this list; the mutations are
-                   principal-only, so they see the role rather than a control
-                   whose every submission is FORBIDDEN (@copilot on #839). -->
+              <!-- The mutations are principal-only, so a viewer who is not the
+                   principal sees the role rather than a control whose every
+                   submission is FORBIDDEN (@copilot on #839). -->
               <span class="text-zinc-600 dark:text-zinc-300">{roleLabel(row.role)}</span>
             {:else}
             <form method="POST" action="?/updateShareRole" use:roleEnhance class="flex items-center gap-2" novalidate>
