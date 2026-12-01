@@ -13,6 +13,7 @@
   import { conversationGoalsSchema } from '$lib/flow/conversation-goals-form';
   import { conversationMoveSchema } from '$lib/flow/conversation-move-form';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
 
   type AddStageForm = Infer<typeof addStageSchema, 'zod4'>;
   type ConversationGoalsForm = Infer<typeof conversationGoalsSchema, 'zod4'>;
@@ -79,9 +80,12 @@
     errors: goalsErrors,
     submitting: goalsSubmitting,
     enhance: goalsEnhance,
+    message: goalsMessage,
   } = superForm<ConversationGoalsForm, App.Superforms.Message, ConversationGoalsForm>(
     initialGoalsForm,
     {
+      // portal#2751: the POST may have gone through, so say it is unconfirmed.
+      onError: postFailureOnError((): MessageSink => goalsMessage, postFailureText({ kind: 'change', what: t('form.conversation-goals.unconfirmed', 'the goals were saved') })),
       validators: zod4Client(conversationGoalsSchema),
       validationMethod: 'oninput',
       scrollToError: 'smooth',
@@ -104,10 +108,13 @@
     errors: startErrors,
     submitting: startSubmitting,
     enhance: startEnhance,
+    message: startMessage,
   } = superForm<ConversationEntryConditionForm, App.Superforms.Message, ConversationEntryConditionForm>(
     initialStartForm,
     {
       id: 'conversationEntryCondition',
+      // portal#2751: the POST may have gone through, so say it is unconfirmed.
+      onError: postFailureOnError((): MessageSink => startMessage, postFailureText({ kind: 'change', what: t('form.conversation-start-condition.unconfirmed', 'the start condition was saved') })),
       validators: zod4Client(conversationEntryConditionSchema),
       validationMethod: 'oninput',
       scrollToError: 'smooth',
@@ -151,10 +158,13 @@
     form: moveData,
     submitting: moveSubmitting,
     enhance: moveEnhance,
+    message: moveMessage,
   } = superForm<ConversationMoveForm, App.Superforms.Message, ConversationMoveForm>(
     initialMoveForm,
     {
       id: 'conversationMove',
+      // portal#2751: the POST may have gone through, so say it is unconfirmed.
+      onError: postFailureOnError((): MessageSink => moveMessage, postFailureText({ kind: 'change', what: t('form.conversation-move.unconfirmed', 'the conversation was moved') })),
       validators: zod4Client(conversationMoveSchema),
       validationMethod: 'onsubmit',
       invalidateAll: 'force',
@@ -184,9 +194,12 @@
     errors: addStageErrors,
     submitting: addStageSubmitting,
     enhance: addStageEnhance,
+    message: addStageMessage,
   } = superForm<AddStageForm, App.Superforms.Message, AddStageForm>(
     initialAddStageForm,
     {
+      // portal#2751: the POST may have gone through, so say it is unconfirmed.
+      onError: postFailureOnError((): MessageSink => addStageMessage, postFailureText({ kind: 'create', what: t('form.conversation-add-stage.unconfirmed', 'the stage'), checkIn: t('form.conversation-add-stage.unconfirmed.check', 'the stages on this canvas') })),
       validators: zod4Client(addStageSchema),
       validationMethod: 'oninput',
       scrollToError: 'smooth',
@@ -198,6 +211,10 @@
   const addStageIdentityError = $derived(
     $addStageErrors.systemMemoryId?.[0] ?? $addStageErrors.conversationLoc?.[0] ?? null,
   );
+  const goalsUnconfirmed = $derived(unconfirmedPostText($goalsMessage));
+  const startUnconfirmed = $derived(unconfirmedPostText($startMessage));
+  const moveUnconfirmed = $derived(unconfirmedPostText($moveMessage));
+  const addStageUnconfirmed = $derived(unconfirmedPostText($addStageMessage));
 </script>
 
 <aside
@@ -294,6 +311,11 @@
             {moveError}
           </div>
         {/if}
+        {#if moveUnconfirmed}
+          <div role="alert" class="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
+            {moveUnconfirmed}
+          </div>
+        {/if}
       </form>
 
       <form method="POST" action="?/updateEntryCondition" use:startEnhance class="space-y-2" novalidate>
@@ -371,6 +393,11 @@
           <p class="text-[10px] text-zinc-500 dark:text-zinc-400">
             {t('conversation.infoPanel.start.publishNoteIfAny', 'If this Agent has a published version, new chats keep using it until you publish again.')}
           </p>
+        {/if}
+        {#if startUnconfirmed}
+          <div role="alert" class="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
+            {startUnconfirmed}
+          </div>
         {/if}
       </form>
     </section>
@@ -451,6 +478,11 @@
           ? t('conversation.infoPanel.goals.saving', 'Saving...')
           : t('conversation.infoPanel.goals.save', 'Save goals')}
       </button>
+      {#if goalsUnconfirmed}
+        <div role="alert" class="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
+          {goalsUnconfirmed}
+        </div>
+      {/if}
     </form>
   {/if}
 
@@ -527,6 +559,11 @@
             : t('conversation.infoPanel.addStage', '+ Add stage')}
         </button>
       </div>
+      {#if addStageUnconfirmed}
+        <div role="alert" class="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
+          {addStageUnconfirmed}
+        </div>
+      {/if}
     </form>
   </div>
 </aside>
