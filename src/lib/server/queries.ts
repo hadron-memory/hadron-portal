@@ -1745,6 +1745,28 @@ export const DELETE_MEMORY_MUTATION = /* GraphQL */ `
   mutation DeleteMemory($ref: ID!) { deleteMemory(ref: $ref) }
 `;
 
+// portal#1346: the "Vector index health" panel. validateMemory has NO check
+// filter: it runs every check over the whole memory and `limit` caps the
+// combined findings, so the portal keeps EMBED_FAILED client-side. Read-only,
+// and a whole-memory scan, so the settings panel runs it only when the reader
+// asks. Gate: the memory READ gate (any reader), not the owner/org-ADMIN one
+// that retryFailedEmbeddings uses.
+// hadron-portal#2837 reads the same document for the Info tab's report and the
+// node page's schema check; `ok` is the health verdict (hrn:node:hadronmemory.com:specs:cor:api:280:01).
+export const VALIDATE_MEMORY_QUERY = /* GraphQL */ `
+  query ValidateMemory($memoryRef: ID!, $limit: Int) {
+    validateMemory(memoryRef: $memoryRef, limit: $limit) {
+      ok
+      nodesChecked
+      totalFindings
+      totalInformational
+      truncated
+      findings { kind nodeId nodeLoc nodeUrn detail }
+      skippedChecks { check reason }
+    }
+  }
+`;
+
 // #695 (server #882, merged in server #883): operator recovery for embeddings
 // that failed PERMANENTLY. Re-stamps every live node carrying
 // embeddingFailedAt, clears the failure state, wakes the embedding worker, and
@@ -1760,23 +1782,6 @@ export const DELETE_MEMORY_MUTATION = /* GraphQL */ `
 // must not render the first as an explanation.
 //
 // Gate: memory owner or org-ADMIN, the same one `updateMemory` uses.
-// portal#1346: the "Vector index health" panel. validateMemory has NO check
-// filter: it runs every check over the whole memory and `limit` caps the
-// combined findings, so the portal keeps EMBED_FAILED client-side. Read-only,
-// and a whole-memory scan, so it only runs when the reader asks.
-export const VALIDATE_MEMORY_QUERY = /* GraphQL */ `
-  query ValidateMemory($memoryRef: ID!, $limit: Int) {
-    validateMemory(memoryRef: $memoryRef, limit: $limit) {
-      nodesChecked
-      totalFindings
-      totalInformational
-      truncated
-      findings { kind nodeId nodeLoc nodeUrn detail }
-      skippedChecks { check reason }
-    }
-  }
-`;
-
 export const RETRY_FAILED_EMBEDDINGS_MUTATION = /* GraphQL */ `
   mutation RetryFailedEmbeddings($memoryRef: ID!) { retryFailedEmbeddings(memoryRef: $memoryRef) }
 `;
@@ -3955,6 +3960,20 @@ export const NODE_DATA_READ_QUERY = /* GraphQL */ `
       role
       tags
       data
+    }
+  }
+`;
+
+// hadron-portal#2837: the saved node behind "Check schema": which node the route names,
+// whether the schema check applies to it, and the revision the answer is about.
+export const NODE_SCHEMA_TARGET_QUERY = /* GraphQL */ `
+  query NodeSchemaTarget($ref: ID!) {
+    node(ref: $ref, raw: true) {
+      id
+      memoryId
+      objectType
+      revision
+      memory { schema }
     }
   }
 `;

@@ -3,6 +3,7 @@ import { gqlClient } from '$lib/server/api';
 import { NODE_COLUMNS_NO_SIGNING_QUERY, NODE_COLUMNS_QUERY } from '$lib/server/queries';
 import { deploymentOffersSigning } from '$lib/server/signing-capability';
 import { COLUMN_BATCH, type ColumnActor, type NodeColumnRow } from '$lib/node-columns';
+import { readJsonObject } from '$lib/server/json-object-body';
 import type { RequestHandler } from './$types';
 
 // portal#1174: the Nodes tab's extra columns for a batch of node ids. Browser →
@@ -35,7 +36,9 @@ const actor = (a: Actor): ColumnActor | null => (a ? { id: a.id, name: a.name, u
 export const POST: RequestHandler = async ({ request, locals }) => {
   if (!locals.token) return json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { refs } = (await request.json()) as { refs?: unknown };
+  const read = await readJsonObject(request);
+  if ('refusal' in read) return read.refusal;
+  const { refs } = read.body;
   if (
     !Array.isArray(refs) ||
     refs.length === 0 ||

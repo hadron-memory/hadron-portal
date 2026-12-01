@@ -193,5 +193,6 @@ export function declaredObjectType(
   objectType: string | null | undefined,
 ): MemorySchemaObjectType | null {
   if (!schema || !objectType) return null;
-  return schema.objectTypes[objectType] ?? null;
+  // portal#2871: an own key only; "constructor" is an undeclared type, not an inherited one.
+  return Object.hasOwn(schema.objectTypes, objectType) ? schema.objectTypes[objectType] : null;
 }

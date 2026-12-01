@@ -1,9 +1,9 @@
 import { error, json } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
 import { loadTasksApp } from '$lib/server/agent-tasks';
-import { previewSchedule } from '$lib/server/automation-schedule';
+import { previewSchedule, readScheduleAgentRoster } from '$lib/server/automation-schedule';
 import { previewScheduleInput } from '$lib/automation/schedule-write';
-import { parseTimingForm } from '$lib/automation/schedule-form';
+import { parseAgentForm, parseTimingForm } from '$lib/automation/schedule-form';
 import { refusalText } from '$lib/automation/schedule-refusal';
 import { t } from '$lib/i18n/t';
 import type { RequestHandler } from './$types';
@@ -28,7 +28,13 @@ export const POST: RequestHandler = async ({ request, params, locals }) => {
   const app = await loadTasksApp(client, params.appId);
   if (!app) throw error(404, 'App not found');
 
-  const result = await previewSchedule(client, previewScheduleInput({ appRef: app.id, entryNodeUrn, zone, timing: timing.timing }));
+  // portal#1926: with several installed Agents none chosen is not enough to ask; Create stays off until one is.
+  const roster = await readScheduleAgentRoster(client, app.id);
+  const agent = parseAgentForm(form, roster.ok ? roster.choice : 'unavailable', true);
+  // An outage is a failed check, not an unfinished choice.
+  if (!agent.ok) return json({ state: agent.retry ? ('failed' as const) : ('incomplete' as const) });
+
+  const result = await previewSchedule(client, previewScheduleInput({ appRef: app.id, entryNodeUrn, zone, timing: timing.timing, agentRef: agent.agentRef }));
   if (!result.ok) return json({ state: 'refused' as const, message: refusalText('create', result.reason) });
   if (result.outcome === 'ADOPTABLE') return json({ state: 'ready' as const, summary: result.summary });
   return json({

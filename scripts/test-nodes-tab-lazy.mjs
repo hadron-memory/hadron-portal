@@ -22,6 +22,11 @@ const topLoc = (i) => `t${String(i).padStart(5, '0')}`;
 const tableRow = (n) => (n < TABLE_TOTAL - 1 ? (n % (KIDS + 1) === 0 ? node(topLoc(n / (KIDS + 1)), n) : node(`${topLoc(Math.floor(n / (KIDS + 1)))}:k${n % (KIDS + 1)}`, n)) : node(`ghost:deep:g${n}`, n));
 
 
+// portal#2871: what the object type narrows to, told apart from the plain list by id and name. More
+// than one table page, so "the rows on screen" and "the rows loaded" differ.
+const COMPETITORS = 60;
+const competitorRow = (i) => ({ ...node(`c${i}`, i), name: `Competitor ${i}` });
+
 function page(rows, size, offset, count) {
   const slice = [];
   for (let i = offset; i < Math.min(count, offset + size + 1); i++) slice.push(rows(i));
@@ -43,7 +48,8 @@ async function answer(route, requests) {
   requests.push(url.pathname.replace(/^.*\/nodes\//, '') + url.search);
   const offset = Number(url.searchParams.get('offset') ?? 0);
   let body;
-  if (url.pathname.endsWith('/nodes/page')) body = page(tableRow, 50, offset, TABLE_TOTAL);
+  if (url.pathname.endsWith('/nodes/page') && url.searchParams.get('objectType') === 'competitor') body = page(competitorRow, 50, offset, COMPETITORS);
+  else if (url.pathname.endsWith('/nodes/page')) body = page(tableRow, 50, offset, TABLE_TOTAL);
   else {
     const parent = url.searchParams.get('parent') ?? '';
     const after = url.searchParams.get('after');
@@ -120,18 +126,22 @@ async function tagBoxKeepsDraft(p, label) {
   if (process.env.NODES_TAB_SHOTS) await p.screenshot({ path: `${process.env.NODES_TAB_SHOTS}/tag-limit-${label.replace(/ /g, '-')}.png` });
 }
 
-// portal#2838: property columns in the real layout. Nothing reads properties until a column is on; then
-// one read for the rows on screen, the values land in their column, a missing one stays blank, and a
+// portal#2838: property columns in the real layout. The object type narrows the rows shown. Nothing reads
+// properties until a column is on; then one read for the rows on screen, the values land in their column, a missing one stays blank, and a
 // long value does not push the page wide at 390px.
-async function propertyColumns(p, label, propertyReads) {
+async function propertyColumns(p, label, requests, propertyReads, pageSize) {
   assert.equal(propertyReads.length, 0, `${label} properties: nothing read before a column is on`);
   await p.selectOption('[data-testid="nodes-object-type"]', 'competitor');
-  await p.waitForFunction(() => /\bloaded\b/.test(document.querySelector('[data-testid="table-partial"]')?.textContent ?? ''));
+  await p.waitForSelector('tbody tr:has-text("Competitor 0")');
+  assert.equal(requests.at(-1), 'page?offset=0&objectType=competitor', `${label} properties: the type is asked of the server (${requests.at(-1)})`);
+  const shown = (await p.locator('tbody tr').allInnerTexts()).map((text) => /Competitor (\d+)/.exec(text)?.[1]);
+  const firstPage = Array.from({ length: pageSize }, (_, i) => String(i));
+  assert.deepEqual(shown, firstPage, `${label} properties: the rows shown are the narrowed list's first page (${shown})`);
   await p.click('[data-testid="nodes-property-columns"] summary');
   await p.check('[data-testid="nodes-property-column"][value="stage"]');
   await p.waitForSelector('td[data-property-column="stage"]:has-text("series-b")');
   assert.equal(propertyReads.length, 1, `${label} properties: one read for the rows on screen (${propertyReads.length})`);
-  assert.ok(propertyReads[0].length <= 50, `${label} properties: only the displayed page is read (${propertyReads[0].length})`);
+  assert.deepEqual(propertyReads[0], firstPage.map((i) => `id:c${i}`), `${label} properties: only the displayed page is read (${propertyReads[0].length})`);
   await p.fill('[data-testid="nodes-property-add-input"]', 'notes');
   await p.click('[data-testid="nodes-property-add"]');
   await p.waitForSelector('th:has-text("notes")');
@@ -148,6 +158,7 @@ try {
   await server.listen();
   const origin = server.resolvedUrls.local[0];
   const css = await (await fetch(new URL('src/app.css?direct', origin))).text();
+  const { DEFAULT_PAGE_SIZE } = await server.ssrLoadModule('/src/lib/node-list-page-size.ts');
   browser = await chromium.launch({ headless: true });
 
   for (const width of [390, 1280]) {
@@ -187,7 +198,7 @@ try {
           await tagBoxKeepsDraft(p, label);
           await p.click('[data-testid="nodes-search-clear"]');
           await p.waitForFunction(() => document.querySelectorAll('[data-testid="nodes-tag-chip"]').length === 0);
-          await propertyColumns(p, label, propertyReads);
+          await propertyColumns(p, label, requests, propertyReads, DEFAULT_PAGE_SIZE);
         } else {
           await p.waitForSelector('[data-testid="tree-node"]');
           assert.equal(await p.locator('[data-testid="tree-branch"]').count(), 1, `${label} tree: the node-less branch is listed and marked`);

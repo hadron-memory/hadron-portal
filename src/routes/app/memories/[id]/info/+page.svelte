@@ -7,8 +7,12 @@
   import { t } from '$lib/i18n/t';
   import type { PageData } from './$types';
   import Urn from '$lib/components/Urn.svelte';
+  import MemoryValidationPanel from '$lib/components/memory/MemoryValidationPanel.svelte';
+  import type { ValidationReportView } from '$lib/memory-validation';
 
-  let { data }: { data: PageData } = $props();
+  // Typed by hand: the `validate` action returns one of these two keys.
+  type ValidationForm = { validation?: ValidationReportView; validationError?: string } | null;
+  let { data, form = null }: { data: PageData; form?: ValidationForm } = $props();
   const g = $derived(data.graph);
   const ownerAttribution = $derived(data.ownerAttribution);
 
@@ -126,4 +130,6 @@
       {t('memory-info.deferred-stats', 'Edge count, last use, and the agents/apps that include this memory are coming soon.')}
     </p>
   </section>
+
+  <MemoryValidationPanel memoryId={g.id} report={form?.validation ?? null} error={form?.validationError ?? null} />
 </div>

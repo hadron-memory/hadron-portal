@@ -5,7 +5,7 @@ const finding = (kind: string, n: number, detail = `detail ${n}`) => ({
   kind, nodeId: `id-${n}`, nodeLoc: `loc:${n}`, nodeUrn: `hrn:node:acme.com:mem:loc:${n}`, detail,
 });
 const result = (over: Partial<ValidateMemoryResult> = {}): ValidateMemoryResult => ({
-  findings: [], totalFindings: 0, totalInformational: 0, truncated: false, nodesChecked: 10, skippedChecks: [], ...over,
+  ok: false, findings: [], totalFindings: 0, totalInformational: 0, truncated: false, nodesChecked: 10, skippedChecks: [], ...over,
 });
 
 describe('#1346 embedFailedView', () => {

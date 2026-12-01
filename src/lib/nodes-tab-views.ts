@@ -26,8 +26,11 @@ export const FILTERABLE_NODE_TYPES: readonly string[] = NODE_TYPES.filter((n) =>
 
 /** portal#2838: the longest object type the door takes. objectType is free-form (hrn:node:hadronmemory.com:specs:cor:dmo:020:05), so only a cap and no control characters. */
 export const OBJECT_TYPE_MAX = 100;
+/** A control character in a name the reader typed. */
+export const hasControlCharacter = (v: string): boolean => CONTROL.test(v);
+
 /** An object type the nodes/page door answers with a 400. The box, the stored views and the door share this one rule. */
-export const isRefusedObjectType = (v: string): boolean => v.length > OBJECT_TYPE_MAX || CONTROL.test(v);
+export const isRefusedObjectType = (v: string): boolean => v.length > OBJECT_TYPE_MAX || hasControlCharacter(v);
 
 /** portal#2702: a tag the nodes/page door answers with a 400 (control character, or longer than TAG_MAX). The box and the door share this one rule. */
 export const isRefusedTag = (tag: string): boolean => tag.length > TAG_MAX || CONTROL.test(tag);

@@ -95,3 +95,31 @@ describe('the node list reads stay lean (#2838 acceptance 1, #518)', () => {
     });
   }
 });
+
+// portal#2871 item 3: a body the route cannot use is the caller's 400, not a 500, and the
+// 401 still comes before any parse. A real Request, so the parse that throws is the real one.
+describe('/api/nodes/properties refuses a body that is not a JSON object (#2871)', () => {
+  const raw = (body: string, token: string | null) =>
+    ({
+      request: new Request('http://portal.test/api/nodes/properties', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }),
+      locals: { token },
+    }) as unknown as Parameters<typeof POST>[0];
+  const BAD = ['{"refs": ["secret-ref"', 'secret-ref', '', 'null', '"secret-ref"', '7', '["secret-ref"]'];
+
+  for (const body of BAD) {
+    it(`400 with the fixed message for ${JSON.stringify(body)}`, async () => {
+      const res = await POST(raw(body, 'tok'));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'The request body must be a JSON object' });
+      expect(mockRequest).not.toHaveBeenCalled();
+    });
+
+    it(`401 without a token for ${JSON.stringify(body)}, with the body unread`, async () => {
+      const event = raw(body, null);
+      const res = await POST(event);
+      expect(res.status).toBe(401);
+      expect(event.request.bodyUsed).toBe(false);
+      expect(mockRequest).not.toHaveBeenCalled();
+    });
+  }
+});

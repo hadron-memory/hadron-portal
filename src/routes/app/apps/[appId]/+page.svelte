@@ -1898,6 +1898,18 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onSubmit: ({ formElement, formData, cancel }) => {
+      // The hidden table form is already confirmed by revokeAppKey.
+      if (formElement === revokeKeyFormEl) return;
+      const keyId = String(formData.get('keyId') ?? '');
+      const label = formElement.dataset.confirmKeyLabel ?? 'Unnamed key';
+      if (!confirm(`Revoke key "${label}"? It will stop working immediately.`)) {
+        setRevokeKey('');
+        cancel();
+        return;
+      }
+      setRevokeKey(keyId);
+    },
   });
 
   // ── Grant a scope (portal#1487) ──────────────────────────────────────
@@ -2204,6 +2216,9 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onSubmit: ({ cancel }) => {
+      if (!confirm(`Delete app "${app.name}"? The API key will stop working immediately. This cannot be undone.`)) cancel();
+    },
   });
 
   // ── Casting (#974) ───────────────────────────────────────────────────
@@ -5053,9 +5068,7 @@
       <!-- Danger zone -->
       <CollapsibleSection id="danger-zone" title={t('app.settings.section.danger', 'Danger zone')} tone="danger" bind:open={openSections['danger-zone']}>
       <div class="max-w-lg">
-        <form method="POST" action="?/deleteApp" use:deleteAppEnhance onsubmit={(e) => {
-          if (!confirm(`Delete app "${app.name}"? The API key will stop working immediately. This cannot be undone.`)) e.preventDefault();
-        }} novalidate>
+        <form method="POST" action="?/deleteApp" use:deleteAppEnhance novalidate>
           <input type="hidden" name="_kind" value="deleteApp" />
           <button type="submit" disabled={$deleteAppSubmitting} class="rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-500 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">
             Delete app
@@ -5108,20 +5121,11 @@
                     {/if}
                   </p>
                 </div>
-                <!-- Keep both handlers: onclick updates before client validation for button activation;
-                     onsubmit covers keyboard/requestSubmit paths and the confirmation. -->
                 {#if keyControls !== 'withheld'}
-                <form method="POST" action="?/revokeKey" use:revokeKeyEnhance onsubmit={(e) => {
-                  if (!confirm(`Revoke key "${key.label ?? 'Unnamed key'}"? It will stop working immediately.`)) {
-                    e.preventDefault();
-                    setRevokeKey('');
-                    return;
-                  }
-                  setRevokeKey(key.id);
-                }} novalidate>
+                <form method="POST" action="?/revokeKey" use:revokeKeyEnhance data-confirm-key-label={key.label ?? 'Unnamed key'} novalidate>
                   <input type="hidden" name="_kind" value="revokeKey" />
                   <input type="hidden" name="keyId" value={key.id} />
-                  <button type="submit" disabled={$revokeKeySubmitting} onclick={() => setRevokeKey(key.id)} class="text-xs text-red-400 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50">Revoke</button>
+                  <button type="submit" disabled={$revokeKeySubmitting} class="text-xs text-red-400 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50">Revoke</button>
                 </form>
                 {/if}
               </div>
