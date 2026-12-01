@@ -82,7 +82,6 @@
     $deleteMessage,
     $deleteErrors,
   ) ?? unconfirmedPostText($deleteMessage));
-  const actionError = $derived(updateActionError ?? deleteActionError);
   const actionSuccess = $derived(scopedActionSuccess<EdgeUpdateForm>(form, 'updateEdge', $message));
   const priorityError = $derived($errors.priority?.[0] ?? null);
   const conditionFieldError = $derived($errors.condition?.[0] ?? null);
@@ -260,8 +259,12 @@
     </div>
   </section>
 
-  {#if actionError}
-    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{actionError}</div>
+  <!-- One banner per form: save and delete have separate stores, so a stale save warning must not hide a later delete failure. -->
+  {#if updateActionError}
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{updateActionError}</div>
+  {/if}
+  {#if deleteActionError}
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{deleteActionError}</div>
   {/if}
   <LiveRegion>
     {#if actionSuccess}

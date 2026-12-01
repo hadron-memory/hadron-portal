@@ -56,4 +56,17 @@ describe('the edge editor whose POST fails at the network layer', () => {
       expect((await submitEnhanced(form!)).cancelled).toBe(false);
     });
   }
+
+  it('a failed save does not hide a later failed delete: each shows its own outcome', async () => {
+    await open();
+    const save = document.querySelector<HTMLFormElement>('form[action="?/update"]')!;
+    await submitEnhancedWithResult(save, networkFailure());
+    await tick(3);
+    [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Delete edge')!.click();
+    await tick(3);
+    await submitEnhancedWithResult(document.querySelector<HTMLFormElement>('form[action="?/delete"]')!, networkFailure());
+    await tick(3);
+    expect(document.body.textContent).toContain("We couldn't confirm that the edge was saved.");
+    expect(document.body.textContent).toContain("We couldn't confirm that the edge was deleted.");
+  });
 });
