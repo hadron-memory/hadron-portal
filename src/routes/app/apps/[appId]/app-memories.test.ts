@@ -246,6 +246,15 @@ describe('detachMemory action', () => {
     expect(res).not.toMatch(/\blink/i);
     expect(res).toContain('manages this App');
   });
+  // portal#2876 (hrn:node:hadronmemory.com:specs:cor:dmo:060:22, ruling D-2026-12-01-R2): an administrator or owner of the
+  // memory's organization may also detach, for its knowledge, group and app memories only, never a personal or private one.
+  it('names the memory organization’s administrator or owner, for knowledge, group and app memories only, in the FORBIDDEN copy', async () => {
+    const res = await run({ memoryId: 'm1' }, vi.fn().mockRejectedValue({ response: { errors: [{ message: 'x', extensions: { code: 'FORBIDDEN' } }] } })) as { data?: { form: { message?: { text: string } } } };
+    const text = res.data?.form.message?.text ?? '';
+    expect(text).toMatch(/administrator or owner of its organization/);
+    expect(text).toMatch(/knowledge, group or app memory/);
+    expect(text).not.toMatch(/personal|private/i);
+  });
 });
 
 // portal#2674: the picker is the server's attachableMemories door, one page per request (hadron-server#5393).
