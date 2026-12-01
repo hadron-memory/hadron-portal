@@ -276,14 +276,26 @@ describe('Tree', () => {
       expect(text(m)).not.toContain('Base kid');
     });
 
+    it('a page with only the other memory\'s children and more to come offers Load more, not "No child nodes"', async () => {
+      const own = { ...seg('a', 'a'), memoryId: MEM };
+      replies[top()] = [page([own, { ...seg('a', 'a'), id: `segment:${OTHER}:a`, memoryId: OTHER }])];
+      replies[under('a')] = [page([node(2, { loc: 'a:a0', name: 'Base kid', memoryId: OTHER })], 'c1')];
+      const m = await mountTree();
+      await click(expanders(m)[0]);
+      expect(text(m)).not.toContain('No child nodes');
+      expect(btn(m, /Load more nodes/)).toBeTruthy();
+    });
+
     it('each row expands independently: the inherited one opens with its own children, the other stays closed', async () => {
       shared();
       const m = await mountTree();
       await click(expanders(m)[1]);
       expect(text(m)).toContain('Base kid');
       expect(text(m)).not.toContain('Own kid');
-      expect(expanders(m)).toHaveLength(1);
+      const open = () => [...m.target.querySelectorAll('button[aria-expanded]')].map((b) => b.getAttribute('aria-expanded'));
+      expect(open().slice(0, 2)).toEqual(['false', 'true']);
       await click(expanders(m)[0]);
+      expect(open()[0]).toBe('true');
       expect(text(m)).toContain('Own kid');
       expect(text(m)).toContain('Base kid');
       expect(fetched.filter((f) => f === under('a'))).toHaveLength(2);
