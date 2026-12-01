@@ -3,6 +3,7 @@ import { gqlClient } from '$lib/server/api';
 import { NODE_PROPERTIES_QUERY } from '$lib/server/queries';
 import { COLUMN_BATCH } from '$lib/node-columns';
 import type { NodePropertiesRow } from '$lib/node-properties';
+import { readJsonObject } from '$lib/server/json-object-body';
 import type { RequestHandler } from './$types';
 
 // portal#2838: the node list's property columns for a batch of node ids.
@@ -22,7 +23,9 @@ const asRecord = (v: unknown): Record<string, unknown> | null =>
 export const POST: RequestHandler = async ({ request, locals }) => {
   if (!locals.token) return json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { refs } = (await request.json()) as { refs?: unknown };
+  const read = await readJsonObject(request);
+  if ('refusal' in read) return read.refusal;
+  const { refs } = read.body;
   if (
     !Array.isArray(refs) ||
     refs.length === 0 ||

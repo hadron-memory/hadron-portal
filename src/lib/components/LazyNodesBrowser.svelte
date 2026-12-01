@@ -17,7 +17,7 @@
   import type { SavedView } from '$lib/table/savedView';
   import { localStorageViewStore } from '$lib/table/localStorageViewStore';
   import { resolveInitialView } from '$lib/table/viewStore';
-  import { FILTERABLE_NODE_TYPES, FILTER_MAX, OBJECT_TYPE_MAX, SEARCH_DEBOUNCE_MS, SEARCH_MAX, TAG_MAX, criteriaToServerView, isRefusedObjectType, isRefusedTag, nodesListKey, viewToCriteria } from '$lib/nodes-tab-views';
+  import { FILTERABLE_NODE_TYPES, FILTER_MAX, OBJECT_TYPE_MAX, SEARCH_DEBOUNCE_MS, SEARCH_MAX, TAG_MAX, criteriaToServerView, hasControlCharacter, isRefusedObjectType, isRefusedTag, nodesListKey, viewToCriteria } from '$lib/nodes-tab-views';
   import { objectTypeNames, readMemorySchema } from '$lib/schema/memory-schema';
   import { keepPropertyColumns, propertyColumnChoices, type NodePropertiesRow } from '$lib/node-properties';
   import { createNodeColumns } from '$lib/node-columns.svelte';
@@ -217,6 +217,9 @@
   // The declared fields, then any field added by name, so an added one can be turned off again.
   const offeredFields = $derived([...new Set([...columnChoices.declared, ...propertyColumns])]);
   let propertyDraft = $state('');
+  // portal#2871: a field name with a control character is refused, said, and stays typed.
+  let propertyRefused = $state(false);
+  const propertyAlertId = `nodes-property-add-alert-${uid}`;
   // A schema-less memory takes the object type as text; it applies on Enter.
   let objectTypeDraft = $state('');
   let objectTypeRefused = $state(false);
@@ -237,6 +240,8 @@
   // A new object type re-scopes the chosen columns: a strict collection keeps only what it declares.
   function rescopePropertyColumns() {
     propertyColumns = keepPropertyColumns(propertyColumns, propertyColumnChoices(memorySchema, criteria.objectType));
+    // A strict collection has no add box, so no reason is left behind for it.
+    if (!propertyColumnChoices(memorySchema, criteria.objectType).canAdd) propertyRefused = false;
   }
 
   function setObjectType(value: string) {
@@ -254,6 +259,8 @@
   function addProperty() {
     const field = propertyDraft.trim();
     if (field === '') return;
+    propertyRefused = hasControlCharacter(field);
+    if (propertyRefused) return;
     if (!propertyColumns.includes(field)) propertyColumns = [...propertyColumns, field];
     propertyDraft = '';
   }
@@ -268,6 +275,8 @@
     if (next.sort === 'relevance' && (next.q === '' || next.regex)) next.sort = '';
     if (JSON.stringify(next) === JSON.stringify(criteria)) return;
     criteria = next;
+    // portal#2871: what was read, and what failed, belongs to the list being replaced.
+    nodeProperties.reset();
     tableCtl.abort();
     tableCtl = new AbortController();
     tableRows = [];
@@ -679,6 +688,10 @@
           {#each collectionNames as name (name)}
             <option value={name}>{name}</option>
           {/each}
+          <!-- portal#2871: a stored view can name a type the schema no longer declares; it narrows the list, so it is shown. -->
+          {#if criteria.objectType !== '' && !collectionNames.includes(criteria.objectType)}
+            <option value={criteria.objectType}>{t('nodes-tab.object-type-undeclared', '{name} (not declared by the schema)', { name: criteria.objectType })}</option>
+          {/if}
         </select>
       {:else}
         <input
@@ -724,12 +737,17 @@
                 aria-label={t('nodes-tab.property-add-label', 'Add a column for a field')}
                 maxlength={200}
                 bind:value={propertyDraft}
+                oninput={() => { propertyRefused = false; }}
+                aria-invalid={propertyRefused ? 'true' : undefined}
+                aria-describedby={propertyRefused ? propertyAlertId : undefined}
                 onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); addProperty(); } }}
               />
               <button type="button" data-testid="nodes-property-add" class="rounded-md px-2 py-1 text-indigo-500 hover:underline disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:px-3" disabled={propertyDraft.trim() === ''} onclick={addProperty}>{t('nodes-tab.property-add', 'Add')}</button>
             </div>
             <p class="text-zinc-500 dark:text-zinc-400">{t('nodes-tab.property-add-help', 'Values come from the node properties. Fields the schema does not declare can be added by name.')}</p>
           {/if}
+          <!-- Mounted whether or not there is an add box (the portal#1627 live-region law): only its content changes. -->
+          <span id={propertyAlertId} class="block empty:m-0 text-red-500" role="alert" data-testid="nodes-property-add-refused">{#if propertyRefused}{t('nodes-tab.property-add-refused', 'A field name cannot contain control characters.')}{/if}</span>
         </div>
       </details>
     </div>

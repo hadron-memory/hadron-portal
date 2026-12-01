@@ -71,6 +71,8 @@ async function renderShare(opts: {
   memoryClass?: string | null;
   /** Who is looking. Defaults to the memory's principal. */
   user?: { id: string; handle: string; roles: string[] };
+  /** An admin impersonating the viewer: the layout's `data.impersonation` is non-null. */
+  impersonating?: boolean;
 }) {
   const [createForm, roleForm, revokeForm] = await Promise.all([
     superValidate({ granteeRef: '', role: 'reader' as const }, zod4(createShareSchema), { errors: false }),
@@ -89,6 +91,7 @@ async function renderShare(opts: {
         shareMemory,
         shares: opts.shares,
         user: opts.user ?? OWNER,
+        impersonation: opts.impersonating ? { adminId: 'admin-1' } : null,
         createForm, roleForm, revokeForm,
       } as never,
       form: null as never,
@@ -117,19 +120,39 @@ describe('#668 Sharing tab — the three states are distinguishable', () => {
     expect(html).not.toContain('hrn:user:ada');
   });
 
-  it('lets a platform admin SEE the list but not change it (@copilot on #839)', async () => {
-    // Read and write are different server gates: `Memory.shares` admits a
-    // platform admin; every mutation goes through `requireMemorySharePrincipal`,
-    // which is `memory.userId === ctx.userId` with no admin bypass. An admin
-    // offered these controls would get FORBIDDEN on every submit.
-    const html = await renderShare({ shares: [share()], user: { ...STRANGER, roles: ['ADMIN'] } });
+  it('a platform admin who is not the owner gets the not-visible note, never "nobody has access" (#2824)', async () => {
+    // hrn:node:hadronmemory.com:specs:cor:dmo:060:08 / hrn:node:hadronmemory.com:specs:cor:acl:010:02: the server answers `[]` to a platform admin, exactly as to a stranger. The page used
+    // to read that `[]` as "not shared with anyone yet" and offered a grant form whose submit is refused.
+    const html = await renderShare({ shares: [], user: { ...STRANGER, roles: ['ADMIN'] } });
+    expect(html).toContain(NOT_VISIBLE);
+    expect(html).not.toContain(EMPTY);
+    expect(html).not.toContain(ADD_FORM);
+    expect(html).not.toContain(REVOKE_BUTTON);
+  });
+
+  it('a platform admin on a non-shareable memory gets the not-visible note first, like any non-owner (#2824)', async () => {
+    // Branch order is unchanged: not-visible is tested ahead of not-shareable.
+    const html = await renderShare({ shares: [], shareable: false, user: { ...STRANGER, roles: ['OWNER'] } });
+    expect(html).toContain(NOT_VISIBLE);
+    expect(html).not.toContain(NOT_SHAREABLE);
+  });
+
+  it('the owner impersonated by an admin gets the not-visible note and no grant form (#2824)', async () => {
+    // hrn:node:hadronmemory.com:specs:cor:acl:100:03: the server answers `[]` under impersonation even for the owner's own identity. The add-share form sits
+    // inside the canSeeShares branch, so it hides with the flip.
+    const html = await renderShare({ shares: [], impersonating: true });
+    expect(html).toContain(NOT_VISIBLE);
+    expect(html).not.toContain(EMPTY);
+    expect(html).not.toContain(ADD_FORM);
+  });
+
+  it('the owner, not impersonating, still sees the list and all three controls (#2824)', async () => {
+    const html = await renderShare({ shares: [share()], user: { ...OWNER, roles: ['ADMIN'] } });
     expect(html).not.toContain(NOT_VISIBLE);
     expect(html).toContain('Ada Lovelace');
-    expect(html).not.toContain(ADD_FORM);
-    expect(html).not.toContain('?/updateShareRole');
-    expect(html).not.toContain(REVOKE_BUTTON);
-    // The role is still SHOWN, just not editable.
-    expect(html).toContain('Reader');
+    expect(html).toContain(ADD_FORM);
+    expect(html).toContain('?/updateShareRole');
+    expect(html).toContain(REVOKE_BUTTON);
   });
 
   it('gives the principal all three controls', async () => {

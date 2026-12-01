@@ -1900,9 +1900,9 @@
     clearOnSubmit: 'none',
     onSubmit: ({ formElement, formData, cancel }) => {
       // The hidden table form is already confirmed by revokeAppKey.
-      if (!formElement.hasAttribute('data-confirm-key-label')) return;
+      if (formElement === revokeKeyFormEl) return;
       const keyId = String(formData.get('keyId') ?? '');
-      const label = formElement.dataset.confirmKeyLabel;
+      const label = formElement.dataset.confirmKeyLabel ?? 'Unnamed key';
       if (!confirm(`Revoke key "${label}"? It will stop working immediately.`)) {
         setRevokeKey('');
         cancel();

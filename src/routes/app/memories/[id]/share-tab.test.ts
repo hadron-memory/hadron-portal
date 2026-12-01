@@ -45,6 +45,7 @@ function renderLayout(opts: {
   org?: Record<string, unknown> | null;
   orgReadFailed?: boolean;
   canWriteMemory?: boolean;
+  impersonation?: { adminId: string } | null;
 }) {
   const graph = {
     id: 'mem-1',
@@ -64,6 +65,7 @@ function renderLayout(opts: {
         orgReadFailed: opts.orgReadFailed ?? false,
         user: opts.user ?? OWNER,
         canWriteMemory: opts.canWriteMemory ?? false,
+        impersonation: opts.impersonation ?? null,
       } as never,
       children: createRawSnippet(() => ({ render: () => '<div>tab body</div>' })),
     } as never,
@@ -84,8 +86,15 @@ describe('#668 Sharing tab visibility', () => {
     expect(html).not.toContain(`href="/app/memories/mem-1/settings"`);
   });
 
-  it('offers it to a platform admin, mirroring the resolver', () => {
-    expect(renderLayout({ user: { ...STRANGER, roles: ['ADMIN'] } })).toContain(SHARING_TAB);
+  it('withholds it from a platform admin who is not the owner (#2824, hrn:node:hadronmemory.com:specs:cor:dmo:060:08)', () => {
+    // The server answers `[]` to a platform admin, so the tab's only honest content would be "you cannot see this".
+    expect(renderLayout({ user: { ...STRANGER, roles: ['ADMIN'] } })).not.toContain(SHARING_TAB);
+    expect(renderLayout({ user: { ...STRANGER, roles: ['OWNER'] } })).not.toContain(SHARING_TAB);
+  });
+
+  it('withholds it from the owner while an admin impersonates them (#2824, hrn:node:hadronmemory.com:specs:cor:acl:100:03)', () => {
+    expect(renderLayout({ impersonation: { adminId: 'admin-1' } })).not.toContain(SHARING_TAB);
+    expect(renderLayout({ impersonation: null })).toContain(SHARING_TAB);
   });
 
   it('withholds it on a system memory even from the principal (#755 shape)', () => {

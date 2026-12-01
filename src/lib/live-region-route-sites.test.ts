@@ -38,7 +38,7 @@ const LIVE_REGION_CASES: LiveRegionCase[] = [
   { file: R + "app/memories/[id]/settings/+page.svelte", marker: "{settingsActionSuccess}", gates: [] },
   { file: R + "app/memories/[id]/settings/+page.svelte", marker: "{vectorActionSuccess}", gates: [] },
   { file: R + "app/memories/[id]/settings/+page.svelte", marker: "memory-settings.retry-embeds.none", gates: ["if g.vectorIndexEnabled && canRetryEmbeds"] },
-  { file: R + "app/memories/[id]/settings/+page.svelte", marker: "{schemaActionSuccess}", gates: [] },
+  { file: R + "app/memories/[id]/settings/+page.svelte", marker: "{schemaActionSuccess}", gates: ["else of if !canEditSettings"] },
   { file: R + "app/memories/[id]/settings/+page.svelte", marker: "'memory-transfer.done'", gates: ["if canTransfer"] },
   { file: R + "app/memories/[id]/settings/MarketplaceListingCard.svelte", marker: "{marketplaceActionSuccess}", gates: [] },
   { file: R + "app/memories/[id]/subscriptions/+page.svelte", marker: "{actionSuccess ?? unsubscribeActionSuccess}", gates: [] },
