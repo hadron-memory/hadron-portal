@@ -223,16 +223,41 @@ describe('Nodes tab property filter and sort (#2839)', () => {
     expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('');
   });
 
-  it('with a pattern in the same read the refused part is unknown: nothing is removed or resent', async () => {
+  // Gate-holder ruling on condition 5: both go, in one notice, and neither is tried alone.
+  it('a refused view with a pattern too loses both, and the pattern is then judged on its own', async () => {
     await stored(view([{ id: 'q', value: '(' }, { id: 'regex', value: true }, { id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }]));
-    answer = () => ({ refused: true });
+    answer = (p) => (p.has('where') || p.has('sortProperty') ? { refused: true } : { invalid: true });
     const m = await mount(VIEWER);
-    expect(reads).toHaveLength(1);
+    expect(reads.map((p) => [p.has('where'), p.has('sortProperty')])).toEqual([[true, true], [false, false]]);
+    expect(text(m, 'nodes-view-dropped')).toContain('property filter and its sort');
+    expect(text(m, 'nodes-regex-invalid')).not.toBe('');
+  });
+
+  for (const [what, filters, said] of [
+    ['both', [{ id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }], 'property filter and its sort'],
+    ['the filter', [{ id: 'where', value: WHERE }], 'property filter, so it was removed'],
+    ['the sort', [{ id: 'sortProperty', value: SORT }], 'sort by property, so it was removed'],
+  ] as const) {
+    it(`the notice names what a refused view lost: ${what}`, async () => {
+      await stored(view([...filters]));
+      answer = (p) => (p.has('where') || p.has('sortProperty') ? { refused: true } : { rows: [node(1)], hasMore: false });
+      const m = await mount(VIEWER);
+      expect(reads).toHaveLength(2);
+      expect(text(m, 'nodes-view-dropped')).toContain(said);
+    });
+  }
+
+  it('a pattern typed after the view was accepted does not cost it its filter', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    const m = await mount(VIEWER);
+    answer = () => ({ refused: true });
+    (q(m, '[data-testid="nodes-regex"]') as HTMLInputElement).click();
+    await set(m, '[data-testid="nodes-search"]', '(');
+    q(m, '[data-testid="nodes-search"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(sent('where')).toEqual(WHERE);
     expect(text(m, 'nodes-query-refused')).toContain('the pattern');
     expect(text(m, 'nodes-view-dropped')).toBe('');
-    expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('funding');
-    // No object type chosen, so the filter shows as JSON.
-    expect(q<HTMLTextAreaElement>(m, `${FILTER} textarea`)!.value).toContain('stage');
   });
 
   // LOCAL F1: the reader may be typing while the view's own read is still out.
