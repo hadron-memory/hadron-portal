@@ -1,0 +1,212 @@
+// Structured edits of the Memory.schema JSON text (#2836 / #618).
+//
+// The settings page keeps the schema as ONE string (`schemaJson`) that the
+// `updateSchema` action sends to `updateMemory(schema:)`. The form builder is
+// a second view over that same string: every edit below takes the current text
+// and returns the next text, so "edit a field in the form" and "hand-edit the
+// JSON" can only ever produce the same saved value (acceptance 1).
+//
+// Two rules keep that true:
+//   - Edits mutate a parse of the text, so keys the builder does not model
+//     (`description`, anything a newer server adds) stay exactly where they
+//     were instead of being dropped on the first form edit.
+//   - Output is `JSON.stringify(x, null, 2)`, the same serialisation the page
+//     uses to render the stored schema, so an untouched round trip is
+//     byte-identical.
+//
+// Validation stays where it was: `parseMemorySchema` on the client for
+// field-level feedback and the server's verdict as the source of truth. The
+// builder deliberately does not refuse a half-built schema (a collection with
+// no fields yet): that is a valid draft, and the existing validator reports it.
+
+import type { MemorySchemaFieldType } from './memory-schema';
+
+export const FIELD_TYPES: readonly MemorySchemaFieldType[] = ['text', 'number', 'datetime', 'boolean', 'enum'];
+
+type Raw = Record<string, unknown>;
+
+export interface BuilderField {
+  name: string;
+  type: string;
+  required: boolean;
+  /** Allowed values; only meaningful for `enum`. */
+  values: string[];
+}
+
+export interface BuilderObjectType {
+  name: string;
+  strict: boolean;
+  fields: BuilderField[];
+}
+
+export interface BuilderModel {
+  objectTypes: BuilderObjectType[];
+}
+
+function isPlain(v: unknown): v is Raw {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/**
+ * Parse the editor text into a mutable tree, or null when the form cannot
+ * represent it (not JSON, or not the `{ objectTypes: { name: { fields } } }`
+ * shape). Empty text is an empty schema. Null means "use the JSON view".
+ */
+function parseRaw(json: string): Raw | null {
+  const trimmed = json.trim();
+  if (trimmed === '') return { objectTypes: {} };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!isPlain(parsed) || !isPlain(parsed.objectTypes)) return null;
+  for (const ot of Object.values(parsed.objectTypes)) {
+    if (!isPlain(ot) || !isPlain(ot.fields)) return null;
+    for (const f of Object.values(ot.fields)) if (!isPlain(f)) return null;
+  }
+  return parsed;
+}
+
+function serialize(raw: Raw): string {
+  const types = raw.objectTypes as Raw;
+  // Removing the last collection clears the schema: the page already treats an
+  // empty editor as "clear" and asks for confirmation before saving it.
+  if (Object.keys(types).length === 0 && Object.keys(raw).length === 1) return '';
+  return JSON.stringify(raw, null, 2);
+}
+
+/** Whether the form can edit this text. False sends the user to the JSON view. */
+export function canBuild(json: string): boolean {
+  return parseRaw(json) !== null;
+}
+
+/** The form's view of the text, or null when {@link canBuild} is false. */
+export function readBuilderModel(json: string): BuilderModel | null {
+  const raw = parseRaw(json);
+  if (!raw) return null;
+  return {
+    objectTypes: Object.entries(raw.objectTypes as Raw).map(([name, ot]) => {
+      const o = ot as Raw;
+      return {
+        name,
+        strict: o.strict === true,
+        fields: Object.entries(o.fields as Raw).map(([fname, f]) => {
+          const field = f as Raw;
+          return {
+            name: fname,
+            type: typeof field.type === 'string' ? field.type : '',
+            required: field.required === true,
+            values: Array.isArray(field.values) ? field.values.map((v) => String(v)) : [],
+          };
+        }),
+      };
+    }),
+  };
+}
+
+/**
+ * Apply `edit` to a parse of `json`. Returns the new text, or the input text
+ * untouched when the form cannot edit it or `edit` reports a no-op (false), so
+ * a refused edit never rewrites what the user typed.
+ */
+function edit(json: string, change: (types: Raw, raw: Raw) => boolean | void): string {
+  const raw = parseRaw(json);
+  if (!raw) return json;
+  if (change(raw.objectTypes as Raw, raw) === false) return json;
+  return serialize(raw);
+}
+
+function typeOf(types: Raw, name: string): Raw | null {
+  const ot = types[name];
+  return isPlain(ot) ? ot : null;
+}
+
+function fieldOf(types: Raw, objectType: string, field: string): Raw | null {
+  const ot = typeOf(types, objectType);
+  const f = ot ? (ot.fields as Raw)[field] : undefined;
+  return isPlain(f) ? f : null;
+}
+
+export function addObjectType(json: string, name: string): string {
+  return edit(json, (types) => {
+    if (!name || Object.hasOwn(types, name)) return false;
+    types[name] = { fields: {} };
+  });
+}
+
+export function removeObjectType(json: string, name: string): string {
+  return edit(json, (types) => {
+    if (!Object.hasOwn(types, name)) return false;
+    delete types[name];
+  });
+}
+
+export function setStrict(json: string, objectType: string, strict: boolean): string {
+  return edit(json, (types) => {
+    const ot = typeOf(types, objectType);
+    if (!ot) return false;
+    // Strict is false by default, so switching it off removes the key rather
+    // than writing `"strict": false` a hand-edit would not have.
+    if (strict) ot.strict = true;
+    else delete ot.strict;
+  });
+}
+
+export function addField(json: string, objectType: string, name: string, type: MemorySchemaFieldType = 'text'): string {
+  return edit(json, (types) => {
+    const ot = typeOf(types, objectType);
+    if (!ot || !name) return false;
+    const fields = ot.fields as Raw;
+    if (Object.hasOwn(fields, name)) return false;
+    fields[name] = type === 'enum' ? { type, values: [] } : { type };
+  });
+}
+
+export function removeField(json: string, objectType: string, name: string): string {
+  return edit(json, (types) => {
+    const ot = typeOf(types, objectType);
+    if (!ot || !Object.hasOwn(ot.fields as Raw, name)) return false;
+    delete (ot.fields as Raw)[name];
+  });
+}
+
+export function setFieldType(json: string, objectType: string, name: string, type: MemorySchemaFieldType): string {
+  return edit(json, (types) => {
+    const f = fieldOf(types, objectType, name);
+    if (!f) return false;
+    f.type = type;
+    // `values` belongs to enum only; the validator refuses it elsewhere.
+    if (type === 'enum') {
+      if (!Array.isArray(f.values)) f.values = [];
+    } else {
+      delete f.values;
+    }
+  });
+}
+
+export function setRequired(json: string, objectType: string, name: string, required: boolean): string {
+  return edit(json, (types) => {
+    const f = fieldOf(types, objectType, name);
+    if (!f) return false;
+    if (required) f.required = true;
+    else delete f.required;
+  });
+}
+
+/** One allowed value per line; blank lines are dropped, nothing is deduplicated. */
+export function parseEnumValues(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+}
+
+export function setEnumValues(json: string, objectType: string, name: string, values: string[]): string {
+  return edit(json, (types) => {
+    const f = fieldOf(types, objectType, name);
+    if (!f || f.type !== 'enum') return false;
+    f.values = values;
+  });
+}
