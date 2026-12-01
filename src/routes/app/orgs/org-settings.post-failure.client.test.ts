@@ -26,6 +26,7 @@ afterEach(() => {
   resetKitAppliedResults();
   resetNavigationGuards();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const networkFailure = () => ({ type: 'error', status: 500, error: new TypeError('Failed to fetch') }) as never;
@@ -108,6 +109,9 @@ const cases: ReadonlyArray<readonly [string, () => Promise<Mounted<Record<string
 describe('an org settings form whose POST fails at the network layer', () => {
   for (const [name, mount, selector, copy, before] of cases) {
     it(`${name}: shows the unknown-outcome copy, not the transport text, and can submit again`, async () => {
+      if (['members: leave', 'integrations: unlink github', 'integrations: delete exchange'].includes(name)) {
+        vi.spyOn(window, 'confirm').mockReturnValue(true);
+      }
       const m = await mount();
       mounted.push(m);
       await tick(4);
