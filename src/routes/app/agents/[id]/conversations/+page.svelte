@@ -27,6 +27,7 @@
   import { conversationPromptSchema } from '$lib/flow/conversation-prompt-form';
   import { conversationStageExtractionSchema } from '$lib/flow/conversation-stage-extraction-form';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
   import type { PageData, ActionData } from './$types';
   import PartialPromptForm from './PartialPromptForm.svelte';
   import { addConversationSchema, addEdgeSchema } from './schema';
@@ -309,6 +310,8 @@
   } = superForm<AddConversationForm, App.Superforms.Message, AddConversationForm>(
     initialAddConversationForm,
     {
+      // portal#2751: a create, so the person checks the list before a second submit.
+      onError: postFailureOnError((): MessageSink => addConversationMessage, postFailureText({ kind: 'create', what: t('form.conversation-add.unconfirmed', 'the conversation'), checkIn: t('form.conversation-add.unconfirmed.check', 'the conversations on this page') })),
       validators: zod4Client(addConversationSchema),
       validationMethod: 'oninput',
       scrollToError: 'smooth',
@@ -348,9 +351,12 @@
   const initialAddEdgeForm = untrack(() => addEdgeActionForm as AddEdgeSuperform | null ?? data.addEdgeForm);
   const {
     form: addEdgeData,
+    message: addEdgeMessage,
     enhance: addEdgeEnhance,
     submitting: addEdgeSubmitting,
   } = superForm<AddEdgeForm, App.Superforms.Message, AddEdgeForm>(initialAddEdgeForm, {
+    // portal#2751: a create. The drag-to-connect form is hidden, so the copy shows in the error banner above the canvas.
+    onError: postFailureOnError((): MessageSink => addEdgeMessage, postFailureText({ kind: 'create', what: t('form.conversation-rule-add.unconfirmed', 'the rule'), checkIn: t('form.conversation-rule-add.unconfirmed.check', 'the rules on this canvas') })),
     validators: zod4Client(addEdgeSchema),
     validationMethod: 'onsubmit',
     scrollToError: 'smooth',
@@ -360,6 +366,7 @@
     resetForm: true,
     onResult({ result }) {
       connectPending = false;
+      addEdgeMessage.set(undefined);
       if (result.type === 'success' && typeof result.data?.edgeId === 'string') {
         // Direct assignment (not select): the addEdge result must stay
         // live so the freshly opened panel reflects it.
@@ -367,6 +374,7 @@
       }
     },
   });
+  const addEdgeUnconfirmed = $derived(unconfirmedPostText($addEdgeMessage));
   const plainActionError = $derived.by(() => {
     if (!formIsLive || !form || !('error' in form)) return null;
     return typeof form.error === 'string' ? form.error : null;
@@ -722,12 +730,12 @@
   {/if}
 
   <!-- Drag-to-connect and remaining native-form failures surface here. -->
-  {#if addEdgeError || plainActionError}
+  {#if addEdgeError || plainActionError || addEdgeUnconfirmed}
     <div
       role="alert"
       class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
     >
-      {addEdgeError ?? plainActionError}
+      {addEdgeError ?? plainActionError ?? addEdgeUnconfirmed}
     </div>
   {/if}
 
