@@ -152,6 +152,32 @@ describe('edit', () => {
     await tick(3);
     expect(agentField(t)!.value).toBe('a2');
   });
+  // portal#2894: a load re-run can hand the mounted form `agents: null` (withheld or unreadable roster).
+  it('a roster refresh that nulls the Agent list after a pick still posts the pick (portal#2894)', async () => {
+    const m = mountComponent(Harness as never, { agents: [A, B], storedAgentId: 'a1' } as never) as Mounted<Record<string, unknown>>;
+    mounted = m;
+    await tick(3);
+    const t = m.target;
+    click(choose(t));
+    click(document.body.querySelector('button[aria-label*="Beta"]'));
+    await tick(3);
+    expect(agentField(t)!.value).toBe('a2');
+    (m.instance as unknown as { setAgents: (a: unknown[] | null) => void }).setAgents(null);
+    flushSync();
+    await tick(3);
+    expect(section(t)).toBeNull();
+    expect(agentField(t)?.value).toBe('a2');
+  });
+  it('a roster refresh that nulls the Agent list with no pick posts no id, so a rename cannot revert another editor\'s switch (portal#2894)', async () => {
+    const m = mountComponent(Harness as never, { agents: [A, B], storedAgentId: 'a1' } as never) as Mounted<Record<string, unknown>>;
+    mounted = m;
+    await tick(3);
+    (m.instance as unknown as { setAgents: (a: unknown[] | null) => void }).setAgents(null);
+    flushSync();
+    await tick(3);
+    expect(section(m.target)).toBeNull();
+    expect(agentField(m.target)?.value ?? '').toBe('');
+  });
   it('a legacy schedule with no Agent shows None chosen and posts no id: a rename is not an Agent change', async () => {
     const t = await show({ ...edit, agents: [A, B], initial: { ...initial, name: 'Digest', agentId: null } });
     expect(section(t)!.textContent).toContain('None chosen');
