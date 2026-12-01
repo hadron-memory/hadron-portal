@@ -666,7 +666,7 @@
       </div>
     {/if}
     <!-- portal#2838: what the user wants is to see chosen property values as columns, optionally for one object type. -->
-    <div class="flex flex-wrap items-center gap-2" data-testid="nodes-properties">
+    <div class="flex flex-wrap items-start gap-2" data-testid="nodes-properties">
       {#if collectionNames.length > 0}
         <select
           data-testid="nodes-object-type"

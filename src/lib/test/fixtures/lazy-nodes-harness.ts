@@ -4,6 +4,7 @@
 import { mount } from 'svelte';
 import LazyNodesBrowser from '$lib/components/LazyNodesBrowser.svelte';
 
-export function mountLazyNodes(target: HTMLElement, memoryId: string) {
-  return mount(LazyNodesBrowser as never, { target, props: { memoryId } as never });
+// portal#2838: `schema` is the memory's Memory.schema, for the object type choice and property columns.
+export function mountLazyNodes(target: HTMLElement, memoryId: string, schema: unknown = null) {
+  return mount(LazyNodesBrowser as never, { target, props: { memoryId, schema } as never });
 }
