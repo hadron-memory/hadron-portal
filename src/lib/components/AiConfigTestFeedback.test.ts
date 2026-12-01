@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
-import { createRequire } from 'node:module';
+import { JSDOM } from 'jsdom';
 import AiConfigTestFeedback from './AiConfigTestFeedback.svelte';
 import { testResultView, type AiConfigTestResult } from '$lib/ai-config-test';
-
-const { JSDOM } = createRequire(import.meta.url)('jsdom') as {
-  JSDOM: new (html: string) => { window: { document: Document } };
-};
 
 const base: AiConfigTestResult = {
   ok: true, provider: 'p', model: 'm', endpoint: 'https://e.example', apiStyle: null,
