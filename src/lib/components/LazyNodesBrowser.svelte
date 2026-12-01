@@ -255,8 +255,8 @@
   type Origin = 'view' | 'accepted' | 'typed';
   const QUERY_KEYS = ['where', 'sortProperty'] as const;
   const origin: Record<(typeof QUERY_KEYS)[number], Origin> = { where: 'typed', sortProperty: 'typed' };
-  // The criteria the server last answered while accepting a view's values.
-  let acceptedAs = '';
+  // Every read the server has answered.
+  const answeredReads = new Set<string>();
   let filterStatus = $state('');
   let editorVersion = $state(0);
   let encryptedLeftOut = $state(false);
@@ -448,10 +448,10 @@
       filterStatus = '';
       // portal#2839 condition 5 (ruled on the issue): a view's filter and sort in a refused read are all
       // removed, in one notice, and none is tried alone. The suspects are the saved values the server has
-      // not answered yet; failing those, accepted ones refused when nothing about the read has changed.
+      // not answered yet; failing those, accepted ones when the server now refuses a read it has answered.
       const asked = QUERY_KEYS.filter((k) => criteria[k]);
       let drop = asked.filter((k) => origin[k] === 'view');
-      if (drop.length === 0 && asked.every((k) => origin[k] === 'accepted') && JSON.stringify(criteria) === acceptedAs) drop = asked;
+      if (drop.length === 0 && asked.every((k) => origin[k] === 'accepted') && answeredReads.has(JSON.stringify(criteria))) drop = asked;
       if (drop.length === 0) {
         tableStatus = 'refused';
         return;
@@ -464,7 +464,7 @@
     }
     if (tableConsumed !== offset) return;
     for (const k of QUERY_KEYS) if (origin[k] === 'view') origin[k] = 'accepted';
-    acceptedAs = JSON.stringify(criteria);
+    answeredReads.add(JSON.stringify(criteria));
     encryptedLeftOut = page.encryptedLeftOut === true;
     tableRows = appendUnique(tableRows, page.rows);
     tableConsumed = offset + page.rows.length;
