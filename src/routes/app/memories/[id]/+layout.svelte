@@ -174,11 +174,9 @@
   // was already computed as `isAgentSystem`, because the tab list needs it too.
   const isSystemMemory = $derived(data.graph.class === 'system');
 
-  // #668 / @codex P1 on #839; #2824: the same READ predicate the Sharing page gates its list on, imported rather than
-  // restated. `Memory.shares` is non-null and returns `[]` to everyone but the owner (a platform admin and an impersonated
-  // owner included, hrn:node:hadronmemory.com:specs:cor:dmo:060:08), so neither surface can tell entitlement from emptiness on its own; two copies of the
-  // rule would drift. The tab hides for those viewers.
-  const canShare = $derived(canSeeShares(data.graph, data.user, impersonating));
+  // #668 / #2927: the server's `Memory.canSeeShares`, the same answer the Sharing page gates its list on
+  // (hrn:node:hadronmemory.com:specs:cor:dmo:060:08). The tab hides for anyone the server will not show the list to.
+  const canShare = $derived(canSeeShares(data.graph));
 
   const path = $derived($page.url.pathname);
   // Node detail / create pages bring their own chrome — hide the tab layout there

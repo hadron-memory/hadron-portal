@@ -18,10 +18,9 @@ let mounted: Mounted<Record<string, unknown>> | undefined;
 afterEach(() => { mounted?.unmount(); mounted = undefined; });
 
 const memory = (over: Record<string, unknown> = {}) => ({
-  id: 'mem-1', name: 'Notes', urn: 'hrn:mem:acme.com:notes', class: 'personal', userId: 'owner-1', shareable: true, shares: [], ...over,
+  id: 'mem-1', name: 'Notes', urn: 'hrn:mem:acme.com:notes', class: 'personal', userId: 'owner-1', shareable: true, canSeeShares: true, shares: [], ...over,
 });
 const owner = { id: 'owner-1', handle: 'holger', roles: [] };
-const stranger = { id: 'someone-else', handle: 'ada', roles: [] };
 
 async function open() {
   setStubPage('https://example.test/app/memories/mem-1/share', { id: 'mem-1' });
@@ -41,7 +40,7 @@ async function open() {
 describe('memory share page: the notes are in a persistent status region', () => {
   it('"Only the owner of this memory can see who it is shared with.": empty, then text, then the same element', async () => {
     const { root, set } = await open();
-    await expectLiveRegionLifecycle({ root, text: 'Only the owner of this memory can see who it is shared with.', appear: set({ user: stranger }), disappear: set({}), settle: () => tick() });
+    await expectLiveRegionLifecycle({ root, text: 'Only the owner of this memory can see who it is shared with.', appear: set({ shareMemory: memory({ canSeeShares: false }) }), disappear: set({}), settle: () => tick() });
   });
 
   it('"Private memories cannot be shared.": empty, then text, then the same element', async () => {

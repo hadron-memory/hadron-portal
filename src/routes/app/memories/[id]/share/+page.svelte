@@ -38,22 +38,14 @@
   const memory = $derived(data.shareMemory);
   const shares = $derived(data.shares);
 
-  // @codex P1 on #839. `Memory.shares` is NON-NULL and the server returns `[]`
-  // on every unauthorized path, so an empty list is NOT evidence that nobody
-  // has access — for a grantee or an ordinary org member it is evidence of
-  // nothing at all. Rendering it as the empty state told them "not shared with
-  // anyone yet" about someone else's memory, and offered them a grant form.
-  //
-  // So the list is only read as a fact about the memory once we know the
-  // caller is entitled to it. ONE predicate, shared with the tab in the layout
-  // — two copies of this would drift and one of them would start lying again.
-  const canSeeShares = $derived(maySeeShares(memory, data.user, data.impersonation != null));
-  // Every share MUTATION goes through `requireMemorySharePrincipal`, which is
-  // `memory.userId === ctx.userId` with no admin bypass. Since #2824 the read
-  // gate is the same principal (hrn:node:hadronmemory.com:specs:cor:dmo:060:08), plus "not impersonating", so
-  // the add-share form inside `{#if canSeeShares}` hides under impersonation
-  // with it; `canEdit` itself is unchanged.
-  const canEdit = $derived(canEditShares(memory, data.user));
+  // @codex P1 on #839; #2927. `Memory.shares` is NON-NULL and the server returns `[]` on every unauthorized path, so an
+  // empty list is not evidence that nobody has access. The list is only read as a fact about the memory when the server's
+  // `Memory.canSeeShares` says the caller may see it; the layout's tab reads the same field.
+  const canSeeShares = $derived(maySeeShares(memory));
+  // Every share MUTATION goes through `requireMemorySharePrincipal` (`memory.userId === ctx.userId`, no admin bypass), and
+  // identity-scoped actions stay closed under impersonation (hrn:node:hadronmemory.com:specs:cor:acl:100:03). So every
+  // share-change control follows this, never `canSeeShares`: a read answer is not write access.
+  const canChange = $derived(canEditShares(memory, data.user) && data.impersonation == null);
 
   type ShareRow = {
     granteeId: string;
@@ -309,6 +301,8 @@
             {:else}
               <span class="text-zinc-400">—</span>
             {/if}
+          {:else if cell.column.id === 'role' && !canChange}
+            {roleLabel(row.role)}
           {:else if cell.column.id === 'role'}
             <form method="POST" action="?/updateShareRole" use:roleEnhance class="flex items-center gap-2" novalidate>
               <input type="hidden" name="_kind" value="updateShareRole" />
@@ -329,6 +323,8 @@
               </select>
               <noscript><button type="submit" class="text-xs underline">{t('memory-share.role.apply', 'Apply')}</button></noscript>
             </form>
+          {:else if cell.column.id === 'actions' && !canChange}
+            <!-- No share-change control without write access. -->
           {:else if cell.column.id === 'actions'}
             {#if confirmRevokeFor === row.granteeId}
               <form method="POST" action="?/revokeShare" use:revokeEnhance class="flex items-center gap-2" novalidate>
@@ -380,7 +376,7 @@
       </DataTable>
     {/if}
 
-    {#if memory.shareable && canEdit}
+    {#if memory.shareable && canChange}
       <section class="max-w-lg">
         <h3 class="mb-3 text-sm font-medium text-zinc-900 dark:text-white">
           {t('memory-share.add.heading', 'Share with someone')}
