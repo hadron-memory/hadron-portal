@@ -3937,6 +3937,20 @@ export const NODE_DATA_READ_QUERY = /* GraphQL */ `
   }
 `;
 
+// hadron-portal#2837: the saved node behind "Check schema": which node the route names,
+// whether the schema check applies to it, and the revision the answer is about.
+export const NODE_SCHEMA_TARGET_QUERY = /* GraphQL */ `
+  query NodeSchemaTarget($ref: ID!) {
+    node(ref: $ref, raw: true) {
+      id
+      memoryId
+      objectType
+      revision
+      memory { schema }
+    }
+  }
+`;
+
 /**
  * #879 / #886 — the fresh read behind a whole-`properties` write (the Task Nodes
  * export checkbox, the node page's Properties Source editor): exactly what

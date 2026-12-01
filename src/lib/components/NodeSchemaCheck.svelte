@@ -13,7 +13,8 @@
   import { t } from '$lib/i18n/t';
   import { validationCheckLabel, type NodeConformance } from '$lib/memory-validation';
 
-  let { nodeId }: { nodeId: string } = $props();
+  /** The revision on screen: the check answers only while the saved node is still at it. */
+  let { revision }: { revision: number | null | undefined } = $props();
 
   // Before hydration the form would post natively and the answer would be lost.
   let ready = $state(false);
@@ -52,7 +53,7 @@
 
 <div class="mt-1 min-w-0 text-xs">
   <form method="POST" action="?/checkSchema" use:enhance={submit}>
-    <input type="hidden" name="nodeId" value={nodeId} />
+    <input type="hidden" name="revision" value={revision} />
     <button type="submit" disabled={!ready || checking}
       class="rounded-md border border-zinc-300 px-3 py-1 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 pointer-coarse:min-h-11 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800">
       {checking ? t('node.schema.checking', 'Checking...') : t('node.schema.check', 'Check schema')}

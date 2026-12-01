@@ -13,7 +13,7 @@ import { fetchAllItems } from '$lib/server/paginate';
 import { deletedEdgeEndpoints } from '$lib/server/deleted-edge-endpoints';
 import { requireNonConsumer } from '$lib/server/guards';
 import { withQuery } from '$lib/safeRedirect';
-import { VALIDATE_MEMORY_QUERY, RECOVERY_NODE_QUERY, CREATE_EDGE_MUTATION, DELETE_EDGE_MUTATION, NODE_BY_ID_QUERY, NODE_DATA_READ_QUERY, NODE_PROPERTIES_READ_QUERY, NODE_QUERY, DELETE_NODE_MUTATION, CREATE_NODE_MUTATION, MOVE_NODE_MUTATION, CLONE_NODE_MUTATION, ORG_APPS_RUNNABLE_QUERY, RUN_TASK_APP_MUTATION, MEMORIES_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_EDGE_REMOVALS_QUERY, NODE_PROVENANCE_QUERY, NODE_REVISIONS_PROVENANCE_PAGE_QUERY, NODE_APPROVAL_QUERY, NODE_SIGNATURES_QUERY, REQUEST_SIGNATURE_MUTATION, APPROVE_NODE_MUTATION, VERIFY_NODE_QUERY } from '$lib/server/queries';
+import { NODE_SCHEMA_TARGET_QUERY, VALIDATE_MEMORY_QUERY, RECOVERY_NODE_QUERY, CREATE_EDGE_MUTATION, DELETE_EDGE_MUTATION, NODE_BY_ID_QUERY, NODE_DATA_READ_QUERY, NODE_PROPERTIES_READ_QUERY, NODE_QUERY, DELETE_NODE_MUTATION, CREATE_NODE_MUTATION, MOVE_NODE_MUTATION, CLONE_NODE_MUTATION, ORG_APPS_RUNNABLE_QUERY, RUN_TASK_APP_MUTATION, MEMORIES_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_EDGE_REMOVALS_QUERY, NODE_PROVENANCE_QUERY, NODE_REVISIONS_PROVENANCE_PAGE_QUERY, NODE_APPROVAL_QUERY, NODE_SIGNATURES_QUERY, REQUEST_SIGNATURE_MUTATION, APPROVE_NODE_MUTATION, VERIFY_NODE_QUERY } from '$lib/server/queries';
 import { nodeConformanceView, validationFailure, VALIDATION_LIMIT } from '$lib/memory-validation';
 import type { ValidateMemoryResult } from '$lib/vector-health';
 import { bindToRevision, type NodeProvenance, type ProvenanceResult } from '$lib/node-provenance';
@@ -123,6 +123,14 @@ function parseValidatedFlowPayload(value: string): Record<string, unknown> | und
 // realistic data blob. NOTE: a body that already exceeds the framework limit
 // is rejected before this action runs — this guards the sub-limit range and
 // non-browser callers that skip the client-side check.
+
+type SchemaTarget = {
+  id: string;
+  memoryId: string;
+  objectType: string | null;
+  revision: number;
+  memory: { schema: unknown } | null;
+};
 
 export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
   // parent() and the node read are independent — fetch in parallel.
@@ -826,18 +834,30 @@ function isSameNodeAddress(a: string, b: string): boolean {
 export const actions: Actions = {
   // hadron-portal#2837: this node's schema-conformance findings, on click only (ruling
   // B on review finding F1): validateMemory has no node filter and scans the whole
-  // memory. The memory ref is the route's; the posted node id only picks the findings.
+  // memory. The route names the node; the posted revision is the one on screen, and
+  // the saved node must still be at it before and after the scan.
   checkSchema: async ({ request, params, locals }) => {
-    const nodeId = (await request.formData()).get('nodeId');
+    const shown = Number((await request.formData()).get('revision'));
     const fallback = t('node.schema.unavailable', "Schema conformance couldn't be checked.");
-    // With no node to look for, an empty result would read as "no violation".
-    if (typeof nodeId !== 'string' || !nodeId) return fail(400, { schemaError: fallback });
+    if (!Number.isInteger(shown) || shown < 1) return fail(400, { schemaError: fallback });
+    const changed = t('node.schema.changed', 'This node changed since the page loaded. Reload the page to check it.');
     try {
-      const r = await gqlClient(locals.token).request<{ validateMemory: ValidateMemoryResult }>(
+      const client = gqlClient(locals.token);
+      const saved = async () =>
+        (await client.request<{ node: SchemaTarget | null }>(NODE_SCHEMA_TARGET_QUERY, { ref: params.nodeId })).node;
+      const before = await saved();
+      if (!before) return fail(404, { schemaError: fallback });
+      if (before.revision !== shown) return fail(409, { schemaError: changed });
+      // Without both, the server skips the node silently and an empty list would read as clean.
+      if (!before.objectType?.trim() || !before.memory?.schema) return fail(409, { schemaError: fallback });
+      const r = await client.request<{ validateMemory: ValidateMemoryResult }>(
         VALIDATE_MEMORY_QUERY,
-        { memoryRef: params.id, limit: VALIDATION_LIMIT },
+        { memoryRef: before.memoryId, limit: VALIDATION_LIMIT },
       );
-      return { schemaConformance: nodeConformanceView(r.validateMemory, nodeId) };
+      const after = await saved();
+      if (!after) return fail(404, { schemaError: fallback });
+      if (after.revision !== shown) return fail(409, { schemaError: changed });
+      return { schemaConformance: nodeConformanceView(r.validateMemory, before.id) };
     } catch (e: unknown) {
       const { status, text } = validationFailure(e, fallback);
       return fail(status, { schemaError: text });

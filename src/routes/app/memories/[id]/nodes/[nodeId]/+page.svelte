@@ -3035,7 +3035,7 @@
            Keyed, so a result (or a late one) never outlives the node revision it was asked for. -->
       {#if data.graph.schema && node.objectType?.trim()}
         {#key `${node.id}:${node.revision}:${node.updatedAt}`}
-          <NodeSchemaCheck nodeId={node.id} />
+          <NodeSchemaCheck revision={node.revision} />
         {/key}
       {/if}
       {#if isComment || isQuestion}
