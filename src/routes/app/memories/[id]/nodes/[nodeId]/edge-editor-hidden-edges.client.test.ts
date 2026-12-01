@@ -657,6 +657,8 @@ describe('the editor after an unconfirmed save (portal#2909)', () => {
     expect(target.querySelector('#newEdgeTarget')).toBeNull();
     expect(target.textContent).not.toContain('acme.com:mem-a:c');
     expect(target.textContent).not.toContain('Loading…');
+    // The answer for the node left behind is dropped, not reported as a failure on this one.
+    expect(target.textContent).not.toMatch(/didn.t open|couldn.t (read|reload)/i);
   });
 
   it('a failed read’s message does not follow the person to another node', async () => {
@@ -731,6 +733,29 @@ describe('the editor after an unconfirmed save (portal#2909)', () => {
     expect(rows(target)).toEqual([expect.stringContaining('B')]);
     expect(saveButton(target).disabled).toBe(false);
     expect(target.textContent).not.toContain('Loading…');
+    expect(target.textContent).not.toMatch(/didn.t open|couldn.t (read|reload)/i);
+  });
+
+  // A page load of the same node leaves the edges marked stale for the OLD node object, so Cancel starts no read that
+  // would supersede a reload still out.
+  it('a reload sent before a page load, Cancel and reopen does not land in the reopened editor', async () => {
+    const mt = await open();
+    const { target, props } = mt;
+    await save(mt, unknown());
+    currentNode = { ...WITH_EDGES, revision: 5 } as never;
+    props.data = await loadNode('leaf-pk');
+    await settle();
+    let release!: (r: Response) => void;
+    edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+    await click(reloadButton(target)!);
+    await click(byText(target, 'button', 'Cancel')!);
+    await click(editButton(target));
+    await addRow(target, A);
+    release(answer([held('e-C', C)]));
+    await settle();
+    expect(rows(target).join(' ')).not.toContain('C');
+    expect(target.querySelector('[data-testid="edges-reload-note"]')).toBeNull();
+    expect(payload(target)).toEqual({ add: [{ targetId: 'a-pk', name: null }], remove: [] });
   });
 
   // portal#2919 local review F1: a save sent from an editor the person has since cancelled and reopened.

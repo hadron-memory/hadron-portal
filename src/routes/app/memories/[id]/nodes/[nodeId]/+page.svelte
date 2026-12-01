@@ -1892,6 +1892,8 @@
       // An error answer carries no list (see the endpoint), so the shape check refuses it too.
       const body = (await res.json()) as { edges?: typeof of.outgoingEdges };
       if (!Array.isArray(body.edges)) throw new Error('no edges in the answer');
+      // Superseded by a newer read, or the person moved to another node (which bumps the sequence, see the node-change
+      // reset): this answer is not theirs to report, as a result or as a failure.
       if (seq !== edgeReadSeq) return null;
       // The page loaded this node again while the read was out: that is newer than this answer, and a Reload that
       // lands this one would install an older baseline and offer Save on it.
@@ -1996,7 +1998,9 @@
     const hadFocus = document.activeElement === reloadButton;
     const session = edgeEditorSession;
     const edges = await readEdges();
-    if (!edges) return;
+    // Cancel supersedes a read only while the page's edges are marked stale; after a page load of the same node it does
+    // not, so a reload sent from a closed or reopened editor must not land in the one open now.
+    if (!edges || session !== edgeEditorSession || !editingEdges) return;
     // Rows as they are NOW: the person may have changed them while the read was out.
     const next = reconcileEdges(editedBaseline, editableEdges, editableFrom(edges), new Set(edges.map((e) => e.id)));
     const label = (e: EditableEdge) => (e.name ? `${e.targetName} (${e.name})` : e.targetName);
