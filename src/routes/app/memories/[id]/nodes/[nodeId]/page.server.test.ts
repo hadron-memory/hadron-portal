@@ -862,6 +862,21 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
     });
   });
 
+  // portal#2889 (hrn:node:hadronmemory.com:specs:cor:dmo:010:04, D-2026-12-01-R13): the page listed the row while its target was
+  // live, and the target was soft-deleted before the save. The fresh read still lists the edge, with a null target
+  // (hrn:node:hadronmemory.com:specs:cor:dmo:060:03). The person's explicit removal wins: the edge is deleted.
+  it('updateEdges: removing an edge whose target was soft-deleted since the page loaded deletes it and reports success', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([{ id: 'e1', name: 'uses', loc: 'src:uses', target: null }]));
+    mockRequest.mockResolvedValueOnce({ deleteEdge: true });
+
+    const actions = await importActions();
+    const result = await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([], ['e1']) } }));
+
+    expect(mockRequest.mock.calls.map((c) => EDGE_DOCS(c[0] as string))).toEqual(['read', 'delete']);
+    expect(mockRequest.mock.calls[1]![1]).toEqual({ edgeRef: 'e1' });
+    expect(superFormFrom(result)?.message).toEqual({ type: 'success', text: 'Edges saved.' });
+  });
+
   it('updateEdges: returns field errors for corrupt edges JSON', async () => {
     const actions = await importActions();
     const result = await actions.updateEdges(actionEvent({
