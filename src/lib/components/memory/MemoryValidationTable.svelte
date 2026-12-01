@@ -17,10 +17,11 @@
 
   let globalFilter = $state('');
 
+  // The three widths fit the Info tab's column, so Detail is not scrolled out of view.
   const columns: PortalColumnDef<ValidationFinding>[] = [
-    { id: 'kind', accessorFn: (r) => validationCheckLabel(r.kind), header: t('memory-info.validation.col.check', 'Check'), size: 160 },
-    { accessorKey: 'nodeLoc', header: t('memory-info.validation.col.node', 'Node'), enableHiding: false, size: 240 },
-    { accessorKey: 'detail', header: t('memory-info.validation.col.detail', 'Detail'), size: 320 },
+    { id: 'kind', accessorFn: (r) => validationCheckLabel(r.kind), header: t('memory-info.validation.col.check', 'Check'), size: 140 },
+    { accessorKey: 'nodeLoc', header: t('memory-info.validation.col.node', 'Node'), enableHiding: false, size: 230 },
+    { accessorKey: 'detail', header: t('memory-info.validation.col.detail', 'Detail'), size: 280 },
   ];
 
   const table = createSvelteTable<ValidationFinding>({
