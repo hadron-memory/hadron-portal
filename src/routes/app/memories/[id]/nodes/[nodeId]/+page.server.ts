@@ -1653,6 +1653,9 @@ export const actions: Actions = {
     // Counted across the whole save so a failure can say how far it got.
     let applied = 0;
     let total = 0;
+    // portal#2834: and WHICH edges, so the editor can judge its next save against the node as it now is.
+    // `removed` is every id the node no longer has; `added` is every requested add the node now holds.
+    const edgesApplied: NonNullable<App.Superforms.Message['edgesApplied']> = { removed: [], added: [] };
     try {
       const { node } = await client.request<{ node: MemoryNode | null }>(
         NODE_BY_ID_QUERY, { ref: params.nodeId },
@@ -1665,17 +1668,25 @@ export const actions: Actions = {
       const outgoing = node.outgoingEdges ?? [];
       const own = new Set(outgoing.map((e) => e.id));
       const removals = [...new Set(change.remove)].filter((id) => own.has(id));
+      // An id the node no longer has is already removed: the editor must stop expecting it.
+      edgesApplied.removed.push(...new Set(change.remove.filter((id) => !own.has(id))));
       // An edge being removed in this same request does not count as existing, so
       // removing one and adding the same target and name back recreates it. An
       // empty name and no name are the same edge.
       const nameOf = (name: string | null | undefined) => name || null;
       const keyOf = (targetId: string, name: string | null | undefined) => JSON.stringify([targetId, nameOf(name)]);
-      const existing = new Set(
-        outgoing.filter((e) => e.target && !removals.includes(e.id)).map((e) => keyOf(e.target!.id, e.name)),
+      const heldIds = new Map(
+        outgoing.filter((e) => e.target && !removals.includes(e.id)).map((e) => [keyOf(e.target!.id, e.name), e.id] as const),
       );
+      const existing = new Set(heldIds.keys());
       const additions = change.add.filter((e) => {
         const key = keyOf(e.targetId, e.name);
-        if (existing.has(key)) return false;
+        if (existing.has(key)) {
+          // Already on the node: the add is satisfied, and the editor learns that edge's id.
+          const edgeId = heldIds.get(key);
+          if (edgeId) edgesApplied.added.push({ edgeId, targetId: e.targetId, name: nameOf(e.name) });
+          return false;
+        }
         existing.add(key); // the same add twice in one request makes one edge
         return true;
       });
@@ -1683,10 +1694,12 @@ export const actions: Actions = {
       for (const edgeRef of removals) {
         await client.request(DELETE_EDGE_MUTATION, { edgeRef });
         applied += 1;
+        edgesApplied.removed.push(edgeRef);
       }
       for (const e of additions) {
-        await client.request(CREATE_EDGE_MUTATION, { sourceRef: node.id, targetRef: e.targetId, name: e.name || null });
+        const { createEdge } = await client.request<{ createEdge: { id: string } }>(CREATE_EDGE_MUTATION, { sourceRef: node.id, targetRef: e.targetId, name: e.name || null });
         applied += 1;
+        edgesApplied.added.push({ edgeId: createEdge.id, targetId: e.targetId, name: nameOf(e.name) });
       }
       return message(form, { type: 'success', text: t('node.edges.saved', 'Edges saved.') });
     } catch (e: unknown) {
@@ -1695,7 +1708,7 @@ export const actions: Actions = {
       const text = applied > 0
         ? t('node.edges.partly-saved', '{applied} of {total} changes saved. {reason}', { applied, total, reason })
         : reason;
-      return message(form, { type: 'error', text }, { status: limit?.status ?? 500 });
+      return message(form, { type: 'error', text, edgesApplied }, { status: limit?.status ?? 500 });
     }
   },
 
