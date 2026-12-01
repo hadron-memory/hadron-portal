@@ -47,8 +47,8 @@ const click = (label: string) => [...document.querySelectorAll('button')].find((
 
 const pageCases: ReadonlyArray<readonly [string, string, () => void, string, string]> = [
   ['settings: save', 'settings', () => click('Edit'), 'form[action="?/update"]', "We couldn't confirm that the agent settings were saved. You can try again."],
-  ['settings: register default', 'settings', () => {}, 'form[action="?/updateRegisterDefaults"]', "We couldn't confirm that the setting was saved. You can try again."],
-  ['settings: reset context', 'settings', () => {}, 'form[action="?/updateResetContext"]', "We couldn't confirm that the setting was saved. You can try again."],
+  ['settings: register default', 'settings', () => {}, 'form[action="?/updateRegisterDefaults"]', "We couldn't confirm that the register default was saved. You can try again."],
+  ['settings: reset context', 'settings', () => {}, 'form[action="?/updateResetContext"]', "We couldn't confirm that the context reset setting was saved. You can try again."],
   ['settings: delete', 'settings', () => click('Delete agent'), 'form[action="?/delete"]', "We couldn't confirm that the agent was deleted. You can try again."],
   ['memories: add', 'memories', () => {}, 'form[action="?/addMemory"]', "We couldn't confirm that the memory was added. You can try again."],
   ['memories: change role', 'memories', () => {}, 'form[action="?/updateMemoryRole"]', "We couldn't confirm that the memory's access was changed. You can try again."],

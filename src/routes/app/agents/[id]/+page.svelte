@@ -279,7 +279,7 @@
     reset: registerDefaultsReset,
   } = superForm<AgentRegisterDefaultsForm, App.Superforms.Message, AgentRegisterDefaultsForm>(initialRegisterDefaultsForm, {
     // portal#2751: the POST may have gone through, so say it is unconfirmed.
-    onError: postFailureOnError((): MessageSink => registerDefaultsMessage, postFailureText({ kind: 'change', what: t('form.agent-setting.unconfirmed', 'the setting was saved') })),
+    onError: postFailureOnError((): MessageSink => registerDefaultsMessage, postFailureText({ kind: 'change', what: t('form.agent-register-default.unconfirmed', 'the register default was saved') })),
     validators: zod4Client(agentRegisterDefaultsSchema),
     validationMethod: 'oninput',
     clearOnSubmit: 'none',
@@ -345,7 +345,7 @@
     reset: resetContextReset,
   } = superForm<AgentResetContextForm, App.Superforms.Message, AgentResetContextForm>(initialResetContextForm, {
     // portal#2751: the POST may have gone through, so say it is unconfirmed.
-    onError: postFailureOnError((): MessageSink => resetContextMessage, postFailureText({ kind: 'change', what: t('form.agent-setting.unconfirmed', 'the setting was saved') })),
+    onError: postFailureOnError((): MessageSink => resetContextMessage, postFailureText({ kind: 'change', what: t('form.agent-reset-context.unconfirmed', 'the context reset setting was saved') })),
     validators: zod4Client(agentResetContextSchema),
     validationMethod: 'oninput',
     clearOnSubmit: 'none',
