@@ -72,6 +72,16 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
     expect(h).not.toContain('SECRET');
   });
 
+  it('a failed Run without Chat retains its single-leg result without the two-leg summary', () => {
+    const h = html({ ...base, ok: false, error: { code: 'NO_API_KEY', message: 'SECRET_PROVIDER_TEXT', transient: false }, chat: null });
+    expect(h).not.toContain('ai-config-test-overall');
+    expect(h).not.toContain('ai-config-test-chat');
+    expect(h).toContain('data-testid="ai-config-test-run"');
+    expect(h).toContain('>Run</p>');
+    expect(h).toContain('× This configuration has no key stored. Enter one to test it.');
+    expect(h).not.toContain('SECRET_PROVIDER_TEXT');
+  });
+
   it('both pass and single-leg tests do not acquire a failure summary', () => {
     expect(html({ ...base, chat: { status: 'PASS' } })).not.toContain('ai-config-test-overall');
     expect(html({ ...base, chat: null })).not.toContain('ai-config-test-overall');
