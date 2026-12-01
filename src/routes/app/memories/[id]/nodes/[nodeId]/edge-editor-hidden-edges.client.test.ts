@@ -780,6 +780,26 @@ describe('the editor after an unconfirmed save (portal#2909)', () => {
     expect(reloadButton(target)).toBeDefined();
   });
 
+  // portal#2919 local delta F1: a second save from the reopened editor would share the first one's marker.
+  it('a second save while an earlier one is unanswered is not sent, and the first answer then withdraws Save', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await addRow(target, A);
+    const pending = await submitEnhancedDeferred(form(target));
+    await click(byText(target, 'button', 'Cancel')!);
+    await click(editButton(target));
+    await addRow(target, B);
+    expect(await submitEnhanced(form(target))).toEqual({ cancelled: true });
+    await pending.finish({ type: 'success' as const, status: 200, data: { form: { id: 'edges', valid: true, posted: true, errors: {}, data: { _kind: 'updateEdges', edges: '{}' }, message: { type: 'success', text: 'Edges saved.' } } } });
+    await settle();
+    expect(target.querySelector('#newEdgeTarget')).not.toBeNull();
+    expect(payload(target)).toEqual({ add: [{ targetId: 'b-pk', name: null }], remove: [] });
+    expect(saveButton(target).disabled).toBe(true);
+    // After the reload the reopened editor saves again.
+    await reload(target, [E_LIVE, held('e-A', A), ...HIDDEN]);
+    expect(await submitEnhanced(form(target))).toEqual({ cancelled: false });
+  });
+
   it('a late answer to a save sent before Cancel leaves the edges listed on the page marked as possibly out of date', async () => {
     const mt = await open();
     const { target } = mt;

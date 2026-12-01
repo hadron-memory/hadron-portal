@@ -2074,6 +2074,7 @@
   // The node and the editing session the save in flight was sent from: this page is reused across nodes, and Cancel
   // and a reopen start another editing session with another baseline.
   let edgesSubmitted = { nodeId: '', session: 0 };
+  let edgesInFlight = false;
   const {
     form: edgesFormData,
     errors: edgesErrors,
@@ -2087,14 +2088,21 @@
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     onSubmit: ({ cancel }) => {
-      // The button is disabled too; this holds for any other way of submitting.
-      if (outcomeUnknown) cancel();
+      // The button is disabled too; this holds for any other way of submitting. One save at a time: a second, sent
+      // from a reopened editor while the first is unanswered, would share `edgesSubmitted` with it and the first
+      // answer would then be taken for the second's. The first answer ends the wait, then the reopened editor is
+      // reloaded (below) before it can save.
+      if (outcomeUnknown || edgesInFlight) cancel();
       else {
+        edgesInFlight = true;
         reloadNote = null;
         edgesSubmitted = { nodeId: node.id, session: edgeEditorSession };
       }
     },
     onResult: ({ result }) => {
+      // Every submit ends here, a client-side validation failure included (superforms answers it as a failure
+      // result), so the flag cannot outlive its save.
+      edgesInFlight = false;
       // A late answer for a node the person has left says nothing about the one on screen.
       if (edgesSubmitted.nodeId !== node.id) return;
       if (edgesSubmitted.session !== edgeEditorSession) {
