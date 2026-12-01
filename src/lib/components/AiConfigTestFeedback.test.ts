@@ -15,7 +15,12 @@ const html = (r: AiConfigTestResult) => render(AiConfigTestFeedback, { props: { 
 // closed after the test, whether the test passed or failed.
 const openWindows: JSDOM['window'][] = [];
 afterEach(() => {
-  for (const window of openWindows.splice(0)) window.close();
+  // Close every window even if one close throws, then report the failures.
+  const errors: unknown[] = [];
+  for (const window of openWindows.splice(0)) {
+    try { window.close(); } catch (error) { errors.push(error); }
+  }
+  if (errors.length > 0) throw new AggregateError(errors, 'closing a parsed window failed');
 });
 const parse = (h: string) => {
   const dom = new JSDOM(h);
@@ -27,10 +32,10 @@ const card = (doc: Document, leg: 'run' | 'chat') => {
   expect(el).not.toBeNull();
   return el!;
 };
-// A label is any element in the card whose trimmed text is exactly the label,
-// so a wrapper or a p → div change does not break it, but a label outside the
-// card does not count.
-const hasLabel = (el: Element, label: string) =>
+// Any element in the card whose trimmed text is exactly the given text, so a
+// wrapper or a p → div change does not break it, but text outside the card does
+// not count. #2868 items 4-5 ask for exactly this; it does not require a heading.
+const hasExactDescendantText = (el: Element, label: string) =>
   Array.from(el.querySelectorAll('*')).some((child) => child.textContent?.trim() === label);
 const SUCCESS_PALETTE = [
   'border-green-300', 'bg-green-50', 'text-green-700',
@@ -65,8 +70,8 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
     expect(h).toContain('data-testid="ai-config-test-run"');
     expect(h).toContain('data-testid="ai-config-test-chat"');
     const { document } = parse(h);
-    expect(hasLabel(card(document, 'run'), 'Run')).toBe(true);
-    expect(hasLabel(card(document, 'chat'), 'Chat')).toBe(true);
+    expect(hasExactDescendantText(card(document, 'run'), 'Run')).toBe(true);
+    expect(hasExactDescendantText(card(document, 'chat'), 'Chat')).toBe(true);
     expect(h).toContain('Works: p / m');
     expect(h).toContain('Failed: the model returned an invalid response.');
   });
@@ -96,7 +101,7 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
     expect(h).not.toContain('ai-config-test-chat');
     expect(h).toContain('data-testid="ai-config-test-run"');
     const run = card(parse(h).document, 'run');
-    expect(hasLabel(run, 'Run')).toBe(true);
+    expect(hasExactDescendantText(run, 'Run')).toBe(true);
     const classes = Array.from(run.classList);
     expect(classes).toEqual(expect.arrayContaining([
       'border-red-300', 'bg-red-50', 'text-red-700',
@@ -120,11 +125,15 @@ describe('#2868 each parsed window is closed after its test', () => {
   const tracked: { closes: number }[] = [];
   let failingTestRan = false;
   let plantedFailure: string | undefined;
-  const parseTracked = (h: string) => {
+  const parseTracked = (h: string, closeThrows = false) => {
     const window = parse(h);
     const record = { closes: 0 };
     const close = window.close.bind(window);
-    window.close = () => { record.closes += 1; close(); };
+    window.close = () => {
+      record.closes += 1;
+      close();
+      if (closeThrows) throw new Error('planted close failure');
+    };
     tracked.push(record);
     return window;
   };
@@ -151,5 +160,12 @@ describe('#2868 each parsed window is closed after its test', () => {
       plantedFailure = (error as Error).message;
       throw error;
     }
+  });
+
+  // The first window's close throws; afterEach still closes the second and
+  // then fails the test, which it.fails expects. afterAll checks both closed.
+  it.fails('a window whose close throws does not stop the others closing', () => {
+    parseTracked(html(base), true);
+    parseTracked(html({ ...base, chat: { status: 'PASS' } }));
   });
 });
