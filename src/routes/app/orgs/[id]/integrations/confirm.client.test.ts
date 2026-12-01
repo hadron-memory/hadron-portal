@@ -30,7 +30,7 @@ it.each([['unlinkGithub', false], ['unlinkGithub', true], ['deleteExchangeConnec
   const [githubAppForm, githubInstallationForm, unlinkGithubForm, connectExchangeForm, testExchangeConnectionForm, deleteExchangeConnectionForm] = await Promise.all(
     [githubAppCredentialsSchema, githubInstallationSchema, unlinkGithubSchema, connectExchangeSchema, testExchangeConnectionSchema, deleteExchangeConnectionSchema].map(schema => superValidate(zod4(schema as never), { errors: false })),
   );
-  if (action === 'deleteExchangeConnection') deleteExchangeConnectionForm.data.connectionId = 'stale';
+  if (action === 'deleteExchangeConnection') (deleteExchangeConnectionForm.data as { connectionId: string }).connectionId = 'stale';
   mounted = mountComponent(Page as never, { data: { org: { id: 'o1', name: 'Acme', urn: 'hrn:org:acme.com', members: [], githubAppId: '123', githubInstallationId: 456, exchangeConnections: [{ id: 'ex1', displayName: 'Exchange', mailboxEmail: 'synthetic@example.invalid', syncStatus: 'OK' }] }, currentUserId: 'u1', configs: [], configsError: null, githubAppForm, githubInstallationForm, unlinkGithubForm, connectExchangeForm, testExchangeConnectionForm, deleteExchangeConnectionForm }, form: null } as never) as Mounted<Record<string, unknown>>;
   await tick(3);
   const form = mounted.target.querySelector<HTMLFormElement>(`form[action="?/${action}"]`)!;
