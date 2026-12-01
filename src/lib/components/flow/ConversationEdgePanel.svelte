@@ -11,6 +11,7 @@
   import type { ConversationEdgeDetail } from '$lib/flow/conversation-canvas';
   import { conversationEdgePanelSchema } from '$lib/flow/conversation-edge-panel-form';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
 
   type ConversationEdgePanelForm = Infer<typeof conversationEdgePanelSchema, 'zod4'>;
 
@@ -38,13 +39,22 @@
   const seeded = untrack(() => seedConditionState(edge.condition));
   let condition = $state<UiCondition>(seeded.ui);
   const conditionError = seeded.error;
+  let lastAction = $state<'save' | 'delete'>('save');
   const initialForm = untrack(() => form);
   const {
     form: formData,
     errors,
     submitting,
     enhance,
+    message,
   } = superForm<ConversationEdgePanelForm, App.Superforms.Message, ConversationEdgePanelForm>(initialForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed. Save and delete share this
+    // superForm, so the copy follows the one that was last submitted.
+    onSubmit: ({ action }) => { lastAction = action.search === '?/deleteEdge' ? 'delete' : 'save'; },
+    onError: (event) => postFailureOnError((): MessageSink => message, postFailureText({
+      kind: 'change',
+      what: lastAction === 'delete' ? t('form.conversation-edge-delete.unconfirmed', 'the rule was deleted') : t('form.conversation-edge-save.unconfirmed', 'the rule was saved'),
+    }))(event),
     validators: zod4Client(conversationEdgePanelSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -74,6 +84,7 @@
       current.data === dataJson ? current : { ...current, data: dataJson }
     ), { taint: false });
   });
+  const unconfirmed = $derived(unconfirmedPostText($message));
 </script>
 
 <!-- Side-by-side with the canvas on lg+; stacked (and height-capped) below it
@@ -107,6 +118,11 @@
   {#if error}
     <div class="mb-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
       {error}
+    </div>
+  {/if}
+  {#if unconfirmed}
+    <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
+      {unconfirmed}
     </div>
   {/if}
   {#if saved}
