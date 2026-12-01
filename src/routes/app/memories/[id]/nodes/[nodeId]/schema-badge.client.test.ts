@@ -220,6 +220,7 @@ describe('node detail schema check (#2837)', () => {
 
   it.each([
     ['is gone', null, "couldn't be checked"],
+    ["is not in the route's memory", target({ memoryId: 'mem-B' }), "couldn't be checked"],
     ['lost its object type', target({ objectType: ' ' }), "couldn't be checked"],
     ['is in a memory that lost its schema', target({ memory: { schema: null } }), "couldn't be checked"],
     // Blind delta F2: a result is about the saved node, so a newer save is not shown under an older page.
@@ -236,6 +237,11 @@ describe('node detail schema check (#2837)', () => {
   it.each([
     ['saved again', target({ revision: 5 }), 'changed since the page loaded'],
     ['deleted', null, "couldn't be checked"],
+    // Blind delta 2, F2: the second read must be the same node under the same schema.
+    ['replaced by another at the same revision', target({ id: 'other-pk' }), 'changed since the page loaded'],
+    ['moved to another memory', target({ memoryId: 'mem-B' }), 'changed since the page loaded'],
+    ['left without a schema', target({ memory: { schema: null } }), 'changed since the page loaded'],
+    ['put under a different schema', target({ memory: { schema: { objectTypes: { other: {} } } } }), 'changed since the page loaded'],
   ])('shows no result for a node %s during the scan', async (_name, held, said) => {
     saved = [target(), held];
     answer = () => report({ totalFindings: 1, findings: [f('SCHEMA', 'leaf-pk', 'newer detail')] });
@@ -254,6 +260,12 @@ describe('node detail schema check (#2837)', () => {
     const r = (await run!({ request, params: { id: 'mem-A', nodeId: 'leaf-pk' }, locals: { token: 'tok' } } as never)) as { status?: number };
     expect(r.status).toBe(400);
     expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it('keeps the button disabled for a page with no revision to ask about', async () => {
+    node = { ...NODE, revision: null };
+    const { target: page } = await mountPage();
+    expect(button(page)?.disabled).toBe(true);
   });
 
   it('disables the button while the check runs', async () => {
