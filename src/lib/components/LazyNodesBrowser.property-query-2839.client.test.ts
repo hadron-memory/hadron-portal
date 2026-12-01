@@ -398,4 +398,17 @@ describe('Nodes tab property filter and sort (#2839)', () => {
     expect(apply.disabled).toBe(true);
     expect(reads).toHaveLength(before);
   });
+
+  // BLIND delta at 00733518: an answered search in between must not make the view's own read look new.
+  it('going back to an answered read that is now refused still drops the view values', async () => {
+    await stored(view([{ id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }]));
+    const m = await mount(VIEWER);
+    const mine = async () => { (q(m, '[data-testid="nodes-mine"]') as HTMLInputElement).click(); await settle(); };
+    await mine();
+    answer = (p) => (p.has('where') ? { refused: true } : { rows: [node(1)], hasMore: false });
+    await mine();
+    expect(last().has('where') || last().has('sortProperty')).toBe(false);
+    expect(text(m, 'nodes-view-dropped')).toContain('property filter and its sort');
+    expect(text(m, 'nodes-query-refused')).toBe('');
+  });
 });
