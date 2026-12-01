@@ -1,0 +1,131 @@
+/**
+ * portal#2924: an inherited node whose loc is also held by a node of the viewed memory (the own node shadows
+ * it) is ONE row at that loc, joined to the node that wins. The segment read still lists the shadowed memory's
+ * segment with a node, but the `locs` read never returns an overridden base node
+ * (hrn:node:hadronmemory.com:specs:cor:api:090:02, locs bullet), so the shadowed segment had no joined node
+ * and rendered as a node-less branch beside the real row. The fake here models that: the `locs` read answers
+ * one node per loc, the nearest memory's, while the segment read answers for every memory.
+ * hrn:node:hadronmemory.com:specs:cor:dmo:050:14: the own node replaces the inherited one at that loc.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readSegmentsPage } from './node-children';
+
+const OWN = 'mem-own';
+const MID = 'mem-mid';
+const SYS = 'mem-sys';
+const ORDER = [OWN, MID, SYS]; // nearest first
+
+type Fx = { id: string; loc: string; memoryId: string };
+const hit = (n: Fx) => ({
+  node: { id: n.id, loc: n.loc, name: n.loc, description: null, nodeType: 'info', tags: [], seq: null, isRunnable: null, memoryId: n.memoryId, commentSummary: null },
+});
+
+function server(nodes: Fx[]) {
+  const request = vi.fn(async (_doc: string, vars: Record<string, unknown> = {}) => {
+    if ('after' in vars && 'parentLoc' in vars) {
+      const parent = vars.parentLoc as string;
+      const under = nodes.filter((n) => (parent === '' ? true : n.loc.startsWith(`${parent}:`)));
+      const items: Array<{ segment: string; hasNode: boolean; memoryId: string }> = [];
+      for (const mem of ORDER) {
+        const seen = new Map<string, boolean>();
+        for (const n of under.filter((x) => x.memoryId === mem).sort((a, b) => (a.loc < b.loc ? -1 : 1))) {
+          const rest = parent === '' ? n.loc : n.loc.slice(parent.length + 1);
+          const seg = rest.split(':')[0];
+          seen.set(seg, (seen.get(seg) ?? false) || !rest.includes(':'));
+        }
+        for (const [segment, hasNode] of seen) items.push({ segment, hasNode, memoryId: mem });
+      }
+      return { memoryLocSegments: { hasMore: false, endCursor: null, items } };
+    }
+    if (Array.isArray(vars.locs)) {
+      const wanted = new Set(vars.locs as string[]);
+      // One node per loc: the nearest memory's. An overridden base node never comes back.
+      const winners = new Map<string, Fx>();
+      for (const mem of ORDER) for (const n of nodes) if (n.memoryId === mem && wanted.has(n.loc) && !winners.has(n.loc)) winners.set(n.loc, n);
+      return { findNodes: { hits: [...winners.values()].map(hit) } };
+    }
+    throw new Error('unexpected read');
+  });
+  return { request } as unknown as Parameters<typeof readSegmentsPage>[0] & { request: typeof request };
+}
+
+beforeEach(() => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+describe('portal#2924: a shadowed inherited node is one row, joined to the node that wins', () => {
+  it('an inherited node and an own node at one loc make ONE row, joined to the own node', async () => {
+    const nodes: Fx[] = [
+      { id: 'own-s', loc: 'a:s', memoryId: OWN },
+      { id: 'sys-s', loc: 'a:s', memoryId: SYS },
+    ];
+    const page = await readSegmentsPage(server(nodes), OWN, 'a', null);
+    expect(page.rows.map((r) => [r.memoryId, r.id, r.hasNode])).toEqual([[OWN, 'own-s', true]]);
+    expect(page.rows.some((r) => r.hasNode === false)).toBe(false);
+  });
+
+  it('the merged row names the memory it replaced, so that memory\'s children stay reachable below it', async () => {
+    const nodes: Fx[] = [
+      { id: 'own-s', loc: 'a:s', memoryId: OWN },
+      { id: 'sys-s', loc: 'a:s', memoryId: SYS },
+    ];
+    const page = await readSegmentsPage(server(nodes), OWN, 'a', null);
+    expect(page.rows[0].shadowed).toEqual([SYS]);
+  });
+
+  it('control: an inherited node with no own node at its loc is still the inherited node', async () => {
+    const nodes: Fx[] = [{ id: 'sys-t', loc: 'a:t', memoryId: SYS }];
+    const page = await readSegmentsPage(server(nodes), OWN, 'a', null);
+    expect(page.rows.map((r) => [r.memoryId, r.id, r.hasNode])).toEqual([[SYS, 'sys-t', true]]);
+    expect(page.rows[0].shadowed).toBeUndefined();
+  });
+
+  it('two inherited memories both shadowed by the own node are both folded into the one row', async () => {
+    const nodes: Fx[] = [
+      { id: 'own-s', loc: 'a:s', memoryId: OWN },
+      { id: 'mid-s', loc: 'a:s', memoryId: MID },
+      { id: 'sys-s', loc: 'a:s', memoryId: SYS },
+    ];
+    const page = await readSegmentsPage(server(nodes), OWN, 'a', null);
+    expect(page.rows).toHaveLength(1);
+    expect(page.rows[0]).toMatchObject({ id: 'own-s', memoryId: OWN });
+    expect([...(page.rows[0].shadowed ?? [])].sort()).toEqual([MID, SYS]);
+  });
+
+  it('a middle memory\'s node shadowing the base one is the row when the viewed memory holds none', async () => {
+    const nodes: Fx[] = [
+      { id: 'mid-s', loc: 'a:s', memoryId: MID },
+      { id: 'sys-s', loc: 'a:s', memoryId: SYS },
+    ];
+    const page = await readSegmentsPage(server(nodes), OWN, 'a', null);
+    expect(page.rows.map((r) => [r.memoryId, r.id, r.hasNode])).toEqual([[MID, 'mid-s', true]]);
+    expect(page.rows[0].shadowed).toEqual([SYS]);
+  });
+
+  it('other rows on the page are untouched, and a node-less branch at the same loc as a node stays its own row', async () => {
+    const nodes: Fx[] = [
+      { id: 'own-s', loc: 'a:s', memoryId: OWN },
+      { id: 'sys-s', loc: 'a:s', memoryId: SYS },
+      { id: 'own-t', loc: 'a:t', memoryId: OWN },
+      { id: 'sys-deep', loc: 'a:t:deep', memoryId: SYS },
+    ];
+    const page = await readSegmentsPage(server(nodes), OWN, 'a', null);
+    // a:s is one row. a:t has the own node and the inherited memory's BRANCH (a segment with nodes only below it):
+    // that is the shared-segment case of #2921, two rows, not this fix's concern.
+    expect(page.rows.map((r) => [r.loc, r.memoryId, r.hasNode])).toEqual([
+      ['a:s', OWN, true],
+      ['a:t', OWN, true],
+      ['a:t', SYS, false],
+    ]);
+  });
+
+  it('a node-backed segment the locs read genuinely lost, with no node at its loc, is still shown as a branch', async () => {
+    const nodes: Fx[] = [{ id: 'sys-s', loc: 'a:s', memoryId: SYS }];
+    const c = server(nodes);
+    const original = c.request.getMockImplementation()!;
+    c.request.mockImplementation(async (doc: string, vars: Record<string, unknown> = {}) =>
+      Array.isArray(vars.locs) ? { findNodes: { hits: [] } } : original(doc, vars));
+    const page = await readSegmentsPage(c, OWN, 'a', null);
+    expect(page.rows.map((r) => [r.memoryId, r.hasNode])).toEqual([[SYS, false]]);
+  });
+});

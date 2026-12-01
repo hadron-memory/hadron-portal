@@ -228,6 +228,52 @@ describe('Tree', () => {
     expect(text(m)).toContain('Node 0');
   });
 
+  // portal#2924: an inherited node shadowed by the own node at one loc is ONE row (joined to the own node), and
+  // the nodes the shadowed memory holds BELOW that loc stay reachable under it. The page the server answers for
+  // the merged row carries `shadowed`, the memories it replaced.
+  describe('a shadowed inherited node (portal#2924)', () => {
+    const BASE = 'mem-base';
+    const merged = () => {
+      const row = node(1, { loc: 'a', name: 'Own a', memoryId: MEM });
+      replies[top()] = [page([{ ...row, shadowed: [BASE] }])];
+      // The door answers one read for the viewed memory: the children of `a` from both memories.
+      replies[under('a')] = [page([
+        node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM }),
+        node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE }),
+      ])];
+    };
+
+    it('shows one row for the loc, with no node-less branch and no inherited marker on it', async () => {
+      merged();
+      const m = await mountTree();
+      expect(m.target.querySelectorAll('[data-testid="tree-node"]')).toHaveLength(1);
+      expect(m.target.querySelectorAll('[data-testid="tree-branch"]')).toHaveLength(0);
+      expect(m.target.querySelectorAll('[data-testid="tree-branch-mark"]')).toHaveLength(0);
+      expect(text(m)).not.toMatch(/\bshadowed\b/i);
+    });
+
+    it('expanding it lists the children of BOTH memories, the shadowed one\'s included', async () => {
+      merged();
+      const m = await mountTree();
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).toContain('Own kid');
+      expect(text(m)).toContain('Base kid');
+    });
+
+    it('control: an ordinary row still keeps only its own memory\'s children', async () => {
+      const row = node(1, { loc: 'a', name: 'Own a', memoryId: MEM });
+      replies[top()] = [page([row])];
+      replies[under('a')] = [page([
+        node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM }),
+        node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE }),
+      ])];
+      const m = await mountTree();
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).toContain('Own kid');
+      expect(text(m)).not.toContain('Base kid');
+    });
+  });
+
   it('a node-less branch is marked, is not a link, and still expands', async () => {
     replies[top()] = [page([node(0), seg('ghost', 'ghost')])];
     replies[under('ghost')] = [page([node(9, { loc: 'ghost:kid', name: 'Ghost kid' })])];
