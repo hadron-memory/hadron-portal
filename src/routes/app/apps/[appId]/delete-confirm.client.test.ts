@@ -53,7 +53,7 @@ it.each([['deleteApp', false], ['deleteApp', true], ['revokeKey', false], ['revo
     if (action === 'revokeKey') {
       expect((fetchSpy.mock.calls[0][1]?.body as URLSearchParams).get('keyId')).toBe('k1');
       expect(get(stores.get('revokeKey')!).keyId).toBe('k1');
-      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Key'));
+      expect(confirm).toHaveBeenCalledWith('Revoke key "Key"? It will stop working immediately.');
     }
   }
   else {
@@ -91,7 +91,7 @@ it('the table revoke keeps its existing single confirmation and submits the sele
 
 it('an inline revoke without the display-label attribute still requires confirmation', async () => {
   setStubPage('https://example.test/app/apps/a1?tab=client', { appId: 'a1' });
-  const data = { ...await pageData(), initialTab: 'client', appKeys: { kind: 'ok', keys: [{ id: 'k1', label: 'Key', keyPreview: 'hk_…', createdAt: '2026-10-01T00:00:00Z', lastUsedAt: null, revokedAt: null }] } };
+  const data = { ...await pageData(), revokeKeyForm: await superValidate({ _kind: 'revokeKey', keyId: 'stale' }, zod4(revokeAppKeySchema)), initialTab: 'client', appKeys: { kind: 'ok', keys: [{ id: 'k1', label: 'Key', keyPreview: 'hk_…', createdAt: '2026-10-01T00:00:00Z', lastUsedAt: null, revokedAt: null }] } };
   mounted = mountComponent(Page as never, { data, form: null } as never) as Mounted<Record<string, unknown>>;
   await tick(3);
   const form = mounted.target.querySelector<HTMLFormElement>('#panel-client form[action="?/revokeKey"]')!;
@@ -101,6 +101,15 @@ it('an inline revoke without the display-label attribute still requires confirma
   const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}));
   form.requestSubmit();
   await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+  expect(confirm).toHaveBeenCalledWith('Revoke key "Unnamed key"? It will stop working immediately.');
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(fetchSpy).not.toHaveBeenCalled();
+  expect(get(stores.get('revokeKey')!).keyId).toBe('');
+  await vi.waitFor(() => expect(form.querySelector<HTMLButtonElement>('[type=submit]')!.disabled).toBe(false));
+  confirm.mockReturnValue(true);
+  form.requestSubmit();
+  await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+  expect(String(fetchSpy.mock.calls[0][0])).toContain('?/revokeKey');
+  expect((fetchSpy.mock.calls[0][1]?.body as URLSearchParams).get('keyId')).toBe('k1');
+  expect(get(stores.get('revokeKey')!).keyId).toBe('k1');
 });
