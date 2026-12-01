@@ -48,8 +48,8 @@ afterEach(() => {
 
 const settle = async () => { for (let i = 0; i < 4; i++) { await wait(5); flushSync(); } };
 type M = Mounted<Record<string, unknown>>;
-async function mount(viewerId = '') {
-  const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM, viewerId, schema: SCHEMA } as never) as M;
+async function mount(viewerId = '', schema: unknown = SCHEMA) {
+  const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM, viewerId, schema } as never) as M;
   mounted.push(m);
   await settle();
   return m;
@@ -223,12 +223,84 @@ describe('Nodes tab property filter and sort (#2839)', () => {
     expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('');
   });
 
-  it('with a pattern in the same read, a refusal does not blame the filter alone', async () => {
-    await stored(view([{ id: 'q', value: '(' }, { id: 'regex', value: true }, { id: 'where', value: WHERE }]));
-    answer = (p) => (p.has('where') ? { refused: true } : { invalid: true });
+  it('with a pattern in the same read the refused part is unknown: nothing is removed or resent', async () => {
+    await stored(view([{ id: 'q', value: '(' }, { id: 'regex', value: true }, { id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }]));
+    answer = () => ({ refused: true });
     const m = await mount(VIEWER);
-    expect(text(m, 'nodes-view-dropped')).toContain("this view's search");
-    await applyRaw(m, WHERE);
+    expect(reads).toHaveLength(1);
     expect(text(m, 'nodes-query-refused')).toContain('the pattern');
+    expect(text(m, 'nodes-view-dropped')).toBe('');
+    expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('funding');
+    expect(q<HTMLSelectElement>(m, '[data-testid="property-filter-field"]')!.value).toBe('stage');
+  });
+
+  // LOCAL F1: the reader may be typing while the view's own read is still out.
+  it('drafts typed while a view read is pending survive its refusal', async () => {
+    await stored(view([{ id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }]));
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const base = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string) => {
+      const res = await base(url);
+      if (new URL(url, 'http://portal.test').searchParams.has('where')) await held;
+      return res;
+    });
+    answer = (p) => (p.has('where') ? { refused: true } : { rows: [node(1)], hasMore: false });
+    const m = await mount(VIEWER);
+    await press(m, FILTER, 'Advanced JSON');
+    await set(m, `${FILTER} textarea`, '{"path":["stage"],"eq":"draft"}');
+    await set(m, '[data-testid="property-sort-path"]', 'draftpath');
+    release();
+    await settle();
+    expect(text(m, 'nodes-view-dropped')).toContain('refused');
+    expect(q<HTMLTextAreaElement>(m, `${FILTER} textarea`)!.value).toContain('draft');
+    expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('draftpath');
+  });
+
+  it('a refused view with no drafts empties both editors', async () => {
+    await stored(view([{ id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }]));
+    answer = (p) => (p.has('where') ? { refused: true } : { rows: [node(1)], hasMore: false });
+    const m = await mount(VIEWER);
+    expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('');
+    expect(q<HTMLTextAreaElement | null>(m, `${FILTER} textarea`)?.value ?? '').toBe('');
+  });
+
+  // BLIND F3: a field declared with different types has no type to infer.
+  for (const [order, types] of [['number first', ['number', 'text']], ['text first', ['text', 'number']]] as const) {
+    it(`a field typed differently across object types asks for the comparison type (${order})`, async () => {
+      const m = await mount('', { objectTypes: { a: { fields: { rank: { type: types[0] } } }, b: { fields: { rank: { type: types[1] } } } } });
+      const before = reads.length;
+      await applySort(m, 'rank');
+      expect(reads).toHaveLength(before);
+      expect(text(m, 'property-sort-refused')).toContain('Choose how to compare');
+      await set(m, '[data-testid="property-sort-as"]', 'number');
+      await press(m, SORTING, 'Apply sort');
+      expect(sent('sortProperty').as).toBe('number');
+    });
+  }
+
+  it('declarations that agree give the type', async () => {
+    const m = await mount('', { objectTypes: { a: { fields: { rank: { type: 'number' } } }, b: { fields: { rank: { type: 'number' } } } } });
+    await applySort(m, 'rank');
+    expect(sent('sortProperty').as).toBe('number');
+  });
+
+  // BLIND F4: through the views strip itself, not a seeded record.
+  it('a view saved from the strip restores the filter and sort after a remount', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('Mine');
+    const first = await mount(VIEWER);
+    await applyRaw(first, WHERE);
+    await applySort(first, 'funding');
+    const button = (label: string) => [...first.target.querySelectorAll('button')].find((b) => b.textContent?.trim().includes(label));
+    button('Views & columns')?.click();
+    await settle();
+    expect(button('New view')).toBeTruthy();
+    button('New view')!.click();
+    await settle();
+    mounted.pop()!.unmount();
+    reads = [];
+    await mount(VIEWER);
+    expect(sent('where')).toEqual(WHERE);
+    expect(sent('sortProperty').path).toEqual(['funding']);
   });
 });
