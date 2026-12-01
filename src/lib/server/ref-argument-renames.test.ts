@@ -48,8 +48,7 @@ describe('AI config requests name the config by ref', () => {
     await post({ action: 'update', id: 'c1', model: 'm', apiKeyAction: 'keep' });
     const sent = sentArguments(0);
     expect(sent.field).toBe('updateAiServiceConfig');
-    expect(sent.args).toMatchObject({ ref: 'c1', model: 'm' });
-    expect(sent.args).not.toHaveProperty('id');
+    expect(sent.args).toEqual({ ref: 'c1', model: 'm' });
   });
 
   it('delete', async () => {
@@ -58,20 +57,11 @@ describe('AI config requests name the config by ref', () => {
     expect(sentArguments(0)).toEqual({ field: 'deleteAiServiceConfig', args: { ref: 'c9' } });
   });
 
-  it('test of a saved config, and its run-only fallback for an older chat probe', async () => {
-    request
-      .mockRejectedValueOnce(Object.assign(new Error('Unknown argument "chatProbe"'), {
-        response: { errors: [{ message: 'Unknown argument "chatProbe" on field "Mutation.testAiServiceConfig".', extensions: { code: 'GRAPHQL_VALIDATION_FAILED' } }] },
-      }))
-      .mockResolvedValue({ testAiServiceConfig: { ok: true, error: null } });
+  it('test of a saved config', async () => {
+    request.mockResolvedValue({ testAiServiceConfig: { ok: true, error: null } });
     await post({ action: 'testSaved', id: 'c2' });
-    expect(request).toHaveBeenCalledTimes(2);
-    for (const call of [0, 1]) {
-      const sent = sentArguments(call);
-      expect(sent.field).toBe('testAiServiceConfig');
-      expect(sent.args).toMatchObject({ ref: 'c2' });
-      expect(sent.args).not.toHaveProperty('id');
-    }
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(sentArguments(0)).toEqual({ field: 'testAiServiceConfig', args: { ref: 'c2', override: null, chatProbe: true } });
   });
 });
 
