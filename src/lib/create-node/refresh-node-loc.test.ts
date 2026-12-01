@@ -1,28 +1,28 @@
 import { describe, expect, it, vi } from 'vitest';
 import { refreshedNodeLoc } from './refresh-node-loc';
-const page = (rows: Array<{id: string; loc: string}>, hasMore = false, endCursor: string | null = hasMore ? 'c1' : null, nodeConsumed = rows.length) => new Response(JSON.stringify({ rows, hasMore, endCursor, nodeConsumed }));
+const page = (rows: Array<{id: string; loc: string}>, hasMore = false, endCursor: string | null = hasMore ? 'c1' : null) => new Response(JSON.stringify({ rows, hasMore, endCursor }));
 describe('#1902 refreshed loc suggestion', () => {
   it('reads all sibling pages, preserves the saved parent and excludes the current node', async () => {
     const rows = [{ id: 'self', loc: 'p:foo' }, { id: 'one', loc: 'p:new-name' }, ...Array.from({ length: 18 }, (_, i) => ({id: `other${i}`, loc: `p:other${i}`}))];
     const fetcher = vi.fn().mockResolvedValueOnce(page(rows, true)).mockResolvedValueOnce(page([{ id: 'two', loc: 'p:new-name-2' }]));
     expect(await refreshedNodeLoc('memory id', 'self', 'p:foo', 'New_Name!', new AbortController().signal, fetcher)).toBe('p:new-name-3');
     expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
-      '/app/memories/memory%20id/nodes/children?parent=p&nodeOffset=0',
-      '/app/memories/memory%20id/nodes/children?parent=p&nodeOffset=20&after=c1',
+      '/app/memories/memory%20id/nodes/children?parent=p',
+      '/app/memories/memory%20id/nodes/children?parent=p&after=c1',
     ]);
     expect(fetcher.mock.calls[0][1]).toMatchObject({ cache: 'no-store', signal: expect.any(AbortSignal) });
   });
-  it('advances nodeOffset by the page\'s nodeConsumed, not by its row count (node-less rows are not node reads)', async () => {
+  it('follows the segment cursor page by page, sending no node window', async () => {
     const rows = Array.from({ length: 20 }, (_, i) => ({ id: `r${i}`, loc: `p:r${i}` }));
     const fetcher = vi.fn()
-      .mockResolvedValueOnce(page(rows, true, 'c1', 13))
-      .mockResolvedValueOnce(page(rows.slice(0, 5), true, 'c2', 4))
+      .mockResolvedValueOnce(page(rows, true, 'c1'))
+      .mockResolvedValueOnce(page(rows.slice(0, 5), true, 'c2'))
       .mockResolvedValueOnce(page([{ id: 'z', loc: 'p:z' }]));
     await refreshedNodeLoc('m', 'self', 'p:foo', 'Bar', new AbortController().signal, fetcher);
     expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
-      '/app/memories/m/nodes/children?parent=p&nodeOffset=0',
-      '/app/memories/m/nodes/children?parent=p&nodeOffset=13&after=c1',
-      '/app/memories/m/nodes/children?parent=p&nodeOffset=17&after=c2',
+      '/app/memories/m/nodes/children?parent=p',
+      '/app/memories/m/nodes/children?parent=p&after=c1',
+      '/app/memories/m/nodes/children?parent=p&after=c2',
     ]);
   });
   it('does not count the node itself as a collision', async () => {

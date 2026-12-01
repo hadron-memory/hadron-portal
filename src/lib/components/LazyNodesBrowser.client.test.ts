@@ -209,16 +209,15 @@ describe('Tree', () => {
     return mount();
   }
   // portal#2685: a tree page is the server's segments page: rows carry hasNode, the page carries the cursor
-  // for the next one and how many node rows it consumed.
+  // for the next one.
   const seg = (loc: string, name: string) => ({ id: `segment:${MEM}:${loc}`, loc, name, description: null, nodeType: '', tags: [], memoryId: MEM, hasNode: false });
   const page = (rows: Array<Record<string, unknown>>, more: string | null = null) => ({
     rows: rows.map((r) => ({ hasNode: true, ...r })),
     hasMore: more !== null,
     endCursor: more,
-    nodeConsumed: rows.filter((r) => r.hasNode !== false).length,
   });
-  const top = (nodeOffset = 0, after: string | null = null) => `children?parent=&nodeOffset=${nodeOffset}${after === null ? '' : `&after=${after}`}`;
-  const under = (loc: string) => `children?parent=${encodeURIComponent(loc)}&nodeOffset=0`;
+  const top = (after: string | null = null) => `children?parent=${after === null ? '' : `&after=${after}`}`;
+  const under = (loc: string) => `children?parent=${encodeURIComponent(loc)}`;
 
   it('reads only the top level on open, says node-less branches are listed and marked, and links to the Table', async () => {
     replies[top()] = [page(range(0, 20), 'c1')];
@@ -299,18 +298,18 @@ describe('Tree', () => {
 
   it('Load more follows the cursor and the node offset, and dedupes a repeated row', async () => {
     replies[top()] = [page(range(0, 20), 'c1')];
-    replies[top(20, 'c1')] = [page([node(19), ...range(20, 2)])];
+    replies[top('c1')] = [page([node(19), ...range(20, 2)])];
     const m = await mountTree();
     await click(btn(m, /Load more nodes/));
-    expect(fetched).toEqual([top(), top(20, 'c1')]);
+    expect(fetched).toEqual([top(), top('c1')]);
     expect(m.target.querySelectorAll('[data-testid="tree-node"]')).toHaveLength(22);
   });
 
   it('a parent with more than 20 branches shows every one, node-less ones included', async () => {
     const mixed = (from: number, n: number) => Array.from({ length: n }, (_, i) => ((from + i) % 3 === 0 ? seg(`s${from + i}`, `seg ${from + i}`) : node(from + i)));
     replies[top()] = [page(mixed(0, 20), 'c1')];
-    replies[top(13, 'c1')] = [page(mixed(20, 20), 'c2')];
-    replies[top(26, 'c2')] = [page(mixed(40, 5))];
+    replies[top('c1')] = [page(mixed(20, 20), 'c2')];
+    replies[top('c2')] = [page(mixed(40, 5))];
     const m = await mountTree();
     const scroller = m.target.querySelector<HTMLElement>('[data-testid="tree-scroller"]')!;
     const toEnd = () => { Object.defineProperty(scroller, 'scrollTop', { value: 1e9, configurable: true }); scroller.dispatchEvent(new Event('scroll')); flushSync(); };
@@ -319,8 +318,8 @@ describe('Tree', () => {
     toEnd();
     await click(btn(m, /Load more nodes/));
     toEnd();
-    // every page was asked from the cursor and node offset the one before returned: nothing was skipped
-    expect(fetched).toEqual([top(), top(13, 'c1'), top(26, 'c2')]);
+    // every page was asked from the cursor the one before returned: nothing was skipped
+    expect(fetched).toEqual([top(), top('c1'), top('c2')]);
     expect(btn(m, /Load more nodes/)).toBeUndefined();
     const ul = m.target.querySelector<HTMLElement>('[data-testid="tree-list"]')!;
     expect(parseInt(ul.style.height, 10)).toBe(45 * 32);
@@ -328,7 +327,7 @@ describe('Tree', () => {
 
   it('keeps the DOM bounded as pages accumulate (windowed rows)', async () => {
     replies[top()] = [page(range(0, 20), 'c1')];
-    for (let p = 1; p <= 40; p++) replies[top(p * 20, `c${p}`)] = [page(range(p * 20, 20), p < 40 ? `c${p + 1}` : null)];
+    for (let p = 1; p <= 40; p++) replies[top(`c${p}`)] = [page(range(p * 20, 20), p < 40 ? `c${p + 1}` : null)];
     const m = await mountTree();
     const scroller = m.target.querySelector<HTMLElement>('[data-testid="tree-scroller"]')!;
     const toEnd = () => { Object.defineProperty(scroller, 'scrollTop', { value: 1e9, configurable: true }); scroller.dispatchEvent(new Event('scroll')); flushSync(); };

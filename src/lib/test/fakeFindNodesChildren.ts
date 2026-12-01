@@ -48,3 +48,32 @@ export function fakeFindNodesChildren(rows: FakeChildRow[], memoryId: string) {
     return { findNodes: { total: null, hits: direct.slice(offset, offset + limit).map(hit) } };
   };
 }
+
+/**
+ * portal#2907: the server's `findNodes` answer to a `locs` read (hadron-server#5568,
+ * hrn:node:hadronmemory.com:specs:cor:api:090:02): the nodes whose loc equals one of `locs`, in the memory
+ * scope (`memoryId`), in the browse order, `limit` clamped 1-200 and `offset` skipping. No total, no
+ * order of its own. An empty list, more than 200 entries or a `nodeTypes` argument is not modelled: the
+ * server refuses the first two and the portal never sends the third, so the fake throws on all three.
+ */
+export function fakeFindNodesLocs(rows: FakeChildRow[], memoryId: string) {
+  return (vars: Record<string, unknown> = {}) => {
+    const locs = vars.locs;
+    if (!Array.isArray(locs) || locs.length === 0 || locs.length > 200) throw new Error('fakeFindNodesLocs: locs must hold 1-200 entries');
+    if ('nodeTypes' in vars) throw new Error('fakeFindNodesLocs: the tree sends no nodeTypes');
+    const limit = Math.min(200, Math.max(1, Number(vars.limit ?? 20)));
+    const offset = Math.max(0, Number(vars.offset ?? 0));
+    const wanted = new Set(locs as string[]);
+    const inScope = rows
+      .filter((n) => (n.memoryId ?? memoryId) === ((vars.memoryId as string | undefined) ?? memoryId) && wanted.has(n.loc))
+      .sort(siblingOrder);
+    const hit = (n: FakeChildRow) => ({
+      node: {
+        id: n.id, loc: n.loc, name: n.name === undefined ? n.loc : n.name, description: n.description ?? null,
+        nodeType: n.nodeType ?? 'info', tags: n.tags ?? [], seq: n.seq ?? null, isRunnable: n.isRunnable ?? null,
+        memoryId: n.memoryId ?? memoryId, commentSummary: n.commentSummary ?? null,
+      },
+    });
+    return { findNodes: { hits: inScope.slice(offset, offset + limit).map(hit) } };
+  };
+}
