@@ -221,7 +221,7 @@ describe('the editor after a failed save', () => {
     await settle();
   };
 
-  // F1: A was created and B was not. A's row must learn A's edge id, so removing both rows removes A.
+  // A was created and B was not. A's row must learn A's edge id, so removing both rows removes A.
   it('removing a row whose edge the failed save created removes that edge', async () => {
     const mt = await mountPage('?tab=references');
     const { target } = mt;
@@ -238,7 +238,7 @@ describe('the editor after a failed save', () => {
     expect(payload(target)).toEqual({ add: [], remove: ['e-A'] });
   });
 
-  // F2: nothing was applied, so the edge the person removed and added back is still on the server, untouched.
+  // Nothing was applied, so the edge the person removed and added back is still on the server, untouched.
   it('an edge removed and added back is not deleted or recreated by the retry', async () => {
     const mt = await mountPage('?tab=references');
     const { target } = mt;
@@ -270,7 +270,34 @@ describe('the editor after a failed save', () => {
   });
 
   // The error text itself is superforms' message store, which this lane's stub does not drive; the browser QA leg reads it.
-  it('a full failure keeps the editor open, says nothing was saved and keeps the pending change', async () => {
+  // No report means the outcome is unknown (the read-back failed, or the POST got no answer): the edge may be gone
+  // already, so a removal and its re-add are both sent rather than cancelled to nothing.
+  it('after a failure that reports nothing, a removal and its re-add are both sent', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    removeButtons(target)[0].click();
+    await settle();
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
+    await save(mt, failure('Something went wrong on our side.'));
+    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }], remove: ['e-live'] });
+  });
+
+  it('a report that follows an unknown outcome makes the next save cancel again', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    removeButtons(target)[0].click();
+    await settle();
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
+    await save(mt, failure('Something went wrong on our side.'));
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [] }));
+    expect(payload(target)).toEqual({ add: [], remove: [] });
+  });
+
+  it('a full failure keeps the editor open and keeps the pending change, without saying Edges saved', async () => {
     const mt = await mountPage('?tab=references');
     const { target } = mt;
     editButton(target).click();

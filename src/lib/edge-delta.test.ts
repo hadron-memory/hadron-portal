@@ -50,13 +50,13 @@ describe('edgeDelta', () => {
 // portal#2834: after a save that failed part-way, the editor folds in what the action says it did, so the next
 // save is judged against the node as it now is and the person's pending changes stay.
 describe('applyEdgeOutcome', () => {
-  it('gives the row of a created edge its id, so removing the row removes the edge (F1)', () => {
+  it('gives the row of a created edge its id, so removing the row removes the edge', () => {
     const { baseline, rows } = applyEdgeOutcome([], [e(undefined, 'a'), e(undefined, 'b')], { removed: [], added: [{ edgeId: 'eA', targetId: 'a', name: null }] });
     expect(rows).toEqual([e('eA', 'a'), e(undefined, 'b')]);
     expect(edgeDelta(baseline, [])).toEqual({ add: [], remove: ['eA'] });
   });
 
-  it('leaves an untouched edge alone when nothing was applied (F2)', () => {
+  it('leaves an untouched edge alone when nothing was applied', () => {
     const base = [e('keep', 't1', 'cites')];
     const { baseline, rows } = applyEdgeOutcome(base, [e(undefined, 't1', 'cites'), e(undefined, 'c')], { removed: [], added: [] });
     expect(edgeDelta(baseline, rows.slice(0, 1))).toEqual({ add: [], remove: [] });

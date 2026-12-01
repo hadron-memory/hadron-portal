@@ -683,6 +683,7 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
     mockRequest.mockResolvedValueOnce(EDGE_HOST([{ id: 'e1', name: null, loc: 'src:e1', target: { id: 'pk-t', loc: 't', name: 'T' } }]));
     mockRequest.mockResolvedValueOnce({ deleteEdge: true });
     mockRequest.mockRejectedValueOnce(new Error('edge save exploded'));
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([])); // the re-read after the failure: e1 is gone
 
     const actions = await importActions();
     const result = await actions.updateEdges(actionEvent({
@@ -692,19 +693,22 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
     }));
 
     expect((result as { status: number }).status).toBe(500);
-    // portal#2834: it also says WHAT landed, so the editor can judge its next save against the node as it now is.
+    // portal#2834: it also says what the node holds now, read back after the failure, so the editor can judge its next save.
     expect(superFormFrom(result)?.message).toEqual({
       type: 'error',
       text: '1 of 3 changes saved. edge save exploded',
       edgesApplied: { removed: ['e1'], added: [] },
     });
-    expect(mockRequest).toHaveBeenCalledTimes(3);
+    expect(mockRequest).toHaveBeenCalledTimes(4);
   });
 
-  it('updateEdges: a failure after a create reports that edge by its new id', async () => {
+  const heldEdge = (id: string, targetId: string, name: string | null) => ({ id, name, loc: `src:${id}`, target: { id: targetId, loc: targetId, name: targetId } });
+
+  it('updateEdges: a failure after a create reports that edge by its id on the node', async () => {
     mockRequest.mockResolvedValueOnce(EDGE_HOST([]));
     mockRequest.mockResolvedValueOnce({ createEdge: { id: 'new-a' } });
     mockRequest.mockRejectedValueOnce(new Error('edge save exploded'));
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([heldEdge('new-a', 'pk-a', null)]));
 
     const actions = await importActions();
     const result = await actions.updateEdges(actionEvent({
@@ -722,6 +726,7 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
   it('updateEdges: a failure with nothing applied reports nothing applied', async () => {
     mockRequest.mockResolvedValueOnce(EDGE_HOST([]));
     mockRequest.mockRejectedValueOnce(new Error('edge save exploded'));
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([]));
 
     const actions = await importActions();
     const result = await actions.updateEdges(actionEvent({
@@ -740,8 +745,9 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
   // A retry skips what already holds. The editor must hear about those too, or a row it still shows without an
   // edge id (an add that was already on the node) could never be removed.
   it('updateEdges: a failure also reports an add that was already on the node and a removal that was already done', async () => {
-    mockRequest.mockResolvedValueOnce(EDGE_HOST([{ id: 'e1', name: 'uses', loc: 'src:uses', target: { id: 'pk-target', loc: 't', name: 'T' } }]));
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([heldEdge('e1', 'pk-target', 'uses')]));
     mockRequest.mockRejectedValueOnce(new Error('edge save exploded'));
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([heldEdge('e1', 'pk-target', 'uses')]));
 
     const actions = await importActions();
     const result = await actions.updateEdges(actionEvent({
@@ -754,6 +760,45 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
       type: 'error',
       edgesApplied: { removed: ['already-gone'], added: [{ edgeId: 'e1', targetId: 'pk-target', name: 'uses' }] },
     });
+  });
+
+  // The upstream applied the change and then the response was lost. Counting resolved calls would call that "not
+  // applied"; the node says otherwise, so the report comes from the node.
+  it('updateEdges: a removal that took effect and then failed to answer is reported as removed', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([heldEdge('e1', 'pk-t', null)]));
+    mockRequest.mockRejectedValueOnce(new Error('connection dropped'));
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([]));
+
+    const actions = await importActions();
+    const result = await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([], ['e1']) } }));
+
+    expect(superFormFrom(result)?.message).toMatchObject({ type: 'error', edgesApplied: { removed: ['e1'], added: [] } });
+  });
+
+  it('updateEdges: a create that took effect and then failed to answer is reported with its edge id', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([]));
+    mockRequest.mockRejectedValueOnce(new Error('connection dropped'));
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([heldEdge('made-anyway', 'pk-a', 'uses')]));
+
+    const actions = await importActions();
+    const result = await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([{ targetId: 'pk-a', name: 'uses' }]) } }));
+
+    expect(superFormFrom(result)?.message).toMatchObject({
+      type: 'error',
+      edgesApplied: { removed: [], added: [{ edgeId: 'made-anyway', targetId: 'pk-a', name: 'uses' }] },
+    });
+  });
+
+  // With no read-back there is nothing to report, and the editor must not guess: no field at all.
+  it('updateEdges: a failure whose read-back also fails reports nothing, rather than a guess', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([]));
+    mockRequest.mockRejectedValueOnce(new Error('edge save exploded'));
+    mockRequest.mockRejectedValueOnce(new Error('read-back exploded'));
+
+    const actions = await importActions();
+    const result = await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([{ targetId: 'pk-a', name: null }]) } }));
+
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'edge save exploded' });
   });
 
   it('updateEdges: returns field errors for corrupt edges JSON', async () => {
