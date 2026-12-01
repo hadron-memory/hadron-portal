@@ -91,6 +91,7 @@
   <p class="text-sm text-zinc-500 dark:text-zinc-400">{s.cannotBuild()}</p>
 {:else}
   <div class="space-y-4">
+    <p class="text-xs text-zinc-500 dark:text-zinc-400">{s.typesHelp()}</p>
     {#if model.objectTypes.length === 0}
       <p class="text-sm text-zinc-500 dark:text-zinc-400">{s.empty()}</p>
     {/if}
