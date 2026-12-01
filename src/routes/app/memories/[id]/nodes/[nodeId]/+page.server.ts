@@ -834,8 +834,9 @@ function isSameNodeAddress(a: string, b: string): boolean {
 export const actions: Actions = {
   // hadron-portal#2837: this node's schema-conformance findings, on click only (ruling
   // B on review finding F1): validateMemory has no node filter and scans the whole
-  // memory. The route names the node; the posted revision is the one on screen, and
-  // the saved node must still be at it before and after the scan.
+  // memory. The route names the node and its memory; the posted revision is the one on
+  // screen. The saved node must be at it before the scan, and after the scan still be
+  // the same node, memory, revision and schema.
   checkSchema: async ({ request, params, locals }) => {
     const shown = Number((await request.formData()).get('revision'));
     const fallback = t('node.schema.unavailable', "Schema conformance couldn't be checked.");
@@ -846,7 +847,8 @@ export const actions: Actions = {
       const saved = async () =>
         (await client.request<{ node: SchemaTarget | null }>(NODE_SCHEMA_TARGET_QUERY, { ref: params.nodeId })).node;
       const before = await saved();
-      if (!before) return fail(404, { schemaError: fallback });
+      // A displayed page's URL names the node's own memory: load redirects any other.
+      if (!before || before.memoryId !== params.id) return fail(404, { schemaError: fallback });
       if (before.revision !== shown) return fail(409, { schemaError: changed });
       // Without both, the server skips the node silently and an empty list would read as clean.
       if (!before.objectType?.trim() || !before.memory?.schema) return fail(409, { schemaError: fallback });
@@ -856,7 +858,10 @@ export const actions: Actions = {
       );
       const after = await saved();
       if (!after) return fail(404, { schemaError: fallback });
-      if (after.revision !== shown) return fail(409, { schemaError: changed });
+      // A schema change does not move the node's revision, and a removed schema lists nothing.
+      const moved = after.id !== before.id || after.memoryId !== before.memoryId || after.revision !== shown
+        || JSON.stringify(after.memory?.schema) !== JSON.stringify(before.memory.schema);
+      if (moved) return fail(409, { schemaError: changed });
       return { schemaConformance: nodeConformanceView(r.validateMemory, before.id) };
     } catch (e: unknown) {
       const { status, text } = validationFailure(e, fallback);
