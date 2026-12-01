@@ -137,7 +137,7 @@ describe('schema builder inside the settings page (#2836)', () => {
       click(form, 'Save schema');
       await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
       expect(String(fetchSpy.mock.calls[0][0])).toContain('?/updateSchema');
-      expect(JSON.parse(bodyOf(fetchSpy))).toEqual({ objectTypes: { competitor: { fields: { name: { type: 'text', required: true } } } } });
+      expect(bodyOf(fetchSpy)).toBe(JSON.stringify({ objectTypes: { competitor: { fields: { name: { type: 'text', required: true } } } } }, null, 2));
     });
 
     it('the first Save of a clear sends nothing and asks first', async () => {
