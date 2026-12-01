@@ -6,7 +6,7 @@
  * soft delete keeps its edges).
  */
 import { describe, expect, it } from 'vitest';
-import { edgeDelta, type EdgeDraft } from './edge-delta';
+import { applyEdgeOutcome, edgeDelta, type EdgeDraft } from './edge-delta';
 
 const e = (edgeId: string | undefined, targetId: string, name = ''): EdgeDraft => ({ edgeId, targetId, name });
 
@@ -45,13 +45,61 @@ describe('edgeDelta', () => {
   it('cancels one for one: two baseline duplicates, one re-added, one stays removed', () => {
     expect(edgeDelta([e('e1', 't1'), e('e2', 't1')], [e(undefined, 't1')])).toEqual({ add: [], remove: ['e2'] });
   });
+});
 
-  // After a save that failed part-way, the editor's baseline no longer matches the node: an edge it
-  // removed may already be gone. Cancelling a re-add against that baseline would send nothing.
-  it('with cancelling off, a removal and a re-add of the same edge are both sent', () => {
-    expect(edgeDelta([e('e1', 't1', 'cites')], [e(undefined, 't1', 'cites')], { cancelReadd: false })).toEqual({
-      add: [{ targetId: 't1', name: 'cites' }],
-      remove: ['e1'],
-    });
+// portal#2834: after a save that failed part-way, the editor folds in what the action says it did, so the next
+// save is judged against the node as it now is and the person's pending changes stay.
+describe('applyEdgeOutcome', () => {
+  it('gives the row of a created edge its id, so removing the row removes the edge', () => {
+    const { baseline, rows } = applyEdgeOutcome([], [e(undefined, 'a'), e(undefined, 'b')], { removed: [], added: [{ edgeId: 'eA', targetId: 'a', name: null }] });
+    expect(rows).toEqual([e('eA', 'a'), e(undefined, 'b')]);
+    expect(edgeDelta(baseline, [])).toEqual({ add: [], remove: ['eA'] });
+  });
+
+  it('leaves an untouched edge alone when nothing was applied', () => {
+    const base = [e('keep', 't1', 'cites')];
+    const { baseline, rows } = applyEdgeOutcome(base, [e(undefined, 't1', 'cites'), e(undefined, 'c')], { removed: [], added: [] });
+    expect(edgeDelta(baseline, rows.slice(0, 1))).toEqual({ add: [], remove: [] });
+  });
+
+  it('an edge the save removed leaves the baseline, so its re-add is an add', () => {
+    const { baseline, rows } = applyEdgeOutcome([e('e1', 't1', 'cites')], [e(undefined, 't1', 'cites')], { removed: ['e1'], added: [] });
+    expect(baseline).toEqual([]);
+    expect(edgeDelta(baseline, rows)).toEqual({ add: [{ targetId: 't1', name: 'cites' }], remove: [] });
+  });
+
+  it('a row still showing an edge that is gone becomes an add again, keeping the person\'s choice', () => {
+    const { baseline, rows } = applyEdgeOutcome([e('e1', 't1')], [e('e1', 't1')], { removed: ['e1'], added: [] });
+    expect(rows).toEqual([e(undefined, 't1')]);
+    expect(edgeDelta(baseline, rows)).toEqual({ add: [{ targetId: 't1', name: null }], remove: [] });
+  });
+
+  it('a created edge with no row left still joins the baseline, so the delta removes it', () => {
+    const { baseline } = applyEdgeOutcome([], [], { removed: [], added: [{ edgeId: 'eA', targetId: 'a', name: 'uses' }] });
+    expect(baseline).toEqual([{ edgeId: 'eA', targetId: 'a', name: 'uses' }]);
+    expect(edgeDelta(baseline, [])).toEqual({ add: [], remove: ['eA'] });
+  });
+
+  it('matches a row to its edge by target and name, and an empty name is no name', () => {
+    const { rows } = applyEdgeOutcome([], [e(undefined, 'a', 'x'), e(undefined, 'a', '')], { removed: [], added: [{ edgeId: 'e0', targetId: 'a', name: null }] });
+    expect(rows).toEqual([e(undefined, 'a', 'x'), e('e0', 'a', '')]);
+  });
+
+  it('keeps what a row carries beyond the three delta fields', () => {
+    const row = { ...e(undefined, 'a'), targetName: 'A', targetLoc: 'a' };
+    const { baseline, rows } = applyEdgeOutcome<EdgeDraft & { targetName: string; targetLoc: string }>([], [row], { removed: [], added: [{ edgeId: 'eA', targetId: 'a', name: null }] });
+    expect(rows[0]).toEqual({ ...row, edgeId: 'eA' });
+    expect(baseline[0]).toEqual({ ...row, edgeId: 'eA' });
+  });
+
+  it('does not add an edge twice when the baseline already holds it', () => {
+    const { baseline } = applyEdgeOutcome([e('eA', 'a')], [e('eA', 'a')], { removed: [], added: [{ edgeId: 'eA', targetId: 'a', name: null }] });
+    expect(baseline).toEqual([e('eA', 'a')]);
+  });
+
+  it('changes nothing for an empty outcome', () => {
+    const base = [e('e1', 't1')];
+    const rows = [e('e1', 't1'), e(undefined, 't2')];
+    expect(applyEdgeOutcome(base, rows, { removed: [], added: [] })).toEqual({ baseline: base, rows });
   });
 });
