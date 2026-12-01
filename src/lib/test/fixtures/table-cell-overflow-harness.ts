@@ -79,7 +79,7 @@ export async function mountOverflowFixture(target: HTMLElement, kind: string) {
     }];
     const { default: Page } = await import('../../../routes/app/memories/[id]/share/+page.svelte');
     const data = {
-      shareMemory: { id: 'mem-fixture', name: 'Fixture memory', urn: 'hrn:mem:example.test:fixture-memory', class: 'personal', userId: 'u-owner', shareable: true, shares },
+      shareMemory: { id: 'mem-fixture', name: 'Fixture memory', urn: 'hrn:mem:example.test:fixture-memory', class: 'personal', userId: 'u-owner', shareable: true, canSeeShares: true, shares },
       shares, user: { id: 'u-owner', handle: 'owner', roles: [] }, createForm, roleForm, revokeForm,
     };
     const instance = mount(Page as never, { target, props: { data, form: null } as never });
