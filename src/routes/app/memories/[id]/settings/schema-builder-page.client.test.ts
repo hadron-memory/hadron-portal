@@ -3,7 +3,7 @@
  * tests prove the builder; these prove what reaches the field that is saved and
  * that the Advanced JSON disclosure survives an invalid intermediate state.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
@@ -11,11 +11,19 @@ import { page, resetStubPage, setStubPage } from '$lib/test/stubs/app-stores';
 import { OWNER, OWNER_ID, settingsForms, settingsGraph } from './settings-page.fixture';
 import Page from './+page.svelte';
 
+// #2896: keep Kit's real submit listener so Save/Remove schema reach fetch.
+vi.mock('$app/forms', async (importOriginal) => {
+  const original = await importOriginal<typeof import('$app/forms')>();
+  const { realKitEnhance } = await import('$lib/test/real-kit-forms');
+  return { ...original, enhance: realKitEnhance() };
+});
+
 let mounted: Mounted<Record<string, unknown>> | undefined;
 afterEach(() => {
   mounted?.unmount();
   mounted = undefined;
   resetStubPage();
+  vi.restoreAllMocks();
 });
 
 async function mountPage(schema: unknown) {
@@ -101,5 +109,61 @@ describe('schema builder inside the settings page (#2836)', () => {
     const form = section(root);
     expect((form.querySelector('details') as HTMLDetailsElement).open).toBe(true);
     expect(form.textContent).toContain('not a schema the form can show');
+  });
+
+  describe('a real submit through Kit (#2896)', () => {
+    const stubFetch = () => vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}));
+    const bodyOf = (spy: ReturnType<typeof stubFetch>, i = 0) => {
+      const body = (spy.mock.calls[i][1] as RequestInit).body as FormData;
+      return String(body.get('schemaJson'));
+    };
+
+    it('Save sends one ?/updateSchema request carrying the built schema', async () => {
+      const root = await mountPage(null);
+      const form = section(root);
+      const fetchSpy = stubFetch();
+      const type = (label: string, value: string) => {
+        const input = form.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+        input.value = value;
+        fire(input, 'input');
+      };
+      type('Collection name', 'competitor');
+      click(form, 'Add collection');
+      type('Field name', 'name');
+      click(form, 'Add field');
+      const box = form.querySelector<HTMLInputElement>('input[aria-label="name is required"]')!;
+      box.checked = true;
+      fire(box, 'change');
+      click(form, 'Save schema');
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+      expect(String(fetchSpy.mock.calls[0][0])).toContain('?/updateSchema');
+      expect(JSON.parse(bodyOf(fetchSpy))).toEqual({ objectTypes: { competitor: { fields: { name: { type: 'text', required: true } } } } });
+    });
+
+    it('the first Save of a clear sends nothing and asks first', async () => {
+      const root = await mountPage({ objectTypes: { a: { fields: { x: { type: 'text' } } } } });
+      const form = section(root);
+      const fetchSpy = stubFetch();
+      form.querySelector<HTMLButtonElement>('button[aria-label="Remove collection a"]')!.click();
+      flushSync();
+      click(form, 'Save schema');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(form.textContent).toContain("Remove this memory's schema?");
+    });
+
+    it('Remove schema then sends exactly one request with an empty schemaJson', async () => {
+      const root = await mountPage({ objectTypes: { a: { fields: { x: { type: 'text' } } } } });
+      const form = section(root);
+      const fetchSpy = stubFetch();
+      form.querySelector<HTMLButtonElement>('button[aria-label="Remove collection a"]')!.click();
+      flushSync();
+      click(form, 'Save schema');
+      expect(fetchSpy).not.toHaveBeenCalled();
+      click(form, 'Remove schema');
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+      expect(String(fetchSpy.mock.calls[0][0])).toContain('?/updateSchema');
+      expect(bodyOf(fetchSpy)).toBe('');
+    });
   });
 });
