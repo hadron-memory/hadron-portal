@@ -39,6 +39,7 @@ import { outputFromNodeData, rowsFromNodeData, rowsToSpec } from '$lib/flow/extr
 import { t } from '$lib/i18n/t';
 import { answerQuestionAction, loadQuestion, retractQuestionAnswerAction, withdrawQuestionAction } from '$lib/server/questions';
 import type { MemoryNode, NodeEdgeRemoval, NodeRevision } from '$lib/types';
+import type { EdgeOutcome } from '$lib/edge-delta';
 import { readChildrenPage, type ChildRow } from '$lib/server/node-children';
 import { isCapped } from '$lib/server/capped';
 import { APP_DISPLAY_PAGE_SIZE, appListNavigation, appListOffset } from '../../../../apps/[appId]/app-list-pages';
@@ -819,6 +820,35 @@ function bareNodeAddress(u: string): string {
 function isSameNodeAddress(a: string, b: string): boolean {
   const strip = (u: string) => u.trim().replace(/^(?:hrn|urn):node:/, '');
   return strip(a) === strip(b);
+}
+
+/**
+ * portal#2834: what a failed `updateEdges` left on the node, from a fresh read of it. Of what the save asked for:
+ * the removals the node no longer has, and the adds it now holds, each with the edge's id. `undefined` when the
+ * read fails or finds no node: nothing is reported rather than guessed, and the editor treats that as unknown.
+ */
+async function edgesAppliedAfterFailure(
+  client: ReturnType<typeof gqlClient>,
+  nodeId: string,
+  change: { add: Array<{ targetId: string; name?: string | null }>; remove: string[] },
+): Promise<EdgeOutcome | undefined> {
+  try {
+    const { node } = await client.request<{ node: MemoryNode | null }>(NODE_BY_ID_QUERY, { ref: nodeId });
+    if (!node) return undefined;
+    const held = node.outgoingEdges ?? [];
+    const heldIds = new Set(held.map((e) => e.id));
+    // An empty name and no name are the same edge.
+    const keyOf = (targetId: string, name: string | null | undefined) => JSON.stringify([targetId, name || null]);
+    const idByKey = new Map(held.filter((e) => e.target).map((e) => [keyOf(e.target!.id, e.name), e.id] as const));
+    const added: EdgeOutcome['added'] = [];
+    for (const a of change.add) {
+      const edgeId = idByKey.get(keyOf(a.targetId, a.name));
+      if (edgeId) added.push({ edgeId, targetId: a.targetId, name: a.name || null });
+    }
+    return { removed: [...new Set(change.remove)].filter((id) => !heldIds.has(id)), added };
+  } catch {
+    return undefined;
+  }
 }
 
 export const actions: Actions = {
@@ -1653,9 +1683,6 @@ export const actions: Actions = {
     // Counted across the whole save so a failure can say how far it got.
     let applied = 0;
     let total = 0;
-    // portal#2834: and WHICH edges, so the editor can judge its next save against the node as it now is.
-    // `removed` is every id the node no longer has; `added` is every requested add the node now holds.
-    const edgesApplied: NonNullable<App.Superforms.Message['edgesApplied']> = { removed: [], added: [] };
     try {
       const { node } = await client.request<{ node: MemoryNode | null }>(
         NODE_BY_ID_QUERY, { ref: params.nodeId },
@@ -1668,25 +1695,17 @@ export const actions: Actions = {
       const outgoing = node.outgoingEdges ?? [];
       const own = new Set(outgoing.map((e) => e.id));
       const removals = [...new Set(change.remove)].filter((id) => own.has(id));
-      // An id the node no longer has is already removed: the editor must stop expecting it.
-      edgesApplied.removed.push(...new Set(change.remove.filter((id) => !own.has(id))));
       // An edge being removed in this same request does not count as existing, so
       // removing one and adding the same target and name back recreates it. An
       // empty name and no name are the same edge.
       const nameOf = (name: string | null | undefined) => name || null;
       const keyOf = (targetId: string, name: string | null | undefined) => JSON.stringify([targetId, nameOf(name)]);
-      const heldIds = new Map(
-        outgoing.filter((e) => e.target && !removals.includes(e.id)).map((e) => [keyOf(e.target!.id, e.name), e.id] as const),
+      const existing = new Set(
+        outgoing.filter((e) => e.target && !removals.includes(e.id)).map((e) => keyOf(e.target!.id, e.name)),
       );
-      const existing = new Set(heldIds.keys());
       const additions = change.add.filter((e) => {
         const key = keyOf(e.targetId, e.name);
-        if (existing.has(key)) {
-          // Already on the node: the add is satisfied, and the editor learns that edge's id.
-          const edgeId = heldIds.get(key);
-          if (edgeId) edgesApplied.added.push({ edgeId, targetId: e.targetId, name: nameOf(e.name) });
-          return false;
-        }
+        if (existing.has(key)) return false;
         existing.add(key); // the same add twice in one request makes one edge
         return true;
       });
@@ -1694,12 +1713,10 @@ export const actions: Actions = {
       for (const edgeRef of removals) {
         await client.request(DELETE_EDGE_MUTATION, { edgeRef });
         applied += 1;
-        edgesApplied.removed.push(edgeRef);
       }
       for (const e of additions) {
-        const { createEdge } = await client.request<{ createEdge: { id: string } }>(CREATE_EDGE_MUTATION, { sourceRef: node.id, targetRef: e.targetId, name: e.name || null });
+        await client.request(CREATE_EDGE_MUTATION, { sourceRef: node.id, targetRef: e.targetId, name: e.name || null });
         applied += 1;
-        edgesApplied.added.push({ edgeId: createEdge.id, targetId: e.targetId, name: nameOf(e.name) });
       }
       return message(form, { type: 'success', text: t('node.edges.saved', 'Edges saved.') });
     } catch (e: unknown) {
@@ -1708,7 +1725,10 @@ export const actions: Actions = {
       const text = applied > 0
         ? t('node.edges.partly-saved', '{applied} of {total} changes saved. {reason}', { applied, total, reason })
         : reason;
-      return message(form, { type: 'error', text, edgesApplied }, { status: limit?.status ?? 500 });
+      // portal#2834: say what the node holds now, so the editor can judge its next save against it. It is read back,
+      // not counted from the calls that answered: a change can take effect upstream and still lose its response.
+      const edgesApplied = await edgesAppliedAfterFailure(client, params.nodeId, change);
+      return message(form, { type: 'error', text, ...(edgesApplied ? { edgesApplied } : {}) }, { status: limit?.status ?? 500 });
     }
   },
 

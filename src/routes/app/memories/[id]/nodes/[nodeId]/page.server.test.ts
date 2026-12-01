@@ -801,6 +801,17 @@ describe('node-detail actions — preserve tags on save (#235)', () => {
     expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'edge save exploded' });
   });
 
+  it('updateEdges: a failure whose read-back finds no node reports nothing, rather than a guess', async () => {
+    mockRequest.mockResolvedValueOnce(EDGE_HOST([]));
+    mockRequest.mockRejectedValueOnce(new Error('edge save exploded'));
+    mockRequest.mockResolvedValueOnce({ node: null });
+
+    const actions = await importActions();
+    const result = await actions.updateEdges(actionEvent({ gid: 'mem-A', nodeId: 'pk-3', form: { edges: delta([{ targetId: 'pk-a', name: null }]) } }));
+
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'edge save exploded' });
+  });
+
   it('updateEdges: returns field errors for corrupt edges JSON', async () => {
     const actions = await importActions();
     const result = await actions.updateEdges(actionEvent({

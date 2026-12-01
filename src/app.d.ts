@@ -22,7 +22,7 @@ declare global {
       } | null;
     }
     namespace Superforms {
-      type Message = { type: 'success' | 'error'; text: string; action?: { label: string; href: string }; grantRequests?: import('$lib/grants/install-report').InstallGrantReport; grantAppId?: string; /** Set only by `postFailureOnError`: the POST got no answer, so the outcome is unconfirmed. */ unconfirmed?: true; /** Set only by the node page's `updateEdges` on a failure: which edges the failed save left on, or took off, the node (portal#2834). */ edgesApplied?: { removed: string[]; added: Array<{ edgeId: string; targetId: string; name: string | null }> } };
+      type Message = { type: 'success' | 'error'; text: string; action?: { label: string; href: string }; grantRequests?: import('$lib/grants/install-report').InstallGrantReport; grantAppId?: string; /** Set only by `postFailureOnError`: the POST got no answer, so the outcome is unconfirmed. */ unconfirmed?: true; /** Set only by the node page's `updateEdges` on a failure: what the node held after the failed save, read back; absent when that read failed (portal#2834). */ edgesApplied?: import('$lib/edge-delta').EdgeOutcome };
     }
     interface Error { message: string; requestId?: string }
     // interface PageData {}

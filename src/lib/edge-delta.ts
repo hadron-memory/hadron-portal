@@ -21,20 +21,26 @@ export interface EdgeDelta {
 
 const keyOf = (e: { targetId: string; name: string }) => JSON.stringify([e.targetId, e.name]);
 
-export function edgeDelta(baseline: EdgeDraft[], current: EdgeDraft[]): EdgeDelta {
+export function edgeDelta(
+  baseline: EdgeDraft[],
+  current: EdgeDraft[],
+  options: { cancelReadd?: boolean } = {},
+): EdgeDelta {
   const kept = new Set(current.map((e) => e.edgeId).filter((id): id is string => !!id));
   const removed = baseline.filter((e) => e.edgeId && !kept.has(e.edgeId));
   const added = current.filter((e) => !e.edgeId);
   // Removing an edge and adding the same target and name back is no change, so
   // it neither deletes the edge nor loses what the edge carries (its condition
-  // and priority). One for one, so duplicates cancel singly. This holds after a
-  // failed save too, because `applyEdgeOutcome` keeps the baseline true to the
-  // node: an edge the save really removed is no longer in it, so its re-add is
-  // an add and is not cancelled (portal#2834).
+  // and priority). One for one, so duplicates cancel singly. After a failed save
+  // `applyEdgeOutcome` keeps the baseline true to the node, so this still holds:
+  // an edge the save really removed is no longer in it, and its re-add is an add
+  // (portal#2834). A caller turns it off only while a failure's outcome is
+  // unknown: the baseline may then be stale, an edge it removed may already be
+  // gone, and cancelling would send nothing.
   const cancelled = new Set<string>();
   const stillAdded: EdgeDraft[] = [];
   for (const a of added) {
-    const match = removed.find((r) => !cancelled.has(r.edgeId!) && keyOf(r) === keyOf(a));
+    const match = options.cancelReadd === false ? undefined : removed.find((r) => !cancelled.has(r.edgeId!) && keyOf(r) === keyOf(a));
     if (match) cancelled.add(match.edgeId!);
     else stillAdded.push(a);
   }
@@ -45,8 +51,9 @@ export function edgeDelta(baseline: EdgeDraft[], current: EdgeDraft[]): EdgeDelt
 }
 
 /**
- * What a failed save left on the node, as the action reports it: the ids that
- * are gone, and the adds the node now holds with the edge each one became.
+ * What the node held after a failed save, as the action reads it back, judged
+ * against what the save asked for: the requested removals the node no longer
+ * has, and the requested adds it now holds, each with its edge's id.
  */
 export interface EdgeOutcome {
   removed: string[];
@@ -57,9 +64,9 @@ export interface EdgeOutcome {
  * portal#2834: fold what a failed save did into the editor, so the next save is
  * judged against the node as it now is and the person's pending changes stay.
  *
- * - A removed id leaves the baseline. A row still showing it (the edge went
- *   while the person kept it) becomes an add again, so their choice to keep it
- *   survives.
+ * - A removed id leaves the baseline. A row still showing it (the person
+ *   changed rows while the save was in flight) becomes an add again, so their
+ *   choice to keep it survives.
  * - An added edge joins the baseline, and the row the person made for it takes
  *   its edge id. Removing that row then removes the edge, and keeping it leaves
  *   it alone. With no row left for it, the edge stays in the baseline all the
@@ -81,6 +88,7 @@ export function applyEdgeOutcome<T extends EdgeDraft>(
     const name = a.name ?? '';
     const i = nextRows.findIndex((r) => !r.edgeId && r.targetId === a.targetId && r.name === name);
     if (i >= 0) nextRows[i] = { ...nextRows[i], edgeId: a.edgeId };
+    // The cast is deliberate: an edge with no row has only the three fields a delta reads, not whatever else T carries.
     nextBaseline.push({ ...(i >= 0 ? nextRows[i] : { targetId: a.targetId, name }), edgeId: a.edgeId } as T);
   }
   return { baseline: nextBaseline, rows: nextRows };

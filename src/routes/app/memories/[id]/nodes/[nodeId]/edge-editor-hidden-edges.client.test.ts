@@ -297,6 +297,22 @@ describe('the editor after a failed save', () => {
     expect(payload(target)).toEqual({ add: [], remove: [] });
   });
 
+  it('an unknown outcome does not follow the person into the next editing session', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    await save(mt, failure('Something went wrong on our side.'));
+    byText(target, 'button', 'Cancel')!.click();
+    await settle();
+    editButton(target).click();
+    await settle();
+    removeButtons(target)[0].click();
+    await settle();
+    await addRow(target, { id: LIVE.id, loc: LIVE.loc, name: LIVE.name }, 'cites');
+    expect(payload(target)).toEqual({ add: [], remove: [] });
+  });
+
   it('a full failure keeps the editor open and keeps the pending change, without saying Edges saved', async () => {
     const mt = await mountPage('?tab=references');
     const { target } = mt;
