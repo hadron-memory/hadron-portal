@@ -1952,7 +1952,7 @@
       // Still in doubt: the read failed, or a later one took its place and owns the label. A page load that arrived
       // meanwhile is fresh data, so the editor opens on that.
       if (staleNode === node) {
-        if (!readingEdges) openingEdges = false;
+        openingEdges = false;
         return;
       }
     }
@@ -1981,11 +1981,19 @@
     editableEdges = [];
     edgeReadFailed = false;
     // The edges listed on the page are the pre-failure ones. Refresh them; if that fails too, the next open reads.
-    if (staleNode === node) void readEdges().then(() => (edgeReadFailed = false));
+    if (staleNode === node) {
+      const read = readEdges();
+      const seq = edgeReadSeq;
+      // A failure here is not the open path's: it only leaves the list marked as out of date. And a newer read's
+      // failure is that read's to show.
+      void read.then(() => {
+        if (seq === edgeReadSeq) edgeReadFailed = false;
+      });
+    }
   }
 
   async function reloadEdges() {
-    const held = document.activeElement === reloadButton;
+    const hadFocus = document.activeElement === reloadButton;
     const session = edgeEditorSession;
     const edges = await readEdges();
     if (!edges) return;
@@ -1997,7 +2005,7 @@
     reloadNote = { dropped: next.dropped.map(label), added: next.found.map(label) };
     outcomeUnknown = false;
     // The focused button leaves with the notice: hand focus to what replaces it.
-    if (!held) return;
+    if (!hadFocus) return;
     await tick();
     if (session === edgeEditorSession && document.activeElement === document.body) reloadNoteBox?.focus();
   }
@@ -4571,7 +4579,7 @@
         {#if !editingEdges}
           <button type="button" onclick={startEditEdges} disabled={writeLocked}
             class="rounded-md border border-zinc-300 px-3 py-1 text-xs text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800">
-            {openingEdges ? t('node.edges.opening', 'Loading…') : 'Edit edges'}
+            {openingEdges ? t('node.edges.opening', 'Loading…') : t('node.edges.edit', 'Edit edges')}
           </button>
         {/if}
       </div>
@@ -4585,7 +4593,7 @@
           </div>
         {:else if staleNode === node && !editingEdges && !readingEdges}
           <div class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-            {t('node.edges.stale', 'The edges listed here may be out of date after the failed save.')}
+            {t('node.edges.stale', 'The edges listed here may be out of date after the failed save. Open Edit edges to check them.')}
           </div>
         {/if}
       </LiveRegion>
@@ -4707,7 +4715,7 @@
           <LiveRegion>
             {#if outcomeUnknown}
               <div class="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-                <p>{t('node.edges.unconfirmed', 'We couldn’t confirm what was saved. Reload the edges before saving again. Your changes are kept.')}</p>
+                <p>{t('node.edges.unconfirmed', 'We couldn’t confirm whether your changes were saved. Reload the edges before saving again. What you changed is still in the list.')}</p>
                 {#if edgeReadFailed}
                   <p class="mt-1">{t('node.edges.reload-failed', 'Couldn’t reload the edges. Try again.')}</p>
                 {/if}
@@ -4721,7 +4729,7 @@
               <div data-testid="edges-reload-note" bind:this={reloadNoteBox} tabindex="-1" class="mt-4 rounded-lg border border-zinc-300 bg-zinc-50 px-4 py-3 text-sm text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
                 <p>{t('node.edges.reloaded', 'Edges reloaded. Check the list, then save.')}</p>
                 {#if reloadNote.dropped.length > 0}
-                  <p class="mt-1">{t('node.edges.reload-dropped', 'No longer on the node: {edges}', { edges: reloadNote.dropped.join(', ') })}</p>
+                  <p class="mt-1">{t('node.edges.reload-dropped', 'Removed from the list, the node no longer has: {edges}', { edges: reloadNote.dropped.join(', ') })}</p>
                 {/if}
                 {#if reloadNote.added.length > 0}
                   <p class="mt-1">{t('node.edges.reload-added', 'Added to the list from the node: {edges}', { edges: reloadNote.added.join(', ') })}</p>

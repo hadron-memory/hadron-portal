@@ -126,7 +126,7 @@ export function reconcileEdges<T extends EdgeDraft>(
   }
   const found: T[] = [];
   for (const h of held) {
-    if (known.has(h.edgeId)) continue;
+    if (known.has(h.edgeId) || nextRows.some((r) => r.edgeId === h.edgeId)) continue;
     const i = nextRows.findIndex((r) => !r.edgeId && keyOf(r) === keyOf(h));
     if (i >= 0) nextRows[i] = h;
     else {

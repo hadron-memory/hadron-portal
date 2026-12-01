@@ -156,6 +156,13 @@ describe('reconcileEdges', () => {
   it('matches by target and name', () => {
     const r = run([], [e(undefined, 'a', 'x')], [e('eY', 'a', 'y')]);
     expect(r.rows).toEqual([e(undefined, 'a', 'x'), e('eY', 'a', 'y')]);
+    expect(r.found).toEqual([e('eY', 'a', 'y')]);
+  });
+
+  it('does not list an edge twice when a row already carries its id', () => {
+    const r = run([], [e('eA', 'a')], [e('eA', 'a')]);
+    expect(r.rows).toEqual([e('eA', 'a')]);
+    expect(r.found).toEqual([]);
   });
 
   it('refreshes what a kept row carries from the node', () => {

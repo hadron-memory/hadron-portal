@@ -405,7 +405,7 @@ describe('the editor after an unconfirmed save (portal#2909)', () => {
     await addRow(target, A);
     await save(mt, result);
     expect(saveButton(target).disabled).toBe(true);
-    expect(target.textContent).toMatch(/couldn.t confirm what was saved/i);
+    expect(target.textContent).toMatch(/couldn.t confirm whether your changes were saved/i);
     expect(reloadButton(target)).toBeDefined();
     expect(await submitEnhanced(form(target))).toEqual({ cancelled: true });
   });
@@ -472,8 +472,35 @@ describe('the editor after an unconfirmed save (portal#2909)', () => {
     expect(rows(target)).toHaveLength(1);
     expect(rows(target)[0]).toContain('uses');
     const note = target.querySelector('[data-testid="edges-reload-note"]')!.textContent!.replace(/\s+/g, ' ');
-    expect(note).toMatch(/no longer on the node: Live One \(cites\)/i);
+    expect(note).toMatch(/removed from the list, the node no longer has: Live One \(cites\)/i);
     expect(note).toMatch(/added to the list from the node: C \(uses\)/i);
+  });
+
+  // An incomplete report still carries what answered, so the row of a created edge has its id before any reload.
+  it('an incomplete report gives a created edge its row at once, and removing that row removes the edge', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await addRow(target, A);
+    await save(mt, failure('Something went wrong on our side.', { removed: [], added: [{ edgeId: 'e-A', targetId: 'a-pk', name: null }], incomplete: true }));
+    expect(payload(target)).toEqual({ add: [], remove: [] });
+    await click(removeButtons(target)[1]);
+    expect(payload(target)).toEqual({ add: [], remove: ['e-A'] });
+  });
+
+  // The read the Cancel started is superseded by the Edit that follows, and must not clear that read's failure.
+  it('a refresh after Cancel that answers late does not erase a newer read’s failure', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await save(mt, unknown());
+    let release!: (r: Response) => void;
+    edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+    await click(byText(target, 'button', 'Cancel')!);
+    readFails();
+    await click(editButton(target));
+    expect(target.textContent).toMatch(/the editor didn.t open/);
+    release(answer([E_LIVE]));
+    await settle();
+    expect(target.textContent).toMatch(/the editor didn.t open/);
   });
 
   it('a failed reload keeps the editor and its rows, says so, and still offers no Save', async () => {
