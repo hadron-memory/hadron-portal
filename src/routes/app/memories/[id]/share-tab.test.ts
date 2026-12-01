@@ -8,7 +8,7 @@
  * clicked — but the portal would still be advertising a tab whose only honest
  * content is "you cannot see this".
  *
- * The two gates must not drift apart, so both call `canManageShares` and both
+ * The two gates must not drift apart, so both call `canSeeShares` and both
  * are pinned in both directions.
  */
 import { describe, expect, it, vi } from 'vitest';
