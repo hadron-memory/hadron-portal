@@ -1745,25 +1745,12 @@ export const DELETE_MEMORY_MUTATION = /* GraphQL */ `
   mutation DeleteMemory($ref: ID!) { deleteMemory(ref: $ref) }
 `;
 
-// #695 (server #882, merged in server #883): operator recovery for embeddings
-// that failed PERMANENTLY. Re-stamps every live node carrying
-// embeddingFailedAt, clears the failure state, wakes the embedding worker, and
-// returns HOW MANY were re-stamped.
-//
-// The return value is a count of nodes QUEUED, not nodes fixed — the worker has
-// not run yet when this resolves, so any copy built on it must say what was
-// queued rather than what now works
-// (hrn:node:hadronmemory.com:hadron-portal:review:diagnostic-message-must-not-guarantee).
-//
-// It returns 0 for two different reasons — nothing was failing, and the memory
-// is not vector-indexed at all — so a caller that can be in the second state
-// must not render the first as an explanation.
-//
-// Gate: memory owner or org-ADMIN, the same one `updateMemory` uses.
 // portal#1346: the "Vector index health" panel. validateMemory has NO check
 // filter: it runs every check over the whole memory and `limit` caps the
 // combined findings, so the portal keeps EMBED_FAILED client-side. Read-only,
-// and a whole-memory scan, so it only runs when the reader asks.
+// and a whole-memory scan, so the settings panel runs it only when the reader
+// asks. Gate: the memory READ gate (any reader), not the owner/org-ADMIN one
+// that retryFailedEmbeddings uses.
 // hadron-portal#2837 reads the same document for the Info tab's report and the
 // node page's schema badge; `ok` is the health verdict (hrn:node:hadronmemory.com:specs:cor:api:280:01).
 export const VALIDATE_MEMORY_QUERY = /* GraphQL */ `
@@ -1780,6 +1767,21 @@ export const VALIDATE_MEMORY_QUERY = /* GraphQL */ `
   }
 `;
 
+// #695 (server #882, merged in server #883): operator recovery for embeddings
+// that failed PERMANENTLY. Re-stamps every live node carrying
+// embeddingFailedAt, clears the failure state, wakes the embedding worker, and
+// returns HOW MANY were re-stamped.
+//
+// The return value is a count of nodes QUEUED, not nodes fixed — the worker has
+// not run yet when this resolves, so any copy built on it must say what was
+// queued rather than what now works
+// (hrn:node:hadronmemory.com:hadron-portal:review:diagnostic-message-must-not-guarantee).
+//
+// It returns 0 for two different reasons — nothing was failing, and the memory
+// is not vector-indexed at all — so a caller that can be in the second state
+// must not render the first as an explanation.
+//
+// Gate: memory owner or org-ADMIN, the same one `updateMemory` uses.
 export const RETRY_FAILED_EMBEDDINGS_MUTATION = /* GraphQL */ `
   mutation RetryFailedEmbeddings($memoryRef: ID!) { retryFailedEmbeddings(memoryRef: $memoryRef) }
 `;
