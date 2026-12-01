@@ -297,6 +297,18 @@ describe('the editor after a failed save', () => {
     expect(payload(target)).toEqual({ add: [], remove: [] });
   });
 
+  // The edge the person kept is gone from the node (their rows changed while the save was in flight): the row
+  // that still shows it becomes an add again, so keeping it survives the retry.
+  it('a row still showing an edge the node no longer has is saved as an add again', async () => {
+    const mt = await mountPage('?tab=references');
+    const { target } = mt;
+    editButton(target).click();
+    await settle();
+    await addRow(target, A);
+    await save(mt, failure('1 of 2 changes saved. boom', { removed: ['e-live'], added: [] }));
+    expect(payload(target)).toEqual({ add: [{ targetId: 'live-pk', name: 'cites' }, { targetId: 'a-pk', name: null }], remove: [] });
+  });
+
   it('an unknown outcome does not follow the person into the next editing session', async () => {
     const mt = await mountPage('?tab=references');
     const { target } = mt;
