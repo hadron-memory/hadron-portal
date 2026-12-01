@@ -70,11 +70,13 @@ export function extractTableView<T extends RowData>(table: PortalTable<T>): Save
  * never breaks the list (spec FR-013 / SC-005). Requires the table to have the
  * global-filter feature wired (all grid lists do).
  */
-export function applyView<T extends RowData>(table: PortalTable<T>, view: SavedView, options: { columnsOnly?: boolean; initial?: boolean } = {}): void {
-  const server = (table.options?.meta as { applyServerView?: (view: SavedView, options?: { initial?: boolean }) => void } | undefined)?.applyServerView;
+export function applyView<T extends RowData>(table: PortalTable<T>, view: SavedView, options: { columnsOnly?: boolean; initial?: boolean; viewId?: string } = {}): void {
+  const server = (table.options?.meta as { applyServerView?: (view: SavedView, options?: { initial?: boolean; viewId?: string }) => void } | undefined)?.applyServerView;
   if (!options.columnsOnly) {
     if (server) {
-      if (options.initial) server(view, { initial: true });
+      // portal#2910: the record a view came from, for a server list that remembers something per view.
+      const given = { ...(options.initial ? { initial: true } : {}), ...(options.viewId ? { viewId: options.viewId } : {}) };
+      if (Object.keys(given).length > 0) server(view, given);
       else server(view);
     }
     else {

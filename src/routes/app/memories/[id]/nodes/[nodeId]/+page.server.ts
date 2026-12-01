@@ -1719,6 +1719,9 @@ export const actions: Actions = {
     // listed, such as one to a soft-deleted node, which a restore expects to
     // find again (hrn:node:hadronmemory.com:specs:cor:dmo:010:04). The client sends { add, remove }; an edge it
     // did not name is never read as a removal.
+    // portal#2889: an explicit removal wins. A row listed while its target was live may be removed after the target
+    // is soft-deleted: the fresh read still lists that edge (with a null target), so it is deleted, permanently, and
+    // restoring the node does not bring it back (hrn:node:hadronmemory.com:specs:cor:dmo:010:04, D-2026-12-01-R13).
     const form = await superValidate<NodeUpdateEdgesForm>(
       await request.formData(),
       nodeUpdateEdgesFormAdapter,
