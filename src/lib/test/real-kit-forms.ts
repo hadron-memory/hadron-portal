@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
+// sourceOverride is a test seam for exercising changed Kit module boundaries.
 export function realKitEnhance(sourceOverride?: string) {
   const require = createRequire(import.meta.url);
   const kitRoot = dirname(require.resolve('@sveltejs/kit/package.json'));
@@ -23,7 +24,10 @@ export function realKitEnhance(sourceOverride?: string) {
   ];
   const actual = source.match(/^\s*(?:import|export)\b[^\n]*$/gm)?.map((line) => line.trim()) ?? [];
   if (actual.length !== expected.length || actual.some((line, index) => line !== expected[index])) {
-    throw new Error('Kit forms source shape changed: update real-kit-forms test loader for the installed version');
+    const version = (require('@sveltejs/kit/package.json') as { version: string }).version;
+    const index = expected.findIndex((line, i) => line !== actual[i]);
+    const mismatch = index < 0 ? expected.length : index;
+    throw new Error(`Kit forms source shape changed (Kit ${version}): boundary ${mismatch + 1}, expected ${expected[mismatch] ?? '<end>'}, found ${actual[mismatch] ?? '<end>'}; update real-kit-forms test loader`);
   }
   const body = source.replace(/^import .*;$/gm, '').replace(/^export \{ applyAction \};$/m, '').replace(/^export function /gm, 'function ');
   return new Function('BROWSER', 'DEV', 'invalidateAll', 'client_app', 'applyAction', 'server_app', 'devalue', `${body}\nreturn enhance;`)(true, true, () => {}, {}, () => {}, {}, {}) as typeof import('$app/forms').enhance;
