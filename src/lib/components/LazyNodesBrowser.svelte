@@ -37,8 +37,6 @@
     rows: TreeRow[];
     /** portal#2685: the server's cursor for the next page of branches (null before the first page). */
     after: string | null;
-    /** childrenOf rows the earlier pages consumed: where the next page's node data starts. */
-    nodeOffset: number;
     hasMore: boolean;
     status: Status;
     expanded: boolean;
@@ -78,14 +76,14 @@
     const parent = loc === TOP ? '' : loc;
     let f = folders.get(loc);
     if (!f) {
-      const fresh = $state<Folder>({ rows: [], after: null, nodeOffset: 0, hasMore: false, status: 'idle', expanded: loc === TOP });
+      const fresh = $state<Folder>({ rows: [], after: null, hasMore: false, status: 'idle', expanded: loc === TOP });
       folders.set(loc, fresh);
       f = fresh;
     }
     // A second expansion or click while a page is in flight must not append it twice.
     if (f.status === 'loading') return;
     f.status = 'loading';
-    const cursor = { after: f.after, nodeOffset: f.nodeOffset };
+    const cursor = { after: f.after };
     const page = await readTreePage(memoryId, parent, cursor, treeCtl.signal);
     if (!alive) return;
     if (!page) {
@@ -96,7 +94,6 @@
     if (f.after !== cursor.after) return;
     f.rows = appendUnique(f.rows, page.rows);
     f.after = page.endCursor;
-    f.nodeOffset = cursor.nodeOffset + page.nodeConsumed;
     f.hasMore = page.hasMore;
     f.status = 'done';
   }

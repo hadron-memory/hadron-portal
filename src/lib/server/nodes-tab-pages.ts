@@ -213,9 +213,8 @@ export async function readTreePage(
   memoryId: string,
   parentLoc: string,
   after: string | null,
-  nodeOffset: number,
-): Promise<{ rows: TreeRow[]; hasMore: boolean; endCursor: string | null; nodeConsumed: number }> {
-  return readSegmentsPage(client, memoryId, parentLoc, after, nodeOffset);
+): Promise<{ rows: TreeRow[]; hasMore: boolean; endCursor: string | null }> {
+  return readSegmentsPage(client, memoryId, parentLoc, after);
 }
 
 export { CHILDREN_PAGE_SIZE };

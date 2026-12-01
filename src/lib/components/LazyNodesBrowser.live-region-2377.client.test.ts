@@ -66,8 +66,8 @@ describe('LazyNodesBrowser: loading lines are persistent live regions (portal#23
   it('Tree: expanding a folder speaks in the tree region that already existed, empty', async () => {
     let finish!: (r: Response) => void;
     window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
-    replies['children?parent=&nodeOffset=0'] = [{ rows: range(0, 3).map((r) => ({ ...r, hasNode: true })), hasMore: false, endCursor: null, nodeConsumed: 3 }];
-    replies[`children?parent=${encodeURIComponent('a:n0000')}&nodeOffset=0`] = [new Promise<Response>((resolve) => { finish = resolve; })];
+    replies['children?parent='] = [{ rows: range(0, 3).map((r) => ({ ...r, hasNode: true })), hasMore: false, endCursor: null }];
+    replies[`children?parent=${encodeURIComponent('a:n0000')}`] = [new Promise<Response>((resolve) => { finish = resolve; })];
     const m = await mount();
 
     const region = m.target.querySelector<HTMLElement>('[data-testid="tree-loading"]');
@@ -89,9 +89,9 @@ describe('LazyNodesBrowser: loading lines are persistent live regions (portal#23
     let finishA!: (r: Response) => void;
     let finishB!: (r: Response) => void;
     window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
-    replies['children?parent=&nodeOffset=0'] = [{ rows: range(0, 3).map((r) => ({ ...r, hasNode: true })), hasMore: false, endCursor: null, nodeConsumed: 3 }];
-    replies[`children?parent=${encodeURIComponent('a:n0000')}&nodeOffset=0`] = [new Promise<Response>((resolve) => { finishA = resolve; })];
-    replies[`children?parent=${encodeURIComponent('a:n0001')}&nodeOffset=0`] = [new Promise<Response>((resolve) => { finishB = resolve; })];
+    replies['children?parent='] = [{ rows: range(0, 3).map((r) => ({ ...r, hasNode: true })), hasMore: false, endCursor: null }];
+    replies[`children?parent=${encodeURIComponent('a:n0000')}`] = [new Promise<Response>((resolve) => { finishA = resolve; })];
+    replies[`children?parent=${encodeURIComponent('a:n0001')}`] = [new Promise<Response>((resolve) => { finishB = resolve; })];
     const m = await mount();
     const region = m.target.querySelector<HTMLElement>('[data-testid="tree-loading"]')!;
 

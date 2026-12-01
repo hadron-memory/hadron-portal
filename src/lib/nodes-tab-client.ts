@@ -32,23 +32,23 @@ async function readPage(url: string, signal?: AbortSignal): Promise<NodesPage | 
 
 /** portal#2685: one page of a folder's branches. A row without a node of its own has `hasNode: false`. */
 export type TreeRow = MemoryNode & { hasNode: boolean };
-export type TreePage = { rows: TreeRow[]; hasMore: boolean; endCursor: string | null; nodeConsumed: number };
+export type TreePage = { rows: TreeRow[]; hasMore: boolean; endCursor: string | null };
 
 export const readTreePage = async (
   memoryRef: string,
   parentLoc: string,
-  cursor: { after: string | null; nodeOffset: number },
+  cursor: { after: string | null },
   signal?: AbortSignal,
 ): Promise<TreePage | null> => {
   const after = cursor.after === null ? '' : `&after=${encodeURIComponent(cursor.after)}`;
   try {
     const response = await fetch(
-      `/app/memories/${encodeURIComponent(memoryRef)}/nodes/children?parent=${encodeURIComponent(parentLoc)}&nodeOffset=${cursor.nodeOffset}${after}`,
+      `/app/memories/${encodeURIComponent(memoryRef)}/nodes/children?parent=${encodeURIComponent(parentLoc)}${after}`,
       { headers: { accept: 'application/json' }, cache: 'no-store', signal },
     );
     if (!response.ok) return null;
     const body = (await response.json()) as Partial<TreePage> | null;
-    if (!body || !Array.isArray(body.rows) || typeof body.hasMore !== 'boolean' || typeof body.nodeConsumed !== 'number') return null;
+    if (!body || !Array.isArray(body.rows) || typeof body.hasMore !== 'boolean') return null;
     if (body.endCursor !== null && typeof body.endCursor !== 'string') return null;
     if (body.hasMore && body.endCursor === null) return null;
     const valid = body.rows.every(

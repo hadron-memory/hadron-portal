@@ -113,9 +113,9 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
 
   it('tree mode: the failed-folder alert is mounted empty, names a failed read during it, and is the same element after Retry', async () => {
     window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
-    const seg = (cursor: string | null, rows: Array<Record<string, unknown>>) => ({ rows, hasMore: cursor !== null, endCursor: cursor, nodeConsumed: rows.length });
-    replies['children?parent=&nodeOffset=0'] = [seg(null, [node(1), node(0)])];
-    replies['children?parent=a%3An0001&nodeOffset=0'] = [FAIL, seg(null, [node(7, { loc: 'a:n0001:k', name: 'Kid' })])];
+    const seg = (cursor: string | null, rows: Array<Record<string, unknown>>) => ({ rows, hasMore: cursor !== null, endCursor: cursor });
+    replies['children?parent='] = [seg(null, [node(1), node(0)])];
+    replies['children?parent=a%3An0001'] = [FAIL, seg(null, [node(7, { loc: 'a:n0001:k', name: 'Kid' })])];
     const m = await mount();
 
     const before = region(m, 'tree-failed');
@@ -145,12 +145,12 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
     let resolveRead!: (response: Response) => void;
     const fetchRoot = vi.fn()
       .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveRead = resolve; }))
-      .mockResolvedValueOnce(json({ rows: [node(4)], hasMore: false, endCursor: null, nodeConsumed: 1 }));
+      .mockResolvedValueOnce(json({ rows: [node(4)], hasMore: false, endCursor: null }));
     vi.stubGlobal('fetch', fetchRoot);
     const m = await mount();
     const alert = region(m, 'tree-failed')!;
     expect(fetchRoot).toHaveBeenCalledTimes(1);
-    expect(String(fetchRoot.mock.calls[0][0])).toBe('/app/memories/mem-1/nodes/children?parent=&nodeOffset=0');
+    expect(String(fetchRoot.mock.calls[0][0])).toBe('/app/memories/mem-1/nodes/children?parent=');
     expect(alert.getAttribute('role')).toBe('alert');
     expect(alert.textContent?.trim()).toBe('');
     resolveRead(json(FAIL));
@@ -160,7 +160,7 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
     const retry = [...m.target.querySelectorAll('[data-testid="tree-list"] button')].find((b) => /Retry/.test(b.textContent ?? ''));
     await click(retry);
     expect(fetchRoot).toHaveBeenCalledTimes(2);
-    expect(String(fetchRoot.mock.calls[1][0])).toBe('/app/memories/mem-1/nodes/children?parent=&nodeOffset=0');
+    expect(String(fetchRoot.mock.calls[1][0])).toBe('/app/memories/mem-1/nodes/children?parent=');
     expect(region(m, 'tree-failed')).toBe(alert);
     expect(alert.textContent?.trim()).toBe('');
     expect(m.target.textContent).toContain('Node 4');
@@ -168,10 +168,10 @@ describe('LazyNodesBrowser: the remaining alert regions are persistent (portal#2
 
   it('names each failed folder and re-announces a failed retry in the same region', async () => {
     window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
-    const seg = (rows: Array<Record<string, unknown>>) => ({ rows, hasMore: false, endCursor: null, nodeConsumed: rows.length });
-    replies['children?parent=&nodeOffset=0'] = [seg([node(0), node(1)])];
-    replies['children?parent=a%3An0000&nodeOffset=0'] = [FAIL, FAIL];
-    replies['children?parent=a%3An0001&nodeOffset=0'] = [FAIL];
+    const seg = (rows: Array<Record<string, unknown>>) => ({ rows, hasMore: false, endCursor: null });
+    replies['children?parent='] = [seg([node(0), node(1)])];
+    replies['children?parent=a%3An0000'] = [FAIL, FAIL];
+    replies['children?parent=a%3An0001'] = [FAIL];
     const m = await mount();
     const alert = region(m, 'tree-failed')!;
     await click(folderRow(m, 'a:n0000')?.querySelector('button[aria-label="Expand"]'));
