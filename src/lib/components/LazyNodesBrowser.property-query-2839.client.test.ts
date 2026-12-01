@@ -222,4 +222,13 @@ describe('Nodes tab property filter and sort (#2839)', () => {
     expect(q<HTMLTextAreaElement>(m, `${FILTER} textarea`)!.value).toBe('');
     expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('');
   });
+
+  it('with a pattern in the same read, a refusal does not blame the filter alone', async () => {
+    await stored(view([{ id: 'q', value: '(' }, { id: 'regex', value: true }, { id: 'where', value: WHERE }]));
+    answer = (p) => (p.has('where') ? { refused: true } : { invalid: true });
+    const m = await mount(VIEWER);
+    expect(text(m, 'nodes-view-dropped')).toContain("this view's search");
+    await applyRaw(m, WHERE);
+    expect(text(m, 'nodes-query-refused')).toContain('the pattern');
+  });
 });
