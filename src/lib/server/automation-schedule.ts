@@ -106,7 +106,9 @@ export type ScheduleAgentRoster = { ok: true; choice: InstalledAgent[] | null } 
 export async function readScheduleAgentRoster(client: GraphQLClient, appRef: string): Promise<ScheduleAgentRoster> {
   try {
     const r = await client.request<{ app: { appAgents: { agent: InstalledAgent | null }[] | null } | null }>(APP_INSTALLED_AGENTS_QUERY, { ref: appRef });
-    return { ok: true, choice: runAgentChoice(r.app?.appAgents) };
+    // A missing App or a withheld roster (`appAgents` null) is not a confirmed roster: a posted Agent is refused, not dropped.
+    if (!r.app || r.app.appAgents == null) return { ok: false };
+    return { ok: true, choice: runAgentChoice(r.app.appAgents) };
   } catch (e) {
     console.warn('[automation-schedule] installed Agents read failed', e);
     return { ok: false };

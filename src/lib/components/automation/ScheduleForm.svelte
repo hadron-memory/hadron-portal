@@ -59,14 +59,17 @@
   let picking = $state(false);
   let name = $state(seed.name);
 
-  // portal#1926: which Agent runs it. The id posts only when it is one of the offered Agents: a stored Agent the reader
-  // cannot read posts nothing, so an unrelated edit sends no agentRef.
-  let agentId = $state<string | null>(seed.agentId ?? null);
+  // portal#1926: which Agent runs it. What the user PICKED is remembered with the stored Agent it was picked against.
+  // The edit page keeps this form mounted across a save and hands it the reloaded schedule, so the stored Agent is read
+  // from `initial` live: a pick made against an older stored Agent no longer counts once the reload changes it.
+  let picked = $state<{ base: string | null; id: string } | null>(null);
+  const storedAgentId = $derived(initial.agentId ?? null);
+  const agentId = $derived(picked && picked.base === storedAgentId ? picked.id : storedAgentId);
   let pickingAgent = $state(false);
   const agent = $derived(agents?.find((a) => a.id === agentId) ?? null);
-  // Only a CHANGE is posted: an untouched edit sends no Agent, so a form opened before another editor switched the
-  // Agent cannot revert that switch by saving a rename.
-  const postedAgent = $derived(agent && agent.id !== (seed.agentId ?? null) ? agent.id : '');
+  // Only an Agent the user PICKED is posted (the server compares it with what it holds now): an untouched edit sends
+  // none, so a form opened before another editor switched the Agent cannot revert that switch by saving a rename.
+  const postedAgent = $derived(agent && picked && picked.base === storedAgentId ? agent.id : '');
   // Only an edit has a stored Agent to be unreadable: a create whose App changed under it just has none chosen.
   const agentUnreadable = $derived(mode === 'edit' && !!agents && !!agentId && !agent);
 
@@ -98,7 +101,7 @@
   }
 
   async function pickAgent(a: { id: string }) {
-    agentId = a.id;
+    picked = { base: storedAgentId, id: a.id };
     await tick();
     onpick?.();
   }

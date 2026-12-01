@@ -31,7 +31,8 @@ export const POST: RequestHandler = async ({ request, params, locals }) => {
   // portal#1926: with several installed Agents none chosen is not enough to ask; Create stays off until one is.
   const roster = await readScheduleAgentRoster(client, app.id);
   const agent = parseAgentForm(form, roster.ok ? roster.choice : 'unavailable', true);
-  if (!agent.ok) return json({ state: 'incomplete' as const });
+  // An outage is a failed check, not an unfinished choice.
+  if (!agent.ok) return json({ state: agent.retry ? ('failed' as const) : ('incomplete' as const) });
 
   const result = await previewSchedule(client, previewScheduleInput({ appRef: app.id, entryNodeUrn, zone, timing: timing.timing, agentRef: agent.agentRef }));
   if (!result.ok) return json({ state: 'refused' as const, message: refusalText('create', result.reason) });
