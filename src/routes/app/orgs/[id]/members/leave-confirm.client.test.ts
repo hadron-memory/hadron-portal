@@ -22,10 +22,10 @@ it.each([false, true])('leave confirmation %s controls request', async (accepted
   const [addForm, updateForm, removeForm, leaveForm, impersonateForm, inviteForm] = await Promise.all(
     [addOrgMemberSchema, updateOrgMemberSchema, removeOrgMemberSchema, leaveOrgSchema, impersonateMemberSchema, inviteMemberSchema].map(schema => superValidate(zod4(schema as never), { errors: false })),
   );
-  const member = (id: string) => ({ role: 'CONTRIBUTOR', user: { id, name: id, handle: id, email: null, githubUsername: null, avatarUrl: null } });
+  const member = (id: string, role: string) => ({ role, user: { id, name: id, handle: id, email: null, githubUsername: null, avatarUrl: null } });
   mounted = mountComponent(Page as never, {
     data: {
-      org: { id: 'o1', name: 'Acme', members: [member('me'), member('other')] },
+      org: { id: 'o1', name: 'Acme', members: [member('me', 'ADMIN'), member('other', 'OWNER')] },
       currentUserId: 'me', isImpersonating: false, users: [],
       addForm, updateForm, removeForm, leaveForm, impersonateForm, inviteForm,
     },

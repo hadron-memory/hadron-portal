@@ -5,6 +5,7 @@ import { extractGqlErrorCode } from '$lib/server/gqlError';
 import { NODE_FIND_QUERY, RECOVERY_NODES_QUERY } from '$lib/server/queries';
 import type { MemoryNode, SearchHitMeta } from '$lib/types';
 import { NODE_FIELD_MASK_SET } from '$lib/search/node-fields';
+import { isNonArrayObject, parsePropertySort } from '$lib/search/property-sort';
 import { CONTENT_SCOPES, type CommentHit, type ContentScope } from '$lib/comments';
 import type { RequestHandler } from './$types';
 
@@ -26,39 +27,6 @@ const SEARCH_LIMIT = 500;
 
 type SortMode = 'loc' | 'seq' | 'updatedAt' | 'relevance';
 const SORTS: readonly SortMode[] = ['loc', 'seq', 'updatedAt', 'relevance'];
-
-// #589 (server #719): NodePropertySort enums, mirrored for input validation.
-const WHERE_COLUMNS = new Set(['properties', 'data']);
-const WHERE_CASTS = new Set(['text', 'number', 'datetime', 'boolean']);
-const SORT_DIRECTIONS = new Set(['asc', 'desc']);
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-// #589: validate the sortProperty shape shallowly (enums + path of strings) so
-// a malformed client payload gets a clean 400 here instead of an opaque
-// GraphQL variable-coercion error. The server owns the deeper rules.
-function parseSortProperty(raw: unknown):
-  | { path: string[]; field: string; as: string; direction: string }
-  | null
-  | 'invalid' {
-  if (raw == null) return null;
-  if (!isPlainObject(raw)) return 'invalid';
-  const { path, field, as, direction } = raw as {
-    path?: unknown; field?: unknown; as?: unknown; direction?: unknown;
-  };
-  if (!Array.isArray(path) || path.length === 0 || !path.every((p) => typeof p === 'string' && p !== '')) {
-    return 'invalid';
-  }
-  const f = field === undefined ? 'properties' : field;
-  const a = as === undefined ? 'text' : as;
-  const d = direction === undefined ? 'asc' : direction;
-  if (typeof f !== 'string' || !WHERE_COLUMNS.has(f)) return 'invalid';
-  if (typeof a !== 'string' || !WHERE_CASTS.has(a)) return 'invalid';
-  if (typeof d !== 'string' || !SORT_DIRECTIONS.has(d)) return 'invalid';
-  return { path: path as string[], field: f, as: a, direction: d };
-}
 
 const APPROVAL_STATES = ['NOT_APPROVED', 'APPROVED', 'SUPERSEDED', 'NOT_APPLICABLE'] as const;
 type ApprovalState = (typeof APPROVAL_STATES)[number];
@@ -119,7 +87,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   // BAD_USER_INPUT, which maps to a 400 below. Only its outer shape is
   // checked here so a scalar/array can't reach GraphQL variable coercion.
   const objectType = typeof filter?.objectType === 'string' && filter.objectType ? filter.objectType : null;
-  if (filter?.where != null && !isPlainObject(filter.where)) {
+  if (filter?.where != null && !isNonArrayObject(filter.where)) {
     return json({ error: 'Invalid filter.' }, { status: 400 });
   }
   const where = filter?.where != null ? (filter.where as Record<string, unknown>) : null;
@@ -152,7 +120,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   }
   const nodeTypeFilter = nodeTypes?.length ? nodeTypes : null;
   const tagFilter = tags?.length ? tags : null;
-  const sortProp = parseSortProperty(sortProperty);
+  const sortProp = parsePropertySort(sortProperty);
   if (sortProp === 'invalid') {
     return json({ error: 'Invalid sort.' }, { status: 400 });
   }

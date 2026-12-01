@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 it.each([false, true])('delete confirm %s controls request', async (accepted) => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(accepted);
+  const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(accepted);
   const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}));
   const edge = {
     id: 'e1', name: 'r', sourceId: 's', sourceLabel: 'A', targetId: 't', targetLabel: 'B',
@@ -36,9 +36,9 @@ it.each([false, true])('delete confirm %s controls request', async (accepted) =>
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(fetchSpy).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(formElement.querySelector<HTMLButtonElement>('[type=submit]')!.disabled).toBe(false));
-    confirm.mockReturnValue(true);
+    confirmSpy.mockReturnValue(true);
     formElement.requestSubmit();
-    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
     expect(String(fetchSpy.mock.calls[0][0])).toContain('?/deleteEdge');
     expect((fetchSpy.mock.calls[0][1]?.body as URLSearchParams).get('edgeId')).toBe('e1');
