@@ -310,12 +310,6 @@
               <span class="text-zinc-400">—</span>
             {/if}
           {:else if cell.column.id === 'role'}
-            {#if !canEdit}
-              <!-- The mutations are principal-only, so a viewer who is not the
-                   principal sees the role rather than a control whose every
-                   submission is FORBIDDEN (@copilot on #839). -->
-              <span class="text-zinc-600 dark:text-zinc-300">{roleLabel(row.role)}</span>
-            {:else}
             <form method="POST" action="?/updateShareRole" use:roleEnhance class="flex items-center gap-2" novalidate>
               <input type="hidden" name="_kind" value="updateShareRole" />
               <input type="hidden" name="granteeRef" value={row.granteeRef} />
@@ -335,11 +329,8 @@
               </select>
               <noscript><button type="submit" class="text-xs underline">{t('memory-share.role.apply', 'Apply')}</button></noscript>
             </form>
-            {/if}
           {:else if cell.column.id === 'actions'}
-            {#if !canEdit}
-              <span class="text-zinc-400">—</span>
-            {:else if confirmRevokeFor === row.granteeId}
+            {#if confirmRevokeFor === row.granteeId}
               <form method="POST" action="?/revokeShare" use:revokeEnhance class="flex items-center gap-2" novalidate>
                 <input type="hidden" name="_kind" value="revokeShare" />
                 <input type="hidden" name="granteeRef" value={row.granteeRef} />

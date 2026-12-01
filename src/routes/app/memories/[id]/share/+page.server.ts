@@ -70,7 +70,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     // `Memory.shares` is NON-NULL and hadron-server returns `[]` on every
     // unauthorized path — so an empty array here means EITHER "nobody has
     // access" OR "you may not see this", indistinguishably (@codex P1 on #839).
-    // The page must not read it as the first: `canManageShares` decides which
+    // The page must not read it as the first: `canSeeShares`/`canEditShares` decide which
     // it is, from facts on the entity, before the list is rendered at all.
     shares: data.memory.shares ?? [],
     createForm,

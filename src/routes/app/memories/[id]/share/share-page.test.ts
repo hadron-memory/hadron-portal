@@ -17,7 +17,7 @@
  * `resolvers.types.ts`, not inferred from the SDL. So `null` never arrives, the
  * state was unreachable, and an unentitled caller fell through to the EMPTY
  * state: told "not shared with anyone yet" about someone else's memory, and
- * offered a grant form. Entitlement now comes from `canManageShares`, and the
+ * offered a grant form. Entitlement now comes from `canSeeShares`, and the
  * fixtures below vary the USER rather than the nullness of the list.
  */
 import { describe, expect, it, vi } from 'vitest';
