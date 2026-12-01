@@ -668,6 +668,77 @@ describe('the editor after an unconfirmed save (portal#2909)', () => {
     expect(document.activeElement).toBe(target.querySelector('[data-testid="edges-reload-note"]'));
   });
 
+  // portal#2919 local review F2: the page data for the same node was replaced while the read was out.
+  it('a read that began before a newer page load of the same node is not installed, and Save stays withheld', async () => {
+    const mt = await open();
+    const { target, props } = mt;
+    await save(mt, unknown());
+    let release!: (r: Response) => void;
+    edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+    await click(reloadButton(target)!);
+    currentNode = { ...WITH_EDGES, revision: 5, outgoingEdges: [held('e-B', B)] } as never;
+    props.data = await loadNode('leaf-pk');
+    await settle();
+    release(answer([held('e-C', C)]));
+    await settle();
+    expect(target.textContent).not.toContain('Added to the list from the node');
+    expect(rows(target).join(' ')).not.toContain('C');
+    expect(saveButton(target).disabled).toBe(true);
+    expect(reloadButton(target)).toBeDefined();
+    expect(target.textContent).toMatch(/couldn.t reload the edges/i);
+  });
+
+  it('an Edit that began before a newer page load opens on that page data', async () => {
+    const mt = await open();
+    const { target, props } = mt;
+    await save(mt, unknown());
+    await cancelUnread(target);
+    let release!: (r: Response) => void;
+    edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+    await click(editButton(target));
+    currentNode = { ...WITH_EDGES, revision: 5, outgoingEdges: [held('e-B', B)] } as never;
+    props.data = await loadNode('leaf-pk');
+    await settle();
+    release(answer([held('e-C', C)]));
+    await settle();
+    expect(rows(target)).toEqual([expect.stringContaining('B')]);
+    expect(saveButton(target).disabled).toBe(false);
+    expect(target.textContent).not.toContain('Loading…');
+  });
+
+  // portal#2919 local review F1: a save sent from an editor the person has since cancelled and reopened.
+  it.each([
+    ['success', { type: 'success' as const, status: 200, data: { form: { id: 'edges', valid: true, posted: true, errors: {}, data: { _kind: 'updateEdges', edges: '{}' }, message: { type: 'success', text: 'Edges saved.' } } } }],
+    ['failure', failure('1 of 2 changes saved. boom', { removed: [], added: [] })],
+  ])('a %s from a save sent before Cancel does not close the reopened editor or lose its draft', async (_, late) => {
+    const mt = await open();
+    const { target } = mt;
+    await addRow(target, A);
+    const pending = await submitEnhancedDeferred(form(target));
+    await click(byText(target, 'button', 'Cancel')!);
+    await click(editButton(target));
+    await addRow(target, B);
+    await pending.finish(late);
+    await settle();
+    expect(target.querySelector('#newEdgeTarget')).not.toBeNull();
+    expect(rows(target)).toHaveLength(2);
+    expect(payload(target)).toEqual({ add: [{ targetId: 'b-pk', name: null }], remove: [] });
+    // The reopened editor started from edges that save may have changed: it must be reloaded before it can save.
+    expect(saveButton(target).disabled).toBe(true);
+    expect(reloadButton(target)).toBeDefined();
+  });
+
+  it('a late answer to a save sent before Cancel leaves the edges listed on the page marked as possibly out of date', async () => {
+    const mt = await open();
+    const { target } = mt;
+    await addRow(target, A);
+    const pending = await submitEnhancedDeferred(form(target));
+    await click(byText(target, 'button', 'Cancel')!);
+    await pending.finish(failure('boom', { removed: [], added: [] }));
+    await settle();
+    expect(target.textContent).toMatch(/may be out of date/);
+  });
+
   it('opening and cancelling with no failed save reads nothing extra', async () => {
     const mt = await open();
     await click(byText(mt.target, 'button', 'Cancel')!);
