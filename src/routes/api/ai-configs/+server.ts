@@ -248,7 +248,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         const data = await client.request<{ updateAiServiceConfig: AiServiceConfig }>(
           UPDATE_AI_SERVICE_CONFIG_MUTATION,
           {
-            id: body.id,
+            ref: body.id,
             name: body.name ?? undefined,
             provider: body.provider ?? undefined,
             model: body.model ?? undefined,
@@ -283,7 +283,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         return json({ error: 'id is required' }, { status: 400 });
       }
       try {
-        await client.request(DELETE_AI_SERVICE_CONFIG_MUTATION, { id: body.id });
+        await client.request(DELETE_AI_SERVICE_CONFIG_MUTATION, { ref: body.id });
         return json({ ok: true });
       } catch (e) {
         const refusal = authRefusal(e);
@@ -314,7 +314,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         ...('params' in o ? { params: o.params ?? null } : {}),
       };
       try {
-        const variables = { id: body.id, override: Object.keys(override).length > 0 ? override : null };
+        const variables = { ref: body.id, override: Object.keys(override).length > 0 ? override : null };
         let data: { testAiServiceConfig: AiConfigTestResult };
         try {
           data = await client.request<{ testAiServiceConfig: AiConfigTestResult }>(TEST_AI_SERVICE_CONFIG_MUTATION, variables);

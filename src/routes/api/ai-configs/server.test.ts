@@ -126,7 +126,7 @@ describe('POST /api/ai-configs', () => {
     mockRequest.mockResolvedValueOnce({ deleteAiServiceConfig: true });
     const res = await POST(ev({ body: { action: 'delete', id: 'c9' } }));
     expect(res.status).toBe(200);
-    expect(mockRequest.mock.calls[0][1]).toEqual({ id: 'c9' });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ ref: 'c9' });
   });
 
   it('maps a typed duplicate-name error without echoing the server message', async () => {
@@ -218,7 +218,7 @@ describe('POST /api/ai-configs', () => {
     const res = await POST(ev({ body: { action: 'testSaved', id: 'cfg-org-1' } }));
     expect(res.status).toBe(200);
     expect((await jsonOf(res)).result).toEqual(RESULT);
-    expect(mockRequest.mock.calls[0][1]).toEqual({ id: 'cfg-org-1', override: null });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ ref: 'cfg-org-1', override: null });
     // The portal's own LLM client is never used for a saved config.
     expect(mockCallAgentChatLlm).not.toHaveBeenCalled();
   });
@@ -283,23 +283,23 @@ describe('POST /api/ai-configs', () => {
     mockRequest.mockResolvedValueOnce({ testAiServiceConfig: RESULT });
     const { POST } = await import('./+server');
     await POST(ev({ body: { action: 'testSaved', id: 'c1', override: { model: 'glm-5.4', apiKey: 'sk-typed', provider: '' } } }));
-    expect(mockRequest.mock.calls[0][1]).toEqual({ id: 'c1', override: { model: 'glm-5.4', apiKey: 'sk-typed' } });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ ref: 'c1', override: { model: 'glm-5.4', apiKey: 'sk-typed' } });
   });
 
   it('testSaved: an explicit null key (Remove the stored key) is forwarded, so the test runs keyless', async () => {
     mockRequest.mockResolvedValueOnce({ testAiServiceConfig: RESULT });
     const { POST } = await import('./+server');
     await POST(ev({ body: { action: 'testSaved', id: 'c1', override: { apiKey: null } } }));
-    expect(mockRequest.mock.calls[0][1]).toEqual({ id: 'c1', override: { apiKey: null } });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ ref: 'c1', override: { apiKey: null } });
   });
 
   it('testSaved: forwards edited params, and a cleared (null) set, to the override (hadron-server#1413)', async () => {
     mockRequest.mockResolvedValue({ testAiServiceConfig: RESULT });
     const { POST } = await import('./+server');
     await POST(ev({ body: { action: 'testSaved', id: 'c1', override: { params: { toolCalling: false, maxTokens: 100 } } } }));
-    expect(mockRequest.mock.calls[0][1]).toEqual({ id: 'c1', override: { params: { toolCalling: false, maxTokens: 100 } } });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ ref: 'c1', override: { params: { toolCalling: false, maxTokens: 100 } } });
     await POST(ev({ body: { action: 'testSaved', id: 'c1', override: { params: null } } }));
-    expect(mockRequest.mock.calls[1][1]).toEqual({ id: 'c1', override: { params: null } });
+    expect(mockRequest.mock.calls[1][1]).toEqual({ ref: 'c1', override: { params: null } });
   });
 
   it('testSaved: a CREDITS_EXHAUSTED result keeps its code (#2569; on main it became TEST_FAILED)', async () => {
@@ -394,7 +394,7 @@ describe('POST /api/ai-configs', () => {
     mockRequest.mockResolvedValueOnce({ testAiServiceConfig: RESULT });
     const { POST } = await import('./+server');
     await POST(ev({ body: { action: 'testSaved', id: 'c1', override: { endpoint: null, apiStyle: 'CHAT_COMPLETIONS' } } }));
-    expect(mockRequest.mock.calls[0][1]).toEqual({ id: 'c1', override: { endpoint: null, apiStyle: 'CHAT_COMPLETIONS' } });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ ref: 'c1', override: { endpoint: null, apiStyle: 'CHAT_COMPLETIONS' } });
   });
 
   it('test (inline): refused for a host the portal client would get wrong; no LLM call', async () => {
