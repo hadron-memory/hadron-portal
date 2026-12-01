@@ -209,6 +209,33 @@ describe('a refused saved-view filter or sort stays dropped (#2910)', () => {
     expect(text(again, DROPPED)).toContain('property filter');
   });
 
+  // LOCAL F2: a refused filter and a sort that is no longer valid go together, and the notice names both.
+  it('a remembered filter and a malformed sort dropped together name both', async () => {
+    await stored(view([{ id: 'where', value: WHERE }, { id: 'sortProperty', value: { path: ['a..b'], field: 'properties', as: 'text', direction: 'asc' } }]));
+    answer = refusing;
+    await mount(VIEWER);
+    const m = await remount();
+    expect(reads.some(withQuery)).toBe(false);
+    expect(text(m, DROPPED)).toContain('property filter and its sort');
+  });
+
+  // LOCAL F3: saving the view after the drop leaves the marker inert, and entering the value again sends it.
+  it('saving the view after the drop leaves nothing to resend, and the value entered again is sent', async () => {
+    await stored(view([{ id: 'where', value: WHERE }, { id: 'q', value: 'auth' }]));
+    answer = refusing;
+    const m = await mount(VIEWER);
+    const button = (label: string) => [...m.target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label);
+    expect(button('Save')).toBeTruthy();
+    button('Save')!.click();
+    await settle();
+    const again = await remount();
+    expect(reads.some(withQuery)).toBe(false);
+    expect(text(again, DROPPED)).toBe('');
+    answer = () => ({ rows: [node(1)], hasMore: false });
+    await applyRaw(again, WHERE);
+    expect(sent('where')).toEqual(WHERE);
+  });
+
   // Condition 3: a blocked or empty store degrades to send once, drop, notice.
   it('a sessionStorage that throws degrades to one read, a drop and the notice, never a crash', async () => {
     const throwing = () => { throw new DOMException('blocked', 'SecurityError'); };

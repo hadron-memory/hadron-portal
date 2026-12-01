@@ -373,7 +373,13 @@
       const lostSort = refused.sortProperty !== undefined && refused.sortProperty === appliedQuery.sortProperty;
       if (lostWhere) next.where = '';
       if (lostSort) next.sortProperty = null;
-      viewNotice = dropped ? 'invalid' : lostWhere && lostSort ? 'refused-both' : lostWhere ? 'refused-filter' : lostSort ? 'refused-sort' : null;
+      // Both going (one refused earlier, the other no longer valid) names both; a lone loss names itself.
+      const storedHas = (id: string) => Array.isArray(view?.columnFilters) && view.columnFilters.some((f) => typeof f === 'object' && f !== null && f.id === id && f.value != null);
+      const goneWhere = lostWhere || (dropped && storedHas('where') && next.where === '');
+      const goneSort = lostSort || (dropped && storedHas('sortProperty') && next.sortProperty === null);
+      viewNotice = lostWhere || lostSort
+        ? goneWhere && goneSort ? 'refused-both' : lostWhere ? 'refused-filter' : 'refused-sort'
+        : dropped ? 'invalid' : null;
       // A view whose read the server has already answered (an identical view sends none) has nothing
       // unanswered in it.
       origin.where = origin.sortProperty = answeredReads.has(JSON.stringify(next)) ? 'accepted' : 'view';
