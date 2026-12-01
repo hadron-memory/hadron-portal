@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
+import { createRequire } from 'node:module';
 import AiConfigTestFeedback from './AiConfigTestFeedback.svelte';
 import { testResultView, type AiConfigTestResult } from '$lib/ai-config-test';
+
+const { JSDOM } = createRequire(import.meta.url)('jsdom') as {
+  JSDOM: new (html: string) => { window: { document: Document } };
+};
 
 const base: AiConfigTestResult = {
   ok: true, provider: 'p', model: 'm', endpoint: 'https://e.example', apiStyle: null,
@@ -9,6 +14,14 @@ const base: AiConfigTestResult = {
   latencyMs: 1, reply: null, error: null,
 };
 const html = (r: AiConfigTestResult) => render(AiConfigTestFeedback, { props: { result: testResultView(r) } }).body;
+const runCard = (h: string) => {
+  const card = new JSDOM(h).window.document.querySelector('[data-testid="ai-config-test-run"]');
+  expect(card).not.toBeNull();
+  return card!;
+};
+const expectRunLabel = (h: string) => {
+  expect(Array.from(runCard(h).querySelectorAll('p')).some((p) => p.textContent?.trim() === 'Run')).toBe(true);
+};
 const chatCard = (h: string) => h.slice(h.indexOf('data-testid="ai-config-test-chat"'));
 
 describe('#2217 chat card headline carries the same × as a failed Run card', () => {
@@ -37,7 +50,7 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
     expect(h).toContain('One can pass while the other does not');
     expect(h).toContain('data-testid="ai-config-test-run"');
     expect(h).toContain('data-testid="ai-config-test-chat"');
-    expect(h).toContain('>Run</p>');
+    expectRunLabel(h);
     expect(h).toContain('>Chat</p>');
     expect(h).toContain('Works: p / m');
     expect(h).toContain('Failed: the model returned an invalid response.');
@@ -67,7 +80,11 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
     expect(h).not.toContain('ai-config-test-overall');
     expect(h).not.toContain('ai-config-test-chat');
     expect(h).toContain('data-testid="ai-config-test-run"');
-    expect(h).toContain('>Run</p>');
+    expectRunLabel(h);
+    expect(Array.from(runCard(h).classList)).toEqual(expect.arrayContaining([
+      'border-red-300', 'bg-red-50', 'text-red-700',
+      'dark:border-red-900', 'dark:bg-red-950/40', 'dark:text-red-300',
+    ]));
     expect(h).toContain('× This configuration has no key stored. Enter one to test it.');
     expect(h).not.toContain('SECRET_PROVIDER_TEXT');
   });
