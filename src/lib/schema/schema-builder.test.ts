@@ -261,4 +261,26 @@ describe('lossless round trip (blind review of #2864)', () => {
     expect(m([' pad'])).toBe(false);
     expect(m([''])).toBe(false);
   });
+
+  it.each(['1e400', '-1e400', '1e-400', '9007199254740993', '0.30000000000000004000001', '-0'])(
+    'leaves a document holding %s to the JSON view and never rewrites it',
+    (n) => {
+      const doc = `{"objectTypes":{"a":{"fields":{"x":{"type":"number","note":${n}}}}}}`;
+      expect(hasBuilderShape(doc)).toBe(false);
+      expect(setRequired(doc, 'a', 'x', true)).toBe(doc);
+    },
+  );
+
+  it.each(['1.0', '1E2', '1e-7', '0.1', '12345', '-2.5e3', '0', '123456789012345678'.slice(0, 15)])(
+    'still edits a document whose number %s survives the round trip',
+    (n) => {
+      const doc = `{"objectTypes":{"a":{"fields":{"x":{"type":"number","note":${n}}}}}}`;
+      expect(hasBuilderShape(doc)).toBe(true);
+    },
+  );
+
+  it('marks a value with an embedded carriage return as not line-editable', () => {
+    const doc = text({ objectTypes: { a: { fields: { x: { type: 'enum', values: ['a\rb'] } } } } });
+    expect(readBuilderModel(doc)!.objectTypes[0].fields[0].valuesEditable).toBe(false);
+  });
 });
