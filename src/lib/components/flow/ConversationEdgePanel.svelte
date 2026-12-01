@@ -50,7 +50,14 @@
   } = superForm<ConversationEdgePanelForm, App.Superforms.Message, ConversationEdgePanelForm>(initialForm, {
     // portal#2751: the POST may have gone through, so say it is unconfirmed. Save and delete share this
     // superForm, so the copy follows the one that was last submitted.
-    onSubmit: ({ action }) => { lastAction = action.search === '?/deleteEdge' ? 'delete' : 'save'; },
+    onSubmit: ({ action, cancel }) => {
+      const deleting = action.search === '?/deleteEdge';
+      if (deleting && !confirm(t('conversation.edgePanel.delete.confirm', 'Delete this routing rule?'))) {
+        cancel();
+        return;
+      }
+      lastAction = deleting ? 'delete' : 'save';
+    },
     onError: (event) => postFailureOnError((): MessageSink => message, postFailureText({
       kind: 'change',
       what: lastAction === 'delete' ? t('form.conversation-edge-delete.unconfirmed', 'the rule was deleted') : t('form.conversation-edge-save.unconfirmed', 'the rule was saved'),
@@ -60,9 +67,6 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
-    onSubmit: ({ formElement, cancel }) => {
-      if (formElement.getAttribute('action') === '?/deleteEdge' && !confirm(t('conversation.edgePanel.delete.confirm', 'Delete this routing rule?'))) cancel();
-    },
   });
 
   let timing = $state(untrack(() => edge.timing ?? 'on_complete'));
