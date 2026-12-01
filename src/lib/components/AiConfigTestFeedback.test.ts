@@ -18,7 +18,11 @@ const RUN_SENTENCE = 'Run checks that Hadron can call the provider with these se
 const CHAT_SENTENCE = 'Chat checks that the model replies by calling a tool, which chat needs.';
 const SPLIT_SENTENCE = 'One can pass while the other does not.';
 // The overall box only: the heading and explanation must sit in it, not merely somewhere on the page.
-const overallCard = (h: string) => h.slice(h.indexOf('data-testid="ai-config-test-overall"'), h.indexOf('data-testid="ai-config-test-run"'));
+const overallCard = (h: string) => {
+  const card = new JSDOM(h).window.document.querySelector('[data-testid="ai-config-test-overall"]');
+  expect(card).not.toBeNull();
+  return card!.textContent ?? '';
+};
 const runCard = (h: string) => {
   const card = new JSDOM(h).window.document.querySelector('[data-testid="ai-config-test-run"]');
   expect(card).not.toBeNull();
