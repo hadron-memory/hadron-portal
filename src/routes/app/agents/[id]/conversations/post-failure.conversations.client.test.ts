@@ -24,7 +24,7 @@ afterEach(() => {
 
 const networkFailure = () => ({ type: 'error', status: 500, error: new TypeError('Failed to fetch') }) as never;
 
-async function openPage() {
+async function openPage(form: unknown = null) {
   const data = {
     agent: { id: 'ag-1', name: 'Agent', urn: 'hrn:agent:acme.com:ag-1' },
     org: { id: 'org-1', name: 'Acme', urn: 'hrn:org:acme.com' },
@@ -33,7 +33,7 @@ async function openPage() {
     addEdgeForm: await superValidate({ sourceNodeId: 'n1', targetNodeId: 'n2' }, zod4(addEdgeSchema), { errors: false }),
     addStageForms: {}, promptForms: {}, edgeForms: {}, stageExtractionForms: {}, conversationGoalForms: {}, conversationStartForms: {},
   };
-  mounted = mountComponent(Page as never, { data, form: null } as never) as Mounted<Record<string, unknown>>;
+  mounted = mountComponent(Page as never, { data, form } as never) as Mounted<Record<string, unknown>>;
   await tick(3);
 }
 
@@ -58,6 +58,13 @@ describe('a Conversations page form whose POST fails at the network layer', () =
   it('add rule (drag to connect): shows the check-first copy, not the transport text, and can submit again', async () => {
     await openPage();
     await failThenCheck('form[action="?/addEdge"]', "We couldn't confirm that the rule was created. Check the rules on this canvas before you try again");
+  });
+
+  it('add rule: the latest attempt\'s copy wins over an older banner error', async () => {
+    await openPage({ error: 'An older refusal.' });
+    expect(document.body.textContent).toContain('An older refusal.');
+    await failThenCheck('form[action="?/addEdge"]', "We couldn't confirm that the rule was created. Check the rules on this canvas before you try again");
+    expect(document.body.textContent).not.toContain('An older refusal.');
   });
 
   it('shared partial: shows the unknown-outcome copy, not the transport text, and can submit again', async () => {
