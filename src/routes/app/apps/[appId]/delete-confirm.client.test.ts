@@ -63,3 +63,19 @@ it('the table revoke keeps its existing single confirmation and submits the sele
   expect(confirm).toHaveBeenCalledTimes(1);
   expect((fetchSpy.mock.calls[0][1]?.body as URLSearchParams).get('keyId')).toBe('k1');
 });
+
+it('an inline revoke without the display-label attribute still requires confirmation', async () => {
+  setStubPage('https://example.test/app/apps/a1?tab=client', { appId: 'a1' });
+  const data = { ...await pageData(), initialTab: 'client', appKeys: { kind: 'ok', keys: [{ id: 'k1', label: 'Key', keyPreview: 'hk_…', createdAt: '2026-10-01T00:00:00Z', lastUsedAt: null, revokedAt: null }] } };
+  mounted = mountComponent(Page as never, { data, form: null } as never) as Mounted<Record<string, unknown>>;
+  await tick(3);
+  const form = mounted.target.querySelector<HTMLFormElement>('#panel-client form[action="?/revokeKey"]')!;
+  expect(form).not.toBeNull();
+  form.removeAttribute('data-confirm-key-label');
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}));
+  form.requestSubmit();
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(fetchSpy).not.toHaveBeenCalled();
+});
