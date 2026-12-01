@@ -4,10 +4,10 @@ import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { realKitEnhance } from './real-kit-forms';
 
-it('reports a named error when Kit introduces an unexpected import', () => {
+it.each(["import { surprise } from './new-runtime.js';", 'export const surprise = true;'])('reports a named error for an unexpected Kit declaration: %s', (declaration) => {
   const require = createRequire(import.meta.url);
   const root = dirname(require.resolve('@sveltejs/kit/package.json'));
   const source = readFileSync(join(root, 'src/runtime/app/forms.js'), 'utf8');
-  const changed = "import { surprise } from './new-runtime.js';\n" + source;
+  const changed = declaration + '\n' + source;
   expect(() => (realKitEnhance as (source: string) => unknown)(changed)).toThrow('Kit forms source shape changed');
 });
