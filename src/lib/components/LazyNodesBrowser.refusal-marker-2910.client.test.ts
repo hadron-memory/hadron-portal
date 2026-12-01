@@ -209,6 +209,19 @@ describe('a refused saved-view filter or sort stays dropped (#2910)', () => {
     expect(text(again, DROPPED)).toContain('property filter');
   });
 
+  // BLIND delta: the marker goes only once the server accepted the exact value, not when it is entered.
+  it('an exact retry the server refuses again, or has not answered, leaves the marker', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    answer = refusing;
+    await mount(VIEWER);
+    const m = await remount();
+    await applyRaw(m, WHERE);
+    expect(sent('where')).toEqual(WHERE);
+    const again = await remount();
+    expect(reads.some(withQuery)).toBe(false);
+    expect(text(again, DROPPED)).toContain('property filter');
+  });
+
   // LOCAL F2: a refused filter and a sort that is no longer valid go together, and the notice names both.
   it('a remembered filter and a malformed sort dropped together name both', async () => {
     await stored(view([{ id: 'where', value: WHERE }, { id: 'sortProperty', value: { path: ['a..b'], field: 'properties', as: 'text', direction: 'asc' } }]));

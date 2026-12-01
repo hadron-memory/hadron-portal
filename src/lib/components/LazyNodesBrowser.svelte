@@ -289,16 +289,7 @@
     if (patch.where !== undefined) origin.where = 'typed';
     if (patch.sortProperty !== undefined) origin.sortProperty = 'typed';
     // A value the reader types or applies is sent, whatever was remembered as refused for the view (only a
-    // restore consults the marker). The marker goes only when the reader enters exactly the refused value:
-    // a different value leaves it, so reopening the saved view still does not send the refused one.
-    if (listKey && appliedViewId) {
-      const held = readRefusal(listKey, appliedViewId);
-      const same = [
-        ...(patch.where !== undefined && patch.where === held.where ? ['where' as const] : []),
-        ...(patch.sortProperty !== undefined && patch.sortProperty !== null && JSON.stringify(patch.sortProperty) === held.sortProperty ? ['sortProperty' as const] : []),
-      ];
-      if (same.length > 0) forgetRefusal(listKey, appliedViewId, same);
-    }
+    // restore consults the marker). The marker stays until the server accepts that exact value (see loadTablePage).
     viewNotice = null;
     holdDrafts = false;
     setCriteria(patch);
@@ -512,6 +503,13 @@
     if (tableConsumed !== offset) return;
     for (const k of QUERY_KEYS) if (origin[k] === 'view') origin[k] = 'accepted';
     answeredReads.add(JSON.stringify(criteria));
+    // portal#2910: the server accepted a value the view had remembered as refused (the reader entered it by hand):
+    // the marker for it no longer stands. A retry still refused, or still in flight, leaves it.
+    if (listKey && appliedViewId) {
+      const held = readRefusal(listKey, appliedViewId);
+      const accepted = QUERY_KEYS.filter((k) => held[k] !== undefined && (k === 'where' ? criteria.where : criteria.sortProperty ? JSON.stringify(criteria.sortProperty) : '') === held[k]);
+      if (accepted.length > 0) forgetRefusal(listKey, appliedViewId, accepted);
+    }
     encryptedLeftOut = page.encryptedLeftOut === true;
     tableRows = appendUnique(tableRows, page.rows);
     tableConsumed = offset + page.rows.length;
