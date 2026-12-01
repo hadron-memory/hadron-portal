@@ -12,6 +12,8 @@ const html = (r: AiConfigTestResult) => render(AiConfigTestFeedback, { props: { 
 const RUN_SENTENCE = 'Run checks that Hadron can call the provider with these settings.';
 const CHAT_SENTENCE = 'Chat checks that the model replies by calling a tool, which chat needs.';
 const SPLIT_SENTENCE = 'One can pass while the other does not.';
+// The overall box only: the heading and explanation must sit in it, not merely somewhere on the page.
+const overallCard = (h: string) => h.slice(h.indexOf('data-testid="ai-config-test-overall"'), h.indexOf('data-testid="ai-config-test-run"'));
 const chatCard = (h: string) => h.slice(h.indexOf('data-testid="ai-config-test-chat"'));
 
 describe('#2217 chat card headline carries the same × as a failed Run card', () => {
@@ -34,10 +36,11 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
   it('Run passes and Chat fails: reports the overall result and retains both named legs', () => {
     const h = html({ ...base, chat: { status: 'FAIL_MALFORMED' } });
     expect(h).toContain('data-testid="ai-config-test-overall"');
-    expect(h).toContain('Test did not fully pass');
-    expect(h).toContain(RUN_SENTENCE);
-    expect(h).toContain(CHAT_SENTENCE);
-    expect(h).toContain(SPLIT_SENTENCE);
+    const o = overallCard(h);
+    expect(o).toContain('Test did not fully pass');
+    expect(o).toContain(RUN_SENTENCE);
+    expect(o).toContain(CHAT_SENTENCE);
+    expect(o).toContain(SPLIT_SENTENCE);
     expect(h).toContain('data-testid="ai-config-test-run"');
     expect(h).toContain('data-testid="ai-config-test-chat"');
     expect(h).toContain('>Run</p>');
@@ -49,11 +52,12 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
   it('both fail: reports one overall result and retains each failure without provider error text', () => {
     const h = html({ ...base, ok: false, error: { code: 'LLM_CALL_FAILED', message: 'SECRET_PROVIDER_TEXT', transient: false }, chat: { status: 'FAIL_TEXT_ONLY' } });
     expect(h).toContain('data-testid="ai-config-test-overall"');
-    expect(h).toContain('Test failed');
-    expect(h).not.toContain('Test did not fully pass');
-    expect(h).toContain(RUN_SENTENCE);
-    expect(h).toContain(CHAT_SENTENCE);
-    expect(h).not.toContain('One can pass while the other does not');
+    const o = overallCard(h);
+    expect(o).toContain('Test failed');
+    expect(o).not.toContain('Test did not fully pass');
+    expect(o).toContain(RUN_SENTENCE);
+    expect(o).toContain(CHAT_SENTENCE);
+    expect(o).not.toContain('One can pass while the other does not');
     expect(h).toContain('data-testid="ai-config-test-run"');
     expect(h).toContain('data-testid="ai-config-test-chat"');
     expect(h).toContain('The provider call failed.');
@@ -63,10 +67,11 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
 
   it('Run fails and Chat passes: still reports an incomplete test and preserves both outcomes', () => {
     const h = html({ ...base, ok: false, error: { code: 'NO_API_KEY', message: 'SECRET', transient: false }, chat: { status: 'PASS' } });
-    expect(h).toContain('Test did not fully pass');
-    expect(h).toContain(RUN_SENTENCE);
-    expect(h).toContain(CHAT_SENTENCE);
-    expect(h).toContain(SPLIT_SENTENCE);
+    const o = overallCard(h);
+    expect(o).toContain('Test did not fully pass');
+    expect(o).toContain(RUN_SENTENCE);
+    expect(o).toContain(CHAT_SENTENCE);
+    expect(o).toContain(SPLIT_SENTENCE);
     expect(h).toContain('This configuration has no key stored.');
     expect(h).toContain('Passed: the model returned one valid response.');
     expect(h).not.toContain('SECRET');
