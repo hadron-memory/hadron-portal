@@ -43,6 +43,8 @@ type ShareMemory = {
   class: string | null;
   userId: string | null;
   shareable: boolean;
+  /** `Memory.canSeeShares` (#2927): the server's answer to "may this caller read the share list?". */
+  canSeeShares: boolean;
   shares: MemoryShareRow[];
 };
 
