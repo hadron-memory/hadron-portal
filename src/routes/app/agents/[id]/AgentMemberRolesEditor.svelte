@@ -4,6 +4,7 @@
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { updateAgentMemberRolesSchema } from './schema';
 
   type RolesForm = Infer<typeof updateAgentMemberRolesSchema, 'zod4'>;
@@ -32,6 +33,8 @@
     isTainted,
     formId,
   } = superForm<RolesForm, App.Superforms.Message, RolesForm>(untrack(() => initial), {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => rolesMessage, postFailureText({ kind: 'change', what: t('form.agent-roles.unconfirmed', 'the roles were saved') })),
     validators: zod4Client(updateAgentMemberRolesSchema),
     validationMethod: 'submit-only',
     clearOnSubmit: 'none',
