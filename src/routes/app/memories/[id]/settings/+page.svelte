@@ -392,9 +392,9 @@
   // deliberate copy; update it from the server constant, never by hand-edit.
   const FR_026_DISCLOSURE = [
     '(a) Stored vectors are plaintext — they are NOT encrypted at rest the way the content column is.',
-    '(b) When the index includes content passages (embeddingSource contentChunks or both), the verbatim text of each indexed chunk is ALSO stored UNENCRYPTED, in node_embeddings.chunk_text next to its vector: a database dump holds that text in full, readable form. Embedding inversion can additionally reconstruct source text, partially, from a vector alone.',
-    '(c) Anyone with database access is therefore a potential viewer of that text (the full text of every indexed chunk, and whatever inversion recovers from the vectors), even though the content column itself is encrypted.',
-    "(d) The opt-in is revocable; revoking stops further indexing AND removes the memory's already-stored vectors and their chunk text.",
+    "(b) The passage text of an encrypted memory is not stored: when the index includes content passages (embeddingSource contentChunks or both), node_embeddings keeps each chunk's vector and its character offsets and no copy of the text. Embedding inversion can additionally reconstruct source text, partially, from a vector alone.",
+    '(c) Anyone with database access is therefore a potential viewer of the stored vectors and of whatever inversion recovers from them, even though the content column itself is encrypted.',
+    "(d) The opt-in is revocable; revoking stops further indexing AND removes the memory's already-stored vectors.",
   ];
 
   const initialVectorForm = untrack(() => submittedForm<VectorIndexSettingsForm>(form, 'updateVectorIndex') as VectorIndexSettingsSuperform | null ?? data.vectorForm);
