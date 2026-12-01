@@ -1,0 +1,203 @@
+/**
+ * portal#2839: a property filter and a sort by property on the memory Nodes tab, run by the server
+ * through the nodes/page door, saved and restored with a saved view. A stored value that fails the
+ * door's checks, or that the server refuses, is dropped with a visible notice and never resent.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { mountComponent, wait, type Mounted } from '$lib/test/mountComponent';
+import { nodesListKey } from '$lib/nodes-tab-views';
+import { localStorageViewStore } from '$lib/table/localStorageViewStore';
+import type { SavedView } from '$lib/table/savedView';
+import LazyNodesBrowser from './LazyNodesBrowser.svelte';
+
+const MEM = 'mem-1';
+const VIEWER = 'user-1';
+const node = (i: number) => ({
+  id: `n${i}`, loc: `a:n${i}`, name: `Node ${i}`, description: null, nodeType: 'info', tags: [], memoryId: MEM,
+  memory: { id: MEM, urn: 'hrn:mem:acme.com:m', name: 'M' },
+});
+const SCHEMA = {
+  objectTypes: {
+    competitor: { fields: { stage: { type: 'text' }, funding: { type: 'number' } } },
+    vendor: { fields: { region: { type: 'text' } } },
+  },
+};
+const WHERE = { path: ['stage'], eq: 'seed' };
+const SORT = { path: ['funding'], field: 'properties', as: 'number', direction: 'desc' };
+
+let reads: URLSearchParams[];
+let answer: (p: URLSearchParams) => unknown;
+
+beforeEach(() => {
+  reads = [];
+  answer = () => ({ rows: [node(1)], hasMore: false });
+  vi.stubGlobal('fetch', async (url: string) => {
+    const p = new URL(url, 'http://portal.test').searchParams;
+    reads.push(p);
+    return new Response(JSON.stringify(answer(p)), { status: 200 });
+  });
+  window.localStorage.clear();
+});
+
+const mounted: Array<{ unmount: () => void }> = [];
+afterEach(() => {
+  while (mounted.length) mounted.pop()!.unmount();
+  vi.unstubAllGlobals();
+});
+
+const settle = async () => { for (let i = 0; i < 4; i++) { await wait(5); flushSync(); } };
+type M = Mounted<Record<string, unknown>>;
+async function mount(viewerId = '') {
+  const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM, viewerId, schema: SCHEMA } as never) as M;
+  mounted.push(m);
+  await settle();
+  return m;
+}
+const q = <T extends Element = HTMLElement>(m: M, sel: string) => m.target.querySelector(sel) as T | null;
+const text = (m: M, id: string) => q(m, `[data-testid="${id}"]`)?.textContent?.trim() ?? '';
+async function set(m: M, sel: string, value: string) {
+  const el = q<HTMLInputElement>(m, sel);
+  expect(el, `no control ${sel}`).toBeTruthy();
+  el!.value = value;
+  el!.dispatchEvent(new Event(el!.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  await settle();
+}
+async function press(m: M, within: string, label: string) {
+  const b = [...(q(m, within)?.querySelectorAll('button') ?? [])].find((x) => x.textContent?.trim() === label);
+  expect(b, `no button ${label} in ${within}`).toBeTruthy();
+  b!.click();
+  await settle();
+}
+const FILTER = '[data-testid="nodes-property-filter"]';
+const SORTING = '[data-testid="nodes-property-sort"]';
+async function applyRaw(m: M, where: unknown) {
+  await set(m, `${FILTER} textarea`, typeof where === 'string' ? where : JSON.stringify(where));
+  await press(m, FILTER, 'Apply filter');
+}
+async function applySort(m: M, path: string) {
+  await set(m, '[data-testid="property-sort-path"]', path);
+  await press(m, SORTING, 'Apply sort');
+}
+const last = () => reads[reads.length - 1];
+const sent = (name: string) => { const v = last().get(name); return v === null ? null : JSON.parse(v); };
+
+const view = (columnFilters: SavedView['columnFilters']): SavedView => ({
+  sorting: [], columnFilters, globalFilter: '', columnVisibility: {}, columnOrder: [], columnSizing: {}, pagination: { pageIndex: 0, pageSize: 25 },
+});
+async function stored(v: SavedView) {
+  const key = nodesListKey(VIEWER, MEM);
+  const saved = await localStorageViewStore.create(key, 'Stored', v);
+  await localStorageViewStore.setActiveId(key, saved.id);
+}
+
+describe('Nodes tab property filter and sort (#2839)', () => {
+  it('applies a filter on the server and clears it again', async () => {
+    const m = await mount();
+    await applyRaw(m, WHERE);
+    expect(sent('where')).toEqual(WHERE);
+    await press(m, FILTER, 'Clear filter');
+    expect(last().has('where')).toBe(false);
+  });
+
+  it('a filter over the door caps is said and never sent', async () => {
+    const m = await mount();
+    const before = reads.length;
+    await applyRaw(m, { path: ['a'], eq: 'x'.repeat(5000) });
+    expect(reads).toHaveLength(before);
+    expect(text(m, 'nodes-property-filter')).toContain('4096 bytes');
+  });
+
+  it('applies a property sort with the declared type, and the plain sort replaces it', async () => {
+    const m = await mount();
+    await set(m, '[data-testid="nodes-object-type"]', 'competitor');
+    await applySort(m, 'funding');
+    expect(sent('sortProperty')).toEqual({ ...SORT, direction: 'asc' });
+    expect(q<HTMLSelectElement>(m, '[data-testid="nodes-sort"]')!.value).toBe('property');
+    await set(m, '[data-testid="nodes-sort"]', 'loc');
+    expect(last().has('sortProperty')).toBe(false);
+    expect(last().get('sort')).toBe('loc');
+    expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('');
+  });
+
+  it('a malformed sort path is said and never sent', async () => {
+    const m = await mount();
+    const before = reads.length;
+    await applySort(m, 'a..b');
+    expect(reads).toHaveLength(before);
+    expect(text(m, 'property-sort-refused')).not.toBe('');
+  });
+
+  it('changing the object type by hand removes the filter and says so', async () => {
+    const m = await mount();
+    await set(m, '[data-testid="nodes-object-type"]', 'competitor');
+    await applyRaw(m, WHERE);
+    await set(m, '[data-testid="nodes-object-type"]', 'vendor');
+    expect(last().has('where')).toBe(false);
+    expect(text(m, 'nodes-property-filter-status')).toContain('object type changed');
+  });
+
+  it('Clear removes both and empties their editors', async () => {
+    const m = await mount();
+    await applyRaw(m, WHERE);
+    await applySort(m, 'funding');
+    (q(m, '[data-testid="nodes-search-clear"]') as HTMLButtonElement).click();
+    await settle();
+    expect(last().has('where') || last().has('sortProperty')).toBe(false);
+    expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('');
+  });
+
+  it('save then reload restores the object type, filter and sort (acceptance 1)', async () => {
+    await stored(view([{ id: 'objectType', value: 'competitor' }, { id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }]));
+    const m = await mount(VIEWER);
+    expect(reads).toHaveLength(1);
+    expect(last().get('objectType')).toBe('competitor');
+    expect(sent('where')).toEqual(WHERE);
+    expect(sent('sortProperty')).toEqual(SORT);
+    expect(q<HTMLSelectElement>(m, '[data-testid="property-filter-field"]')!.value).toBe('stage');
+    expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('funding');
+    expect(text(m, 'nodes-view-dropped')).toBe('');
+  });
+
+  it('an invalid stored filter is dropped with a notice and never sent (acceptance 3)', async () => {
+    await stored(view([{ id: 'q', value: 'auth' }, { id: 'where', value: { path: ['a'] } }]));
+    const m = await mount(VIEWER);
+    expect(reads.every((p) => !p.has('where'))).toBe(true);
+    expect(last().get('q')).toBe('auth');
+    expect(text(m, 'nodes-view-dropped')).not.toBe('');
+  });
+
+  it('a stored filter the server refuses is dropped with a notice, read once without it, never resent', async () => {
+    await stored(view([{ id: 'q', value: 'auth' }, { id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }]));
+    answer = (p) => (p.has('where') ? { refused: true } : { rows: [node(1)], hasMore: false });
+    const m = await mount(VIEWER);
+    expect(reads.map((p) => p.has('where'))).toEqual([true, false]);
+    expect(last().has('sortProperty')).toBe(false);
+    expect(last().get('q')).toBe('auth');
+    expect(text(m, 'nodes-view-dropped')).toContain('refused');
+    expect(m.target.textContent).toContain('Node 1');
+  });
+
+  it('a typed filter the server refuses is said, kept for editing, with nothing to retry', async () => {
+    const m = await mount();
+    answer = (p) => (p.has('where') ? { refused: true } : { rows: [node(1)], hasMore: false });
+    const before = reads.length;
+    await applyRaw(m, WHERE);
+    expect(reads).toHaveLength(before + 1);
+    expect(text(m, 'nodes-query-refused')).not.toBe('');
+    expect(text(m, 'nodes-table-failed')).toBe('');
+    expect(JSON.parse(q<HTMLTextAreaElement>(m, `${FILTER} textarea`)!.value)).toEqual(WHERE);
+  });
+
+  it('a left-out encrypted memory shows that notice, not "no results" (hrn:node:hadronmemory.com:specs:cor:sec:040:05)', async () => {
+    const m = await mount();
+    answer = () => ({ rows: [], hasMore: false, encryptedLeftOut: true });
+    await applyRaw(m, { field: 'data', path: ['a'], eq: 'b' });
+    expect(text(m, 'nodes-encrypted-left-out')).toContain('encrypted');
+    expect(text(m, 'nodes-tab-none')).toBe('');
+    expect(text(m, 'table-partial')).not.toContain('Filtered the whole memory');
+    answer = () => ({ rows: [], hasMore: false });
+    await press(m, FILTER, 'Clear filter');
+    expect(text(m, 'nodes-encrypted-left-out')).toBe('');
+  });
+});

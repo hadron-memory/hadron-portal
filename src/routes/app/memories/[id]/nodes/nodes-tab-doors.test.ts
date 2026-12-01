@@ -626,3 +626,98 @@ describe('GET nodes/page objectType (portal#2838)', () => {
     expect((await call('page', `?offset=0&objectType=${'x'.repeat(100)}`)).status).toBe(200);
   });
 });
+
+// portal#2839 gate conditions 1-5: the door takes two more named parameters, `where` and
+// `sortProperty`, each parsed and capped here, and carries the server's refusal and notice.
+describe('GET nodes/page property filter and sort (portal#2839)', () => {
+  const where = { or: [{ path: ['stage'], eq: 'seed' }, { field: 'data', path: ['n'], as: 'number', gt: 1 }] };
+  const sort = { path: ['funding', 'usd'], field: 'properties', as: 'number', direction: 'desc' };
+  const p = (name: string, v: unknown) => `&${name}=${encodeURIComponent(typeof v === 'string' ? v : JSON.stringify(v))}`;
+  const vars = () => mockRequest.mock.calls.find(([d]) => d === NODES_SEARCH_PAGE_QUERY)![1] as Record<string, unknown>;
+  const refuse = (code: string) => mockRequest.mockImplementation(async (doc: string) => {
+    if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } };
+    throw Object.assign(new Error('secret text'), { response: { errors: [{ message: 'secret text', extensions: { code } }] } });
+  });
+
+  it('forwards both as findNodes filter.where and sortProperty, in the viewer singleton scope', async () => {
+    serve();
+    const r = await call('page', `?offset=0${p('where', where)}${p('sortProperty', sort)}`);
+    expect(r.status).toBe(200);
+    expect(vars()).toMatchObject({ memoryId: MEM, where, sortProperty: sort });
+    expect(NODES_SEARCH_PAGE_QUERY).toMatch(/where:\s*\$where/);
+    expect(NODES_SEARCH_PAGE_QUERY).toMatch(/sortProperty:\s*\$sortProperty/);
+    expect(NODES_SEARCH_PAGE_QUERY).toMatch(/\bdegraded\b/);
+  });
+
+  it('without them neither is sent', async () => {
+    serve();
+    await call('page', '?offset=0&type=info');
+    expect(vars()).not.toHaveProperty('where');
+    expect(vars()).not.toHaveProperty('sortProperty');
+  });
+
+  it('no other parameter reaches the server', async () => {
+    serve();
+    await call('page', `?offset=0${p('where', where)}&memoryIds=other&includeDeleted=1`);
+    expect(vars()).not.toHaveProperty('memoryIds');
+    expect(vars()).not.toHaveProperty('includeDeleted');
+  });
+
+  it.each([
+    ['an oversize where', p('where', { path: ['a'], eq: 'x'.repeat(4096) })],
+    ['a malformed where', p('where', '{')],
+    ['a where outside the grammar', p('where', { path: ['a'], eq: 1, memoryIds: [] })],
+    ['a repeated where', p('where', where) + p('where', where)],
+    ['an empty where', '&where='],
+    ['a bad sort root', p('sortProperty', { ...sort, field: 'content' })],
+    ['a bad sort cast', p('sortProperty', { ...sort, as: 'json' })],
+    ['a long sort path', p('sortProperty', { path: Array.from({ length: 9 }, () => 'a') })],
+    ['a sort that is not JSON', p('sortProperty', 'loc')],
+    ['an oversize sort text', p('sortProperty', JSON.stringify(sort) + ' '.repeat(1024))],
+    ['a repeated sort', p('sortProperty', sort) + p('sortProperty', sort)],
+    ['both sorts at once', p('sortProperty', sort) + '&sort=loc'],
+  ])('%s is a 400 before any read', async (_name, extra) => {
+    serve();
+    const r = await call('page', `?offset=0${extra}`);
+    expect(r.status).toBe(400);
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it('an unreadable memory answers the same empty page', async () => {
+    serve({ readable: false });
+    const r = await call('page', `?offset=0${p('where', where)}`);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ rows: [], hasMore: false });
+  });
+
+  it.each(['BAD_USER_INPUT', 'FIELD_NOT_DECLARED'])('%s on a read carrying a filter or sort is a refusal, its text never echoed', async (code) => {
+    for (const extra of [p('where', where), p('sortProperty', sort)]) {
+      refuse(code);
+      const r = await call('page', `?offset=0${extra}`);
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({ refused: true });
+    }
+  });
+
+  it('the same code without a filter or sort stays a retryable failure', async () => {
+    refuse('BAD_USER_INPUT');
+    expect((await call('page', '?offset=0&type=info')).body).toEqual({ failed: true });
+  });
+
+  it('another code on a filtered read stays a retryable failure', async () => {
+    refuse('INTERNAL_SERVER_ERROR');
+    expect((await call('page', `?offset=0${p('where', where)}`)).body).toEqual({ failed: true });
+  });
+
+  it.each(['encrypted_data_left_out', 'scope_narrowed,encrypted_data_left_out'])('carries the "memory left out" notice from degraded %s', async (degraded) => {
+    mockRequest.mockImplementation(async (doc: string) =>
+      doc === MEMORY_SCOPE_QUERY ? { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } } : { findNodes: { hits: [], degraded } });
+    expect((await call('page', `?offset=0${p('where', where)}`)).body).toEqual({ rows: [], hasMore: false, encryptedLeftOut: true });
+  });
+
+  it('no notice for another degraded code', async () => {
+    mockRequest.mockImplementation(async (doc: string) =>
+      doc === MEMORY_SCOPE_QUERY ? { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } } : { findNodes: { hits: [], degraded: 'and_relaxed_to_or' } });
+    expect((await call('page', `?offset=0${p('where', where)}`)).body).toEqual({ rows: [], hasMore: false });
+  });
+});
