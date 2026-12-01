@@ -4570,6 +4570,8 @@
             {t('node.edges.stale', 'The edges listed here may be out of date after the failed save.')}
           </div>
         {/if}
+      </LiveRegion>
+      <LiveRegion>
         {#if edgesActionSuccess && !editingEdges}
           <div class="mb-3 rounded-lg border border-green-800 bg-green-950 px-4 py-3 text-sm text-green-300">{edgesActionSuccess}</div>
         {/if}
