@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from 'svelte';
   import SelectNode from '$lib/components/SelectNode.svelte';
+  import SelectAgent from '$lib/components/SelectAgent.svelte';
+  import type { InstalledAgent } from '$lib/app-installed-agents';
   import Urn from '$lib/components/Urn.svelte';
   import { dayName, timingSentence, wallTimeIn, type Timing } from '$lib/automation/schedule-timing';
   import { t } from '$lib/i18n/t';
@@ -16,13 +18,14 @@
    * On an edit, timing the plain controls cannot express (a cron made in the CLI) is shown as it is and stays
    * untouched unless the user asks to change it ("Change when it runs"); then the same controls appear.
    */
-  type Initial = { name: string; entryNodeUrn: string; entryName: string | null; timing: Timing | null; timezone: string | null };
+  type Initial = { name: string; entryNodeUrn: string; entryName: string | null; timing: Timing | null; timezone: string | null; agentId?: string | null };
   type Failure = { field: string; message: string } | null;
 
   let {
     mode,
     initial,
     nodeMemories,
+    agents = null,
     failure = null,
     submitLabel,
     submitting = false,
@@ -34,6 +37,8 @@
     mode: 'create' | 'edit';
     initial: Initial;
     nodeMemories: Promise<MemoriesRead> | MemoriesRead;
+    /** portal#1926: the Agents to pick from. Only an App with several installed Agents gets a picker; null shows none. */
+    agents?: InstalledAgent[] | null;
     failure?: Failure;
     submitLabel: string;
     submitting?: boolean;
@@ -42,7 +47,7 @@
     blockedReason?: string | null;
     /** What the automation will read, write and not do. Create only. */
     preview?: Snippet;
-    /** The picked node changed: it is set in a hidden field, which raises no input event of its own. */
+    /** The picked node or Agent changed: each is set in a hidden field, which raises no input event of its own. */
     onpick?: () => void;
   } = $props();
 
@@ -53,6 +58,27 @@
   let entry = $state<{ urn: string; name: string | null }>({ urn: seed.entryNodeUrn, name: seed.entryName });
   let picking = $state(false);
   let name = $state(seed.name);
+
+  // portal#1926: which Agent runs it. What the user PICKED is remembered with the stored Agent it was picked against.
+  // The edit page keeps this form mounted across a save and hands it the reloaded schedule, so the stored Agent is read
+  // from `initial` live: a pick made against an older stored Agent no longer counts once the reload changes it.
+  let picked = $state<{ base: string | null; id: string } | null>(null);
+  const storedAgentId = $derived(initial.agentId ?? null);
+  const agentId = $derived(picked && picked.base === storedAgentId ? picked.id : storedAgentId);
+  let pickingAgent = $state(false);
+  const agent = $derived(agents?.find((a) => a.id === agentId) ?? null);
+  // Only an Agent the user PICKED is posted (the server compares it with what it holds now): an untouched edit sends
+  // none, so a form opened before another editor switched the Agent cannot revert that switch by saving a rename.
+  // The pick is posted even if a roster refresh no longer lists it: the server is the judge of an explicit id, and
+  // dropping it here would let a rename save without the user's pending choice.
+  const postedAgent = $derived(picked && picked.base === storedAgentId ? picked.id : '');
+  // A pick made against an older stored Agent is dropped for good, not only hidden: a later reload that returns to that
+  // older Agent must not revive it.
+  $effect(() => {
+    if (picked && picked.base !== storedAgentId) picked = null;
+  });
+  // Only an edit has a stored Agent to be unreadable: a create whose App changed under it just has none chosen.
+  const agentUnreadable = $derived(mode === 'edit' && !!agents && !!agentId && !agent);
 
   // Timing: the stored choice when the plain controls can express it, else nothing chosen yet.
   const plain = seed.timing && seed.timing.kind !== 'custom' ? seed.timing : null;
@@ -78,6 +104,12 @@
   async function pick(c: NodeChoice) {
     entry = { urn: c.urn, name: c.name };
     await tick(); // the hidden field carries the new value only after this
+    onpick?.();
+  }
+
+  async function pickAgent(a: { id: string }) {
+    picked = { base: storedAgentId, id: a.id };
+    await tick();
     onpick?.();
   }
 
@@ -112,6 +144,32 @@
     <input type="hidden" name="entryNodeUrn" value={entry.urn} />
     <input type="hidden" name="entryName" value={entry.name ?? ''} />
   </div>
+
+  {#if agents}
+    <div class="space-y-2" data-testid="schedule-form-agent">
+      <p id={id('agent')} class={label}>{t('app.automations.form.agent', 'Agent')}</p>
+      {#if agent}
+        <div aria-labelledby={id('agent')}>
+          <p class="text-sm text-zinc-900 dark:text-white">{agent.name}</p>
+          <div class="mt-1"><Urn value={agent.urn} type="agent" /></div>
+        </div>
+      {:else if agentUnreadable}
+        <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('app.automations.form.agent.unreadable', 'An Agent you cannot read')}</p>
+      {:else}
+        <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('app.automations.form.agent.none', 'None chosen')}</p>
+      {/if}
+      <button type="button" data-testid="schedule-form-agent-choose" onclick={() => (pickingAgent = true)} aria-haspopup="dialog" aria-expanded={pickingAgent} aria-describedby={id('agent')}
+        class="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800">
+        {agent || agentUnreadable ? t('app.automations.form.agent.change', 'Change…') : t('app.automations.form.agent.choose', 'Choose…')}
+      </button>
+      {#if errorFor('agent')}<p role="alert" class="text-sm text-red-700 dark:text-red-300">{errorFor('agent')}</p>{/if}
+      <input type="hidden" name="agentRef" value={postedAgent} />
+      <SelectAgent {agents} bind:open={pickingAgent} onselect={pickAgent} />
+    </div>
+  {:else if errorFor('agent')}
+    <!-- The Agent refusals (no Agent installed, several and none chosen) can come back to a form with no picker. -->
+    <p role="alert" class="text-sm text-red-700 dark:text-red-300" data-testid="schedule-form-agent-failure">{errorFor('agent')}</p>
+  {/if}
 
   {#if mode === 'edit'}
     <div class="space-y-1">

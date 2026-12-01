@@ -2,6 +2,10 @@ import type { GraphQLClient } from 'graphql-request';
 import { extractGqlErrorCode } from '$lib/server/gqlError';
 import type { StoredSchedule } from '$lib/automation/schedule-write';
 import type { CreateScheduleInput, PreviewScheduleInput, ScheduleUpdateInput } from '$lib/automation/schedule-write';
+import type { ScheduleRefusal } from '$lib/automation/schedule-refusal';
+import { runAgentChoice } from '$lib/run-agent';
+import type { InstalledAgent } from '$lib/app-installed-agents';
+import { APP_INSTALLED_AGENTS_QUERY } from '$lib/server/queries';
 
 /**
  * portal#1701 — the reads and writes behind creating, editing, pausing and resuming a schedule.
@@ -24,7 +28,7 @@ export const AGENT_SCHEDULES_QUERY = /* GraphQL */ `
   query AgentSchedules($appRef: String!, $limit: Int, $offset: Int) {
     agentSchedules(appRef: $appRef, limit: $limit, offset: $offset) {
       total
-      items { id name entryNodeUrn cron runAt timezone enabled nextRunAt lastRunAt userId createdBy }
+      items { id name entryNodeUrn cron runAt timezone enabled agentId nextRunAt lastRunAt userId createdBy }
     }
   }
 `;
@@ -75,9 +79,47 @@ export async function loadSchedules(client: GraphQLClient, appRef: string): Prom
   return { visible: true, schedules };
 }
 
-export type ScheduleWrite = { ok: true; id: string } | { ok: false; reason: 'forbidden' | 'not-found' | 'invalid' };
+export type ScheduleWrite = { ok: true; id: string } | { ok: false; reason: ScheduleRefusal };
 
-const REASONS: Record<string, 'forbidden' | 'not-found' | 'invalid'> = { FORBIDDEN: 'forbidden', RELATIONSHIP_MISSING: 'forbidden', NOT_FOUND: 'not-found', BAD_USER_INPUT: 'invalid' };
+const REASONS: Record<string, ScheduleRefusal> = {
+  FORBIDDEN: 'forbidden',
+  RELATIONSHIP_MISSING: 'forbidden',
+  NOT_FOUND: 'not-found',
+  BAD_USER_INPUT: 'invalid',
+  // hadron-server#3911 (hrn:node:hadronmemory.com:specs:cor:agt:040:10): a schedule names its Agent like a manual run does.
+  RUN_AGENT_REQUIRED: 'agent-required',
+  BOOT_PROMPT_NOT_SET: 'no-agent-installed',
+};
+
+/**
+ * portal#1926 — the Agents to offer on a schedule, or `null` for "no picker": the picker exists only for an App with
+ * several installed Agents (the manual-run rule of portal#1449). With none or one the portal sends no agentRef and the
+ * server's own default or refusal decides. A failed or withheld read is no picker too, never a failed page: the
+ * server's refusal says the rest, in plain words.
+ */
+export type ScheduleAgentRoster = { ok: true; choice: InstalledAgent[] | null } | { ok: false };
+
+/**
+ * The roster read, with a failed read told apart from a confirmed one: an action that is handed an Agent to send must
+ * not read "the roster is down" as "there is no picker" and quietly drop it (portal#1926 blind review).
+ */
+export async function readScheduleAgentRoster(client: GraphQLClient, appRef: string): Promise<ScheduleAgentRoster> {
+  try {
+    const r = await client.request<{ app: { appAgents: { agent: InstalledAgent | null }[] | null } | null }>(APP_INSTALLED_AGENTS_QUERY, { ref: appRef });
+    // A missing App or a withheld roster (`appAgents` null) is not a confirmed roster: a posted Agent is refused, not dropped.
+    if (!r.app || r.app.appAgents == null) return { ok: false };
+    return { ok: true, choice: runAgentChoice(r.app.appAgents) };
+  } catch (e) {
+    console.warn('[automation-schedule] installed Agents read failed', e);
+    return { ok: false };
+  }
+}
+
+/** The picker's Agents for a page load: a failed read is no picker, never a failed page. */
+export async function loadScheduleAgentChoice(client: GraphQLClient, appRef: string): Promise<InstalledAgent[] | null> {
+  const roster = await readScheduleAgentRoster(client, appRef);
+  return roster.ok ? roster.choice : null;
+}
 
 /** One mutation call, never a retry. */
 async function write(run: () => Promise<string>): Promise<ScheduleWrite> {
@@ -107,7 +149,7 @@ export interface SchedulePreviewSummary { reads: string[]; writes: string[]; too
 export type SchedulePreview =
   | { ok: true; outcome: 'ADOPTABLE'; summary: SchedulePreviewSummary }
   | { ok: true; outcome: 'CANNOT_BE_ADOPTED'; reason: 'MEMORY_UNREADABLE' | 'OTHER' }
-  | { ok: false; reason: 'forbidden' | 'not-found' | 'invalid' };
+  | { ok: false; reason: ScheduleRefusal };
 
 /**
  * What a schedule would do before it exists (hadron-server#3457). Nothing is written. Refusals are create's own

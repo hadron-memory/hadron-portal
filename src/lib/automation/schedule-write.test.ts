@@ -14,6 +14,7 @@ const stored = (over: Partial<StoredSchedule> = {}): StoredSchedule => ({
   runAt: null,
   timezone: 'Europe/Berlin',
   enabled: true,
+  agentId: null,
   ...over,
 });
 

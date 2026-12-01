@@ -196,14 +196,10 @@ describe('org members Leave section (#2881)', () => {
     const form = leaveForm(target)!;
     expect(form.textContent?.trim()).toBe('Leave organization');
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    const declined = new Event('submit', { cancelable: true });
-    form.dispatchEvent(declined);
-    expect(declined.defaultPrevented).toBe(true);
+    expect((await submitEnhanced(form)).cancelled).toBe(true);
     expect(confirm).toHaveBeenLastCalledWith('Leave "Acme"? You will lose access to this organization.');
     confirm.mockReturnValue(true);
-    const accepted = new Event('submit', { cancelable: true });
-    form.dispatchEvent(accepted);
-    expect(accepted.defaultPrevented).toBe(false);
+    expect((await submitEnhanced(form)).cancelled).toBe(false);
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 });

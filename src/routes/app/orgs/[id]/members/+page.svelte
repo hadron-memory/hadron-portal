@@ -279,6 +279,9 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onSubmit: ({ cancel }) => {
+      if (!confirm(`Leave "${org.name}"? You will lose access to this organization.`)) cancel();
+    },
   });
   const leaveActionError = $derived(
     $leaveMessage?.type === 'error' ? $leaveMessage.text : $leaveErrors._kind?.[0] ?? null,
@@ -566,9 +569,7 @@
   {#if canLeave}
     <section class="border-t border-zinc-200 pt-6 dark:border-zinc-800">
       <h2 class="mb-3 text-sm font-semibold text-red-500">Leave organization</h2>
-      <form method="POST" action="?/leave" use:leaveEnhance onsubmit={(e) => {
-        if (!confirm(`Leave "${org.name}"? You will lose access to this organization.`)) e.preventDefault();
-      }}>
+      <form method="POST" action="?/leave" use:leaveEnhance>
         <input type="hidden" name="_kind" value="leaveOrg" />
         <button type="submit" disabled={$leaveSubmitting} class="rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-500 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">
           Leave organization
