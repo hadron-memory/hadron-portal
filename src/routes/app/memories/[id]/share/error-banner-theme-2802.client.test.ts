@@ -34,7 +34,7 @@ async function mountWithError(which: Which): Promise<HTMLElement> {
   forms[which].message = { type: 'error', text: TEXT[which], unconfirmed: true } as never;
   mounted = mountComponent(Page as never, {
     data: {
-      shareMemory: { id: 'mem-1', name: 'Notes', urn: 'hrn:mem:acme.com:notes', class: 'personal', userId: 'owner-1', shareable: true, shares: [] },
+      shareMemory: { id: 'mem-1', name: 'Notes', urn: 'hrn:mem:acme.com:notes', class: 'personal', userId: 'owner-1', shareable: true, canSeeShares: true, shares: [] },
       shares: [],
       user: { id: 'owner-1', handle: 'holger', roles: [] },
       createForm, roleForm, revokeForm,

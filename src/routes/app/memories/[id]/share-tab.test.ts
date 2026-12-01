@@ -46,6 +46,8 @@ function renderLayout(opts: {
   orgReadFailed?: boolean;
   canWriteMemory?: boolean;
   impersonation?: { adminId: string } | null;
+  /** The server's `Memory.canSeeShares`. Defaults to what the server answers for the principal. */
+  canSeeShares?: boolean | null;
 }) {
   const graph = {
     id: 'mem-1',
@@ -56,6 +58,7 @@ function renderLayout(opts: {
     organizationId: opts.organizationId ?? null,
     isEncrypted: false,
     tags: [],
+    canSeeShares: opts.canSeeShares === undefined ? (opts.userId === undefined && !opts.impersonation && (opts.user ?? OWNER).id === 'owner-1') : opts.canSeeShares,
   };
   return render(Layout, {
     props: {
@@ -140,5 +143,19 @@ describe('#668 Sharing tab visibility', () => {
       user: STRANGER, userId: null, memoryClass: 'knowledge', organizationId: 'org-1', orgReadFailed: true,
     });
     expect(html).toContain('href="/app/memories/mem-1/settings"');
+  });
+});
+
+describe('#2927 the Sharing tab reads Memory.canSeeShares', () => {
+  it('hides it from the principal when the server says false', () => {
+    expect(renderLayout({ canSeeShares: false })).not.toContain(SHARING_TAB);
+  });
+
+  it('offers it to a non-principal when the server says true', () => {
+    expect(renderLayout({ user: STRANGER, canSeeShares: true })).toContain(SHARING_TAB);
+  });
+
+  it('hides it when the field is null', () => {
+    expect(renderLayout({ canSeeShares: null })).not.toContain(SHARING_TAB);
   });
 });

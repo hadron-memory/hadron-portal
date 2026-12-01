@@ -271,6 +271,8 @@ export const MEMORY_BY_ID_QUERY = /* GraphQL */ `
     memory(ref: $ref) {
       ...MemoryFields
       lastSyncReport
+      # #2927: the server's answer to "may this caller read the share list?" — gates the Sharing tab.
+      canSeeShares
       organization { urn }
       subscriptions {
         id
@@ -4477,6 +4479,7 @@ export const MEMORY_SHARES_QUERY = /* GraphQL */ `
       class
       userId
       shareable
+      canSeeShares
       shares {
         role
         createdAt
