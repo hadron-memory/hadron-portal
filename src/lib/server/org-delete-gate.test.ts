@@ -7,7 +7,7 @@
  * The viewer's own OrgMember.role is always readable (#384). `null` is "could not
  * tell": it never hides the control, because the server stays the gate.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadOrgDeleteGate, orgDeleteGate } from './org-delete-gate';
 import { ORG_VIEWER_ROLE_QUERY } from './queries';
 
@@ -38,6 +38,10 @@ describe('orgDeleteGate: the role predicate', () => {
 });
 
 describe('loadOrgDeleteGate: reads the viewer’s own role', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('asks for this org and finds the viewer’s own row among withheld ones', async () => {
     const client = { request: vi.fn().mockResolvedValue(members('CONTRIBUTOR', [{ id: 'u-x', role: null }])) };
     expect(await loadOrgDeleteGate(client as never, 'org-1', locals())).toBe(false);
@@ -62,5 +66,14 @@ describe('loadOrgDeleteGate: reads the viewer’s own role', () => {
   it('a viewer with no row and no platform role is unknown', async () => {
     const data = { organization: { members: [] } };
     expect(await loadOrgDeleteGate(clientReturning(data), 'org-1', locals())).toBeNull();
+  });
+  it('a null member list is unknown, and is not logged as a failed read (#2850)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Deliberately outside the schema (members is [OrgMember!]!): the guard is for a malformed reply.
+    const client = { request: vi.fn().mockResolvedValue({ organization: { members: null } }) };
+    expect(await loadOrgDeleteGate(client as never, 'org-1', locals())).toBeNull();
+    // Positive control: silence counts only if the read ran.
+    expect(client.request).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
   });
 });

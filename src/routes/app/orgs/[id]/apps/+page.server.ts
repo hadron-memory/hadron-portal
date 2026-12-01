@@ -43,7 +43,7 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
   // non-null, so it can't ride the Apps list (it would empty the list for a
   // non-manager); each count is its own classified read, bounded.
   const keyCounts = await loadActiveKeyCounts(client, appsData);
-  // portal#2842: Delete is offered only to a viewer deleteApp admits (org ADMIN/OWNER).
+  // portal#2842: Delete is offered only to a viewer deleteApp admits (org ADMIN/OWNER, or a platform admin).
   const canDelete = await loadOrgDeleteGate(client, params.id, locals);
   return {
     org,
