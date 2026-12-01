@@ -23,6 +23,11 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 /** The types the tab lists (hidden ones are not offered: see isHiddenNodeType). One source for the buttons and the door. */
 export const FILTERABLE_NODE_TYPES: readonly string[] = NODE_TYPES.filter((n) => !isHiddenNodeType(n));
 
+/** portal#2838: the longest object type the door takes. objectType is free-form (hrn:node:hadronmemory.com:specs:cor:dmo:020:05), so only a cap and no control characters. */
+export const OBJECT_TYPE_MAX = 100;
+/** An object type the nodes/page door answers with a 400. The box, the stored views and the door share this one rule. */
+export const isRefusedObjectType = (v: string): boolean => v.length > OBJECT_TYPE_MAX || CONTROL.test(v);
+
 /** portal#2702: a tag the nodes/page door answers with a 400 (control character, or longer than TAG_MAX). The box and the door share this one rule. */
 export const isRefusedTag = (tag: string): boolean => tag.length > TAG_MAX || CONTROL.test(tag);
 
@@ -42,6 +47,7 @@ export function criteriaToServerView(c: TableCriteria): Server {
   if (c.changed !== '') columnFilters.push({ id: 'changed', value: c.changed });
   if (c.mine) columnFilters.push({ id: 'mine', value: true });
   if (c.scope !== '') columnFilters.push({ id: 'scope', value: c.scope });
+  if (c.objectType !== '') columnFilters.push({ id: 'objectType', value: c.objectType });
   return { sorting: c.sort ? [{ id: c.sort, desc: false }] : [], columnFilters };
 }
 
@@ -57,6 +63,7 @@ export function viewToCriteria(view: SavedView, allowedTypes: readonly string[])
   const get = (id: string) => filters.find((f) => typeof f === 'object' && f !== null && f.id === id)?.value;
   const q = get('q');
   const changed = get('changed');
+  const objectType = get('objectType');
   const first: unknown = Array.isArray(view?.sorting) ? view.sorting[0] : undefined;
   const sortId = typeof first === 'object' && first !== null ? (first as { id?: unknown }).id : undefined;
   const out: TableCriteria = {
@@ -69,6 +76,7 @@ export function viewToCriteria(view: SavedView, allowedTypes: readonly string[])
     mine: get('mine') === true,
     scope: SCOPES.includes(get('scope') as TableCriteria['scope']) ? (get('scope') as TableCriteria['scope']) : '',
     sort: SORTS.includes(sortId as TableCriteria['sort']) ? (sortId as TableCriteria['sort']) : '',
+    objectType: typeof objectType === 'string' && !isRefusedObjectType(objectType.trim()) ? objectType.trim() : '',
   };
   // A pattern only means something with a q, as setCriteria holds it live.
   out.regex = out.q !== '' && get('regex') === true;

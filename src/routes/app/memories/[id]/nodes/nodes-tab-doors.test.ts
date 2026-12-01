@@ -608,10 +608,10 @@ describe('GET nodes/page objectType (portal#2838)', () => {
     expect(NODES_SEARCH_PAGE_QUERY).toMatch(/objectType:\s*\$objectType/);
   });
 
-  it('no objectType param sends none', async () => {
+  it('no objectType param sends none: the narrowed read is the same request as before', async () => {
     serve();
     await call('page', '?offset=0&type=info');
-    expect(vars().objectType).toBeNull();
+    expect(vars()).not.toHaveProperty('objectType');
   });
 
   it.each(['&objectType=a&objectType=b', `&objectType=${'x'.repeat(101)}`, '&objectType=a%00b'])('%s is a 400 before any read', async (extra) => {

@@ -1,10 +1,10 @@
 /**
  * portal#2838 — property columns in the node list. A node's `properties` (the
- * typed record of cor:dmo:020:05) stays OUT of the lean list rows (#518); the
+ * typed record of hrn:node:hadronmemory.com:specs:cor:dmo:020:05) stays OUT of the lean list rows (#518); the
  * list reads it lazily, for the displayed rows only, and only while at least
  * one property column is on. Only `properties` is ever read: it is plaintext at
  * rest, so the columns work on an encrypted memory. `data` is a different,
- * unschematised field and is ciphertext there (cor:sec:040:05), so it is never
+ * unschematised field and is ciphertext there (hrn:node:hadronmemory.com:specs:cor:sec:040:05), so it is never
  * offered as a column. Pure: no fetching, no DOM.
  */
 import { declaredObjectType, type MemorySchema } from '$lib/schema/memory-schema';
@@ -49,6 +49,15 @@ export function propertyColumnChoices(schema: MemorySchema | null, objectType: s
   const collection = declaredObjectType(schema, objectType);
   if (!collection) return { declared: [], canAdd: true };
   return { declared: Object.keys(collection.fields).sort(), canAdd: collection.strict !== true };
+}
+
+/**
+ * The chosen columns that still apply after the object type changed: all of
+ * them where undeclared fields are allowed, else only the declared ones (a
+ * strict collection carries nothing else, so any other column would be blank).
+ */
+export function keepPropertyColumns(chosen: readonly string[], choices: PropertyColumnChoices): string[] {
+  return choices.canAdd ? [...chosen] : chosen.filter((f) => choices.declared.includes(f));
 }
 
 /** The field a property column shows, or null for a built-in column. */

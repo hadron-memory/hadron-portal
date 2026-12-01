@@ -3553,6 +3553,8 @@ export const NODES_SEARCH_PAGE_QUERY = /* GraphQL */ `
     $nodeTypes: [String!]
     $tags: [String!]
     $contentScope: NodeContentScope
+    # portal#2838: the Nodes tab's object type choice (the #725 collection facet).
+    $objectType: String
     $limit: Int!
     $offset: Int!
   ) {
@@ -3560,7 +3562,7 @@ export const NODES_SEARCH_PAGE_QUERY = /* GraphQL */ `
       query: $query
       mode: $mode
       sort: $sort
-      filter: { memoryRefs: [$memoryId], createdBy: $createdBy, updatedAfter: $updatedAfter, nodeTypes: $nodeTypes, tags: $tags, contentScope: $contentScope }
+      filter: { memoryRefs: [$memoryId], createdBy: $createdBy, updatedAfter: $updatedAfter, nodeTypes: $nodeTypes, tags: $tags, contentScope: $contentScope, objectType: $objectType }
       limit: $limit
       offset: $offset
     ) {

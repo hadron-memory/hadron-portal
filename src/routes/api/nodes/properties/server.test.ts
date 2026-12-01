@@ -1,8 +1,8 @@
 /**
  * portal#2838 — /api/nodes/properties: the node list's property columns for a
  * set of node ids, through `nodeBatch` (cap 200). Only `properties`, which is
- * plaintext at rest (cor:dmo:020:05), never `data`, which is ciphertext on an
- * encrypted memory (cor:sec:040:05).
+ * plaintext at rest (hrn:node:hadronmemory.com:specs:cor:dmo:020:05), never `data`, which is ciphertext on an
+ * encrypted memory (hrn:node:hadronmemory.com:specs:cor:sec:040:05).
  */
 import { parse, visit, type SelectionSetNode } from 'graphql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,9 @@ vi.mock('$lib/server/api', () => ({ gqlClient: () => ({ request: mockRequest }) 
 import { NODE_PROPERTIES_QUERY } from '$lib/server/queries';
 import { POST } from './+server';
 
-beforeEach(() => mockRequest.mockReset());
+beforeEach(() => {
+  mockRequest.mockReset();
+});
 
 function ev(body: unknown, token: string | null = 'tok') {
   return { request: { json: async () => body }, locals: { token } } as unknown as Parameters<typeof POST>[0];
