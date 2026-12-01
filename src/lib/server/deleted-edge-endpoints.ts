@@ -41,7 +41,7 @@ export async function deletedEdgeEndpoints(
     for (let start = 0; start < ids.length; start += CHUNK_SIZE) {
       const edgeIds = ids.slice(start, start + CHUNK_SIZE);
       const r = await client.request<{ recoveryEdges?: { items: RecoveryEdge[]; total: number } | null }>(
-        RECOVERY_EDGES_QUERY, { memoryRef, edgeIds, limit: edgeIds.length },
+        RECOVERY_EDGES_QUERY, { memoryRef, edgeRefs: edgeIds, limit: edgeIds.length },
       );
       const items = r?.recoveryEdges?.items;
       if (!items) return {};
