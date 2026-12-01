@@ -63,7 +63,9 @@ describe('memory Info Validate (#2837)', () => {
     const declarations = q(target, 'validation-declarations')!;
     expect(problems.textContent).toContain('Schema violation');
     expect(problems.textContent).toContain('detail <b>1</b>');
-    expect(problems.textContent).toContain('hrn:node:a.com:m:loc-1'.slice(-5));
+    // The URN chip itself, not the node link that also reads `loc-1`.
+    expect(problems.textContent).toContain('a.com:m:loc-1');
+    expect(problems.querySelector('a')?.textContent).not.toContain('a.com');
     expect(problems.textContent).not.toContain('loc-2');
     expect(declarations.textContent).toContain('Index truncated');
     expect(declarations.textContent).toContain('loc-2');
@@ -117,6 +119,9 @@ describe('memory Info Validate (#2837)', () => {
     const { target, props } = await mountOn();
     const region = q(target, 'validation-error-region');
     expect(region?.getAttribute('role')).toBe('alert');
+    // display:none would take the empty region out of the accessibility tree, so
+    // the error would arrive with the region instead of inside it.
+    expect(region?.className).not.toMatch(/(^|[\s:])(hidden|invisible)(\s|$)/);
     expect(region?.textContent?.trim()).toBe('');
     props.form = { validationError: 'Memory not found: mem-A' };
     await settle();
