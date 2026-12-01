@@ -69,9 +69,21 @@ async function mountEntry(entry: Entry) {
     await tick(3);
   }
   const inlineButton = () => target.querySelector<HTMLButtonElement>('#panel-client form[action="?/revokeKey"] [type=submit]')!;
-  /** The control that shows the page is wedged: the card's button. The table's menu item is never disabled. */
+  /**
+   * Revoke is not wedged. The card's button is enabled again. The table's menu item is never disabled, but
+   * choosing it while the form still reads as submitting returns before asking, so the question is the sign.
+   * Call it last: on the table it asks once more, and declines.
+   */
   async function expectUsable() {
-    if (entry === 'inline') await vi.waitFor(() => expect(inlineButton().disabled).toBe(false));
+    if (entry === 'inline') {
+      await vi.waitFor(() => expect(inlineButton().disabled).toBe(false));
+      return;
+    }
+    const confirm = vi.mocked(window.confirm);
+    const asked = confirm.mock.calls.length;
+    confirm.mockReturnValueOnce(false);
+    await chooseRevoke();
+    expect(confirm).toHaveBeenCalledTimes(asked + 1);
   }
   return { target, props, chooseRevoke, expectUsable, inlineButton };
 }
@@ -105,9 +117,9 @@ for (const entry of ['inline', 'table'] as const) {
     const shown = announcedAlertText(page.target)!;
     expect(shown).toMatch(/reload the page/i);
     expect(shown).not.toMatch(/failed to fetch|still (active|live)|was not revoked|key revoked/i);
-    await page.expectUsable();
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(sentKeyIds(fetchSpy.mock.calls as never)).toEqual(['k1']);
+    await page.expectUsable();
   });
 
   it(`${entry}: after a dropped revoke, a second confirmed revoke sends exactly one request for the same key`, async () => {
@@ -132,7 +144,7 @@ for (const entry of ['inline', 'table'] as const) {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(dropped);
     await page.chooseRevoke();
     await vi.waitFor(() => expect(announcedAlertText(page.target) ?? '').toMatch(UNCERTAIN));
-    await page.expectUsable();
+    await tick(5);
     confirm.mockReturnValue(false);
     await page.chooseRevoke();
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -150,9 +162,9 @@ for (const entry of ['inline', 'table'] as const) {
     await vi.waitFor(() => expect(page.target.querySelector('[data-testid="app-success-status"]')!.textContent).toContain('Key revoked.'));
     expect(page.target.textContent).not.toMatch(UNCERTAIN);
     expect(navigationCalls.some((call) => call.fn === 'invalidateAll')).toBe(true);
-    await page.expectUsable();
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(sentKeyIds(fetchSpy.mock.calls as never)).toEqual(['k1']);
+    await page.expectUsable();
   });
 
   it(`${entry}: control: a server refusal shows the server's own sentence, with no uncertainty`, async () => {
@@ -163,9 +175,9 @@ for (const entry of ['inline', 'table'] as const) {
     await page.chooseRevoke();
     await vi.waitFor(() => expect(announcedAlertText(page.target)).toBe('You cannot revoke this key.'));
     expect(page.target.textContent).not.toMatch(UNCERTAIN);
-    await page.expectUsable();
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(sentKeyIds(fetchSpy.mock.calls as never)).toEqual(['k1']);
+    await page.expectUsable();
   });
 
   it(`${entry}: a drop that lands after the reader moved to another App says nothing there`, async () => {
