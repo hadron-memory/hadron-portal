@@ -304,4 +304,73 @@ describe('Nodes tab property filter and sort (#2839)', () => {
     expect(sent('where')).toEqual(WHERE);
     expect(sent('sortProperty').path).toEqual(['funding']);
   });
+
+  // BLIND F2: each criterion keeps its own origin.
+  it('a filter typed while the view read is pending is kept when the untouched saved sort is refused', async () => {
+    await stored(view([{ id: 'sortProperty', value: SORT }]));
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const base = globalThis.fetch;
+    let first = true;
+    vi.stubGlobal('fetch', async (url: string) => {
+      const res = await base(url);
+      if (first) { first = false; await held; }
+      return res;
+    });
+    answer = (p) => (p.has('sortProperty') ? { refused: true } : { rows: [node(1)], hasMore: false });
+    const m = await mount(VIEWER);
+    await applyRaw(m, WHERE);
+    release();
+    await settle();
+    expect(last().has('sortProperty')).toBe(false);
+    expect(sent('where')).toEqual(WHERE);
+    expect(text(m, 'nodes-view-dropped')).toContain('refused');
+    expect(text(m, 'nodes-query-refused')).toBe('');
+  });
+
+  it('a saved sort the server already accepted is kept when a filter typed afterwards is refused', async () => {
+    await stored(view([{ id: 'sortProperty', value: SORT }]));
+    const m = await mount(VIEWER);
+    answer = (p) => (p.has('where') ? { refused: true } : { rows: [node(1)], hasMore: false });
+    const before = reads.length;
+    await applyRaw(m, WHERE);
+    expect(reads).toHaveLength(before + 1);
+    expect(text(m, 'nodes-query-refused')).not.toBe('');
+    expect(text(m, 'nodes-view-dropped')).toBe('');
+    expect(q<HTMLInputElement>(m, '[data-testid="property-sort-path"]')!.value).toBe('funding');
+  });
+
+  it('a saved view the server accepted and later refuses is still dropped', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    answer = () => ({ rows: [node(1)], hasMore: true });
+    const m = await mount(VIEWER);
+    answer = (p) => (p.has('where') ? { refused: true } : { rows: [node(1)], hasMore: false });
+    const more = [...m.target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Load more nodes')!;
+    more.click();
+    await settle();
+    expect(last().has('where')).toBe(false);
+    expect(text(m, 'nodes-view-dropped')).toContain('refused');
+  });
+
+  // BLIND delta F5: the comparison type follows the column, too.
+  it('changing where the value is stored re-reads the declared type', async () => {
+    const m = await mount('', { objectTypes: { a: { fields: { rank: { type: 'number' } } }, b: { fields: { rank: { type: 'text' } } } } });
+    const as = () => q<HTMLSelectElement>(m, '[data-testid="property-sort-as"]')!.value;
+    await set(m, '[data-testid="property-sort-field"]', 'data');
+    await set(m, '[data-testid="property-sort-path"]', 'rank');
+    expect(as()).toBe('text');
+    await set(m, '[data-testid="property-sort-field"]', 'properties');
+    expect(as()).toBe('');
+    await set(m, '[data-testid="property-sort-field"]', 'data');
+    expect(as()).toBe('text');
+  });
+
+  it('null is not a filter: it cannot be applied', async () => {
+    const m = await mount();
+    const before = reads.length;
+    await set(m, `${FILTER} textarea`, 'null');
+    const apply = [...q(m, FILTER)!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Apply filter')!;
+    expect(apply.disabled).toBe(true);
+    expect(reads).toHaveLength(before);
+  });
 });
