@@ -242,6 +242,65 @@ describe('Tree', () => {
     expect(text(m)).toContain('Ghost kid');
   });
 
+  // portal#2921: a segment both the viewed memory and an inherited one contribute is two rows with one loc.
+  // Folder state keyed by loc alone made them one folder: duplicate each keys, and neither row expanded.
+  describe('a segment shared by the own and an inherited memory (portal#2921)', () => {
+    const OTHER = 'mem-base';
+    const shared = () => {
+      const own = { ...seg('a', 'a'), id: `segment:${MEM}:a`, memoryId: MEM };
+      const inherited = { ...seg('a', 'a'), id: `segment:${OTHER}:a`, memoryId: OTHER };
+      replies[top()] = [page([own, inherited])];
+      // The door answers one read for the viewed memory: the children of `a` from both memories.
+      const kids = () => page([
+        node(1, { loc: 'a:n01', name: 'Own kid', memoryId: MEM }),
+        node(2, { loc: 'a:a0', name: 'Base kid', memoryId: OTHER }),
+      ]);
+      replies[under('a')] = [kids(), kids()];
+    };
+    const expanders = (m: Mounted<Record<string, unknown>>) => [...m.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')];
+    const labels = (m: Mounted<Record<string, unknown>>) => [...m.target.querySelectorAll('[data-testid="tree-node"], [data-testid="tree-branch"]')].map((e) => e.textContent?.trim());
+
+    it('expands the own row without a duplicate-key error, showing its own children only', async () => {
+      shared();
+      const errors: unknown[] = [];
+      const spy = vi.spyOn(console, 'error').mockImplementation((...a) => { errors.push(a); });
+      const m = await mountTree();
+      expect(expanders(m)).toHaveLength(2);
+      const before = labels(m).length;
+      await click(expanders(m)[0]);
+      expect(errors.map(String).join()).not.toMatch(/each_key_duplicate/);
+      spy.mockRestore();
+      expect(labels(m).length).toBe(before + 1);
+      expect(text(m)).toContain('Own kid');
+      expect(text(m)).not.toContain('Base kid');
+    });
+
+    it('a page with only the other memory\'s children and more to come offers Load more, not "No child nodes"', async () => {
+      const own = { ...seg('a', 'a'), memoryId: MEM };
+      replies[top()] = [page([own, { ...seg('a', 'a'), id: `segment:${OTHER}:a`, memoryId: OTHER }])];
+      replies[under('a')] = [page([node(2, { loc: 'a:a0', name: 'Base kid', memoryId: OTHER })], 'c1')];
+      const m = await mountTree();
+      await click(expanders(m)[0]);
+      expect(text(m)).not.toContain('No child nodes');
+      expect(btn(m, /Load more nodes/)).toBeTruthy();
+    });
+
+    it('each row expands independently: the inherited one opens with its own children, the other stays closed', async () => {
+      shared();
+      const m = await mountTree();
+      await click(expanders(m)[1]);
+      expect(text(m)).toContain('Base kid');
+      expect(text(m)).not.toContain('Own kid');
+      const open = () => [...m.target.querySelectorAll('button[aria-expanded]')].map((b) => b.getAttribute('aria-expanded'));
+      expect(open().slice(0, 2)).toEqual(['false', 'true']);
+      await click(expanders(m)[0]);
+      expect(open()[0]).toBe('true');
+      expect(text(m)).toContain('Own kid');
+      expect(text(m)).toContain('Base kid');
+      expect(fetched.filter((f) => f === under('a'))).toHaveLength(2);
+    });
+  });
+
   it('shows the rows in the server order, however the names sort', async () => {
     replies[top()] = [page([node(0, { name: 'Zed' }), seg('mid', 'mid'), node(2, { name: 'Alpha' })])];
     const m = await mountTree();

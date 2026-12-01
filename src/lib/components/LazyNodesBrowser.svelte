@@ -73,12 +73,16 @@
   // A Map, not a record: a loc is user data, and a node named 'constructor' must not read the prototype.
   const folders = new SvelteMap<string, Folder>();
 
-  async function loadFolder(loc: string) {
+  // portal#2921: a segment the viewed memory and an inherited one both contribute is two rows with ONE loc,
+  // so a folder is keyed by (memory, loc), never loc alone. The top level has no memory (it lists every one).
+  const folderKey = (memory: string, loc: string) => (loc === TOP ? TOP : `${memory}\u0000${loc}`);
+
+  async function loadFolder(key: string, memory: string, loc: string) {
     const parent = loc === TOP ? '' : loc;
-    let f = folders.get(loc);
+    let f = folders.get(key);
     if (!f) {
       const fresh = $state<Folder>({ rows: [], after: null, hasMore: false, status: 'idle', expanded: loc === TOP });
-      folders.set(loc, fresh);
+      folders.set(key, fresh);
       f = fresh;
     }
     // A second expansion or click while a page is in flight must not append it twice.
@@ -93,58 +97,63 @@
     }
     // A response for a page already consumed (a late duplicate) changes nothing.
     if (f.after !== cursor.after) return;
-    f.rows = appendUnique(f.rows, page.rows);
+    // The read answers for the viewed memory, so its page carries the inherited memories' children too; a folder
+    // keeps its own memory's rows (the top level keeps all). The cursor still advances over the whole page.
+    f.rows = appendUnique(f.rows, loc === TOP ? page.rows : page.rows.filter((r) => r.memoryId === memory));
     f.after = page.endCursor;
     f.hasMore = page.hasMore;
     f.status = 'done';
   }
 
-  function toggle(loc: string) {
-    const f = folders.get(loc);
+  function toggle(memory: string, loc: string) {
+    const key = folderKey(memory, loc);
+    const f = folders.get(key);
     if (f?.expanded) {
       f.expanded = false;
       return;
     }
     if (!f) {
-      void loadFolder(loc);
-      const created = folders.get(loc);
+      void loadFolder(key, memory, loc);
+      const created = folders.get(key);
       if (created) created.expanded = true;
       return;
     }
     f.expanded = true;
-    if (f.status === 'idle') void loadFolder(loc);
+    if (f.status === 'idle') void loadFolder(key, memory, loc);
   }
 
   type FlatRow =
     | { kind: 'node'; node: TreeRow; depth: number; open: boolean }
-    | { kind: 'status'; status: 'loading' | 'failed' | 'empty' | 'more'; loc: string; depth: number };
+    | { kind: 'status'; status: 'loading' | 'failed' | 'empty' | 'more'; key: string; memory: string; loc: string; depth: number };
 
   const flatRows = $derived.by(() => {
     const out: FlatRow[] = [];
-    const walk = (loc: string, depth: number) => {
-      const f = folders.get(loc);
+    const walk = (memory: string, loc: string, depth: number) => {
+      const key = folderKey(memory, loc);
+      const f = folders.get(key);
       if (!f) return;
       for (const node of f.rows) {
-        const open = node.loc !== '' && folders.get(node.loc)?.expanded === true;
+        const open = node.loc !== '' && folders.get(folderKey(node.memoryId, node.loc))?.expanded === true;
         out.push({ kind: 'node', node, depth, open });
-        if (open) walk(node.loc, depth + 1);
+        if (open) walk(node.memoryId, node.loc, depth + 1);
       }
-      if (f.status === 'loading') out.push({ kind: 'status', status: 'loading', loc, depth });
-      else if (f.status === 'failed') out.push({ kind: 'status', status: 'failed', loc, depth });
-      else if (f.status === 'done' && f.rows.length === 0) out.push({ kind: 'status', status: 'empty', loc, depth });
-      else if (f.status === 'done' && f.hasMore) out.push({ kind: 'status', status: 'more', loc, depth });
+      if (f.status === 'loading') out.push({ kind: 'status', status: 'loading', key, memory, loc, depth });
+      else if (f.status === 'failed') out.push({ kind: 'status', status: 'failed', key, memory, loc, depth });
+      // A folder keeps only its own memory's rows of a page that spans several, so a page can add none while more remain.
+      else if (f.status === 'done' && f.rows.length === 0 && !f.hasMore) out.push({ kind: 'status', status: 'empty', key, memory, loc, depth });
+      else if (f.status === 'done' && f.hasMore) out.push({ kind: 'status', status: 'more', key, memory, loc, depth });
     };
-    walk(TOP, 0);
+    walk(memoryId, TOP, 0);
     return out;
   });
 
   // One persistent region announces the folders that are still loading, one entry per folder, so a second
   // folder that starts while the first is pending is a new addition and is announced. The per-row line is
   // plain text, because a virtualised row is re-keyed when its status changes and cannot hold a live region.
-  const loadingFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'loading' ? [r.loc] : [])));
+  const loadingFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'loading' ? [{ key: r.key, loc: r.loc }] : [])));
   // portal#2775: the folders whose read failed, for the one persistent alert region below. A row is
   // windowed in and out of the DOM, so its own text cannot be the live region.
-  const failedFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'failed' ? [r.loc] : [])));
+  const failedFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'failed' ? [{ key: r.key, loc: r.loc }] : [])));
 
   // Bounded window: only the rows in (and just around) the scroller's viewport are mounted.
   let scrollTop = $state(0);
@@ -570,7 +579,7 @@
 
   function ensureLoaded() {
     if (pane === 'table' && tableStatus === 'idle') void loadTablePage();
-    if (pane === 'tree' && !folders.has(TOP)) void loadFolder(TOP);
+    if (pane === 'tree' && !folders.has(TOP)) void loadFolder(TOP, memoryId, TOP);
   }
 
   onMount(() => {
@@ -623,17 +632,17 @@
       {t('nodes-tab.tree-limit', 'Branches without a node of their own are listed and marked. The Table lists every node.')}
       <button type="button" class="text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => show('table')}>{t('nodes-tab.open-table', 'Open the Table')}</button>
     </p>
-    <LiveRegion class="sr-only" data-testid="tree-loading">{#each loadingFolders as loc (loc)}<span class="block">{loc === TOP ? t('nodes-tab.loading', 'Loading…') : t('nodes-tab.loading-folder', 'Loading {loc}…', { loc })}</span>{/each}</LiveRegion>
+    <LiveRegion class="sr-only" data-testid="tree-loading">{#each loadingFolders as { key, loc } (key)}<span class="block">{loc === TOP ? t('nodes-tab.loading', 'Loading…') : t('nodes-tab.loading-folder', 'Loading {loc}…', { loc })}</span>{/each}</LiveRegion>
     <!-- portal#2775 + the portal#1627 live-region law: mounted once, only its content changes. The failed
          row below is windowed in and out of the DOM, so the row shows the text and this region announces it. -->
-    <span class="sr-only" role="alert" data-testid="tree-failed">{#each failedFolders as loc (loc)}<span class="block">{loc === TOP ? t('nodes-tab.failed', 'Could not load this page.') : t('nodes-tab.failed-folder', 'Could not load folder {loc}.', { loc })}</span>{/each}</span>
+    <span class="sr-only" role="alert" data-testid="tree-failed">{#each failedFolders as { key, loc } (key)}<span class="block">{loc === TOP ? t('nodes-tab.failed', 'Could not load this page.') : t('nodes-tab.failed-folder', 'Could not load folder {loc}.', { loc })}</span>{/each}</span>
     <div
       class="max-h-[28rem] overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800"
       data-testid="tree-scroller"
       onscroll={(e) => { scrollTop = e.currentTarget.scrollTop; viewport = e.currentTarget.clientHeight || FALLBACK_VIEWPORT; }}
     >
       <ul data-testid="tree-list" aria-label={t('nodes-tab.tree', 'Tree')} style:height="{flatRows.length * rowHeight}px" style:padding-top="{first * rowHeight}px" style:box-sizing="border-box">
-        {#each windowed as row (row.kind === 'node' ? row.node.id : `${row.status}:${row.loc}`)}
+        {#each windowed as row (row.kind === 'node' ? row.node.id : `${row.status}:${row.key}`)}
           <li style:height="{rowHeight}px" style:padding-left="{row.depth * 16 + 8}px" class="flex items-center gap-2 text-sm">
             {#if row.kind === 'node'}
               {#if row.node.loc === ''}
@@ -644,7 +653,7 @@
                 class="inline-flex h-5 w-5 shrink-0 items-center justify-center text-zinc-500 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-expanded={row.open}
                 aria-label={row.open ? t('nodes-tab.collapse', 'Collapse') : t('nodes-tab.expand', 'Expand')}
-                onclick={() => toggle(row.node.loc)}
+                onclick={() => toggle(row.node.memoryId, row.node.loc)}
               >{row.open ? '▾' : '▸'}</button>
               {/if}
               {#if row.node.hasNode}
@@ -664,11 +673,11 @@
               <span class="text-xs text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</span>
             {:else if row.status === 'failed'}
               <span class="text-xs text-red-600 dark:text-red-400">{t('nodes-tab.failed', 'Could not load this page.')}</span>
-              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
+              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.key, row.memory, row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
             {:else if row.status === 'empty'}
               <span class="text-xs text-zinc-500">{row.loc === TOP ? t('nodes-tab.none', 'No matching or visible nodes.') : t('nodes-tab.no-children', 'No child nodes.')}</span>
             {:else}
-              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.loc)}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
+              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.key, row.memory, row.loc)}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
             {/if}
           </li>
         {/each}
