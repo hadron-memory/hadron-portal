@@ -86,7 +86,12 @@
   let destroyed = false;
   onDestroy(() => { destroyed = true; view++; for (const end of focusScopes) end(); });
   // portal#2849: while a revoke is pending, remember a focus move the person
-  // made outside the dialog (not the opener the trap hands focus back to).
+  // made outside the dialog. Focus inside the dialog is ignored. `opener` is
+  // what was focused at submit, normally the Revoke button, so it is not the
+  // trap's restore target: after Cancel the trap restores focus to the row's
+  // trigger, which is recorded here too. That is harmless, because a revoked
+  // row no longer renders that trigger, so `moved.isConnected` is false and
+  // the target rule applies (portal#2867).
   let revokeFocusEnd: (() => void) | null = null;
   let revokeMovedFocus: HTMLElement | null = null;
   let revokeSubmittedId: string | null = null;
@@ -285,7 +290,12 @@
       // to. Kit has already reset focus to <body> by now, so a deliberate move
       // made while the submit was pending is put back, not overridden.
       void tick().then(() => {
-        if (moved?.isConnected) { moved.focus(); return; }
+        if (destroyed) return;
+        if (moved?.isConnected) {
+          moved.focus();
+          // A control that went disabled or hidden cannot take focus: fall through to the target.
+          if (document.activeElement === moved) return;
+        }
         if (!id) return;
         const row = document.querySelector<HTMLElement>(`[data-key-id="${CSS.escape(id)}"] button[aria-haspopup="menu"]`);
         (row ?? hiddenToggle)?.focus();
