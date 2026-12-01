@@ -20,9 +20,7 @@ const NOT_YET_CONVERTED: readonly string[] = [
   'routes/app/apps/[appId]/+page.svelte',
   'routes/app/apps/[appId]/AppChannelsBody.svelte',
   'routes/app/memories/[id]/nodes/[nodeId]/+page.svelte',
-  'routes/app/memories/[id]/nodes/[nodeId]/flow/+page.svelte',
   'routes/app/memories/[id]/settings/+page.svelte',
-  'routes/app/memories/[id]/settings/MarketplaceListingCard.svelte',
   'routes/app/orgs/[id]/agents/install/[aid]/+page.svelte',
 ];
 

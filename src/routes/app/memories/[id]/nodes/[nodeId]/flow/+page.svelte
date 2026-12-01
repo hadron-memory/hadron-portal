@@ -6,6 +6,7 @@
   import FlowCanvas from '$lib/components/flow/FlowCanvas.svelte';
   import FlowEdgePanel from '$lib/components/flow/FlowEdgePanel.svelte';
   import { scopedActionError } from '$lib/forms/scoped-message';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { flowEdgePanelSchema } from '$lib/flow/edge-panel-form';
   import { collectFlowFieldsFor } from '$lib/flow/fields';
@@ -98,6 +99,7 @@
     invalidateAll: true,
     clearOnSubmit: 'none',
     resetForm: true,
+    onError: postFailureOnError((): MessageSink => createEdgeMessage, postFailureText({ kind: 'create', what: t('form.flow-create-edge.unconfirmed', 'the connection'), checkIn: t('form.flow-create-edge.unconfirmed.check', 'the edges on this canvas') })),
     onResult({ result }) {
       if (result.type === 'success' && typeof result.data?.edgeId === 'string') {
         // Direct assignment (not selectEdge): the createEdge result must
@@ -113,7 +115,7 @@
       $createEdgeMessage,
       $createEdgeErrors,
       ['sourceId', 'targetId', '_kind'],
-    ),
+    ) ?? unconfirmedPostText($createEdgeMessage),
   );
 
   async function handleConnect(sourceId: string, targetId: string) {
