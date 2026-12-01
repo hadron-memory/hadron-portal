@@ -276,6 +276,12 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onSubmit: ({ cancel }) => {
+      const msg = isOnlyMember
+        ? `Leave and DELETE "${org.name}"? This will remove all memories, agents, and data. This cannot be undone.`
+        : `Leave "${org.name}"? You will lose access to this organization.`;
+      if (!confirm(msg)) cancel();
+    },
   });
   const leaveActionError = $derived(
     $leaveMessage?.type === 'error' ? $leaveMessage.text : $leaveErrors._kind?.[0] ?? null,
@@ -566,12 +572,7 @@
       {#if isOnlyMember}
         <p class="mb-3 text-xs text-red-400">You are the only member. Leaving will delete the organization and all its content.</p>
       {/if}
-      <form method="POST" action="?/leave" use:leaveEnhance onsubmit={(e) => {
-        const msg = isOnlyMember
-          ? `Leave and DELETE "${org.name}"? This will remove all memories, agents, and data. This cannot be undone.`
-          : `Leave "${org.name}"? You will lose access to this organization.`;
-        if (!confirm(msg)) e.preventDefault();
-      }}>
+      <form method="POST" action="?/leave" use:leaveEnhance>
         <input type="hidden" name="_kind" value="leaveOrg" />
         <button type="submit" disabled={$leaveSubmitting} class="rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-500 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">
           {isOnlyMember ? 'Leave and delete organization' : 'Leave organization'}

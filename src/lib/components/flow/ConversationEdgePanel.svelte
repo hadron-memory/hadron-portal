@@ -50,6 +50,9 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onSubmit: ({ formElement, cancel }) => {
+      if (formElement.getAttribute('action') === '?/deleteEdge' && !confirm(t('conversation.edgePanel.delete.confirm', 'Delete this routing rule?'))) cancel();
+    },
   });
 
   let timing = $state(untrack(() => edge.timing ?? 'on_complete'));
@@ -232,11 +235,6 @@
     action="?/deleteEdge"
     use:enhance
     class="mt-4 border-t border-zinc-200 pt-3 dark:border-zinc-800"
-    onsubmit={(e) => {
-      if (!confirm(t('conversation.edgePanel.delete.confirm', 'Delete this routing rule?'))) {
-        e.preventDefault();
-      }
-    }}
   >
     <input type="hidden" name="edgeId" value={edge.id} />
     <button type="submit" class="text-xs text-red-500 hover:underline">
