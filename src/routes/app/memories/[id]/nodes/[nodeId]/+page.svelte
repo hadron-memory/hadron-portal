@@ -1820,6 +1820,13 @@
     }
   }
 
+  // portal#2909: a failed save leaves the page's loaded edges in doubt, and a failed action does not reload them.
+  // `staleNode` is the node object they belonged to; `edgeRead` is a later read of that node's edges. Both are keyed
+  // by the object, so a fresh page load (a new object) supersedes them.
+  let staleNode = $state.raw<typeof node | null>(null);
+  let edgeRead = $state.raw<{ of: typeof node; edges: typeof node.outgoingEdges } | null>(null);
+  const outgoingEdges = $derived(edgeRead?.of === node ? edgeRead.edges : node.outgoingEdges);
+
   const hasReferences = $derived(outgoingEdges.length > 0 || node.incomingEdges.length > 0);
   const hasContent = $derived(!!node.content);
   const hasAbstract = $derived(!!node.abstract);
@@ -1869,12 +1876,6 @@
   );
   let newEdgeName = $state('');
 
-  // portal#2909: a failed save leaves the page's loaded edges in doubt, and a failed action does not reload them.
-  // `staleNode` is the node object they belonged to; `edgeRead` is a later read of that node's edges. Both are keyed
-  // by the object, so a fresh page load (a new object) supersedes them.
-  let staleNode = $state.raw<typeof node | null>(null);
-  let edgeRead = $state.raw<{ of: typeof node; edges: typeof node.outgoingEdges } | null>(null);
-  const outgoingEdges = $derived(edgeRead?.of === node ? edgeRead.edges : node.outgoingEdges);
   let readingEdges = $state(false);
   let edgeReadFailed = $state(false);
   let edgeReadSeq = 0;
