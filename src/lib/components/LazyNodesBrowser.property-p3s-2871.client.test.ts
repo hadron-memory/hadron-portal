@@ -27,6 +27,9 @@ const SCHEMA = {
 let pages: string[];
 let propertyReads: string[][];
 let failProperties: boolean;
+/** portal#2886: when set, each properties read waits for its release, in call order. */
+let gateProperties: boolean;
+let releases: Array<() => void>;
 /** The raw JSON of each node's properties: parsed per read, so `__proto__` arrives as an own key, as over the wire. */
 let properties: Record<string, string>;
 
@@ -34,11 +37,14 @@ beforeEach(() => {
   pages = [];
   propertyReads = [];
   failProperties = false;
+  gateProperties = false;
+  releases = [];
   properties = { n1: '{"stage":"seed"}', n2: '{}' };
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (url === '/api/nodes/properties') {
       const { refs } = JSON.parse(String(init?.body)) as { refs: string[] };
       propertyReads.push(refs);
+      if (gateProperties) await new Promise<void>((r) => releases.push(r));
       if (failProperties) return new Response('{}', { status: 500 });
       const rows = refs.map((id) => `{"id":${JSON.stringify(id)},"properties":${properties[id] ?? 'null'}}`);
       return new Response(`{"rows":[${rows.join(',')}],"unavailable":[],"omitted":[]}`, { status: 200 });
@@ -181,7 +187,7 @@ describe('item 4: a field added by name with a control character', () => {
     expect(alert(m).textContent?.trim()).toBe('');
     const region = alert(m);
     await addField(m, 'bad\tname');
-    expect(region.textContent).toContain('control characters');
+    expect(region.textContent).toBe('A field name cannot contain a tab or other control character.');
     expect(addInput(m).value).toBe('bad\tname');
     expect(addInput(m).getAttribute('aria-invalid')).toBe('true');
     expect(addInput(m).getAttribute('aria-describedby')).toBe(region.id);
@@ -192,13 +198,16 @@ describe('item 4: a field added by name with a control character', () => {
     expect(region.textContent?.trim()).toBe('');
     addInput(m).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settle();
-    expect(region.textContent).toContain('control characters');
+    expect(region.textContent).toBe('A field name cannot contain a tab or other control character.');
     expect(propertyReads).toEqual([]);
   });
 
   it('typing a clean name clears the reason and adds the column', async () => {
     const m = await mount();
     await addField(m, 'bad\u007fname');
+    expect(alert(m).textContent).toContain('A field name cannot contain a tab or other control character.');
+    expect(headers(m)).not.toContain('bad\u007fname');
+    expect(propertyReads).toEqual([]);
     await addField(m, 'good');
     expect(alert(m).textContent?.trim()).toBe('');
     expect(addInput(m).getAttribute('aria-invalid')).toBeNull();
@@ -260,5 +269,62 @@ describe('item 6: gaps the blind seat listed', () => {
     await settle();
     expect(pages.at(-1)).toBe('page?offset=0&objectType=vendor');
     expect(headers(m)).not.toContain('stage');
+  });
+});
+
+describe('portal#2886 item 1: the field-name reason sits right after the add row', () => {
+  it('follows the add input row and precedes the help text', async () => {
+    const m = await mount();
+    const region = q(m, '[data-testid="nodes-property-add-refused"]')!;
+    expect(region.previousElementSibling?.contains(addInput(m))).toBe(true);
+    expect(region.nextElementSibling?.textContent).toContain('Values come from the node properties');
+  });
+
+  it('stays mounted without an add box', async () => {
+    const m = await mount();
+    await pickType(m, 'vendor');
+    expect(q(m, '[data-testid="nodes-property-add-refused"]')).toBeTruthy();
+    expect(addInput(m)).toBeNull();
+  });
+});
+
+describe('portal#2886 item 2: the refusal reasons name a tab', () => {
+  it('the field name, tag and object type reasons read literally', async () => {
+    const m = await mount();
+    await addField(m, 'bad\tname');
+    expect(q(m, '[data-testid="nodes-property-add-refused"]')!.textContent).toBe('A field name cannot contain a tab or other control character.');
+    const tag = q<HTMLInputElement>(m, '[data-testid="nodes-tag-input"]')!;
+    tag.value = 'bad\ttag';
+    tag.dispatchEvent(new Event('input', { bubbles: true }));
+    tag.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(q(m, '[data-testid="nodes-tag-refused"]')!.textContent).toBe('A tag cannot contain a tab or other control character, or be longer than 100 characters.');
+  });
+
+  it('the object type reason reads literally', async () => {
+    const m = await mount({ schema: null });
+    const box = q<HTMLInputElement>(m, '[data-testid="nodes-object-type-input"]')!;
+    box.value = 'bad\ttype';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(q(m, '[data-testid="nodes-object-type-refused"]')!.textContent).toBe('An object type cannot contain a tab or other control character, or be longer than 100 characters.');
+  });
+});
+
+describe('portal#2886 item 4: a stale batch leaves the loading text alone', () => {
+  it('keeps "Loading property values…" while a newer batch is pending', async () => {
+    const m = await mount();
+    gateProperties = true;
+    await choose(m, 'stage');
+    expect(banner(m)).toContain('Loading property values');
+    await searchFor(m, 'node');
+    expect(releases.length).toBeGreaterThanOrEqual(2);
+    releases[0]();
+    await settle();
+    expect(banner(m)).toContain('Loading property values');
+    while (releases.length) releases.shift()!();
+    await settle();
+    expect(banner(m)).not.toContain('Loading property values');
   });
 });

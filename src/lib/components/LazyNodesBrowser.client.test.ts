@@ -817,7 +817,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
   // portal#2781: applying a view starts the tag box over.
   it.each([
     ['duplicate', 'x', 'nodes-tag-duplicate', /already applied/],
-    ['refusal', 'bad\u0000tag', 'nodes-tag-refused', /cannot contain control characters/],
+    ['refusal', 'bad\u0000tag', 'nodes-tag-refused', /cannot contain a tab or other control character/],
   ] as const)('applying a saved view retires the tag %s message', async (_kind, second, testid, message) => {
     window.localStorage.setItem(viewRecordsKey(nodesListKey('u1', MEM)), JSON.stringify([
       { id: 'v1', name: 'Mine', isDefault: false, createdAt: 't', updatedAt: 't', view: filters([{ id: 'types', value: ['info'] }]) },
@@ -1304,7 +1304,7 @@ describe('regex follow-ups (#2711)', () => {
     tag.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await wait(5);
     flushSync();
-    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain control characters/);
+    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain a tab or other control character/);
     const matches = [...m.target.querySelectorAll(REGEX_ALERT)];
     expect(matches.map((a) => a.getAttribute('data-testid'))).toEqual(['nodes-regex-invalid']);
     expect(matches[0].textContent).toMatch(/not a valid pattern/i);
@@ -1504,7 +1504,7 @@ describe('Nodes tab follow-ups (#2702)', () => {
     enter(input);
     await wait(5);
     flushSync();
-    expect(q(m, 'nodes-tag-refused')?.textContent).toMatch(/cannot contain control characters/);
+    expect(q(m, 'nodes-tag-refused')?.textContent).toMatch(/cannot contain a tab or other control character/);
     expect(fetched).toEqual(['page?offset=0']);
     input.value = 'good';
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1836,7 +1836,7 @@ describe('Nodes tab follow-ups (#2763)', () => {
 
   it.each([
     ['duplicate', 'x', 'nodes-tag-duplicate', /already applied/],
-    ['refusal', 'bad\u0000tag', 'nodes-tag-refused', /cannot contain control characters/],
+    ['refusal', 'bad\u0000tag', 'nodes-tag-refused', /cannot contain a tab or other control character/],
   ] as const)('Clear retires the tag %s message', async (_kind, second, testid, message) => {
     replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
     replies[tagPage(['x'])] = [found(range(0, 1))];
@@ -1856,7 +1856,7 @@ describe('Nodes tab follow-ups (#2763)', () => {
     const m = await mount();
     await addTag(m, 'x');
     await addTag(m, 'bad\u0000tag');
-    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain control characters/);
+    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain a tab or other control character/);
     await click(m.target.querySelector('[data-testid="nodes-tag-chip"] button') as HTMLButtonElement);
     expect(q(m, 'nodes-tag-refused').textContent).toBe('');
     expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBeNull();
@@ -1874,7 +1874,7 @@ describe('Nodes tab follow-ups (#2763)', () => {
     await addTag(m, refused);
     for (let attempt = 0; attempt < 2; attempt++) {
       expect(draft(m)).toBe(refused);
-      expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain control characters/);
+      expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain a tab or other control character/);
       expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBe('true');
       enter(q(m, 'nodes-tag-input') as HTMLInputElement);
       await wait(5);
@@ -2000,7 +2000,7 @@ describe('Nodes tab follow-ups (#2763)', () => {
   it('a refusal at the limit names the refusal, not the limit', async () => {
     const m = await atLimit();
     await addTag(m, 'bad\u0000tag');
-    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain control characters/);
+    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain a tab or other control character/);
     expect(limitSays(m)).toBe('');
     expect(q(m, 'nodes-tag-input').getAttribute('aria-describedby')).toBe(q(m, 'nodes-tag-refused').id);
   });
