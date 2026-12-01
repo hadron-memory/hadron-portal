@@ -5,11 +5,19 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
+const kitRootDir = () => dirname(createRequire(import.meta.url).resolve('@sveltejs/kit/package.json'));
+
+/** The serializer Kit itself resolves, so a test can answer a submit with the wire format Kit reads. */
+export function kitDevalue() {
+  return createRequire(join(kitRootDir(), 'package.json'))('devalue') as {
+    parse: (text: string, revivers?: Record<string, unknown>) => unknown;
+    stringify: (value: unknown) => string;
+  };
+}
+
 export function realKitEnhance(sourceOverride?: string) {
-  const require = createRequire(import.meta.url);
-  const kitRoot = dirname(require.resolve('@sveltejs/kit/package.json'));
+  const kitRoot = kitRootDir();
   const source = sourceOverride ?? readFileSync(join(kitRoot, 'src/runtime/app/forms.js'), 'utf8');
-  // The pending fetch in these tests never enters Kit's response handler.
   // Check its private module boundary before replacing runtime-only imports.
   const expected = [
     "import * as devalue from 'devalue';",
@@ -26,5 +34,5 @@ export function realKitEnhance(sourceOverride?: string) {
     throw new Error('Kit forms source shape changed: update real-kit-forms test loader for the installed version');
   }
   const body = source.replace(/^import .*;$/gm, '').replace(/^export \{ applyAction \};$/m, '').replace(/^export function /gm, 'function ');
-  return new Function('BROWSER', 'DEV', 'invalidateAll', 'client_app', 'applyAction', 'server_app', 'devalue', `${body}\nreturn enhance;`)(true, true, () => {}, {}, () => {}, {}, {}) as typeof import('$app/forms').enhance;
+  return new Function('BROWSER', 'DEV', 'invalidateAll', 'client_app', 'applyAction', 'server_app', 'devalue', `${body}\nreturn enhance;`)(true, true, () => {}, { decoders: {} }, () => {}, {}, kitDevalue()) as typeof import('$app/forms').enhance;
 }
