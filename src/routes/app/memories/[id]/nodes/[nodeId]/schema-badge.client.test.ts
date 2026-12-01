@@ -1,12 +1,17 @@
-/** hadron-portal#2837: node detail shows this node's SCHEMA findings, through the real load and page. */
+/**
+ * hadron-portal#2837: node detail checks this node's schema on click and shows its SCHEMA
+ * findings, through the real load, action and page. Scanning only on click is Eden's ruling
+ * on review finding F1 (2026-12-01): validateMemory scans the whole memory.
+ */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { setStubPage } from '$lib/test/stubs/app-stores';
+import { actionResultOf, kitAppliedResults, resetKitAppliedResults, submitEnhancedDeferred } from '$lib/test/stubs/app-forms';
 import { NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, VALIDATE_MEMORY_QUERY } from '$lib/server/queries';
 import Page from './+page.svelte';
-import { load } from './+page.server';
+import { actions, load } from './+page.server';
 
 const mockRequest = vi.fn();
 vi.mock('$lib/server/api', () => ({ gqlClient: () => ({ request: mockRequest }) }));
@@ -45,7 +50,10 @@ beforeEach(() => {
   });
 });
 const mounted: Array<Mounted<Record<string, unknown>>> = [];
-afterEach(() => { while (mounted.length) mounted.pop()!.unmount(); });
+afterEach(() => {
+  while (mounted.length) mounted.pop()!.unmount();
+  resetKitAppliedResults();
+});
 const settle = async () => { for (let i = 0; i < 10; i++) await tick(); flushSync(); };
 
 async function mountPage(role: 'ADMIN' | 'MEMBER' = 'ADMIN', g: Record<string, unknown> = graph) {
@@ -64,77 +72,166 @@ async function mountPage(role: 'ADMIN' | 'MEMBER' = 'ADMIN', g: Record<string, u
 }
 const badge = (t: HTMLElement) => t.querySelector<HTMLElement>('[data-testid="node-schema-violation"]');
 const unknownNote = (t: HTMLElement) => t.querySelector<HTMLElement>('[data-testid="node-schema-unchecked"]');
+const clean = (t: HTMLElement) => t.querySelector<HTMLElement>('[data-testid="node-schema-clean"]');
 const scans = () => mockRequest.mock.calls.filter(([d]) => d === VALIDATE_MEMORY_QUERY);
+const formOf = (t: HTMLElement) => t.querySelector<HTMLFormElement>('form[action="?/checkSchema"]');
+const button = (t: HTMLElement) => formOf(t)?.querySelector('button') ?? null;
 
-describe('node detail schema-conformance badge (#2837)', () => {
+/** What the route's action answers for this form, as kit would hand it to the page. */
+async function answerFor(form: HTMLFormElement) {
+  const run = (actions as Record<string, (e: never) => Promise<unknown>>).checkSchema;
+  expect(run, 'the node route has a checkSchema action').toBeTypeOf('function');
+  const request = new Request('http://localhost', { method: 'POST', body: new URLSearchParams(new FormData(form) as never) });
+  return actionResultOf((await run!({ request, params: { id: 'mem-A', nodeId: 'leaf-pk' }, locals: { token: 'tok' } } as never)) as Record<string, unknown>);
+}
+async function check(t: HTMLElement) {
+  const form = formOf(t);
+  expect(form, 'the page offers Check schema').not.toBeNull();
+  const submitted = await submitEnhancedDeferred(form!);
+  await submitted.finish(await answerFor(form!));
+  await settle();
+}
+
+describe('node detail schema check (#2837)', () => {
+  it('offers Check schema and scans nothing until it is clicked', async () => {
+    const { target } = await mountPage();
+    expect(button(target)?.textContent?.trim()).toBe('Check schema');
+    expect(scans()).toHaveLength(0);
+    expect(badge(target)).toBeNull();
+    expect(clean(target)).toBeNull();
+  });
+
   it("shows kind and detail for this node's SCHEMA finding, escaped", async () => {
     answer = () => report({ totalFindings: 1, findings: [f('SCHEMA', 'leaf-pk', 'missing required field <img> "name"')] });
     const { target } = await mountPage();
+    await check(target);
     expect(badge(target)?.textContent).toContain('Schema violation');
     expect(badge(target)?.textContent).toContain('missing required field <img> "name"');
     expect(badge(target)?.querySelector('img')).toBeNull();
+    expect(clean(target)).toBeNull();
     expect(scans()).toHaveLength(1);
     expect(scans()[0]![1]).toEqual({ memoryRef: 'mem-A', limit: 1000 });
+  });
+
+  // Eden, 2026-11-30: the server's read gate decides, so every reader gets the check.
+  it('serves a reader who is neither owner nor org admin', async () => {
+    answer = () => report({ totalFindings: 1, findings: [f('SCHEMA', 'leaf-pk', 'missing field')] });
+    const { target } = await mountPage('MEMBER');
+    await check(target);
+    expect(badge(target)?.textContent).toContain('missing field');
   });
 
   it.each(['BROKEN_REF', 'SPARSE', 'STALE_ABSTRACT', 'EMBED_FAILED', 'INDEX_TRUNCATED', 'GIT_MIRROR_FAILED'])('does not badge a %s finding', async (kind) => {
     answer = () => report({ totalFindings: 1, findings: [f(kind, 'leaf-pk', 'other kind')] });
     const { target } = await mountPage();
+    await check(target);
     expect(scans()).toHaveLength(1);
     expect(badge(target)).toBeNull();
     expect(target.textContent).not.toContain('other kind');
   });
 
-  it("does not badge another node's SCHEMA finding", async () => {
+  it("does not badge another node's SCHEMA finding, and says none was found", async () => {
     answer = () => report({ totalFindings: 1, findings: [f('SCHEMA', 'other-pk', 'not mine')] });
     const { target } = await mountPage();
+    await check(target);
     expect(badge(target)).toBeNull();
     expect(unknownNote(target)).toBeNull();
-  });
-
-  it("drops the previous node's badge while the next check is still pending", async () => {
-    answer = () => report({ totalFindings: 1, findings: [f('SCHEMA', 'leaf-pk', 'stale detail')] });
-    const { target, props } = await mountPage();
-    expect(badge(target)?.textContent).toContain('stale detail');
-    props.data = { ...(props.data as Record<string, unknown>), schemaConformance: new Promise(() => {}) };
-    await settle();
-    expect(badge(target)).toBeNull();
+    expect(clean(target)?.textContent?.trim()).toBe('No schema violation found.');
   });
 
   it('says the check was incomplete when a capped list may have dropped this node', async () => {
     answer = () => report({ totalFindings: 1500, truncated: true, findings: [f('SCHEMA', 'other-pk', 'x')] });
     const { target } = await mountPage();
+    await check(target);
     expect(badge(target)).toBeNull();
+    expect(clean(target)).toBeNull();
     expect(unknownNote(target)?.textContent).toContain('1 of 1500 problems');
   });
 
   it('says the schema check did not run, with its reason', async () => {
     answer = () => report({ skippedChecks: [{ check: 'SCHEMA', reason: 'schema unreadable' }] });
     const { target } = await mountPage();
+    await check(target);
     expect(unknownNote(target)?.textContent).toContain('schema unreadable');
+    expect(clean(target)).toBeNull();
+  });
+
+  it('shows the refusal verbatim', async () => {
+    answer = () => { throw { response: { errors: [{ message: 'Memory not found: mem-A', extensions: { code: 'MEMORY_NOT_FOUND' } }] } }; };
+    const { target } = await mountPage();
+    await check(target);
+    expect(unknownNote(target)?.textContent?.trim()).toBe('Memory not found: mem-A');
+    expect(clean(target)).toBeNull();
   });
 
   it('a failed check is said, without the server text', async () => {
     answer = () => { throw new Error('socket hang up at 10.0.0.1'); };
     const { target } = await mountPage();
+    await check(target);
     expect(unknownNote(target)?.textContent).toContain("couldn't be checked");
     expect(target.textContent).not.toContain('socket hang up');
   });
 
-  // Eden, 2026-11-30: the server's read gate decides, so every reader gets the badge.
-  it('badges the node for a reader who is neither owner nor org admin', async () => {
-    answer = () => report({ totalFindings: 1, findings: [f('SCHEMA', 'leaf-pk', 'missing field')] });
-    const { target } = await mountPage('MEMBER');
-    expect(badge(target)?.textContent).toContain('missing field');
+  it('a request that never got an answer is said too', async () => {
+    const { target } = await mountPage();
+    const submitted = await submitEnhancedDeferred(formOf(target)!);
+    await submitted.finish({ type: 'error', error: new Error('offline') } as never);
+    await settle();
+    expect(unknownNote(target)?.textContent).toContain("couldn't be checked");
+    expect(button(target)?.disabled).toBe(false);
+  });
+
+  it("follows the action's redirect (an expired session)", async () => {
+    const { target } = await mountPage();
+    const submitted = await submitEnhancedDeferred(formOf(target)!);
+    const redirect = { type: 'redirect', status: 303, location: '/signin' };
+    await submitted.finish(redirect as never);
+    expect(kitAppliedResults).toEqual([redirect]);
+  });
+
+  it('the action refuses a request that names no node, without scanning', async () => {
+    const run = (actions as Record<string, (e: never) => Promise<unknown>>).checkSchema;
+    expect(run).toBeTypeOf('function');
+    const request = new Request('http://localhost', { method: 'POST', body: new URLSearchParams() });
+    const r = (await run!({ request, params: { id: 'mem-A' }, locals: { token: 'tok' } } as never)) as { status?: number };
+    expect(r.status).toBe(400);
+    expect(scans()).toHaveLength(0);
+  });
+
+  it('disables the button while the check runs', async () => {
+    const { target } = await mountPage();
+    await submitEnhancedDeferred(formOf(target)!);
+    await settle();
+    expect(button(target)?.disabled).toBe(true);
+  });
+
+  it.each([
+    ['another node', { id: 'next-pk' }],
+    ['a new revision of this node', { revision: 5, updatedAt: '2026-10-02T00:00:00Z' }],
+  ])('drops a shown result, and a late one, on %s', async (_name, change) => {
+    answer = () => report({ totalFindings: 1, findings: [f('SCHEMA', 'leaf-pk', 'stale detail')] });
+    const { target, props } = await mountPage();
+    await check(target);
+    expect(badge(target)?.textContent).toContain('stale detail');
+    const late = await submitEnhancedDeferred(formOf(target)!);
+    const lateResult = await answerFor(formOf(target)!);
+    const data = props.data as Record<string, unknown>;
+    props.data = { ...data, node: { ...(data.node as object), ...change } };
+    await settle();
+    expect(badge(target)).toBeNull();
+    expect(button(target)?.disabled).toBe(false);
+    await late.finish(lateResult);
+    await settle();
+    expect(badge(target)).toBeNull();
   });
 
   it.each([
     ['a memory with no schema', { ...graph, schema: null }, NODE],
     ['a node with no object type', graph, { ...NODE, objectType: null }],
-  ])('never scans for %s, which cannot violate one', async (_name, g, n) => {
+  ])('offers no check for %s, which cannot violate one', async (_name, g, n) => {
     node = n;
     const { target } = await mountPage('ADMIN', g);
+    expect(formOf(target)).toBeNull();
     expect(scans()).toHaveLength(0);
-    expect(unknownNote(target)).toBeNull();
   });
 });
