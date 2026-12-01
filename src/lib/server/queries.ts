@@ -3555,6 +3555,9 @@ export const NODES_SEARCH_PAGE_QUERY = /* GraphQL */ `
     $contentScope: NodeContentScope
     # portal#2838: the Nodes tab's object type choice (the #725 collection facet).
     $objectType: String
+    # portal#2839: the property filter and the sort by property, both checked and capped by the door.
+    $where: NodeWhereInput
+    $sortProperty: NodePropertySort
     $limit: Int!
     $offset: Int!
   ) {
@@ -3562,10 +3565,12 @@ export const NODES_SEARCH_PAGE_QUERY = /* GraphQL */ `
       query: $query
       mode: $mode
       sort: $sort
-      filter: { memoryRefs: [$memoryId], createdBy: $createdBy, updatedAfter: $updatedAfter, nodeTypes: $nodeTypes, tags: $tags, contentScope: $contentScope, objectType: $objectType }
+      sortProperty: $sortProperty
+      filter: { memoryRefs: [$memoryId], createdBy: $createdBy, updatedAfter: $updatedAfter, nodeTypes: $nodeTypes, tags: $tags, contentScope: $contentScope, objectType: $objectType, where: $where }
       limit: $limit
       offset: $offset
     ) {
+      degraded
       hits {
         node {
           id urn loc name description nodeType tags seq isRunnable memoryId updatedAt memory { id urn name } commentSummary { openThreads }

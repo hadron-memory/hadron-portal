@@ -13,6 +13,8 @@ export const WHERE_MAX_IN = 100;
 export const PATH_MAX_SEGMENTS = 8;
 /** The portal's own cap on a whole path, written with dots. */
 export const PATH_MAX_LENGTH = 256;
+/** A sort as the door receives it: a capped path and three short enums. */
+export const SORT_MAX_BYTES = 1024;
 
 export type Where = Record<string, unknown>;
 
@@ -77,4 +79,14 @@ export function parseDoorSort(raw: unknown): PropertySort | null | 'invalid' {
   const sort = parsePropertySort(raw);
   if (sort === null || sort === 'invalid') return sort;
   return Object.keys(raw as object).every((k) => SORT_KEYS.has(k)) && isPath(sort.path) ? sort : 'invalid';
+}
+
+/** The `sortProperty` as the door receives it. Measured before it is parsed. */
+export function parseDoorSortParam(text: string): PropertySort | 'invalid' {
+  if (bytes(text) > SORT_MAX_BYTES) return 'invalid';
+  try {
+    return parseDoorSort(JSON.parse(text)) ?? 'invalid';
+  } catch {
+    return 'invalid';
+  }
 }

@@ -398,11 +398,13 @@ describe('GET nodes/page filters and sort (portal#2693 step 1)', () => {
     expect(vars()).toMatchObject({ query: null, mode: null, sort: 'relevance' });
   });
 
-  it('never asks the server for vector, hybrid, deleted rows or a property filter', async () => {
+  // portal#2839's amended gate opened `where` to this door, parsed and capped (see its own describe).
+  it('never asks the server for vector, hybrid or deleted rows', async () => {
     serve();
-    await call('page', '?offset=0&q=x&includeDeleted=true&where=%7B%7D');
-    expect(NODES_SEARCH_PAGE_QUERY).not.toMatch(/includeDeleted|where|vector|hybrid/);
+    await call('page', '?offset=0&q=x&includeDeleted=true');
+    expect(NODES_SEARCH_PAGE_QUERY).not.toMatch(/includeDeleted|vector|hybrid/);
     expect(vars().mode).toBe('keyword');
+    expect(vars()).not.toHaveProperty('where');
   });
 
   it('an unreadable memory answers the same empty page for a filtered read, and reads nothing', async () => {

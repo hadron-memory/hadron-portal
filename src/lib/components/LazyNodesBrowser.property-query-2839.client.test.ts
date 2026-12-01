@@ -72,6 +72,8 @@ async function press(m: M, within: string, label: string) {
 const FILTER = '[data-testid="nodes-property-filter"]';
 const SORTING = '[data-testid="nodes-property-sort"]';
 async function applyRaw(m: M, where: unknown) {
+  // A chosen collection opens on the field builder.
+  if (!q(m, `${FILTER} textarea`)) await press(m, FILTER, 'Advanced JSON');
   await set(m, `${FILTER} textarea`, typeof where === 'string' ? where : JSON.stringify(where));
   await press(m, FILTER, 'Apply filter');
 }
