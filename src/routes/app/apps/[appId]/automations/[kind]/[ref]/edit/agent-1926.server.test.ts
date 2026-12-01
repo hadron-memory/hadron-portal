@@ -73,9 +73,9 @@ describe('edit with several installed Agents', () => {
 });
 
 describe('edit with none or one installed Agent: no picker, no agentRef', () => {
-  it.each([['none', []], ['one', [agent(1)]]])('%s: a smuggled agentRef is dropped', async (_n, installed) => {
+  it.each([['none', []], ['one', [agent(1)]]])('%s: an Agent posted by a form drawn before the roster shrank is refused, not dropped (blind P2)', async (_n, installed) => {
     serve(stored(), installed);
-    expect(await save({ ...same, agentRef: 'a9' })).toEqual({ nothingToChange: true });
+    expect(await save({ ...same, name: 'Renamed', agentRef: 'a9' })).toMatchObject({ status: 400, data: { failure: { field: 'agent' } } });
     expect(updates()).toEqual([]);
   });
 });

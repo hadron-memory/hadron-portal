@@ -49,10 +49,10 @@ describe('preview with several installed Agents', () => {
 });
 
 describe('preview with none or one installed Agent', () => {
-  it.each([['none', []], ['one', [agent(1)]]])('%s: asks with no agentRef, even if one is posted', async (_n, installed) => {
+  it.each([['none', []], ['one', [agent(1)]]])('%s: an Agent posted by a form drawn before the roster shrank is not previewed', async (_n, installed) => {
     serve(installed);
-    expect((await post({ ...good, agentRef: 'a9' })).state).toBe('ready');
-    expect('agentRef' in ((asked() as { input: object }).input)).toBe(false);
+    expect(await post({ ...good, agentRef: 'a9' })).toEqual({ state: 'incomplete' });
+    expect(asked()).toBeFalsy();
   });
 });
 

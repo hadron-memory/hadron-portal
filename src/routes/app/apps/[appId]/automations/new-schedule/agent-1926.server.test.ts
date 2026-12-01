@@ -59,10 +59,10 @@ describe('create with none or one installed Agent: no picker, no agentRef', () =
     await expect(submit(good)).rejects.toMatchObject({ status: 303 });
     expect('agentRef' in (sent()?.input ?? {})).toBe(false);
   });
-  it('ignores an agentRef smuggled into the body', async () => {
-    serve([agent(1)]);
-    await expect(submit({ ...good, agentRef: 'a9' })).rejects.toMatchObject({ status: 303 });
-    expect('agentRef' in (sent()?.input ?? {})).toBe(false);
+  it.each([['none', []], ['one', [agent(1)]]])('%s: an Agent posted by a form drawn before the roster shrank is refused and writes nothing (blind P2)', async (_n, installed) => {
+    serve(installed);
+    expect(await submit({ ...good, agentRef: 'a9' })).toMatchObject({ status: 400, data: { failure: { field: 'agent' } } });
+    expect(sent()).toBeFalsy();
   });
 });
 
