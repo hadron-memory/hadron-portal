@@ -97,6 +97,7 @@ it('an inline revoke without the display-label attribute still requires confirma
   const form = mounted.target.querySelector<HTMLFormElement>('#panel-client form[action="?/revokeKey"]')!;
   expect(form).not.toBeNull();
   form.removeAttribute('data-confirm-key-label');
+  expect(get(stores.get('revokeKey')!).keyId).toBe('stale');
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}));
   form.requestSubmit();
