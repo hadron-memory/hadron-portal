@@ -9,7 +9,7 @@ const value = JSON.stringify({ objectTypes: { competitor: { fields: {} } } });
 
 describe('SchemaBuilder layout', () => {
   it('the add-field name input keeps a minimum width and the row wraps', () => {
-    const { body } = render(SchemaBuilder as never, { props: { value, onchange: () => {} } });
+    const { body } = render(SchemaBuilder as never, { props: { value, onchange: () => {} } as never });
     const tag = /<input[^>]*aria-label="Field name"[^>]*>/.exec(body)?.[0] ?? '';
     expect(tag).not.toBe('');
     expect(tag).toMatch(/min-w-\[1[0-9]rem\]|min-w-\[[1-9][0-9]{2}px\]/);
