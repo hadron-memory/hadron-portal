@@ -1,6 +1,6 @@
 /**
  * hadron-portal#2837: the portal's reading of `validateMemory`, for the Info
- * tab's report and the node page's schema badge. Pure: no fetching, no DOM.
+ * tab's report and the node page's schema check. Pure: no fetching, no DOM.
  *
  * hrn:node:hadronmemory.com:specs:cor:api:280:01 binds both: health is the server's `ok` and never a row count,
  * a skipped check is always shown, informational declarations are shown apart
@@ -10,6 +10,7 @@
  * may read the memory's nodes, and answers everyone else MEMORY_NOT_FOUND.
  */
 import { t } from '$lib/i18n/t';
+import { extractGqlError, extractGqlErrorCode } from '$lib/gql-error';
 import type { ValidateMemoryResult } from '$lib/vector-health';
 
 /** The server's maximum `limit`; it clamps anything larger. */
@@ -60,31 +61,41 @@ export function validationCheckLabel(kind: string): string {
   }
 }
 
-export type NodeConformance =
-  | { reportAvailable: false }
-  | {
-      reportAvailable: true;
-      /**
-       * This node's SCHEMA findings, as listed: the server records at most one per node
-       * (the first violation), so a listed one means the cap cut nothing of this node's.
-       * Empty proves nothing when `skipped` or `capped` is set.
-       */
-      violations: string[];
-      /** The reason the schema check did not run. */
-      skipped: string | null;
-      /** Set when the cap left problems unlisted and none listed is this node's. */
-      capped: { shown: number; total: number } | null;
-    };
+export interface NodeConformance {
+  /**
+   * This node's SCHEMA findings, as listed: the server records at most one per node
+   * (the first violation), so a listed one means the cap cut nothing of this node's.
+   * Empty proves nothing when `skipped` or `capped` is set.
+   */
+  violations: string[];
+  /** The reason the schema check did not run. */
+  skipped: string | null;
+  /** Set when the cap left problems unlisted and none listed is this node's. */
+  capped: { shown: number; total: number } | null;
+}
 
 export function nodeConformanceView(res: ValidateMemoryResult, nodeId: string): NodeConformance {
   const problems = res.findings.filter((f) => !isDeclaration(f));
   const violations = problems.filter((f) => f.kind === 'SCHEMA' && f.nodeId === nodeId).map((f) => f.detail);
   return {
-    reportAvailable: true,
     violations,
     skipped: res.skippedChecks.find((c) => c.check === 'SCHEMA')?.reason ?? null,
     capped: violations.length === 0 && res.totalFindings > problems.length
       ? { shown: problems.length, total: res.totalFindings }
       : null,
+  };
+}
+
+const REFUSAL_STATUS: Record<string, number> = { BAD_USER_INPUT: 400, UNAUTHENTICATED: 401, FORBIDDEN: 403, MEMORY_NOT_FOUND: 404 };
+
+/**
+ * A failed `validateMemory` as an action answers it. A refusal is the server's own
+ * sentence: it answers an unreadable memory exactly as a missing one, so passing it
+ * on adds no oracle. Anything else gets fixed copy.
+ */
+export function validationFailure(e: unknown, fallback: string): { status: number; text: string } {
+  return {
+    status: REFUSAL_STATUS[extractGqlErrorCode(e) ?? ''] ?? 500,
+    text: extractGqlError(e, fallback, ['BAD_USER_INPUT', 'MEMORY_NOT_FOUND'], { transport: 'fallback' }),
   };
 }

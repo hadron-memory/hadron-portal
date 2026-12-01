@@ -14,7 +14,7 @@ import { deletedEdgeEndpoints } from '$lib/server/deleted-edge-endpoints';
 import { requireNonConsumer } from '$lib/server/guards';
 import { withQuery } from '$lib/safeRedirect';
 import { VALIDATE_MEMORY_QUERY, RECOVERY_NODE_QUERY, CREATE_EDGE_MUTATION, DELETE_EDGE_MUTATION, NODE_BY_ID_QUERY, NODE_DATA_READ_QUERY, NODE_PROPERTIES_READ_QUERY, NODE_QUERY, DELETE_NODE_MUTATION, CREATE_NODE_MUTATION, MOVE_NODE_MUTATION, CLONE_NODE_MUTATION, ORG_APPS_RUNNABLE_QUERY, RUN_TASK_APP_MUTATION, MEMORIES_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_EDGE_REMOVALS_QUERY, NODE_PROVENANCE_QUERY, NODE_REVISIONS_PROVENANCE_PAGE_QUERY, NODE_APPROVAL_QUERY, NODE_SIGNATURES_QUERY, REQUEST_SIGNATURE_MUTATION, APPROVE_NODE_MUTATION, VERIFY_NODE_QUERY } from '$lib/server/queries';
-import { nodeConformanceView, VALIDATION_LIMIT, type NodeConformance } from '$lib/memory-validation';
+import { nodeConformanceView, validationFailure, VALIDATION_LIMIT } from '$lib/memory-validation';
 import type { ValidateMemoryResult } from '$lib/vector-health';
 import { bindToRevision, type NodeProvenance, type ProvenanceResult } from '$lib/node-provenance';
 import { bindMintToRevision, type NodeMintStatus } from '$lib/node-mint';
@@ -411,27 +411,6 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
   const mint: Promise<ProvenanceResult<NodeMintStatus>> = governanceRead.then((read) =>
     read === undefined ? { ok: false } : bindMintToRevision(read, node.revision),
   );
-  // hadron-portal#2837: this node's schema-conformance findings, STREAMED because
-  // validateMemory has no node filter and scans the whole memory. So it is asked
-  // only where a SCHEMA finding can exist (a memory with a schema, a node with an
-  // object type: the server checks nothing else). The server's read gate decides
-  // who is answered. null = not asked.
-  const memorySchema = (parentData as { graph?: { schema?: unknown } | null }).graph?.schema;
-  const schemaConformance: Promise<NodeConformance> | null =
-    memorySchema && node.objectType?.trim()
-      ? (async (): Promise<NodeConformance> => {
-          try {
-            const r = await gqlClient(locals.token).request<{ validateMemory: ValidateMemoryResult }>(
-              VALIDATE_MEMORY_QUERY,
-              { memoryRef: params.id, limit: VALIDATION_LIMIT },
-            );
-            return nodeConformanceView(r.validateMemory, node.id);
-          } catch (e) {
-            console.warn('[node-detail] schema conformance check failed:', e);
-            return { reportAvailable: false };
-          }
-        })()
-      : null;
   // portal#1022: passkey signatures, streamed and bound like the approval but
   // a request of their own, so a refusal or a failure only leaves the
   // signatures unshown. The field exists only while the deployment offers
@@ -651,7 +630,6 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
     provenance,
     revisionProvenance,
     approval,
-    schemaConformance,
     signatures,
     signingOffered,
     mint,
@@ -846,6 +824,25 @@ function isSameNodeAddress(a: string, b: string): boolean {
 }
 
 export const actions: Actions = {
+  // hadron-portal#2837: this node's schema-conformance findings, on click only (ruling
+  // B on review finding F1): validateMemory has no node filter and scans the whole
+  // memory. The memory ref is the route's; the posted node id only picks the findings.
+  checkSchema: async ({ request, params, locals }) => {
+    const nodeId = (await request.formData()).get('nodeId');
+    const fallback = t('node.schema.unavailable', "Schema conformance couldn't be checked.");
+    // With no node to look for, an empty result would read as "no violation".
+    if (typeof nodeId !== 'string' || !nodeId) return fail(400, { schemaError: fallback });
+    try {
+      const r = await gqlClient(locals.token).request<{ validateMemory: ValidateMemoryResult }>(
+        VALIDATE_MEMORY_QUERY,
+        { memoryRef: params.id, limit: VALIDATION_LIMIT },
+      );
+      return { schemaConformance: nodeConformanceView(r.validateMemory, nodeId) };
+    } catch (e: unknown) {
+      const { status, text } = validationFailure(e, fallback);
+      return fail(status, { schemaError: text });
+    }
+  },
   // portal#2234 (Questions P1): answer, take back, withdraw. Each is bound to
   // the revision the card rendered and refuses by known code only.
   answerQuestion: (ev) => answerQuestionAction(ev, gqlClient),

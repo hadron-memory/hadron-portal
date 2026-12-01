@@ -1,8 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
-import { extractGqlError, extractGqlErrorCode } from '$lib/gql-error';
 import { t } from '$lib/i18n/t';
-import { VALIDATION_LIMIT, validationReportView } from '$lib/memory-validation';
+import { VALIDATION_LIMIT, validationFailure, validationReportView } from '$lib/memory-validation';
 import type { ValidateMemoryResult } from '$lib/vector-health';
 import { MEMORY_OWNER_PUBLIC_ORG_QUERY, MEMORY_SHARES_QUERY, VALIDATE_MEMORY_QUERY } from '$lib/server/queries';
 import type { Organization } from '$lib/types';
@@ -100,13 +99,9 @@ export const load: PageServerLoad = async ({ parent, locals }) => {
   return { ownerAttribution, personalAccess };
 };
 
-const REFUSAL_STATUS: Record<string, number> = { BAD_USER_INPUT: 400, UNAUTHENTICATED: 401, FORBIDDEN: 403, MEMORY_NOT_FOUND: 404 };
-
 export const actions: Actions = {
   // hadron-portal#2837: on demand only, never from the loader (validateMemory scans
-  // the whole memory). The ref is the route's, never the form's. A refusal is the
-  // server's own sentence: it answers an unreadable memory exactly as a missing one,
-  // so passing it on adds no oracle.
+  // the whole memory). The ref is the route's, never the form's.
   validate: async ({ params, locals }) => {
     try {
       const res = await gqlClient(locals.token).request<{ validateMemory: ValidateMemoryResult }>(
@@ -115,14 +110,8 @@ export const actions: Actions = {
       );
       return { validation: validationReportView(res.validateMemory) };
     } catch (e: unknown) {
-      return fail(REFUSAL_STATUS[extractGqlErrorCode(e) ?? ''] ?? 500, {
-        validationError: extractGqlError(
-          e,
-          t('memory-info.validation.failed', 'Could not validate this memory'),
-          ['BAD_USER_INPUT', 'MEMORY_NOT_FOUND'],
-          { transport: 'fallback' },
-        ),
-      });
+      const { status, text } = validationFailure(e, t('memory-info.validation.failed', 'Could not validate this memory'));
+      return fail(status, { validationError: text });
     }
   },
 };

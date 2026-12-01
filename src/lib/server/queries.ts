@@ -1752,7 +1752,7 @@ export const DELETE_MEMORY_MUTATION = /* GraphQL */ `
 // asks. Gate: the memory READ gate (any reader), not the owner/org-ADMIN one
 // that retryFailedEmbeddings uses.
 // hadron-portal#2837 reads the same document for the Info tab's report and the
-// node page's schema badge; `ok` is the health verdict (hrn:node:hadronmemory.com:specs:cor:api:280:01).
+// node page's schema check; `ok` is the health verdict (hrn:node:hadronmemory.com:specs:cor:api:280:01).
 export const VALIDATE_MEMORY_QUERY = /* GraphQL */ `
   query ValidateMemory($memoryRef: ID!, $limit: Int) {
     validateMemory(memoryRef: $memoryRef, limit: $limit) {

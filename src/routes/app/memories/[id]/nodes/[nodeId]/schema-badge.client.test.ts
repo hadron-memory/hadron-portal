@@ -189,6 +189,16 @@ describe('node detail schema check (#2837)', () => {
     expect(kitAppliedResults).toEqual([redirect]);
   });
 
+  it('a late redirect from a node the reader left does not move them', async () => {
+    const { target, props } = await mountPage();
+    const late = await submitEnhancedDeferred(formOf(target)!);
+    const data = props.data as Record<string, unknown>;
+    props.data = { ...data, node: { ...(data.node as object), id: 'next-pk' } };
+    await settle();
+    await late.finish({ type: 'redirect', status: 303, location: '/signin' } as never);
+    expect(kitAppliedResults).toEqual([]);
+  });
+
   it('the action refuses a request that names no node, without scanning', async () => {
     const run = (actions as Record<string, (e: never) => Promise<unknown>>).checkSchema;
     expect(run).toBeTypeOf('function');
