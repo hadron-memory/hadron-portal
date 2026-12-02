@@ -362,7 +362,7 @@ describe('a page reload while the Edges editor is open (portal#2932)', () => {
   const SEEDED = JSON.stringify([{ targetId: 'live-pk', name: 'cites' }]);
   const hidden = (t: HTMLElement) => t.querySelector<HTMLInputElement>('input[name="edges"]')!.value;
   // What the load answers after a save: the seeded form, a NEW object, carrying the full list.
-  const reload = async (mt: { props: { data: unknown } }) => {
+  const reload = async (mt: { props: Record<string, unknown> }) => {
     const seeded = { ...((mt.props.data as { edgesForm: object }).edgesForm), valid: true, posted: false, errors: {}, data: { _kind: 'updateEdges', edges: SEEDED } };
     page.update((p) => ({ ...p, status: 200, data: { ...(p.data as object), edgesForm: seeded } }));
     await settle();
