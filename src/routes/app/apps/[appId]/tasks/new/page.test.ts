@@ -32,6 +32,18 @@ describe('create page', () => {
     expect(html).toContain('Creates a top-level task. To add subtasks, the task’s assignee creates them.');
   });
 
+  it('portal#2944: offers an unticked finish-with-children switch with its one-line rule', () => {
+    const html = page();
+    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*name="finishWithChild"(?![^>]*checked)/);
+    expect(html).toContain('Finish this task when its child tasks finish');
+    expect(html).toContain('the platform finishes this task once every child task is finished');
+  });
+
+  it('portal#2944: a refused submit that ticked it keeps it ticked', () => {
+    const html = page({ refusal: { kind: 'refused', code: 'BAD_USER_INPUT', message: 'No.' }, values: { title: 'T', finishWithChild: 'on' } });
+    expect(html).toMatch(/name="finishWithChild"[^>]*checked/);
+  });
+
   it('portal#2606: offers an unticked "Make this a project" and never an isProject control', () => {
     const html = page();
     expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*name="project"(?![^>]*checked)/);
@@ -108,7 +120,7 @@ describe('clone page (portal#2161)', () => {
     parent: { choice: 'none', task: null },
     values: {
       title: 'Ship it', description: 'The plan', source: 'http://x', tags: 'a, b',
-      closeSessionWhenDone: false, priority: 2, references: '[]',
+      closeSessionWhenDone: false, finishWithChild: true, priority: 2, references: '[]',
       requirements: JSON.stringify({ role: null, familyIn: [], familyNotIn: [], excludeWorkers: [], minTier: null }),
     },
   };
@@ -172,6 +184,12 @@ describe('clone page (portal#2161)', () => {
     expect(html).toMatch(/name="source"[^>]*value="http:\/\/x"/);
     expect(html).toMatch(/name="tags"[^>]*value="a, b"/);
     expect(html).not.toMatch(/name="closeSessionWhenDone"[^>]*checked/);
+  });
+
+  it('portal#2944: seeds the finish-with-children switch from the source and posts it as the base', () => {
+    const html = clonePage();
+    expect(html).toMatch(/name="finishWithChildBase"[^>]*value="true"/);
+    expect(html).toMatch(/name="finishWithChild"[^>]*checked/);
   });
 
   it('submits as Clone task and cancels back to the source', () => {

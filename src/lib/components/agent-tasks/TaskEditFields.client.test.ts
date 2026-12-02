@@ -54,3 +54,34 @@ describe('TaskEditFields min-tier help (portal#1530)', () => {
     expect(base.minTier).toBe('mid');
   });
 });
+
+describe('TaskEditFields finish-with-children switch (portal#2944)', () => {
+  async function mountWith(finishWithChild: boolean) {
+    const m = mountComponent(TaskEditFields as never, {
+      task: { ...task(null), finishWithChild }, workers: [], roles: [], families: [], invalid: null,
+    } as never) as Mounted<Record<string, unknown>>;
+    mounted.push(m);
+    await tick(2);
+    const root = m.target as HTMLElement;
+    return {
+      base: root.querySelector<HTMLInputElement>('input[name="finishWithChildBase"]'),
+      box: root.querySelector<HTMLInputElement>('input[type="checkbox"][name="finishWithChild"]'),
+      text: root.textContent ?? '',
+    };
+  }
+
+  it('is seeded from the task: the base carries the value it opened with, the box shows it', async () => {
+    const on = await mountWith(true);
+    expect(on.base?.value).toBe('true');
+    expect(on.box?.checked).toBe(true);
+    const off = await mountWith(false);
+    expect(off.base?.value).toBe('false');
+    expect(off.box?.checked).toBe(false);
+  });
+
+  it('states the rule in one line of help', async () => {
+    const { text } = await mountWith(false);
+    expect(text).toContain('Finish this task when its child tasks finish');
+    expect(text).toContain('the platform finishes this task once every child task is finished');
+  });
+});

@@ -15,6 +15,7 @@ function form(over: Record<string, string | string[]> = {}, omit: string[] = [])
     tags: 'a, b', tagsBase: 'a, b',
     startBy: '', startByUtc: '', startByBase: '',
     closeSessionWhenDone: 'on', closeSessionWhenDoneBase: 'true',
+    finishWithChildBase: 'false',
     role: '', familyIn: [], familyNotIn: [], excludeWorkers: [],
     requirementsBase: JSON.stringify(REQ),
   };
@@ -49,6 +50,18 @@ describe('taskEditPatch: only what changed', () => {
     off.delete('closeSessionWhenDone');
     expect(input(off)).toEqual({ closeSessionWhenDone: false });
     expect(input(form({ closeSessionWhenDoneBase: 'false' }))).toEqual({ closeSessionWhenDone: true });
+  });
+
+  // portal#2944 (hadron-server#5910): the finish-by-children switch is sent only when the reader changed it.
+  it('the finish-with-children switch sends true when switched on, false when switched off, nothing when unchanged', () => {
+    expect(input(form())).toEqual({});
+    expect(input(form({ finishWithChild: 'on' }))).toEqual({ finishWithChild: true });
+    expect(input(form({ finishWithChildBase: 'true', finishWithChild: 'on' }))).toEqual({});
+    expect(input(form({ finishWithChildBase: 'true' }))).toEqual({ finishWithChild: false });
+  });
+
+  it('a post with no finish-with-children base sends nothing for it, whatever it carries', () => {
+    expect(input(form({ finishWithChild: 'on' }, ['finishWithChildBase']))).toEqual({});
   });
 
   it('tags that normalise to the base (spacing, repeats, empties) send nothing', () => {

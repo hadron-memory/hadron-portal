@@ -177,7 +177,7 @@ describe('board', () => {
 
 const detail = (over: Record<string, unknown> = {}) => ({
   ...task(), appId: 'app-1', description: null, requirements: null, createdBy: holger, createdByRunId: null,
-  assignedAt: null, assignedBy: null, startedAt: null, finishedAt: null, cancelledAt: null, closeSessionWhenDone: true,
+  assignedAt: null, assignedBy: null, startedAt: null, finishedAt: null, cancelledAt: null, closeSessionWhenDone: true, finishWithChild: false,
   result: null, sessionEndRequest: null, clonedFrom: null, ...over,
 });
 
@@ -194,6 +194,15 @@ function taskPage(over: Record<string, unknown> = {}) {
 }
 
 describe('task page', () => {
+  describe('Finishes with its children (portal#2944)', () => {
+    it('says so when the task is finished by its children', () => {
+      expect(taskPage({ task: detail({ finishWithChild: true }) })).toContain('Finishes by itself once every child task is finished');
+    });
+    it('says it stays open until finished by hand when it is not', () => {
+      expect(taskPage({ task: detail({ finishWithChild: false }) })).toContain('Stays open until finished by hand');
+    });
+  });
+
   describe('Properties (portal#1340)', () => {
     const pre = (html: string) => (html.match(/data-testid="task-properties-value"[^>]*>([^<]*)</) ?? [])[1];
     const unescape = (h: string) => h.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
