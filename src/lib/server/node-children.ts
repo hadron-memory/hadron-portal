@@ -81,7 +81,12 @@ export async function readSegmentsPage(
   const key = (memory: string, loc: string) => `${memory}\u0000${loc}`;
   const pairs = page.items.filter((i) => i.hasNode).map((i) => ({ key: key(i.memoryId, locOf(i.segment)), loc: locOf(i.segment) }));
   const wanted = new Set(pairs.map((p) => p.key));
-  const locs = [...new Set(page.items.filter((i) => i.hasNode).map((i) => locOf(i.segment)))];
+  // portal#2924: the real segment read drops an overridden inherited node from `has_node`, so a shadowed inherited
+  // segment arrives as a node-less branch (it exists only while that memory has nodes below the loc). To tell it
+  // from a plain branch the locs read also names the locs of the page's INHERITED branches, and only those: an own
+  // branch is never shadowed, so a page of own branches still reads no nodes.
+  const branchLocs = page.items.filter((i) => !i.hasNode && i.memoryId !== memoryId).map((i) => locOf(i.segment));
+  const locs = [...new Set([...page.items.filter((i) => i.hasNode).map((i) => locOf(i.segment)), ...branchLocs])];
   const nodes = new Map<string, ChildRow>();
   // The node the locs read returned for each loc: the one that wins there. Only a memory the viewer is reading
   // counts (the viewed one, or one whose segments this page lists), so a node of a stranger never folds a segment.
@@ -121,18 +126,19 @@ export async function readSegmentsPage(
     } as TreeRow;
   });
   // portal#2924: an inherited node the viewed memory (or a nearer one) overrides is ONE row at its loc, joined to
-  // the node that wins. Its own segment has a node but no join, because the locs read never returns an
-  // overridden base node, so it would render as a node-less branch beside the real row. Drop it and name it, with
-  // the memory whose node won, so the winner's folder keeps its children. The winner may be on another page (the
-  // segment read pages 20 at a time, own segments first), so the fold goes by the locs read, not by this page's
-  // rows. A segment with no node (`hasNode` false) is not a shadow: a branch beside a node at one loc is the
-  // shared segment of #2921.
+  // the node that wins. The segment read drops an overridden node from `has_node`, but the inherited memory's segment
+  // there still exists while it has nodes below the loc, so it arrives as a node-less branch beside the winner's row.
+  // Drop it and name it, with the memory whose node won, so the winner's folder keeps its children. The winner may be
+  // on another page (the segment read pages 20 at a time, own segments first), so the fold goes by the locs read,
+  // not by this page's rows. A shared segment no memory holds a node at is not a shadow: it is two rows (#2921).
   const shadows: TreeShadow[] = [];
   const kept = rows.filter((r, idx) => {
     const i = page.items[idx];
-    if (!i.hasNode || r.hasNode) return true;
+    // Only a row with no node of its own can be folded: an inherited branch, or a node-backed segment the locs read
+    // answered with another memory's node. An own branch stays (the winner could only be a farther memory's).
+    if (r.hasNode || (!i.hasNode && i.memoryId === memoryId)) return true;
     const winner = winnerAt.get(r.loc);
-    if (!winner) return true;
+    if (!winner || winner.memoryId === i.memoryId) return true;
     shadows.push({ loc: r.loc, memoryId: i.memoryId, into: winner.memoryId });
     return false;
   });
