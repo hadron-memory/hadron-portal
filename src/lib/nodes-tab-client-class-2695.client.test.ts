@@ -6,7 +6,7 @@ afterEach(() => vi.unstubAllGlobals());
 // portal#2695: the two doors are asked for the view the tab shows. Knowledge is what an unqualified read already is, so
 // its URL is the one it always was; Instructions adds `class=instructions`.
 function stub() {
-  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ rows: [], hasMore: false, endCursor: null })));
+  const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({ rows: [], hasMore: false, endCursor: null })));
   vi.stubGlobal('fetch', fetchMock);
   return () => String(fetchMock.mock.calls[0][0]);
 }

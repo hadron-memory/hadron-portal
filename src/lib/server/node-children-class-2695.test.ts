@@ -2,7 +2,7 @@
  * portal#2695: the tree reads a memory in one of two views. The fake models the server's two reads over one
  * fixture, and answers a `locs` read by the `nodeTypes` the portal sends: with none named it leaves out system and
  * chat-message nodes (hrn:node:hadronmemory.com:specs:cor:api:090:02); naming `system` returns only those. The
- * segment read lists every type but comment (cor:api:090:05, #5639), so a system node has a segment with hasNode.
+ * segment read lists every type but comment (hrn:node:hadronmemory.com:specs:cor:api:090:05, #5639), so a system node has a segment with hasNode.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readSegmentsPage } from './node-children';
@@ -21,7 +21,7 @@ const NODES: Fx[] = [
 ];
 
 function server() {
-  const request = vi.fn(async (_doc: string, vars: Record<string, unknown> = {}) => {
+  const request = vi.fn(async (_doc: string, vars: Record<string, unknown> = {}): Promise<unknown> => {
     if ('after' in vars && 'parentLoc' in vars) {
       const parent = vars.parentLoc as string;
       const prefix = parent === '' ? '' : `${parent}:`;
@@ -77,12 +77,12 @@ describe('portal#2695: the tree in the Knowledge and Instructions views', () => 
   it('Instructions names the system type on the locs read; Knowledge names none on the first read', async () => {
     const i = server();
     await readSegmentsPage(i, MEM, '', null, 'instructions');
-    const iLocs = i.request.mock.calls.filter(([, v]) => v && Array.isArray(v.locs));
+    const iLocs = i.request.mock.calls.filter(([, v]) => v && Array.isArray(v.locs)) as Array<[string, Record<string, unknown>]>;
     expect(iLocs.length).toBeGreaterThan(0);
     for (const [, v] of iLocs) expect(v.nodeTypes).toEqual(['system']);
     const k = server();
     await readSegmentsPage(k, MEM, '', null, 'knowledge');
-    const first = k.request.mock.calls.find(([, v]) => v && Array.isArray(v.locs))!;
+    const first = k.request.mock.calls.find(([, v]) => v && Array.isArray(v.locs))! as [string, Record<string, unknown>];
     expect(first[1].nodeTypes ?? null).toBeNull();
   });
 
