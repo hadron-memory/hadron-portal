@@ -1,4 +1,5 @@
 import { t } from '$lib/i18n/t';
+import { INSTRUCTION_NODE_TYPE, ROLE_BOOT_PROMPT_SOURCE } from '$lib/definition-nodes';
 import type { GraphQLClient } from 'graphql-request';
 import { compileOwnerKey, servedNowText, type CompileOwner, type InstallCompileView, type ProvenancePage, type Serve } from '$lib/boot-install';
 import { compileRefusalStatus, compileRefusalText } from '$lib/boot-compile';
@@ -73,7 +74,7 @@ export async function writeInstallPrompt(client: Client, owner: CompileOwner, in
   if (input.intent === 'start') {
     if (owner.level !== 'worker') return refused(t('boot.install.worker-required', 'A worker is required.'), 400);
     try {
-      await client.request(CREATE_NODE_MUTATION, { input: { install: { appRef: owner.app, agentRef: owner.agent }, loc: `boot:workers:${owner.worker}:source`, name: t('boot.install.18cd2eb10c', 'Worker boot prompt source'), role: 'boot-prompt', content: '' } });
+      await client.request(CREATE_NODE_MUTATION, { input: { install: { appRef: owner.app, agentRef: owner.agent }, loc: `boot:workers:${owner.worker}:source`, name: t('boot.install.18cd2eb10c', 'Worker boot prompt source'), nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_BOOT_PROMPT_SOURCE, content: '' } });
       return { ok: true, key: compileOwnerKey(owner), text: t('boot.install.db31e98029', 'An empty source was started. Nothing served changed.') };
     } catch (e) {
       const code = extractGqlErrorCode(e);

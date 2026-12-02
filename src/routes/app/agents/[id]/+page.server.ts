@@ -1,4 +1,5 @@
 import { installMarksOf, type AppAgentInstall } from '$lib/app-install-marks';
+import { INSTRUCTION_NODE_TYPE, ROLE_BOOT_PROMPT_SOURCE, ROLE_CHATBOT_CONVERSATION, ROLE_CHATBOT_PROMPT, ROLE_CHATBOT_STAGE } from '$lib/definition-nodes';
 import { testerLinkEligibility } from '$lib/server/agent-tester/link-eligibility';
 import { loadTesterOrgs } from '$lib/server/agent-tester/resolve-agent';
 import { memberRolesFormId, UNSCOPED_MEMBER_ROLES_FORM_ID } from './member-roles-form-id';
@@ -565,7 +566,7 @@ export const actions: Actions = {
       }
       attempted = true;
       await client.request(CREATE_NODE_MUTATION, {
-        input: { memoryRef: agent.systemMemoryId, loc: BOOT_SOURCE_LOC, name: 'Boot prompt source', role: 'boot-prompt', content: seed },
+        input: { memoryRef: agent.systemMemoryId, loc: BOOT_SOURCE_LOC, name: 'Boot prompt source', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_BOOT_PROMPT_SOURCE, content: seed },
       });
       return message(form, {
         type: 'success',
@@ -671,14 +672,14 @@ export const actions: Actions = {
 
           // setup conversation
           await client.request(CREATE, { input: {
-            memoryRef: systemMemoryRef, loc: 'conversations:setup', name: 'setup', nodeType: 'system',
+            memoryRef: systemMemoryRef, loc: 'conversations:setup', name: 'setup', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_CONVERSATION,
             description: 'First-time user setup',
             data: { isSetup: true, stageOrder: ['onboard'] },
           }}).catch(() => {});
 
           // onboard stage
           await client.request(CREATE, { input: {
-            memoryRef: systemMemoryRef, loc: 'conversations:setup:onboard', name: 'onboard', nodeType: 'system',
+            memoryRef: systemMemoryRef, loc: 'conversations:setup:onboard', name: 'onboard', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_STAGE,
             description: 'Onboarding stage',
             data: {
               promptRef: 'prompts:setup:onboard',
@@ -697,7 +698,7 @@ export const actions: Actions = {
           }}).catch(() => {});
 
           await client.request(CREATE, { input: {
-            memoryRef: systemMemoryRef, loc: 'prompts:setup:onboard', name: 'onboard', nodeType: 'system',
+            memoryRef: systemMemoryRef, loc: 'prompts:setup:onboard', name: 'onboard', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_PROMPT,
             content: `You are ${agentDisplayName}.\n\nWelcome the user and learn about them.\nAsk for their name to get started.\n\nRespond using the 'respond' tool.`,
           }}).catch(() => {});
 
@@ -708,7 +709,7 @@ export const actions: Actions = {
           }}).catch(() => {});
 
           await client.request(CREATE, { input: {
-            memoryRef: systemMemoryRef, loc: 'prompts:partials:metadata-spec', name: 'metadata-spec', nodeType: 'system',
+            memoryRef: systemMemoryRef, loc: 'prompts:partials:metadata-spec', name: 'metadata-spec', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_PROMPT,
             content: "Always respond using the 'respond' tool. Include:\n- message: your response to the user\n- data: any new information you learned\n- next_stage: null to stay, or the next stage name to transition",
           }}).catch(() => {});
         }

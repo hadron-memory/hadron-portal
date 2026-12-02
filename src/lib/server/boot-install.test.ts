@@ -1,3 +1,4 @@
+import { INSTRUCTION_NODE_TYPE, ROLE_BOOT_PROMPT_SOURCE } from '$lib/definition-nodes';
 import { describe, it, expect, vi } from 'vitest';
 import { PROVENANCE, readInstallPrompt, readProvenance, writeInstallPrompt } from './boot-install';
 const owner = { level: 'worker' as const, worker: 'w', app: 'a', agent: 'g' };
@@ -46,7 +47,7 @@ describe('portal#1666 install compile boundary', () => {
     await writeInstallPrompt({ request } as never, owner, { intent: 'start' }, false);
     expect(request.mock.calls[1][0]).toContain('createNode');
     expect(request.mock.calls[1][0]).not.toContain('updateNode');
-    expect(request.mock.calls[1][1]).toEqual({ input: { install: { appRef: 'a', agentRef: 'g' }, loc: 'boot:workers:w:source', name: 'Worker boot prompt source', role: 'boot-prompt', content: '' } });
+    expect(request.mock.calls[1][1]).toEqual({ input: { install: { appRef: 'a', agentRef: 'g' }, loc: 'boot:workers:w:source', name: 'Worker boot prompt source', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_BOOT_PROMPT_SOURCE, content: '' } });
   });
   it('portal#1901: selects the occurrence kind and order the gate requires and carries them to each row', async () => {
     expect(PROVENANCE).toMatch(/items \{[^}]*\bkind\b[^}]*\}/);

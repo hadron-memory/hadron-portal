@@ -1,4 +1,5 @@
 import { extractGqlError } from '$lib/server/gqlError';
+import { INSTRUCTION_NODE_TYPE, ROLE_CHATBOT_CONVERSATION, ROLE_CHATBOT_PROMPT, ROLE_CHATBOT_STAGE } from '$lib/definition-nodes';
 import { fail, error } from '@sveltejs/kit';
 import type { Infer } from 'sveltekit-superforms';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
@@ -332,7 +333,7 @@ export const actions: Actions = {
       // Create-only: a duplicate slug now fails (the old upsert silently
       // reset the existing conversation's stageOrder to []).
       await client.request(CREATE, { input: {
-        memoryRef: systemMemoryId, loc: `conversations:${slug}`, name: slug, nodeType: 'system',
+        memoryRef: systemMemoryId, loc: `conversations:${slug}`, name: slug, nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_CONVERSATION,
         description: name, data: { stageOrder: [] },
       }});
       return message(form, {
@@ -382,7 +383,7 @@ export const actions: Actions = {
       // extractionSpec and appended a duplicate entry to stageOrder).
       try {
         await client.request(CREATE, { input: {
-          memoryRef: systemMemoryId, loc: `${conversationLoc}:${slug}`, name: slug, nodeType: 'system',
+          memoryRef: systemMemoryId, loc: `${conversationLoc}:${slug}`, name: slug, nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_STAGE,
           description: stageName,
           data: { promptRef: `prompts:${conversationLoc.replace('conversations:', '')}:${slug}`, extractionSpec: [] },
         }});
@@ -405,7 +406,7 @@ export const actions: Actions = {
         await client.request(CREATE, { input: {
           memoryRef: systemMemoryId,
           loc: `prompts:${conversationLoc.replace('conversations:', '')}:${slug}`,
-          name: slug, nodeType: 'system',
+          name: slug, nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_PROMPT,
           content: `Stage: ${stageName}\n\n[Edit this prompt]`,
         }});
       } catch (e: unknown) {
@@ -484,7 +485,7 @@ export const actions: Actions = {
       // 500 on a path the pre-#870 upsert recovered from.
       const input = { memoryRef: systemMemoryId, loc, content };
       const createInput = {
-        memoryRef: systemMemoryId, loc, name: loc.split(':').pop()!, nodeType: 'system', content,
+        memoryRef: systemMemoryId, loc, name: loc.split(':').pop()!, nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_PROMPT, content,
       };
 
       // Create, and on losing the create race adopt the winner: re-read rather

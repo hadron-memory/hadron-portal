@@ -8,6 +8,7 @@ import Page from './+page.svelte';
 import { load, actions } from './+page.server';
 import { ClientError } from 'graphql-request';
 import { COMPILED_BOOT_PROMPT_TYPE, COMPILED_PROMPT_HINT_ID } from '$lib/compiled-boot-prompt';
+import { ROLE_BOOT_PROMPT_COMPILED, ROLE_BOOT_PROMPT_SOURCE } from '$lib/definition-nodes';
 import { GraphQLError } from 'graphql';
 import { submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
 
@@ -46,8 +47,8 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-async function mountPage(tab: 'content' | 'abstract', nodeType: string) {
-  const NODE = { ...NODE_BASE, nodeType };
+async function mountPage(tab: 'content' | 'abstract', nodeType: string, role: string | null = null) {
+  const NODE = { ...NODE_BASE, nodeType, role };
   const href = `http://localhost/app/memories/mem-A/nodes/leaf-pk?tab=${tab}`;
   setStubPage(href, { id: 'mem-A', nodeId: 'leaf-pk' });
   mockRequest.mockImplementation(async (doc: string) => {
@@ -102,6 +103,21 @@ for (const tab of ['content', 'abstract'] as const) {
     const describedBy = area.getAttribute('aria-describedby')?.split(' ') ?? [];
     expect(describedBy).toContain(COMPILED_PROMPT_HINT_ID);
     expect(target.querySelector(`#${COMPILED_PROMPT_HINT_ID}`)?.getAttribute('data-testid')).toBe('compiled-prompt-hint');
+  });
+  // portal#2695: the compiled prompt is told apart by ROLE once the server slice has deployed (type `system`).
+  it(`${tab}: a node with the compiled role is read-only with the same hint`, async () => {
+    const { target } = await mountPage(tab, 'system', ROLE_BOOT_PROMPT_COMPILED);
+    expect(target.querySelector('[data-testid="compiled-prompt-hint"]')).not.toBeNull();
+    const { area, save } = await openSourceAndDirty(target, tab);
+    expect(area.readOnly).toBe(true);
+    expect(save.disabled).toBe(true);
+  });
+  it(`${tab}: a boot prompt source (type system, source role) keeps its editor`, async () => {
+    const { target } = await mountPage(tab, 'system', ROLE_BOOT_PROMPT_SOURCE);
+    expect(target.querySelector('[data-testid="compiled-prompt-hint"]')).toBeNull();
+    const { area, save } = await openSourceAndDirty(target, tab);
+    expect(area.readOnly).toBe(false);
+    expect(save.disabled).toBe(false);
   });
   it(`${tab}: an ordinary node keeps its editor and no hint`, async () => {
     const { target } = await mountPage(tab, 'info');

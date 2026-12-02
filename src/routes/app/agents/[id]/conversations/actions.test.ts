@@ -5,6 +5,7 @@
  * merges data.position without clobbering the node's other data keys.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ROLE_CHATBOT_CONVERSATION, ROLE_CHATBOT_PROMPT, ROLE_CHATBOT_STAGE } from '$lib/definition-nodes';
 import { expectDistinctFormIds } from '$lib/test/expectDistinctFormIds';
 import { parse, visit, Kind } from 'graphql';
 import {
@@ -81,6 +82,7 @@ describe('addConversation', () => {
         loc: 'conversations:demo-conversation',
         name: 'demo-conversation',
         nodeType: 'system',
+        role: ROLE_CHATBOT_CONVERSATION,
         description: 'Demo Conversation',
         data: { stageOrder: [] },
       },
@@ -158,6 +160,7 @@ describe('addStage', () => {
         loc: 'conversations:demo:gather-details',
         name: 'gather-details',
         nodeType: 'system',
+        role: ROLE_CHATBOT_STAGE,
         description: 'Gather Details',
         data: {
           promptRef: 'prompts:demo:gather-details',
@@ -171,6 +174,7 @@ describe('addStage', () => {
         loc: 'prompts:demo:gather-details',
         name: 'gather-details',
         nodeType: 'system',
+        role: ROLE_CHATBOT_PROMPT,
         content: 'Stage: Gather Details\n\n[Edit this prompt]',
       },
     });
@@ -326,6 +330,7 @@ describe('updatePrompt', () => {
         loc: PROMPT.ref,
         name: 'start',
         nodeType: 'system',
+        role: ROLE_CHATBOT_PROMPT,
         content: 'Created prompt',
       },
     });
@@ -375,7 +380,7 @@ describe('updatePrompt', () => {
     });
     expect(result).toMatchObject({ form: { message: { type: 'success', text: 'Prompt saved.' } } });
     expect(writes()).toHaveLength(2);
-    expect(writes()[1][1]).toMatchObject({ input: { nodeType: 'system', content: 'Recreated prompt' } });
+    expect(writes()[1][1]).toMatchObject({ input: { nodeType: 'system', role: ROLE_CHATBOT_PROMPT, content: 'Recreated prompt' } });
   });
 
   // Race three: the two above COMPOUND. Deleted after the read, so the update

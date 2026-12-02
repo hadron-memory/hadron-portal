@@ -3,7 +3,8 @@
   import TabRow from '$lib/components/TabRow.svelte';
   import RefreshNodeLoc from './RefreshNodeLoc.svelte';
   import { locOfSameMemoryTarget } from '$lib/urn/move-destination';
-  import { COMPILED_BOOT_PROMPT_TYPE, COMPILED_PROMPT_HINT_ID } from '$lib/compiled-boot-prompt';
+  import { COMPILED_PROMPT_HINT_ID } from '$lib/compiled-boot-prompt';
+  import { isCompiledBootPrompt } from '$lib/definition-nodes';
   import { Expand } from 'lucide-svelte';
   import MoveLocationInput from '$lib/components/MoveLocationInput.svelte';
   import CappedNotice from '$lib/components/CappedNotice.svelte';
@@ -174,12 +175,13 @@
   let copied = $state(false);
   // portal#1899: a compiled boot prompt is written only by a compile (hrn:node:hadronmemory.com:specs:cor:agt:040:11, :12);
   // a save is always refused, so its text and abstract are shown read-only with a pointer to the source.
-  const isCompiledPrompt = $derived(node.nodeType === COMPILED_BOOT_PROMPT_TYPE);
+  // portal#2695: told apart by role (`prompt.boot.compiled`), and a node still typed `compiled-boot-prompt` stays one.
+  const isCompiledPrompt = $derived(isCompiledBootPrompt(node));
   const readOnly = $derived(data.canWriteMemory === false);
   // portal#1901: a compiled node has no write door at all on this page (content, abstract, name/meta, data,
   // properties, storage, flow, edges, move, restore, node delete). Approve, verify, signatures, duplicate and the
   // reads stay, and so do delete-revision and clear-history: deleting history is not writing compiled text
-  // (hrn:node:hadronmemory.com:specs:cor:dmo:150:07), so those keep `readOnly`. The predicate is the node type, never the shared `boot-prompt` role.
+  // (hrn:node:hadronmemory.com:specs:cor:dmo:150:07), so those keep `readOnly`. The predicate is `isCompiledBootPrompt`: the compiled role or the retired type, never the shared legacy `boot-prompt` role.
   const writeLocked = $derived(readOnly || isCompiledPrompt);
   let isEditing = $state(false);
   // #1989: a Save whose edits committed but whose move was refused. The page
