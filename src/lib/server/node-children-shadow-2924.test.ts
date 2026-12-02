@@ -35,7 +35,10 @@ function server(nodes: Fx[]) {
         }
         for (const [segment, hasNode] of seen) items.push({ segment, hasNode, memoryId: mem });
       }
-      return { memoryLocSegments: { hasMore: false, endCursor: null, items } };
+      const start = vars.after ? Number(vars.after) : 0;
+      const limit = vars.limit as number;
+      const hasMore = start + limit < items.length;
+      return { memoryLocSegments: { hasMore, endCursor: hasMore ? String(start + limit) : null, items: items.slice(start, start + limit) } };
     }
     if (Array.isArray(vars.locs)) {
       const wanted = new Set(vars.locs as string[]);
@@ -76,20 +79,48 @@ describe('portal#2924: a shadowed inherited node is one row, joined to the node 
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it('the merged row names the memory it replaced, so that memory\'s children stay reachable below it', async () => {
+  it('the page names the memory it folded and the row it folded it into, so that memory\'s children stay reachable below it', async () => {
     const nodes: Fx[] = [
       { id: 'own-s', loc: 'a:s', memoryId: OWN },
       { id: 'sys-s', loc: 'a:s', memoryId: SYS },
     ];
     const page = await readSegmentsPage(server(nodes), OWN, 'a', null);
-    expect(page.rows[0].shadowed).toEqual([SYS]);
+    expect(page.shadows).toEqual([{ loc: 'a:s', memoryId: SYS, into: OWN }]);
+    expect(page.rows[0]).not.toHaveProperty('shadowed');
+  });
+
+  // The segment read pages 20 at a time, the viewed memory's own segments first. A shadowed inherited segment
+  // therefore lands on a LATER page than the own node that shadows it, and the fold must not need them together.
+  it('a shadowed segment on a later page than its winner is folded there, and named', async () => {
+    const own: Fx[] = Array.from({ length: 25 }, (_, i) => ({ id: `own-${i}`, loc: `a:s${String(i).padStart(2, '0')}`, memoryId: OWN }));
+    const nodes: Fx[] = [...own, { id: 'sys-s03', loc: 'a:s03', memoryId: SYS }, { id: 'sys-only', loc: 'a:zz', memoryId: SYS }];
+    const c = server(nodes);
+    const first = await readSegmentsPage(c, OWN, 'a', null);
+    expect(first.rows).toHaveLength(20);
+    expect(first.hasMore).toBe(true);
+    expect(first.shadows).toEqual([]);
+    const second = await readSegmentsPage(c, OWN, 'a', first.endCursor);
+    expect(second.rows.map((r) => [r.loc, r.memoryId, r.hasNode])).toEqual([
+      ['a:s20', OWN, true], ['a:s21', OWN, true], ['a:s22', OWN, true], ['a:s23', OWN, true], ['a:s24', OWN, true],
+      ['a:zz', SYS, true],
+    ]);
+    expect(second.shadows).toEqual([{ loc: 'a:s03', memoryId: SYS, into: OWN }]);
+  });
+
+  it('a segment whose winner is read from another page does not make the locs read page on and on', async () => {
+    const own: Fx[] = Array.from({ length: 25 }, (_, i) => ({ id: `own-${i}`, loc: `a:s${String(i).padStart(2, '0')}`, memoryId: OWN }));
+    const c = server([...own, { id: 'sys-s03', loc: 'a:s03', memoryId: SYS }]);
+    const first = await readSegmentsPage(c, OWN, 'a', null);
+    await readSegmentsPage(c, OWN, 'a', first.endCursor);
+    const locReads = c.request.mock.calls.filter(([, v]) => v && Array.isArray((v as { locs?: unknown }).locs));
+    expect(locReads).toHaveLength(2);
   });
 
   it('control: an inherited node with no own node at its loc is still the inherited node', async () => {
     const nodes: Fx[] = [{ id: 'sys-t', loc: 'a:t', memoryId: SYS }];
     const page = await readSegmentsPage(server(nodes), OWN, 'a', null);
     expect(page.rows.map((r) => [r.memoryId, r.id, r.hasNode])).toEqual([[SYS, 'sys-t', true]]);
-    expect(page.rows[0].shadowed).toBeUndefined();
+    expect(page.shadows).toEqual([]);
   });
 
   it('two inherited memories both shadowed by the own node are both folded into the one row', async () => {
@@ -101,7 +132,10 @@ describe('portal#2924: a shadowed inherited node is one row, joined to the node 
     const page = await readSegmentsPage(server(nodes), OWN, 'a', null);
     expect(page.rows).toHaveLength(1);
     expect(page.rows[0]).toMatchObject({ id: 'own-s', memoryId: OWN });
-    expect([...(page.rows[0].shadowed ?? [])].sort()).toEqual([MID, SYS]);
+    expect([...page.shadows].sort((x, y) => (x.memoryId < y.memoryId ? -1 : 1))).toEqual([
+      { loc: 'a:s', memoryId: MID, into: OWN },
+      { loc: 'a:s', memoryId: SYS, into: OWN },
+    ]);
   });
 
   it('a middle memory\'s node shadowing the base one is the row when the viewed memory holds none', async () => {
@@ -111,7 +145,7 @@ describe('portal#2924: a shadowed inherited node is one row, joined to the node 
     ];
     const page = await readSegmentsPage(server(nodes), OWN, 'a', null);
     expect(page.rows.map((r) => [r.memoryId, r.id, r.hasNode])).toEqual([[MID, 'mid-s', true]]);
-    expect(page.rows[0].shadowed).toEqual([SYS]);
+    expect(page.shadows).toEqual([{ loc: 'a:s', memoryId: SYS, into: MID }]);
   });
 
   it('other rows on the page are untouched, and a node-less branch at the same loc as a node stays its own row', async () => {

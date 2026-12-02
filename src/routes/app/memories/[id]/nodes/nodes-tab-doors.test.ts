@@ -173,6 +173,21 @@ describe('GET nodes/children (portal#2685)', () => {
     expect(r.body.rows[0]).toMatchObject({ loc: 'a', name: 'a', hasNode: false });
   });
 
+  // portal#2924: what the page says about a folded shadowed segment is part of the door's answer, so the client can
+  // keep the shadowed memory's children under the row that replaced it. It must reach the JSON the client parses.
+  it('a shadowed inherited segment is folded and named in the door\'s answer', async () => {
+    const BASE = 'mem-base';
+    mockRequest.mockImplementation(async (doc: string) => {
+      if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } };
+      if (doc === LOC_SEGMENTS_QUERY) return { memoryLocSegments: { hasMore: false, endCursor: null, items: [{ segment: 'a', hasNode: true, memoryId: MEM }, { segment: 'a', hasNode: true, memoryId: BASE }] } };
+      if (doc === NODE_LOCS_QUERY) return { findNodes: { hits: [{ node: { id: 'own-a', loc: 'a', name: 'A', description: null, nodeType: 'info', tags: [], seq: null, isRunnable: null, memoryId: MEM, commentSummary: null } }] } };
+      throw new Error('unexpected');
+    });
+    const r = await call('children', '?parent=');
+    expect(r.body.rows.map((x: { id: string; hasNode: boolean }) => [x.id, x.hasNode])).toEqual([['own-a', true]]);
+    expect(r.body.shadows).toEqual([{ loc: 'a', memoryId: BASE, into: MEM }]);
+  });
+
   it('pages a MIXED parent: node-less and node-backed rows interleaved keep each node on its own row', async () => {
     // 30 segments; every third one has no node of its own (only a deeper descendant).
     const tree = Array.from({ length: 30 }, (_, i) =>
