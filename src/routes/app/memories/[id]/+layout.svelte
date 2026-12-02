@@ -1,6 +1,8 @@
 <script lang="ts">
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import LazyNodesBrowser from '$lib/components/LazyNodesBrowser.svelte';
+  import NodeClassSwitch from '$lib/components/NodeClassSwitch.svelte';
+  import { CLASS_VIEW_PARAM, resolveClassView, type NodeClassView } from '$lib/node-class-view';
   import FloatingAddButton from '$lib/components/FloatingAddButton.svelte';
   // #266: memory-detail is a tab layout. The layout renders the breadcrumb +
   // header + tab bar; each tab is a sub-route rendered via {@render children()}.
@@ -25,6 +27,14 @@
 
   // ── #520: memory actions menu (⋯), mirroring the node-detail page ─────────
   const g = $derived(data.graph);
+  // portal#2695: the view the Nodes tab shows. The URL's `class=` wins; else Instructions in a system-class memory and
+  // Knowledge in every other. A change goes through the URL, so a link and a reload keep it.
+  const classView = $derived(resolveClassView($page.url.searchParams, g.class));
+  function pickClassView(view: NodeClassView) {
+    const next = new URL($page.url);
+    next.searchParams.set(CLASS_VIEW_PARAM, view);
+    void goto(`${next.pathname}${next.search}`, { replaceState: true, noScroll: true, keepFocus: true });
+  }
   // canDelete mirrors the Settings danger-zone gate (spec 013/034): owner-only
   // classes → the owner; other classes → an org ADMIN/OWNER; agent-system
   // memories are excluded (delete goes through the owning agent). The server
@@ -358,8 +368,10 @@
        through nodes/children and nodes/page, never the whole list.
        MemoryBrowser is not rendered here (it takes a loaded array). -->
   {#if !isNodeDetail && activeTab === 'nodes'}
-    {#key g.id}
-      <div class="pb-14"><LazyNodesBrowser memoryId={g.id} viewerId={data.user?.id ?? ''} schema={g.schema} /></div>
+    <NodeClassSwitch class="mb-3" value={classView} onselect={pickClassView} />
+    <!-- portal#2695: a change of view re-keys the browser, so its folders, table and late answers belong to one view. -->
+    {#key `${g.id}:${classView}`}
+      <div class="pb-14"><LazyNodesBrowser memoryId={g.id} viewerId={data.user?.id ?? ''} schema={g.schema} view={classView} /></div>
     {/key}
     <!-- The same destination as the ⋯ menu's Add node, offered where the nodes are listed. -->
     {#if memoryActions.some((action) => action.id === 'add-node')}

@@ -43,7 +43,7 @@ import { answerQuestionAction, loadQuestion, retractQuestionAnswerAction, withdr
 import type { MemoryNode, NodeEdgeRemoval, NodeRevision } from '$lib/types';
 import type { EdgeOutcome } from '$lib/edge-delta';
 import { readChildrenPage, type ChildRow } from '$lib/server/node-children';
-import { resolveClassView, type NodeClassView } from '$lib/node-class-view';
+import { parseClassView, resolveClassView, type NodeClassView } from '$lib/node-class-view';
 import { isCapped } from '$lib/server/capped';
 import { APP_DISPLAY_PAGE_SIZE, appListNavigation, appListOffset } from '../../../../apps/[appId]/app-list-pages';
 
@@ -672,6 +672,8 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
     ancestorsKnown,
     // portal#2695: the view the Children section reads in, the URL's `class=` else the memory's default.
     classView,
+    // Whether the URL named the view: a chosen view keeps the Children section reachable when it left it empty.
+    classViewChosen: parseClassView(url.searchParams) != null,
     ...(await loadChildren(gqlClient(locals.token), params.id, node.loc, classView)),
   };
 };

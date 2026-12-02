@@ -18,6 +18,7 @@
   import { t } from '$lib/i18n/t';
   import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreePage, type TableCriteria, type TreeRow, type TreeShadow } from '$lib/nodes-tab-client';
   import type { MemoryNode } from '$lib/types';
+  import type { NodeClassView } from '$lib/node-class-view';
   import type { SavedView } from '$lib/table/savedView';
   import { localStorageViewStore } from '$lib/table/localStorageViewStore';
   import { resolveInitialView } from '$lib/table/viewStore';
@@ -31,7 +32,10 @@
   // with no id there is no strip, never a shared key.
   // portal#2838: `schema` is the memory's Memory.schema (the layout's memory read already carries it):
   // its declared collections feed the object type choice and its declared fields the property columns.
-  let { memoryId, viewerId = '', schema = null }: { memoryId: string; viewerId?: string; schema?: unknown } = $props();
+  // portal#2695: `view` is the Knowledge or Instructions view the tab shows (hrn:node:hadronmemory.com:hadron-portal:nodes-tab,
+  // $lib/node-class-view). It is fixed for the life of the component: a change of view re-keys it, so the folders and the
+  // table are read afresh and a late answer for the other view can never land in this one.
+  let { memoryId, viewerId = '', schema = null, view = 'knowledge' }: { memoryId: string; viewerId?: string; schema?: unknown; view?: NodeClassView } = $props();
 
   type Status = 'idle' | 'loading' | 'failed' | 'invalid' | 'refused' | 'done';
   interface Folder {
@@ -113,7 +117,7 @@
     if (f.status === 'loading') return;
     f.status = 'loading';
     const cursor = { after: f.after };
-    const page = await readTreePage(memoryId, parent, cursor, treeCtl.signal);
+    const page = await readTreePage(memoryId, parent, cursor, treeCtl.signal, view);
     if (!alive) return;
     if (!page) {
       f.status = 'failed';
@@ -381,7 +385,7 @@
 
   // portal#2705: the views strip reads and applies the criteria through the same setCriteria, so a
   // view is the typed search again: one bounded nodes/page read, the viewer's own token.
-  const listKey = $derived(viewerId ? nodesListKey(viewerId, memoryId) : undefined);
+  const listKey = $derived(viewerId ? nodesListKey(viewerId, memoryId, view) : undefined);
   const serverView = {
     get: () => criteriaToServerView(criteria),
     apply: (view: SavedView, options?: { viewId?: string }) => {
@@ -496,7 +500,7 @@
     tableStatus = 'loading';
     const offset = tableConsumed;
     const ctl = tableCtl;
-    const page = await readTablePage(memoryId, offset, ctl.signal, criteria);
+    const page = await readTablePage(memoryId, offset, ctl.signal, criteria, view);
     // A newer search replaced this one while it was in flight: its answer is not ours to show.
     if (!alive || ctl !== tableCtl) return;
     if (!page) {
@@ -741,6 +745,8 @@
          portal#2775 + the portal#1627 live-region law: the region stays mounted and only its content changes. -->
     <p id={alertId} class="empty:m-0 text-sm text-red-600 dark:text-red-400" role="alert" data-testid="nodes-regex-invalid">{#if tableStatus === 'invalid'}{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}{/if}</p>
     <div class="flex flex-wrap items-center gap-2" data-testid="nodes-filters">
+      <!-- portal#2695: in Instructions the class is the type, so the type chips (which never name `system`) are not offered. -->
+      {#if view === 'knowledge'}
       <div role="group" aria-label={t('nodes-tab.filter-types', 'Node type')} class="flex flex-wrap gap-1">
         {#each TYPE_CHOICES as type (type)}
           <button
@@ -752,6 +758,7 @@
           >{typeLabel(type)}</button>
         {/each}
       </div>
+      {/if}
       <label class="inline-flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400 pointer-coarse:min-h-11">
         <input type="checkbox" data-testid="nodes-mine" checked={criteria.mine} onchange={(e) => setCriteria({ mine: e.currentTarget.checked })} />
         {t('nodes-tab.filter-mine', 'My nodes')}

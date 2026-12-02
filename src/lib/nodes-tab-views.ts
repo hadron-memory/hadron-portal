@@ -2,6 +2,7 @@
 // (localStorageViewStore), so it only ever carries the allow-listed step 1 parameters, each
 // re-validated on the way back in: a hand-edited or stale record can never widen what the
 // bounded nodes/page door is asked. Access is the server's, re-run with the viewer's token.
+import type { NodeClassView } from '$lib/node-class-view';
 import type { SavedView } from '$lib/table/savedView';
 import { NO_CRITERIA, type TableCriteria } from '$lib/nodes-tab-client';
 import { NODE_TYPES, isHiddenNodeType } from '$lib/node-types';
@@ -35,9 +36,13 @@ export const isRefusedObjectType = (v: string): boolean => v.length > OBJECT_TYP
 /** portal#2702: a tag the nodes/page door answers with a 400 (control character, or longer than TAG_MAX). The box and the door share this one rule. */
 export const isRefusedTag = (tag: string): boolean => tag.length > TAG_MAX || hasControlCharacter(tag);
 
-/** The list key scopes the stored views: the viewer AND the memory, so two people on one browser never share. */
-export const nodesListKey = (viewerId: string, memoryId: string): string =>
-  `nodes-tab:${encodeURIComponent(viewerId)}:${encodeURIComponent(memoryId)}`;
+/**
+ * The list key scopes the stored views: the viewer AND the memory, so two people on one browser never share.
+ * portal#2695: the Instructions list is another list from the Knowledge one, so it has its own key; the Knowledge key is
+ * the one it always was, so existing views stay.
+ */
+export const nodesListKey = (viewerId: string, memoryId: string, view: NodeClassView = 'knowledge'): string =>
+  `nodes-tab:${encodeURIComponent(viewerId)}:${encodeURIComponent(memoryId)}${view === 'instructions' ? ':instructions' : ''}`;
 
 type Server = Pick<SavedView, 'sorting' | 'columnFilters'>;
 

@@ -5,6 +5,10 @@
 // caller keeps what it already shows and offers the same read again.
 import type { PropertySort } from '$lib/search/property-sort';
 import type { MemoryNode } from '$lib/types';
+import { CLASS_VIEW_PARAM, type NodeClassView } from '$lib/node-class-view';
+
+/** portal#2695: Knowledge is what a read without the param already is, so only Instructions is spelled out. */
+const viewQuery = (view: NodeClassView) => (view === 'instructions' ? `&${CLASS_VIEW_PARAM}=instructions` : '');
 
 export type NodesPage = { rows: MemoryNode[]; hasMore: boolean; encryptedLeftOut?: boolean };
 
@@ -46,11 +50,12 @@ export const readTreePage = async (
   parentLoc: string,
   cursor: { after: string | null },
   signal?: AbortSignal,
+  view: NodeClassView = 'knowledge',
 ): Promise<TreePage | null> => {
   const after = cursor.after === null ? '' : `&after=${encodeURIComponent(cursor.after)}`;
   try {
     const response = await fetch(
-      `/app/memories/${encodeURIComponent(memoryRef)}/nodes/children?parent=${encodeURIComponent(parentLoc)}${after}`,
+      `/app/memories/${encodeURIComponent(memoryRef)}/nodes/children?parent=${encodeURIComponent(parentLoc)}${after}${viewQuery(view)}`,
       { headers: { accept: 'application/json' }, cache: 'no-store', signal },
     );
     if (!response.ok) return null;
@@ -112,8 +117,8 @@ export function tableQuery(c: TableCriteria): string {
   return s ? `&${s}` : '';
 }
 
-export const readTablePage = (memoryRef: string, offset: number, signal?: AbortSignal, criteria: TableCriteria = NO_CRITERIA) =>
-  readPage(`/app/memories/${encodeURIComponent(memoryRef)}/nodes/page?offset=${offset}${tableQuery(criteria)}`, signal);
+export const readTablePage = (memoryRef: string, offset: number, signal?: AbortSignal, criteria: TableCriteria = NO_CRITERIA, view: NodeClassView = 'knowledge') =>
+  readPage(`/app/memories/${encodeURIComponent(memoryRef)}/nodes/page?offset=${offset}${tableQuery(criteria)}${viewQuery(view)}`, signal);
 
 /** Append `incoming` to `rows`, dropping any id already shown (offset paging can repeat rows). */
 export function appendUnique<T extends { id: string }>(rows: T[], incoming: T[]): T[] {

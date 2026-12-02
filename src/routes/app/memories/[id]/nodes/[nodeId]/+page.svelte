@@ -11,6 +11,10 @@
   import { formatPortalDate, formatPortalDateTime } from '$lib/format-portal-date';
   import { deleteNodeStrings } from '$lib/i18n/delete-node-strings';
   import { invalidateAll, goto } from '$app/navigation';
+  import { page } from '$app/stores';
+  import NodeClassSwitch from '$lib/components/NodeClassSwitch.svelte';
+  import NodeClassBadge from '$lib/components/NodeClassBadge.svelte';
+  import { CLASS_VIEW_PARAM, type NodeClassView } from '$lib/node-class-view';
   import { get } from 'svelte/store';
   import { canonicalJson, parseDataSource, parsePropertiesSource, sameProperties, PROPERTIES_MAX, PROPERTIES_MAX_DEPTH } from '$lib/properties-source';
   import { displayJson, JsonDraft, SIGNED_OUT, submitJsonDraft, syncDraftWith } from '$lib/json-draft.svelte';
@@ -2838,6 +2842,14 @@
     morePages = { against, rows: [...(extraChildren?.rows ?? []), ...page.children], hasMore: page.hasMore };
   }
   const hasChildren = $derived(children.length > 0);
+  // portal#2695: a view the reader chose keeps the section (and its switch) reachable when it left the section empty.
+  const showChildren = $derived(hasChildren || data.classViewChosen === true);
+  function pickChildrenView(view: NodeClassView) {
+    const next = new URL($page.url);
+    next.searchParams.set('tab', 'children');
+    next.searchParams.set(CLASS_VIEW_PARAM, view);
+    void goto(`${next.pathname}${next.search}`, { replaceState: true, noScroll: true, keepFocus: true });
+  }
   // Reorder rewrites the position of every row it is given, so it is offered
   // only on the whole list: on a partial one it would renumber the rows shown
   // and leave the rest where they were.
@@ -2872,14 +2884,14 @@
       // portal#1175: a comment is feedback, not a node to author. It keeps its
       // text (and any children), and its facts move to a read-only Info tab.
       ? ['info', 'content',
-        ...(hasChildren ? (['children'] as NodeTab[]) : [])]
+        ...(showChildren ? (['children'] as NodeTab[]) : [])]
       : [
           ...(isChat ? (['chat'] as NodeTab[]) : []),
           'content',
           // portal#1014: beside Content, where a reader decides whether to trust it.
           ...(commentable ? (['discussion'] as NodeTab[]) : []),
           'abstract', 'data', 'properties', 'flow',
-          ...(hasChildren ? (['children'] as NodeTab[]) : []),
+          ...(showChildren ? (['children'] as NodeTab[]) : []),
           'references',
           'history',
           'settings',
@@ -3194,6 +3206,8 @@
         {#if node.objectType}
           <span class="min-w-0 break-words rounded-full bg-indigo-100 px-2 py-0.5 font-mono text-xs font-normal text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" title={t('node.object-type.badge-title', 'Object type (collection)')}>{node.objectType}</span>
         {/if}
+        <!-- portal#2695: which class the node is in, in words. -->
+        <NodeClassBadge nodeType={node.nodeType} />
       </h1>
       {#if !(isComment || isQuestion)}
         <!-- Approval, mint and signature state as icons beside the name; each opens its detail and controls. -->
@@ -3723,7 +3737,7 @@
         ...(!isComment ? [{ id: 'data', label: t('node.tabs.data', 'Data') }] : []),
         ...(!isComment ? [{ id: 'properties', label: t('node.tabs.properties', 'Properties') }] : []),
         ...(!isComment ? [{ id: 'flow', label: t('node.tabs.flow', 'Flow') }] : []),
-        ...(hasChildren ? [{ id: 'children', label: t('node.tabs.children', 'Children') }] : []),
+        ...(showChildren ? [{ id: 'children', label: t('node.tabs.children', 'Children') }] : []),
         ...(!isComment ? [{ id: 'references', label: t('node.tabs.references', 'Edges') }] : []),
         ...(!isComment ? [{ id: 'history', label: t('node.tabs.history', 'Revisions') }] : []),
         ...(!isComment ? [{ id: 'settings', label: t('node.tabs.settings', 'Settings') }] : [])
@@ -4504,6 +4518,12 @@
     {/if}
 
     <!-- ═══ CHILDREN TAB ═══ -->
+    {#if activeTab === 'children' && showChildren}
+      <NodeClassSwitch class="mb-3" value={classView} onselect={pickChildrenView} />
+      {#if !hasChildren}
+        <p class="text-sm text-zinc-500 dark:text-zinc-400" data-testid="children-empty-view">{classView === 'instructions' ? t('node-detail.children-none-instructions', 'No instruction children.') : t('node-detail.children-none-knowledge', 'No knowledge children.')}</p>
+      {/if}
+    {/if}
     {#if activeTab === 'children' && hasChildren}
       {#if childDragError}
         <p class="mb-2 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{childDragError}</p>
@@ -5081,7 +5101,7 @@
               </div>
               <div class="flex items-center justify-between px-5 py-3">
                 <span class="text-sm text-zinc-500">Type</span>
-                <span class="text-sm font-medium text-zinc-900 dark:text-white">{node.nodeType}</span>
+                <span class="flex items-center gap-2 text-sm font-medium text-zinc-900 dark:text-white"><NodeClassBadge nodeType={node.nodeType} />{node.nodeType}</span>
               </div>
               <!-- #921: Role and Object type are separate facts from Type, and
                    each is labelled as itself. Role always shows, "Not set"
