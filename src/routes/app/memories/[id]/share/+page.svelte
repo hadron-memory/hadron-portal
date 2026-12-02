@@ -41,7 +41,7 @@
   // @codex P1 on #839; #2927. `Memory.shares` is NON-NULL and the server returns `[]` on every unauthorized path, so an
   // empty list is not evidence that nobody has access. The list is only read as a fact about the memory when the server's
   // `Memory.canSeeShares` says the caller may see it; the layout's tab reads the same field.
-  const canSeeShares = $derived(maySeeShares(memory));
+  const canSeeShares = $derived(maySeeShares({ canSeeShares: memory.canSeeShares }));
   // Every share MUTATION goes through `requireMemorySharePrincipal` (`memory.userId === ctx.userId`, no admin bypass), and
   // identity-scoped actions stay closed under impersonation (hrn:node:hadronmemory.com:specs:cor:acl:100:03). So every
   // share-change control follows this, never `canSeeShares`: a read answer is not write access.
