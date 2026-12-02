@@ -27,7 +27,7 @@
   import type { PortalColumnDef } from '$lib/table/features';
   import { fmtRunTime, parseApiDate } from '$lib/flow/runs';
   import { t } from '$lib/i18n/t';
-  import { START_FAILING_ALARM_TYPE, alarmRuleName } from '$lib/agent-tasks/events';
+  import { RELAUNCH_STUCK_ALARM_TYPE, alarmRuleName, isSubjectWorkerAlarm, relaunchRepairText } from '$lib/agent-tasks/events';
   import { partyName, partySearchText } from '$lib/agent-tasks/status';
   import {
     ALARM_FILTERS,
@@ -281,6 +281,12 @@
         <span class="[overflow-wrap:anywhere]">{fmtRunTime(a.createdAt)}</span>
       {:else if cell.column.id === 'rule'}
         <span class="font-medium text-red-700 dark:text-red-300">{row.rule}</span>
+        {#if a.type === RELAUNCH_STUCK_ALARM_TYPE}
+          {@const why = relaunchRepairText(a.payload)}
+          {#if why.repair}
+            <span class="mt-1 block text-xs text-zinc-700 dark:text-zinc-300">{why.repair}{#if why.reason}: {why.reason}{/if}</span>
+          {/if}
+        {/if}
       {:else if cell.column.id === 'task'}
         {#if a.taskId}
           <TaskRef id={a.taskId} {refs} {basePath} />
@@ -288,7 +294,7 @@
           <span class="text-zinc-400">—</span>
         {/if}
       {:else if cell.column.id === 'concerns'}
-        <PartyLabel party={a.subjectWorker} showUrn={a.type === START_FAILING_ALARM_TYPE} />
+        <PartyLabel party={a.subjectWorker} showUrn={isSubjectWorkerAlarm(a.type)} />
       {:else if cell.column.id === 'status'}
         {#if a.acknowledgedAt}
           <span class="text-zinc-700 dark:text-zinc-300">{row.status}</span>

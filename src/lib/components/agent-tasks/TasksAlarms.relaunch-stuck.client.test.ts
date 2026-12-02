@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { mountComponent, tick } from '$lib/test/mountComponent';
 import TasksAlarms from './TasksAlarms.svelte';
+import type { AgentAlarm } from '$lib/agent-tasks/types';
 
 const worker = { id: 'worker-1', kind: 'WORKER' as const, name: 'Wren', urn: 'hrn:worker:acme.com:team:wren' };
-const alarm = (over: Record<string, unknown> = {}) => ({
+const alarm = (over: Partial<AgentAlarm> = {}): AgentAlarm => ({
   id: 'alarm-1', type: 'alarm.relaunch-stuck', severity: 'ALARM' as const,
   taskId: null, createdAt: '2026-12-01T12:00:00Z', subjectWorker: worker,
   acknowledgedAt: null, acknowledgedBy: null, wakes: [],
   payload: { repair: 'RELAUNCH_REFUSED', repairReason: 'DUPLICATE_AGENT', limitMinutes: 60 }, ...over,
 });
 
-async function render(a: unknown) {
+async function render(a: AgentAlarm) {
   const m = mountComponent(TasksAlarms, {
     alarms: { kind: 'ok', value: { alarms: [a] } }, filter: 'in-effect', refs: {}, basePath: '/app/apps/a',
   });

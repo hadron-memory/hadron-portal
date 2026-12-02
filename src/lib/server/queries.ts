@@ -6012,6 +6012,7 @@ export const AGENT_ALARMS_QUERY = /* GraphQL */ `
       acknowledgedAt
       acknowledgedBy { id kind name urn }
       wakes { chainIndex dueAt wokenAt owner { id kind name urn } }
+      payload
     }
   }
 `;
@@ -6036,6 +6037,7 @@ export const AGENT_ALARMS_IN_EFFECT_QUERY = /* GraphQL */ `
       acknowledgedAt
       acknowledgedBy { id kind name urn }
       wakes { chainIndex dueAt wokenAt owner { id kind name urn } }
+      payload
     }
   }
 `;
