@@ -3,13 +3,18 @@
   import TabRow from '$lib/components/TabRow.svelte';
   import RefreshNodeLoc from './RefreshNodeLoc.svelte';
   import { locOfSameMemoryTarget } from '$lib/urn/move-destination';
-  import { COMPILED_BOOT_PROMPT_TYPE, COMPILED_PROMPT_HINT_ID } from '$lib/compiled-boot-prompt';
+  import { COMPILED_PROMPT_HINT_ID } from '$lib/compiled-boot-prompt';
+  import { isCompiledBootPrompt } from '$lib/definition-nodes';
   import { Expand } from 'lucide-svelte';
   import MoveLocationInput from '$lib/components/MoveLocationInput.svelte';
   import CappedNotice from '$lib/components/CappedNotice.svelte';
   import { formatPortalDate, formatPortalDateTime } from '$lib/format-portal-date';
   import { deleteNodeStrings } from '$lib/i18n/delete-node-strings';
   import { invalidateAll, goto } from '$app/navigation';
+  import { page } from '$app/stores';
+  import NodeClassSwitch from '$lib/components/NodeClassSwitch.svelte';
+  import NodeClassBadge from '$lib/components/NodeClassBadge.svelte';
+  import { CLASS_VIEW_PARAM, type NodeClassView } from '$lib/node-class-view';
   import { get } from 'svelte/store';
   import { canonicalJson, parseDataSource, parsePropertiesSource, sameProperties, PROPERTIES_MAX, PROPERTIES_MAX_DEPTH } from '$lib/properties-source';
   import { displayJson, JsonDraft, SIGNED_OUT, submitJsonDraft, syncDraftWith } from '$lib/json-draft.svelte';
@@ -174,12 +179,13 @@
   let copied = $state(false);
   // portal#1899: a compiled boot prompt is written only by a compile (hrn:node:hadronmemory.com:specs:cor:agt:040:11, :12);
   // a save is always refused, so its text and abstract are shown read-only with a pointer to the source.
-  const isCompiledPrompt = $derived(node.nodeType === COMPILED_BOOT_PROMPT_TYPE);
+  // portal#2695: told apart by role (`prompt.boot.compiled`), and a node still typed `compiled-boot-prompt` stays one.
+  const isCompiledPrompt = $derived(isCompiledBootPrompt(node));
   const readOnly = $derived(data.canWriteMemory === false);
   // portal#1901: a compiled node has no write door at all on this page (content, abstract, name/meta, data,
   // properties, storage, flow, edges, move, restore, node delete). Approve, verify, signatures, duplicate and the
   // reads stay, and so do delete-revision and clear-history: deleting history is not writing compiled text
-  // (hrn:node:hadronmemory.com:specs:cor:dmo:150:07), so those keep `readOnly`. The predicate is the node type, never the shared `boot-prompt` role.
+  // (hrn:node:hadronmemory.com:specs:cor:dmo:150:07), so those keep `readOnly`. The predicate is `isCompiledBootPrompt`: the compiled role or the retired type, never the shared legacy `boot-prompt` role.
   const writeLocked = $derived(readOnly || isCompiledPrompt);
   let isEditing = $state(false);
   // #1989: a Save whose edits committed but whose move was refused. The page
@@ -2807,6 +2813,8 @@
   let morePages = $state.raw<{ against: unknown; rows: MemoryNode[]; hasMore: boolean } | null>(null);
   let morePendingFor = $state.raw<unknown>(null);
   let moreFailedFor = $state.raw<unknown>(null);
+  // portal#2695: the view the loader read the section in; "Show more" reads the next page in the same one.
+  const classView = $derived(data.classView);
   const extraChildren = $derived(morePages && morePages.against === data.children ? morePages : null);
   const children = $derived([...((data.children ?? []) as unknown as MemoryNode[]),
         ...(extraChildren?.rows ?? [])]);
@@ -2820,7 +2828,7 @@
     const offset = children.length;
     morePendingFor = against;
     moreFailedFor = null;
-    const page = await readMoreChildren(basePath, node.id, offset);
+    const page = await readMoreChildren(basePath, node.id, offset, classView);
     if (morePendingFor === against) morePendingFor = null;
     // A page read against older page data writes nothing: keying the render
     // would hide it, but the one shared slot holds the NEWER page's own rows
@@ -2834,10 +2842,20 @@
     morePages = { against, rows: [...(extraChildren?.rows ?? []), ...page.children], hasMore: page.hasMore };
   }
   const hasChildren = $derived(children.length > 0);
+  // portal#2695: a view the reader chose keeps the section (and its switch) reachable when it left the section empty.
+  const showChildren = $derived(hasChildren || data.classViewChosen === true || data.otherViewHasChildren === true);
+  function pickChildrenView(view: NodeClassView) {
+    const next = new URL($page.url);
+    next.searchParams.set('tab', 'children');
+    next.searchParams.set(CLASS_VIEW_PARAM, view);
+    void goto(`${next.pathname}${next.search}`, { replaceState: true, noScroll: true, keepFocus: true });
+  }
   // Reorder rewrites the position of every row it is given, so it is offered
   // only on the whole list: on a partial one it would renumber the rows shown
   // and leave the rest where they were.
-  const childrenReorderable = $derived(!childrenHasMore && children.some((c) => c.seq !== null));
+  // portal#2695: and never in the Instructions view, which lists a class, not the whole sibling set: renumbering
+  // it 1..n would collide with the positions of the siblings it does not show.
+  const childrenReorderable = $derived(classView !== 'instructions' && !childrenHasMore && children.some((c) => c.seq !== null));
   let childDragError = $state<string | null>(null);
   // #309: the children list defaults to the full grid; reordering is a separate
   // mode because drag order is incompatible with sort/filter/pagination.
@@ -2868,14 +2886,14 @@
       // portal#1175: a comment is feedback, not a node to author. It keeps its
       // text (and any children), and its facts move to a read-only Info tab.
       ? ['info', 'content',
-        ...(hasChildren ? (['children'] as NodeTab[]) : [])]
+        ...(showChildren ? (['children'] as NodeTab[]) : [])]
       : [
           ...(isChat ? (['chat'] as NodeTab[]) : []),
           'content',
           // portal#1014: beside Content, where a reader decides whether to trust it.
           ...(commentable ? (['discussion'] as NodeTab[]) : []),
           'abstract', 'data', 'properties', 'flow',
-          ...(hasChildren ? (['children'] as NodeTab[]) : []),
+          ...(showChildren ? (['children'] as NodeTab[]) : []),
           'references',
           'history',
           'settings',
@@ -3190,6 +3208,8 @@
         {#if node.objectType}
           <span class="min-w-0 break-words rounded-full bg-indigo-100 px-2 py-0.5 font-mono text-xs font-normal text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" title={t('node.object-type.badge-title', 'Object type (collection)')}>{node.objectType}</span>
         {/if}
+        <!-- portal#2695: which class the node is in, in words. -->
+        <NodeClassBadge nodeType={node.nodeType} />
       </h1>
       {#if !(isComment || isQuestion)}
         <!-- Approval, mint and signature state as icons beside the name; each opens its detail and controls. -->
@@ -3719,7 +3739,7 @@
         ...(!isComment ? [{ id: 'data', label: t('node.tabs.data', 'Data') }] : []),
         ...(!isComment ? [{ id: 'properties', label: t('node.tabs.properties', 'Properties') }] : []),
         ...(!isComment ? [{ id: 'flow', label: t('node.tabs.flow', 'Flow') }] : []),
-        ...(hasChildren ? [{ id: 'children', label: t('node.tabs.children', 'Children') }] : []),
+        ...(showChildren ? [{ id: 'children', label: t('node.tabs.children', 'Children') }] : []),
         ...(!isComment ? [{ id: 'references', label: t('node.tabs.references', 'Edges') }] : []),
         ...(!isComment ? [{ id: 'history', label: t('node.tabs.history', 'Revisions') }] : []),
         ...(!isComment ? [{ id: 'settings', label: t('node.tabs.settings', 'Settings') }] : [])
@@ -4500,6 +4520,14 @@
     {/if}
 
     <!-- ═══ CHILDREN TAB ═══ -->
+    {#if activeTab === 'children' && showChildren}
+      <NodeClassSwitch class="mb-3" value={classView} onselect={pickChildrenView} />
+      {#if !hasChildren && data.childrenUnavailable}
+        <p class="text-sm italic text-zinc-500" data-testid="children-unavailable-view">{t('node-detail.children-unavailable', 'Children unavailable')}</p>
+      {:else if !hasChildren}
+        <p class="text-sm text-zinc-500 dark:text-zinc-400" data-testid="children-empty-view">{classView === 'instructions' ? t('node-detail.children-none-instructions', 'No instruction children.') : t('node-detail.children-none-knowledge', 'No knowledge children.')}</p>
+      {/if}
+    {/if}
     {#if activeTab === 'children' && hasChildren}
       {#if childDragError}
         <p class="mb-2 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{childDragError}</p>
@@ -5077,7 +5105,7 @@
               </div>
               <div class="flex items-center justify-between px-5 py-3">
                 <span class="text-sm text-zinc-500">Type</span>
-                <span class="text-sm font-medium text-zinc-900 dark:text-white">{node.nodeType}</span>
+                <span class="flex items-center gap-2 text-sm font-medium text-zinc-900 dark:text-white"><NodeClassBadge nodeType={node.nodeType} />{node.nodeType}</span>
               </div>
               <!-- #921: Role and Object type are separate facts from Type, and
                    each is labelled as itself. Role always shows, "Not set"

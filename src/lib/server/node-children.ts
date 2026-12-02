@@ -1,7 +1,9 @@
 import type { gqlClient } from '$lib/server/api';
-import { LOC_SEGMENTS_QUERY, NODE_CHILDREN_QUERY, NODE_LOCS_QUERY } from '$lib/server/queries';
+import { LOC_SEGMENTS_QUERY, NODE_BELOW_QUERY, NODE_CHILDREN_QUERY, NODE_LOCS_QUERY } from '$lib/server/queries';
 import type { MemoryNode } from '$lib/types';
 import type { TreeShadow } from '$lib/nodes-tab-client';
+import { classViewNodeTypes, type NodeClassView } from '$lib/node-class-view';
+import { INSTRUCTION_NODE_TYPE } from '$lib/definition-nodes';
 
 /**
  * portal#1656: one page of a loc's direct children, read with `childrenOf`
@@ -28,10 +30,14 @@ export async function readChildrenPage(
   memoryId: string,
   parentLoc: string,
   offset: number,
+  view: NodeClassView = 'knowledge',
 ): Promise<{ children: ChildRow[]; hasMore: boolean }> {
+  // portal#2695: Instructions names the instruction class; Knowledge names no type, as before.
   const d = await client.request<{ findNodes: { hits: Array<{ node: ChildHit }> } }>(NODE_CHILDREN_QUERY, {
     memoryId,
     childrenOf: parentLoc,
+    // Sent only when named, so a Knowledge read is the request it always was.
+    ...(view === 'instructions' ? { nodeTypes: classViewNodeTypes(view) } : {}),
     limit: CHILDREN_PAGE_SIZE + 1,
     offset,
   });
@@ -53,7 +59,9 @@ export async function readChildrenPage(
  * one loc can match a node in several memories, so the read advances `offset` until every wanted pair is
  * joined or a page comes back short; normally that is one request. A failed read throws. A pair still
  * missing after the last page is shown as a branch without a node rather than dropped, and logged.
- * No node-type filter is added on either read.
+ * portal#2695: a view names the instruction class on the locs read (Instructions) or none (Knowledge); see
+ * $lib/node-class-view. Knowledge reads the locs of a node-backed segment it could not join once more by name, to
+ * hide the instruction nodes the unqualified read leaves out instead of showing them as branches.
  */
 export type TreeRow = ChildRow & { hasNode: boolean };
 
@@ -65,6 +73,7 @@ export async function readSegmentsPage(
   memoryId: string,
   parentLoc: string,
   after: string | null,
+  view: NodeClassView = 'knowledge',
 ): Promise<{ rows: TreeRow[]; hasMore: boolean; endCursor: string | null; shadows: TreeShadow[] }> {
   const d = await client.request<{
     memoryLocSegments: { hasMore: boolean; endCursor: string | null; items: Array<{ segment: string; hasNode: boolean; memoryId: string }> };
@@ -85,32 +94,69 @@ export async function readSegmentsPage(
   // node it returns is in that memory's readable chain; a winner need not have a segment on this page (its memory's
   // segments can be on an earlier one).
   const winnerAt = new Map<string, ChildRow>();
-  if (locs.length > 0) {
+  // portal#2695: the pairs whose node is an instruction while the view is Knowledge: the segment read lists every
+  // type, the unqualified locs read leaves system nodes out, so such a segment is read once more by name and hidden.
+  const instructionPairs = new Set<string>();
+  const readLocs = async (names: string[], nodeTypes: string[] | null, onNode: (row: ChildRow) => void, done: () => boolean = () => false) => {
     for (let offset = 0; ; offset += LOCS_PAGE) {
       const c = await client.request<{ findNodes: { hits: Array<{ node: ChildHit }> } }>(NODE_LOCS_QUERY, {
         memoryId,
-        locs,
+        locs: names,
+        // Sent only when named, so a Knowledge read is the request it always was.
+        ...(nodeTypes ? { nodeTypes } : {}),
         limit: LOCS_PAGE,
         offset,
       });
-      for (const { node: { commentSummary, ...n } } of c.findNodes.hits) {
-        const k = key(n.memoryId, n.loc);
-        const row = { ...n, openThreads: commentSummary?.openThreads ?? 0 };
-        if (!winnerAt.has(n.loc)) winnerAt.set(n.loc, row);
-        if (wanted.has(k)) nodes.set(k, row);
-      }
-      if (c.findNodes.hits.length < LOCS_PAGE || pairs.every((p) => nodes.has(p.key))) break;
+      for (const { node: { commentSummary, ...n } } of c.findNodes.hits) onNode({ ...n, openThreads: commentSummary?.openThreads ?? 0 });
+      if (c.findNodes.hits.length < LOCS_PAGE || done()) break;
     }
-    // A shadowed segment is not a mismatch: the locs read never returns an overridden base node. Only a pair with
-    // no node at its loc, from any memory, is one.
-    const missing = pairs.filter((p) => !nodes.has(p.key) && !winnerAt.has(p.loc)).length;
-    if (missing > 0) {
-      console.warn(`[node-children] memoryLocSegments/locs mismatch under "${parentLoc}": ${missing} of ${wanted.size} node-backed segments had no node in the locs read`);
+  };
+  if (locs.length > 0) {
+    await readLocs(locs, classViewNodeTypes(view), (row) => {
+      if (!winnerAt.has(row.loc)) winnerAt.set(row.loc, row);
+      const k = key(row.memoryId, row.loc);
+      if (wanted.has(k)) nodes.set(k, row);
+    }, () => pairs.every((p) => nodes.has(p.key)));
+    if (view === 'knowledge') {
+      const unread = pairs.filter((p) => !nodes.has(p.key) && !winnerAt.has(p.loc));
+      if (unread.length > 0) {
+        await readLocs([...new Set(unread.map((p) => p.loc))], [INSTRUCTION_NODE_TYPE], (row) => {
+          const k = key(row.memoryId, row.loc);
+          if (wanted.has(k)) instructionPairs.add(k);
+        });
+      }
+      // A shadowed segment is not a mismatch: the locs read never returns an overridden base node. Only a pair with
+      // no node at its loc, from any memory, and no instruction there either, is one.
+      const missing = pairs.filter((p) => !nodes.has(p.key) && !winnerAt.has(p.loc) && !instructionPairs.has(p.key)).length;
+      if (missing > 0) {
+        console.warn(`[node-children] memoryLocSegments/locs mismatch under "${parentLoc}": ${missing} of ${wanted.size} node-backed segments had no node in the locs read`);
+      }
     }
   }
-  const rows: TreeRow[] = page.items.map((i) => {
+  // The rows of the other view are not this view's: a node-backed segment with no node of this view's class is hidden.
+  const hidden = (i: { hasNode: boolean; memoryId: string; segment: string }) => {
+    if (!i.hasNode) return false;
+    const k = key(i.memoryId, locOf(i.segment));
+    return view === 'instructions' ? !nodes.has(k) && !winnerAt.has(locOf(i.segment)) : instructionPairs.has(k);
+  };
+  // portal#2695 (blind P2): a segment whose own node is the other class can still have this view's nodes below it
+  // (a Knowledge `guides` over an Instruction `guides:setup`). Hiding it would strand them, so it is asked once, by
+  // prefix, whether this view has anything below: if so it stays as a folder with no node of its own.
+  const hiddenItems = page.items.filter(hidden);
+  const folderKeys = new Set<string>();
+  await Promise.all(hiddenItems.map(async (i) => {
     const loc = locOf(i.segment);
-    const node = i.hasNode ? nodes.get(key(i.memoryId, loc)) : undefined;
+    const c = await client.request<{ findNodes: { hits: Array<{ node: { id: string } }> } }>(NODE_BELOW_QUERY, {
+      memoryId,
+      locPrefix: `${loc}:`,
+      ...(classViewNodeTypes(view) ? { nodeTypes: classViewNodeTypes(view) } : {}),
+    });
+    if (c.findNodes.hits.length > 0) folderKeys.add(key(i.memoryId, loc));
+  }));
+  const shown = page.items.filter((i) => !hidden(i) || folderKeys.has(key(i.memoryId, locOf(i.segment))));
+  const rows: TreeRow[] = shown.map((i) => {
+    const loc = locOf(i.segment);
+    const node = i.hasNode && !folderKeys.has(key(i.memoryId, loc)) ? nodes.get(key(i.memoryId, loc)) : undefined;
     if (node) return { ...node, hasNode: true };
     // A branch with no node of its own: the id is a stable key for the row, never a node id.
     return {
@@ -126,7 +172,7 @@ export async function readSegmentsPage(
   // not by this page's rows. A shared segment no memory holds a node at is not a shadow: it is two rows (#2921).
   const shadows: TreeShadow[] = [];
   const kept = rows.filter((r, idx) => {
-    const i = page.items[idx];
+    const i = shown[idx];
     // Only a row with no node of its own can be folded: an inherited branch, or a node-backed segment the locs read
     // answered with another memory's node. An own branch stays (the winner could only be a farther memory's).
     if (r.hasNode || (!i.hasNode && i.memoryId === memoryId)) return true;

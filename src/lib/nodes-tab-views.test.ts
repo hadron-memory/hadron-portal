@@ -127,3 +127,13 @@ describe('nodes-tab saved views: property filter and sort (#2839)', () => {
     expect(viewToCriteria(both, TYPES)).toMatchObject({ sort: '', sortProperty });
   });
 });
+
+// portal#2695: the Instructions list is not the Knowledge list, so two lists do not share an arrangement; the Knowledge key is unchanged.
+describe('nodesListKey and the view (portal#2695)', () => {
+  it('keeps the Knowledge key and gives Instructions its own', async () => {
+    const { nodesListKey } = await import('./nodes-tab-views');
+    expect(nodesListKey('u1', 'm1')).toBe('nodes-tab:u1:m1');
+    expect(nodesListKey('u1', 'm1', 'knowledge')).toBe('nodes-tab:u1:m1');
+    expect(nodesListKey('u1', 'm1', 'instructions')).toBe('nodes-tab:u1:m1:instructions');
+  });
+});

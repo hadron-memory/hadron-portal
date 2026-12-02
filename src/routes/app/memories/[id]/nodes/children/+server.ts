@@ -5,6 +5,7 @@
 import { json } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
 import { parseCursor, readTreePage, resolveMemoryId } from '$lib/server/nodes-tab-pages';
+import { parseClassView } from '$lib/node-class-view';
 import type { RequestHandler } from './$types';
 
 const headers = { 'cache-control': 'no-store' };
@@ -19,6 +20,9 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
   if (url.searchParams.has('offset')) return failed(400);
   const after = parseCursor(url);
   if (after === undefined) return failed(400);
+  // portal#2695: the view; a value naming neither Knowledge nor Instructions is a client bug.
+  const view = parseClassView(url.searchParams);
+  if (view === undefined) return failed(400);
   const parents = url.searchParams.getAll('parent');
   if (parents.length > 1) return failed(400);
   const parent = parents[0] ?? '';
@@ -30,7 +34,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
     const client = gqlClient(locals.token);
     const memoryId = await resolveMemoryId(client, params.id);
     if (!memoryId) return json({ rows: [], hasMore: false, endCursor: null, shadows: [] }, { headers });
-    const page = await readTreePage(client, memoryId, parent, after);
+    const page = await readTreePage(client, memoryId, parent, after, view ?? 'knowledge');
     return json(page, { headers });
   } catch (e) {
     console.warn(`[nodes-tab] tree page read failed for ${params.id}:`, e);

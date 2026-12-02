@@ -3505,8 +3505,8 @@ export const APP_CHAT_ROOTS_PAGE_QUERY = /* GraphQL */ `
 // the server's sibling order (hrn:node:hadronmemory.com:specs:cor:dmo:020:01). `total` is null on this filter
 // and nothing else says whether more rows exist; see $lib/server/node-children.
 export const NODE_CHILDREN_QUERY = /* GraphQL */ `
-  query NodeChildren($memoryId: ID!, $childrenOf: String!, $limit: Int!, $offset: Int!) {
-    findNodes(filter: { memoryRefs: [$memoryId], childrenOf: $childrenOf }, limit: $limit, offset: $offset) {
+  query NodeChildren($memoryId: ID!, $childrenOf: String!, $nodeTypes: [String!], $limit: Int!, $offset: Int!) {
+    findNodes(filter: { memoryRefs: [$memoryId], childrenOf: $childrenOf, nodeTypes: $nodeTypes }, limit: $limit, offset: $offset) {
       hits { node { id loc name description nodeType tags seq isRunnable memoryId commentSummary { openThreads } } }
     }
   }
@@ -3514,12 +3514,22 @@ export const NODE_CHILDREN_QUERY = /* GraphQL */ `
 
 // portal#2907: the node data for one segment page, read by exact loc in the SAME memory scope the segment
 // read used (`NodeFilter.locs`, hadron-server#5568; hrn:node:hadronmemory.com:specs:cor:api:090:02). No
-// `nodeTypes` here: passing it steps outside the agreement with the segment read's exclusions. The filter
+// `nodeTypes` in Knowledge (portal#2695: Instructions names `system`, the instruction class). The filter
 // sets no order and no total, so the caller pages by `offset` until every wanted pair is joined.
 export const NODE_LOCS_QUERY = /* GraphQL */ `
-  query NodeLocs($memoryId: ID!, $locs: [String!]!, $limit: Int!, $offset: Int!) {
-    findNodes(filter: { memoryRefs: [$memoryId], locs: $locs }, limit: $limit, offset: $offset) {
+  query NodeLocs($memoryId: ID!, $locs: [String!]!, $nodeTypes: [String!], $limit: Int!, $offset: Int!) {
+    findNodes(filter: { memoryRefs: [$memoryId], locs: $locs, nodeTypes: $nodeTypes }, limit: $limit, offset: $offset) {
       hits { node { id loc name description nodeType tags seq isRunnable memoryId commentSummary { openThreads } } }
+    }
+  }
+`;
+
+// portal#2695: is there a node of the view's class anywhere below a loc? One row is enough; `nodeTypes` is sent
+// in Instructions and left out in Knowledge, exactly as the other reads do.
+export const NODE_BELOW_QUERY = /* GraphQL */ `
+  query NodeBelow($memoryId: ID!, $locPrefix: String!, $nodeTypes: [String!]) {
+    findNodes(filter: { memoryRefs: [$memoryId], locPrefix: $locPrefix, nodeTypes: $nodeTypes }, limit: 1) {
+      hits { node { id } }
     }
   }
 `;

@@ -164,12 +164,25 @@ describe('Table (default)', () => {
     expect(before!.textContent).toContain('No matching or visible nodes');
   });
 
-  it('states the listing scope (system nodes are not listed, comments only when chosen) and the offset caveat', async () => {
+  it('states the listing scope (instruction nodes are in the other view, comments only when chosen) and the offset caveat', async () => {
     replies['page?offset=0'] = [{ rows: range(0, 1), hasMore: false }];
     const m = await mount();
     const scope = m.target.querySelector('[data-testid="nodes-scope"]')?.textContent ?? '';
-    expect(scope).toMatch(/System nodes are not listed here, and comments only when you choose them/);
+    expect(scope).toMatch(/Instruction nodes are in the Instructions view, and comments only when you choose them/);
     expect(scope).toMatch(/skip or repeat a row/);
+  });
+
+  it('under Instructions the scope line does not say system nodes are left out, and an empty list says where the notes are (portal#2695)', async () => {
+    // Any page read answers empty, whatever the query string carries.
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ rows: [], hasMore: false }), { status: 200 }));
+    const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM, view: 'instructions' } as never) as Mounted<Record<string, unknown>>;
+    mounted.push(m);
+    await wait(5);
+    flushSync();
+    const scope = m.target.querySelector('[data-testid="nodes-scope"]')?.textContent ?? '';
+    expect(scope).toMatch(/Listing live instruction nodes/);
+    expect(scope).not.toMatch(/System nodes are not listed/);
+    expect(text(m)).toContain('No instructions in this memory. Switch to Knowledge to see its notes.');
   });
 
   it('links each row to its OWN memory, including an inherited base-memory row', async () => {

@@ -5,6 +5,7 @@ import { FILTERABLE_NODE_TYPES, isRefusedObjectType, isRefusedTag } from '$lib/n
 import { parseDoorSortParam, parseDoorWhereParam, type Where } from '$lib/search/door-query';
 import type { PropertySort } from '$lib/search/property-sort';
 import type { MemoryNode } from '$lib/types';
+import { classViewNodeTypes, parseClassView, type NodeClassView } from '$lib/node-class-view';
 
 /**
  * portal#1700: the two bounded reads behind the restored Nodes tab. Neither
@@ -105,9 +106,14 @@ export function parsePageQuery(url: URL, viewerId: string | null, now = Date.now
     if (out.q === undefined) return null;
     out.regex = true;
   }
+  // portal#2695: the view. Instructions names the instruction class and nothing else (a type chip left over from
+  // Knowledge cannot widen it); Knowledge, named or not, names no type of its own. A value naming neither is refused.
+  const view = parseClassView(url.searchParams);
+  if (view === undefined) return null;
   const types = [...new Set(url.searchParams.getAll('type').map((v) => v.trim()).filter((v) => v !== ''))];
   if (types.length > FILTER_LIST_MAX || !types.every((v) => FILTERABLE_NODE_TYPES.includes(v))) return null;
-  if (types.length) out.nodeTypes = types;
+  if (view === 'instructions') out.nodeTypes = classViewNodeTypes(view)!;
+  else if (types.length) out.nodeTypes = types;
   const tags = [...new Set(url.searchParams.getAll('tag').map((v) => v.trim()).filter((v) => v !== ''))];
   if (tags.length > FILTER_LIST_MAX || tags.some(isRefusedTag)) return null;
   if (tags.length) out.tags = tags;
@@ -213,8 +219,9 @@ export async function readTreePage(
   memoryId: string,
   parentLoc: string,
   after: string | null,
+  view: NodeClassView = 'knowledge',
 ): Promise<{ rows: TreeRow[]; hasMore: boolean; endCursor: string | null }> {
-  return readSegmentsPage(client, memoryId, parentLoc, after);
+  return readSegmentsPage(client, memoryId, parentLoc, after, view);
 }
 
 export { CHILDREN_PAGE_SIZE };
