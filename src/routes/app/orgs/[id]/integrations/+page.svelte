@@ -15,6 +15,7 @@
   import { submittedForm } from '$lib/forms/submitted-form';
   import { t } from '$lib/i18n/t';
   import type { PageData, ActionData } from './$types';
+  import { exchangeReference } from './exchange-ref';
   import { orgRoleCanManage } from '$lib/ai-config-manage';
   import {
     connectExchangeSchema,
@@ -52,6 +53,7 @@
   const appSlug = env.PUBLIC_HADRON_GITHUB_APP_SLUG;
   const hasOfficialApp = $derived(!!appSlug);
   const isUsingCustomApp = $derived(!!org.githubAppId);
+  const exchangeRef = $derived(exchangeReference($page.url.searchParams));
   let showCustomSetup = $state(false);
   let showSetupGuide = $state(false);
   let selectedIntegration = $state('');
@@ -267,7 +269,9 @@
       {/if}
     </LiveRegion>
     {#if $page.url.searchParams.get('exchangeError')}
-      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">Exchange error: {$page.url.searchParams.get('exchangeError')}</div>
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">Exchange error: {$page.url.searchParams.get('exchangeError')}
+        {#if exchangeRef}<div data-testid="exchange-reference" class="mt-1">Reference: {exchangeRef}</div>{/if}
+      </div>
     {/if}
     {#if deleteExchangeConnectionActionError}
       <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{deleteExchangeConnectionActionError}</div>
