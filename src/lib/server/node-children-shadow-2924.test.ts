@@ -117,6 +117,30 @@ describe('portal#2924: a shadowed inherited node is one row, joined to the node 
     expect(second.shadows).toEqual([{ loc: 'a:s03', memoryId: SYS, into: OWN }]);
   });
 
+  // A middle memory wins at a loc, the viewed memory holds nothing there, and the middle memory's own segments fill an
+  // earlier page: the page that carries the base's shadowed segment lists no segment of the winner's memory at all.
+  it('a shadowed segment is folded into a middle memory\'s node even when that memory is not on this page', async () => {
+    const mid: Fx[] = Array.from({ length: 20 }, (_, i) => ({ id: `mid-${i}`, loc: `a:m${String(i).padStart(2, '0')}`, memoryId: MID }));
+    const nodes: Fx[] = [...mid, { id: 'sys-m03', loc: 'a:m03', memoryId: SYS }, { id: 'sys-m03-kid', loc: 'a:m03:kid', memoryId: SYS }];
+    const c = server(nodes);
+    const first = await readSegmentsPage(c, OWN, 'a', null);
+    expect(first.rows).toHaveLength(20);
+    const second = await readSegmentsPage(c, OWN, 'a', first.endCursor);
+    expect(second.rows).toEqual([]);
+    expect(second.shadows).toEqual([{ loc: 'a:m03', memoryId: SYS, into: MID }]);
+  });
+
+  // The segment read cannot tell a nearer inherited branch from a farther one, so a branch whose loc another memory's
+  // node won is merged into that row, nearer or not: one row, both memories' children under it.
+  it('an inherited branch beside a farther inherited memory\'s node is merged into that node\'s row', async () => {
+    const page = await readSegmentsPage(server([
+      { id: 'mid-d', loc: 'a:t:deep', memoryId: MID },
+      { id: 'sys-t', loc: 'a:t', memoryId: SYS },
+    ]), OWN, 'a', null);
+    expect(shape(page.rows)).toEqual([['a:t', SYS, true]]);
+    expect(page.shadows).toEqual([{ loc: 'a:t', memoryId: MID, into: SYS }]);
+  });
+
   it('two inherited memories both shadowed by the own node are both folded into the one row', async () => {
     const page = await readSegmentsPage(server([
       { id: 'own-s', loc: 'a:s', memoryId: OWN },
