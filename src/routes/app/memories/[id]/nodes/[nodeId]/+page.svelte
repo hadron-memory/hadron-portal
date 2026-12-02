@@ -2147,8 +2147,16 @@
     });
   });
 
+  // The form's `edges` is always the editor's own delta. portal#2932: it is not enough to write it when the delta
+  // changes. A save is followed by a reload of the page data, and superforms then rebinds the form to the freshly
+  // loaded one, whose `edges` is the seeded full list (`+page.server.ts`); a reload that lands after a reopened
+  // editor wrote its delta left that list in the form, so Save failed the client check and sent nothing. This
+  // effect reads the form too, so a rebind re-runs it. The write is guarded at the CALL (a superForm update
+  // notifies on every call, even for an unchanged value), so it converges after one write and cannot loop; the
+  // field is no input of the person's, so nothing else is competing to set it.
   $effect(() => {
     const edgesJson = editableEdgesJson;
+    if ($edgesFormData.edges === edgesJson) return;
     edgesFormData.update((current) => ({
       ...current,
       edges: edgesJson,
