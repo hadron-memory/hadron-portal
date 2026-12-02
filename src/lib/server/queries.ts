@@ -3524,6 +3524,16 @@ export const NODE_LOCS_QUERY = /* GraphQL */ `
   }
 `;
 
+// portal#2695: is there a node of the view's class anywhere below a loc? One row is enough; `nodeTypes` is sent
+// in Instructions and left out in Knowledge, exactly as the other reads do.
+export const NODE_BELOW_QUERY = /* GraphQL */ `
+  query NodeBelow($memoryId: ID!, $locPrefix: String!, $nodeTypes: [String!]) {
+    findNodes(filter: { memoryRefs: [$memoryId], locPrefix: $locPrefix, nodeTypes: $nodeTypes }, limit: 1) {
+      hits { node { id } }
+    }
+  }
+`;
+
 // portal#2685: one page of the memory tree's next loc segments under a parent, node-less branches
 // included (hrn:node:hadronmemory.com:specs:cor:api:090:05). Cursor-paged; sibling order is the server's.
 export const LOC_SEGMENTS_QUERY = /* GraphQL */ `

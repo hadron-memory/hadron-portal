@@ -553,10 +553,15 @@
     tableStatus = 'done';
   }
 
+  // portal#2695: an empty Instructions list says where the notes are.
+  const noneText = $derived(view === 'instructions'
+    ? t('nodes-tab.none-instructions', 'No instructions in this memory. Switch to Knowledge to see its notes.')
+    : t('nodes-tab.none', 'No matching or visible nodes.'));
+
   // What an empty answer says: what was searched (the scope), and never the pattern (a regex is not echoed).
   const emptyText = $derived.by(() => {
     const { q, regex, scope } = criteria;
-    if (!narrowed || sortOnly) return t('nodes-tab.none', 'No matching or visible nodes.');
+    if (!narrowed || sortOnly) return noneText;
     if (q !== '' && regex) {
       // Never the pattern: it is the reader's own text and a regex is not echoed.
       if (scope === 'comments') return t('nodes-tab.regex-none-comments', 'No comments in this memory match that pattern.');
@@ -654,7 +659,11 @@
     onselect={show}
   />
   <p class="text-xs text-zinc-500" data-testid="nodes-scope">
-    {t('nodes-tab.scope', 'Listing live nodes. System nodes are not listed here, and comments only when you choose them. Pages load as you ask; the list can skip or repeat a row if the memory changes while you browse.')}
+    {#if view === 'instructions'}
+      {t('nodes-tab.scope-instructions', 'Listing live instruction nodes, and comments only when you choose them. Pages load as you ask; the list can skip or repeat a row if the memory changes while you browse.')}
+    {:else}
+      {t('nodes-tab.scope', 'Listing live nodes. Instruction nodes are in the Instructions view, and comments only when you choose them. Pages load as you ask; the list can skip or repeat a row if the memory changes while you browse.')}
+    {/if}
   </p>
 
   {#if pane === 'tree'}
@@ -705,7 +714,7 @@
               <span class="text-xs text-red-600 dark:text-red-400">{t('nodes-tab.failed', 'Could not load this page.')}</span>
               <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.key, row.memory, row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
             {:else if row.status === 'empty'}
-              <span class="text-xs text-zinc-500">{row.loc === TOP ? t('nodes-tab.none', 'No matching or visible nodes.') : t('nodes-tab.no-children', 'No child nodes.')}</span>
+              <span class="text-xs text-zinc-500">{row.loc === TOP ? noneText : t('nodes-tab.no-children', 'No child nodes.')}</span>
             {:else}
               <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.key, row.memory, row.loc)}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
             {/if}

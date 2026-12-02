@@ -96,6 +96,34 @@ describe('agent update action: the scaffold of a newly attached system memory (#
   });
 });
 
+describe('agent update action: a failed scaffold create is reported (#2695, blind P2)', () => {
+  const failOn = (loc: string, code?: string) => mockRequest.mockImplementation(async (_q: string, vars?: { input?: { loc?: string } }) => {
+    if (vars?.input?.loc === loc) throw Object.assign(new Error('boom'), { response: { errors: [{ message: 'boom', extensions: code ? { code } : {} }] } });
+    return {};
+  });
+  const createdLocs = () => mockRequest.mock.calls.map(([, v]) => (v as { input?: { loc?: string } } | undefined)?.input?.loc).filter((l): l is string => typeof l === 'string');
+
+  it('says so, naming the node, instead of answering "Changes saved."', async () => {
+    failOn('prompts:setup:onboard');
+    const result = await runUpdate({ name: 'Agent', urnSlug: 'agent', systemMemoryId: 'mem-9' });
+    const m = superFormFrom(result)?.message as { type: string; text: string };
+    expect(m.type).toBe('error');
+    expect(m.text).toContain('prompts:setup:onboard');
+  });
+
+  it('treats a node that is already there as done', async () => {
+    failOn('prompts:setup:onboard', 'CONFLICT');
+    const result = await runUpdate({ name: 'Agent', urnSlug: 'agent', systemMemoryId: 'mem-9' });
+    expect(superFormFrom(result)?.message).toEqual({ type: 'success', text: 'Changes saved.' });
+  });
+
+  it('creates `conversations`, the node the retry gate looks for, last', async () => {
+    await runUpdate({ name: 'Agent', urnSlug: 'agent', systemMemoryId: 'mem-9' });
+    const locs = createdLocs();
+    expect(locs[locs.length - 1]).toBe('conversations');
+  });
+});
+
 /**
  * #1241 keeps the role as Agent dressing and moves its shared template into
  * systemPrompt. The removed personaPrompt argument must never reach GraphQL.

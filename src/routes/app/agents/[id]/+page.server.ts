@@ -649,7 +649,7 @@ export const actions: Actions = {
       // If a system memory was selected, ensure it has the chatbot scaffold
       if (systemMemoryRef) {
         // hadron-server#460: create-only scaffold. The whole block is gated
-        // on `conversations` being absent, and every call swallows errors —
+        // on `conversations` being absent, and a conflict is tolerated —
         // so on a partially-scaffolded memory a NodeLocConflictError just
         // means "already there" and the existing node is left intact
         // (the old upsert would have overwritten it with scaffold defaults).
@@ -664,54 +664,65 @@ export const actions: Actions = {
         const hasConversations = await client.request<{ node: { id: string } | null }>(NODE_Q, { ref: 'conversations', memoryRef: systemMemoryRef }).catch(() => ({ node: null }));
 
         if (!hasConversations.node) {
-          // conversations parent
-          await client.request(CREATE, { input: {
-            memoryRef: systemMemoryRef, loc: 'conversations', name: 'conversations', nodeType: 'system',
-            description: 'Conversation designs',
-          }}).catch(() => {});
-
-          // setup conversation
-          await client.request(CREATE, { input: {
+          // portal#2695 (blind P2): a failed create is reported, not swallowed. A node that is already there (a conflict) is
+          // fine, anything else is not. `conversations` is created LAST: the gate above is its absence, so a scaffold
+          // that stopped part-way leaves the gate open and a second save finishes it.
+          const failed: string[] = [];
+          const attempt = async (loc: string, write: () => Promise<unknown>) => {
+            try {
+              await write();
+            } catch (e) {
+              if (extractGqlErrorCode(e) === 'CONFLICT') return;
+              failed.push(loc);
+            }
+          };
+          await attempt('conversations:setup', () => client.request(CREATE, { input: {
             memoryRef: systemMemoryRef, loc: 'conversations:setup', name: 'setup', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_CONVERSATION,
             description: 'First-time user setup',
             data: { isSetup: true, stageOrder: ['onboard'] },
-          }}).catch(() => {});
+          } }));
 
-          // onboard stage
-          await client.request(CREATE, { input: {
+          await attempt('conversations:setup:onboard', () => client.request(CREATE, { input: {
             memoryRef: systemMemoryRef, loc: 'conversations:setup:onboard', name: 'onboard', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_STAGE,
             description: 'Onboarding stage',
             data: {
               promptRef: 'prompts:setup:onboard',
               extractionSpec: [{ field: 'memory.name', description: "The user's name", shape: 'string' }],
             },
-          }}).catch(() => {});
+          } }));
 
-          // prompts parent
-          await client.request(CREATE, { input: {
+          await attempt('prompts', () => client.request(CREATE, { input: {
             memoryRef: systemMemoryRef, loc: 'prompts', name: 'prompts', nodeType: 'system',
             description: 'Prompt templates',
-          }}).catch(() => {});
+          } }));
 
-          await client.request(CREATE, { input: {
+          await attempt('prompts:setup', () => client.request(CREATE, { input: {
             memoryRef: systemMemoryRef, loc: 'prompts:setup', name: 'setup', nodeType: 'system',
-          }}).catch(() => {});
+          } }));
 
-          await client.request(CREATE, { input: {
+          await attempt('prompts:setup:onboard', () => client.request(CREATE, { input: {
             memoryRef: systemMemoryRef, loc: 'prompts:setup:onboard', name: 'onboard', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_PROMPT,
             content: `You are ${agentDisplayName}.\n\nWelcome the user and learn about them.\nAsk for their name to get started.\n\nRespond using the 'respond' tool.`,
-          }}).catch(() => {});
+          } }));
 
-          // partials
-          await client.request(CREATE, { input: {
+          await attempt('prompts:partials', () => client.request(CREATE, { input: {
             memoryRef: systemMemoryRef, loc: 'prompts:partials', name: 'partials', nodeType: 'system',
             description: 'Shared prompt fragments',
-          }}).catch(() => {});
+          } }));
 
-          await client.request(CREATE, { input: {
+          await attempt('prompts:partials:metadata-spec', () => client.request(CREATE, { input: {
             memoryRef: systemMemoryRef, loc: 'prompts:partials:metadata-spec', name: 'metadata-spec', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_PROMPT,
             content: "Always respond using the 'respond' tool. Include:\n- message: your response to the user\n- data: any new information you learned\n- next_stage: null to stay, or the next stage name to transition",
-          }}).catch(() => {});
+          } }));
+
+          await attempt('conversations', () => client.request(CREATE, { input: {
+            memoryRef: systemMemoryRef, loc: 'conversations', name: 'conversations', nodeType: 'system',
+            description: 'Conversation designs',
+          } }));
+
+          if (failed.length > 0) {
+            return message(form, { type: 'error', text: `Saved, but the chatbot scaffold is incomplete (${failed.join(', ')}). Save again to finish it.` }, { status: 500 });
+          }
         }
       }
 

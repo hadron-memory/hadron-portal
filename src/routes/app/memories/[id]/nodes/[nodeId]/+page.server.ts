@@ -674,7 +674,7 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
     classView,
     // Whether the URL named the view: a chosen view keeps the Children section reachable when it left it empty.
     classViewChosen: parseClassView(url.searchParams) != null,
-    ...(await loadChildren(gqlClient(locals.token), params.id, node.loc, classView)),
+    ...(await loadChildren(gqlClient(locals.token), params.id, node.loc, classView, parseClassView(url.searchParams) != null)),
   };
 };
 
@@ -688,13 +688,22 @@ async function loadChildren(
   memoryId: string,
   loc: string,
   view: NodeClassView,
-): Promise<{ children: ChildRow[] | null; childrenHasMore: boolean; childrenUnavailable: boolean }> {
+  chosen: boolean,
+): Promise<{ children: ChildRow[] | null; childrenHasMore: boolean; childrenUnavailable: boolean; otherViewHasChildren: boolean }> {
   try {
     const page = await readChildrenPage(client, memoryId, loc, 0, view);
-    return { children: page.children, childrenHasMore: page.hasMore, childrenUnavailable: false };
+    // portal#2695: on a fresh visit an empty default view still offers the section when the other view has children,
+    // so its switch stays reachable. A chosen view already keeps it; a failed probe is "no".
+    let otherViewHasChildren = false;
+    if (!chosen && page.children.length === 0) {
+      try {
+        otherViewHasChildren = (await readChildrenPage(client, memoryId, loc, 0, view === 'instructions' ? 'knowledge' : 'instructions')).children.length > 0;
+      } catch { /* the section just stays hidden */ }
+    }
+    return { children: page.children, childrenHasMore: page.hasMore, childrenUnavailable: false, otherViewHasChildren };
   } catch (err) {
     console.warn('[node-detail] children read failed:', err);
-    return { children: null, childrenHasMore: false, childrenUnavailable: true };
+    return { children: null, childrenHasMore: false, childrenUnavailable: true, otherViewHasChildren: false };
   }
 }
 

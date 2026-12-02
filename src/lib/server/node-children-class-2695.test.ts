@@ -18,6 +18,11 @@ const NODES: Fx[] = [
   { id: 'n-chat', loc: 'chat', nodeType: 'chat-message' },
   // a branch with no node of its own, holding a system node
   { id: 'n-boot-src', loc: 'boot:source', nodeType: 'system' },
+  // mixed classes along one branch, both directions
+  { id: 'n-guides', loc: 'guides', nodeType: 'info' },
+  { id: 'n-guides-setup', loc: 'guides:setup', nodeType: 'system' },
+  { id: 'n-rules', loc: 'rules', nodeType: 'system' },
+  { id: 'n-rules-x', loc: 'rules:x', nodeType: 'info' },
 ];
 
 function server() {
@@ -33,6 +38,11 @@ function server() {
       }
       const items = [...seen].map(([segment, hasNode]) => ({ segment, hasNode, memoryId: MEM }));
       return { memoryLocSegments: { hasMore: false, endCursor: null, items } };
+    }
+    if (typeof vars.locPrefix === 'string') {
+      const named = (vars.nodeTypes as string[] | null | undefined) ?? null;
+      const rows = NODES.filter((n) => n.loc.startsWith(vars.locPrefix as string) && (named ? named.includes(n.nodeType) : n.nodeType !== 'system' && n.nodeType !== 'chat-message'));
+      return { findNodes: { hits: rows.slice(0, 1).map((n) => ({ node: { id: n.id } })) } };
     }
     if (Array.isArray(vars.locs)) {
       const wanted = new Set(vars.locs as string[]);
@@ -60,10 +70,21 @@ const locsOf = (rows: Array<{ loc: string }>) => rows.map((r) => r.loc).sort();
 describe('portal#2695: the tree in the Knowledge and Instructions views', () => {
   it('Instructions lists the instruction nodes and the branches that may hold them, and no knowledge node', async () => {
     const page = await readSegmentsPage(server(), MEM, '', null, 'instructions');
-    expect(locsOf(page.rows)).toEqual(['boot', 'conversations']);
+    expect(locsOf(page.rows)).toEqual(['boot', 'conversations', 'guides', 'rules']);
     expect(page.rows.find((r) => r.loc === 'conversations')).toMatchObject({ hasNode: true, nodeType: 'system' });
     // a branch with no node of its own is a folder in either view
     expect(page.rows.find((r) => r.loc === 'boot')).toMatchObject({ hasNode: false });
+  });
+
+  it('a knowledge node with instructions below it stays in Instructions as a folder, and the other way round', async () => {
+    const i = await readSegmentsPage(server(), MEM, '', null, 'instructions');
+    // `notes` has knowledge only below it: not listed. `guides` (info) holds an instruction: a folder, not a node.
+    expect(locsOf(i.rows)).not.toContain('notes');
+    expect(i.rows.find((r) => r.loc === 'guides')).toMatchObject({ hasNode: false });
+    const k = await readSegmentsPage(server(), MEM, '', null, 'knowledge');
+    // `rules` is an instruction holding knowledge: a folder in Knowledge; `conversations` has none below: gone.
+    expect(k.rows.find((r) => r.loc === 'rules')).toMatchObject({ hasNode: false });
+    expect(locsOf(k.rows)).not.toContain('conversations');
   });
 
   it('Knowledge lists the knowledge nodes and none of the instruction nodes, not even as a node-less branch', async () => {

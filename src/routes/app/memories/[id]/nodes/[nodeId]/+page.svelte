@@ -2843,7 +2843,7 @@
   }
   const hasChildren = $derived(children.length > 0);
   // portal#2695: a view the reader chose keeps the section (and its switch) reachable when it left the section empty.
-  const showChildren = $derived(hasChildren || data.classViewChosen === true);
+  const showChildren = $derived(hasChildren || data.classViewChosen === true || data.otherViewHasChildren === true);
   function pickChildrenView(view: NodeClassView) {
     const next = new URL($page.url);
     next.searchParams.set('tab', 'children');
@@ -2853,7 +2853,9 @@
   // Reorder rewrites the position of every row it is given, so it is offered
   // only on the whole list: on a partial one it would renumber the rows shown
   // and leave the rest where they were.
-  const childrenReorderable = $derived(!childrenHasMore && children.some((c) => c.seq !== null));
+  // portal#2695: and never in the Instructions view, which lists a class, not the whole sibling set: renumbering
+  // it 1..n would collide with the positions of the siblings it does not show.
+  const childrenReorderable = $derived(classView !== 'instructions' && !childrenHasMore && children.some((c) => c.seq !== null));
   let childDragError = $state<string | null>(null);
   // #309: the children list defaults to the full grid; reordering is a separate
   // mode because drag order is incompatible with sort/filter/pagination.
@@ -4520,7 +4522,9 @@
     <!-- ═══ CHILDREN TAB ═══ -->
     {#if activeTab === 'children' && showChildren}
       <NodeClassSwitch class="mb-3" value={classView} onselect={pickChildrenView} />
-      {#if !hasChildren}
+      {#if !hasChildren && data.childrenUnavailable}
+        <p class="text-sm italic text-zinc-500" data-testid="children-unavailable-view">{t('node-detail.children-unavailable', 'Children unavailable')}</p>
+      {:else if !hasChildren}
         <p class="text-sm text-zinc-500 dark:text-zinc-400" data-testid="children-empty-view">{classView === 'instructions' ? t('node-detail.children-none-instructions', 'No instruction children.') : t('node-detail.children-none-knowledge', 'No knowledge children.')}</p>
       {/if}
     {/if}

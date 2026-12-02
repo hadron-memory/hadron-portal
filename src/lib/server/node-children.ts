@@ -1,5 +1,5 @@
 import type { gqlClient } from '$lib/server/api';
-import { LOC_SEGMENTS_QUERY, NODE_CHILDREN_QUERY, NODE_LOCS_QUERY } from '$lib/server/queries';
+import { LOC_SEGMENTS_QUERY, NODE_BELOW_QUERY, NODE_CHILDREN_QUERY, NODE_LOCS_QUERY } from '$lib/server/queries';
 import type { MemoryNode } from '$lib/types';
 import type { TreeShadow } from '$lib/nodes-tab-client';
 import { classViewNodeTypes, type NodeClassView } from '$lib/node-class-view';
@@ -139,10 +139,24 @@ export async function readSegmentsPage(
     const k = key(i.memoryId, locOf(i.segment));
     return view === 'instructions' ? !nodes.has(k) && !winnerAt.has(locOf(i.segment)) : instructionPairs.has(k);
   };
-  const shown = page.items.filter((i) => !hidden(i));
+  // portal#2695 (blind P2): a segment whose own node is the other class can still have this view's nodes below it
+  // (a Knowledge `guides` over an Instruction `guides:setup`). Hiding it would strand them, so it is asked once, by
+  // prefix, whether this view has anything below: if so it stays as a folder with no node of its own.
+  const hiddenItems = page.items.filter(hidden);
+  const folderKeys = new Set<string>();
+  await Promise.all(hiddenItems.map(async (i) => {
+    const loc = locOf(i.segment);
+    const c = await client.request<{ findNodes: { hits: Array<{ node: { id: string } }> } }>(NODE_BELOW_QUERY, {
+      memoryId,
+      locPrefix: `${loc}:`,
+      ...(classViewNodeTypes(view) ? { nodeTypes: classViewNodeTypes(view) } : {}),
+    });
+    if (c.findNodes.hits.length > 0) folderKeys.add(key(i.memoryId, loc));
+  }));
+  const shown = page.items.filter((i) => !hidden(i) || folderKeys.has(key(i.memoryId, locOf(i.segment))));
   const rows: TreeRow[] = shown.map((i) => {
     const loc = locOf(i.segment);
-    const node = i.hasNode ? nodes.get(key(i.memoryId, loc)) : undefined;
+    const node = i.hasNode && !folderKeys.has(key(i.memoryId, loc)) ? nodes.get(key(i.memoryId, loc)) : undefined;
     if (node) return { ...node, hasNode: true };
     // A branch with no node of its own: the id is a stable key for the row, never a node id.
     return {

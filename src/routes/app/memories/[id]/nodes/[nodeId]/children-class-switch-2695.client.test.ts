@@ -78,6 +78,26 @@ it('a chosen view that left the section empty keeps the tab and the switch, and 
   expect(target.textContent).toMatch(/No instruction children/);
 });
 
+it('only the other view having children keeps the tab and the switch on a fresh visit', async () => {
+  const { target, tab } = await mountPage({ children: [], classView: 'knowledge', classViewChosen: false, otherViewHasChildren: true });
+  expect(tab).toBeDefined();
+  expect(sw(target)).not.toBeNull();
+});
+
+it('a failed read under a chosen view says unavailable, never that the view is empty', async () => {
+  const { target } = await mountPage({ children: null, childrenUnavailable: true, classView: 'instructions', classViewChosen: true });
+  expect(target.querySelector('[data-testid="children-unavailable-view"]')).not.toBeNull();
+  expect(target.textContent).not.toMatch(/No instruction children/);
+});
+
+it('Reorder is offered in Knowledge and not in Instructions, which shows a class and not the whole sibling set', async () => {
+  const seqRow = (loc: string) => ({ ...row(loc), seq: 1 });
+  const k = await mountPage({ children: [seqRow('a')], classView: 'knowledge', classViewChosen: false });
+  expect([...k.target.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Reorder')).toBe(true);
+  const i = await mountPage({ children: [seqRow('a')], classView: 'instructions', classViewChosen: true });
+  expect([...i.target.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Reorder')).toBe(false);
+});
+
 it('with no children and no choice the tab is absent, as it always was', async () => {
   const { tab } = await mountPage({ children: [], classView: 'knowledge', classViewChosen: false });
   expect(tab).toBeUndefined();

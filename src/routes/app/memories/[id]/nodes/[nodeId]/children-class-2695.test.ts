@@ -38,7 +38,7 @@ async function runLoad(search: string, memoryClass: string) {
       graph: { id: MEM, urn: 'hrn:mem:acme.com:m', class: memoryClass }, nodesOff: true, nodesFailed: false, nodesTotal: null,
       isConsumerMode: false, activeOrgId: 'org-1',
     }),
-  } as never)) as unknown as { classView: string };
+  } as never)) as unknown as { classView: string; otherViewHasChildren: boolean; childrenUnavailable: boolean };
   const read = mockRequest.mock.calls.find(([d]) => d === NODE_CHILDREN_QUERY)![1] as Record<string, unknown>;
   return { data, read };
 }
@@ -60,6 +60,34 @@ describe('Children section: the view (portal#2695)', () => {
     expect((await runLoad('?class=knowledge', 'system')).read).not.toHaveProperty('nodeTypes');
     mockRequest.mockClear();
     expect((await runLoad('?class=instructions', 'knowledge')).read.nodeTypes).toEqual(['system']);
+  });
+});
+
+describe('Children section: offered when only the other view has children (portal#2695, blind P2)', () => {
+  const hit = { node: { id: 'c1', loc: 'conversations:a', name: 'a', description: null, nodeType: 'system', tags: [], seq: 1, isRunnable: null, memoryId: MEM, commentSummary: null } };
+  const answerOnly = (view: 'instructions' | 'knowledge') => mockRequest.mockImplementation(async (doc: string, vars: Record<string, unknown>) => {
+    if (doc === NODE_BY_ID_QUERY) return { node };
+    if (doc === NODE_ANCESTORS_QUERY || doc === WIKILINK_TARGETS_BATCH_QUERY) return { nodeBatch: { nodes: [], unavailable: [], omitted: [], truncated: false } };
+    if (doc === NODE_CHILDREN_QUERY) {
+      const isInstructions = Array.isArray(vars.nodeTypes);
+      return { findNodes: { hits: (view === 'instructions') === isInstructions ? [hit] : [] } };
+    }
+    return { memories: { items: [], total: 0 } };
+  });
+
+  it('a fresh visit with an empty default view and children in the other says so', async () => {
+    answerOnly('instructions');
+    const { data } = await runLoad('', 'knowledge');
+    expect(data.otherViewHasChildren).toBe(true);
+  });
+
+  it('is false when neither view has children, and no second read is made for a chosen view', async () => {
+    const { data } = await runLoad('', 'knowledge');
+    expect(data.otherViewHasChildren).toBe(false);
+    mockRequest.mockClear();
+    answerOnly('instructions');
+    expect((await runLoad('?class=knowledge', 'knowledge')).data.otherViewHasChildren).toBe(false);
+    expect(mockRequest.mock.calls.filter(([d]) => d === NODE_CHILDREN_QUERY)).toHaveLength(1);
   });
 });
 
