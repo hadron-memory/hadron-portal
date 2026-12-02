@@ -9,7 +9,7 @@
   import { makeGlobalFilterFn } from '$lib/table/global-filter';
   import type { PortalColumnDef } from '$lib/table/features';
   import { fmtRunTime, parseApiDate } from '$lib/flow/runs';
-  import { cadenceText, isKnownReason, isWellFormedReasons, noVisibleChannelsText, noReasonsText, quietHoursSummary, reasonHelp, reasonLabel, reasonsSearchText, reasonsUnavailableText, relativeTime, tickerSearchText, tickerStateLabel, unrecognisedReasonText } from '$lib/tickers/format';
+  import { alarmReasonList, cadenceText, isKnownReason, isWellFormedReasons, noVisibleChannelsText, noReasonsText, quietHoursSummary, reasonHelp, reasonLabel, reasonsSearchText, reasonsUnavailableText, relativeTime, tickerSearchText, tickerStateLabel, unrecognisedReasonText } from '$lib/tickers/format';
   import type { TickerListRow } from '$lib/tickers/types';
   import { t } from '$lib/i18n/t';
   import type { loadTickersPanel } from './tickers-panel';
@@ -81,7 +81,7 @@
           stateText: stateLabel(tk.enabled),
           cadence: tk.cadenceSeconds,
           quiet: quietHoursSummary(tk.quietHours),
-          reasonsText: reasonsSearchText(tk.reasons),
+          reasonsText: reasonsSearchText(tk.reasons, tk.alarmReasons),
           channelsText: channelsText(tk),
           subscriberCount: tk.subscribers.hasNextPage ? Number.MAX_SAFE_INTEGER : tk.subscribers.items.length,
           // A disabled ticker has no next tick; it sorts last, not first.
@@ -229,13 +229,16 @@
             <span class="flex min-w-0 flex-wrap items-center gap-1">
               {#if !isWellFormedReasons(row.ticker.reasons)}
                 <span class="text-zinc-500 dark:text-zinc-400">{reasonsUnavailableText()}</span>
-              {:else if row.ticker.reasons.length === 0}
+              {:else if row.ticker.reasons.length === 0 && alarmReasonList(row.ticker.alarmReasons).length === 0}
                 <span class="text-zinc-500 dark:text-zinc-400">{noReasonsText()}</span>
               {:else}
                 {#each row.ticker.reasons as reason (reason)}
                   <span class="rounded px-1.5 py-0.5 text-xs {reason === 'EVERY_TICK'
                     ? 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'
                     : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'}" title={reasonHelp(reason) ?? undefined}>{reasonLabel(reason)}{#if !isKnownReason(reason)} <span class="text-zinc-600 dark:text-zinc-400">{unrecognisedReasonText()}</span>{/if}</span>
+                {/each}
+                {#each alarmReasonList(row.ticker.alarmReasons) as kind (kind)}
+                  <span class="break-all rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{kind}</span>
                 {/each}
               {/if}
             </span>

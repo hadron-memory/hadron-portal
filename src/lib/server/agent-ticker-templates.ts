@@ -22,7 +22,7 @@ export const AGENT_TICKER_TEMPLATES_QUERY = /* GraphQL */ `
     agent(ref: $ref) {
       id
       viewerMayEditTickerTemplates
-      tickerTemplates { id name cadenceSeconds quietHours reasons relevance revision tickCode updatedAt }
+      tickerTemplates { id name cadenceSeconds quietHours reasons alarmReasons relevance revision tickCode updatedAt }
     }
   }
 `;
