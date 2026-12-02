@@ -17,4 +17,16 @@ describe('SchemaBuilder layout', () => {
     const row = body.slice(0, body.indexOf(tag));
     expect(row.slice(row.lastIndexOf('<div'))).toContain('flex-wrap');
   });
+
+  // #2922: the add-collection row had the same squeeze (~133px at 390px)
+  // because its input kept `min-w-0 flex-1`.
+  it('the collection name input keeps a minimum width and the row wraps', () => {
+    const { body } = render(SchemaBuilder as never, { props: { value, onchange: () => {} } as never });
+    const tag = /<input[^>]*aria-label="Collection name"[^>]*>/.exec(body)?.[0] ?? '';
+    expect(tag).not.toBe('');
+    expect(tag).toMatch(/min-w-\[1[0-9]rem\]|min-w-\[[1-9][0-9]{2}px\]/);
+    expect(tag).not.toContain('min-w-0');
+    const row = body.slice(0, body.indexOf(tag));
+    expect(row.slice(row.lastIndexOf('<div'))).toContain('flex-wrap');
+  });
 });
