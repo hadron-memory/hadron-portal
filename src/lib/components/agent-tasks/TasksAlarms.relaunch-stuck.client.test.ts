@@ -76,3 +76,45 @@ describe('task-less relaunch-stuck alarm (portal#2931)', () => {
     } finally { unmount(); }
   });
 });
+
+// portal#2938 local seat F1/F2: the acknowledge result names the worker, and the visible repair is searchable.
+describe('relaunch-stuck alarm: acknowledge result and search', () => {
+  it('an acknowledged result names the subject worker with its URN, though the row has left the list', async () => {
+    const m = mountComponent(TasksAlarms, {
+      alarms: { kind: 'ok', value: { alarms: [] } }, filter: 'in-effect', refs: {}, basePath: '/app/apps/a',
+      ackResult: { eventId: 'alarm-1', kind: 'acknowledged', subjectWorker: { name: 'Wren', urn: worker.urn } },
+    });
+    await tick(2);
+    try {
+      const status = m.target.querySelector('[data-alarm-ack-status]')!;
+      expect(status.textContent).toContain('Alarm acknowledged');
+      expect(status.textContent).toContain('Wren');
+      expect(status.textContent).toContain(worker.urn);
+    } finally { m.unmount(); }
+  });
+
+  it('an acknowledged result without a worker still reads as before', async () => {
+    const m = mountComponent(TasksAlarms, {
+      alarms: { kind: 'ok', value: { alarms: [] } }, filter: 'in-effect', refs: {}, basePath: '/app/apps/a',
+      ackResult: { eventId: 'alarm-1', kind: 'acknowledged' },
+    });
+    await tick(2);
+    try {
+      expect(m.target.querySelector('[data-alarm-ack-status]')!.textContent?.trim()).toBe('Alarm acknowledged.');
+    } finally { m.unmount(); }
+  });
+
+  it('searching the visible repair text finds the row, and a non-matching term hides it', async () => {
+    const { target, unmount } = await render(alarm());
+    try {
+      const input = target.querySelector('input[aria-label="Search this page…"]') as HTMLInputElement;
+      const type = async (v: string) => { input.value = v; input.dispatchEvent(new Event('input', { bubbles: true })); await tick(3); };
+      await type('Relaunch refused');
+      expect(target.textContent).toContain('Relaunch stuck');
+      await type('Another agent is already running');
+      expect(target.textContent).toContain('Relaunch stuck');
+      await type('No launch snapshot');
+      expect(target.textContent).not.toContain('Another agent is already running there');
+    } finally { unmount(); }
+  });
+});

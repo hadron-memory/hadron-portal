@@ -15,6 +15,21 @@ function refused(code: string, message = 'server refusal') {
 }
 beforeEach(() => { rawRequest.mockReset(); });
 afterEach(() => { vi.useRealTimers(); });
+describe('portal#2938 the acknowledge result names the alarm\'s worker', () => {
+  it('selects the subject worker and returns its name and URN, and only those', async () => {
+    rawRequest.mockResolvedValue({ data: { acknowledgeAlarm: { id: eventId, acknowledgedAt: '2026-11-11T18:00:00Z', subjectWorker: { id: 'w1', kind: 'WORKER', name: 'Wren', urn: 'hrn:worker:acme.com:team:wren', secret: 'x' } } } });
+    const r = await ack();
+    expect(rawRequest).toHaveBeenCalledWith(expect.stringContaining('subjectWorker'), { eventId });
+    expect(r).toMatchObject({ alarmAck: { eventId, kind: 'acknowledged', subjectWorker: { name: 'Wren', urn: 'hrn:worker:acme.com:team:wren' } } });
+    expect(JSON.stringify(r)).not.toContain('secret');
+  });
+  it('a task alarm with no subject worker acknowledges without one', async () => {
+    rawRequest.mockResolvedValue({ data: { acknowledgeAlarm: { id: eventId, acknowledgedAt: '2026-11-11T18:00:00Z', subjectWorker: null } } });
+    const r = await ack();
+    expect(r).toMatchObject({ alarmAck: { kind: 'acknowledged' } });
+    expect((r as any).alarmAck.subjectWorker).toBeUndefined();
+  });
+});
 describe('portal#1941 acknowledgement action', () => {
   it('calls only the existing mutation as the person and preserves the response warnings', async () => {
     rawRequest.mockResolvedValue({ data: { acknowledgeAlarm: { id: eventId, acknowledgedAt: '2026-11-11T18:00:00Z' } } });
