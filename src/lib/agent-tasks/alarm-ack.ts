@@ -8,4 +8,6 @@ export type AlarmAckResult = {
   message?: string;
   warnings?: TaskWarning[];
   more?: number;
+  /** The acknowledged alarm's subject worker, for a task-less alarm that has one; name and URN only. */
+  subjectWorker?: { name: string; urn: string | null };
 };
