@@ -16,7 +16,7 @@
   import { PATH_MAX_SEGMENTS, WHERE_MAX_BYTES, WHERE_MAX_DEPTH, WHERE_MAX_IN, WHERE_MAX_LEAVES, parseDoorWhere } from '$lib/search/door-query';
   import type { PropertySort } from '$lib/search/property-sort';
   import { t } from '$lib/i18n/t';
-  import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreePage, type TableCriteria, type TreeRow } from '$lib/nodes-tab-client';
+  import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreePage, type TableCriteria, type TreeRow, type TreeShadow } from '$lib/nodes-tab-client';
   import type { MemoryNode } from '$lib/types';
   import type { SavedView } from '$lib/table/savedView';
   import { localStorageViewStore } from '$lib/table/localStorageViewStore';
@@ -41,8 +41,6 @@
     hasMore: boolean;
     status: Status;
     expanded: boolean;
-    /** portal#2924: memories whose node at this folder's loc the row's own node replaced; their children belong here too. */
-    shadowed: string[];
   }
 
   // The top level's key. Not a loc: a node can have the empty loc, and `childrenOf: ""` means
@@ -79,11 +77,35 @@
   // so a folder is keyed by (memory, loc), never loc alone. The top level has no memory (it lists every one).
   const folderKey = (memory: string, loc: string) => (loc === TOP ? TOP : `${memory}\u0000${loc}`);
 
-  async function loadFolder(key: string, memory: string, loc: string, shadowed: string[] = []) {
+  // portal#2924: the memories whose segment at a loc the server folded into the row of the node that shadows it,
+  // by that row's folder key. The row's folder lists their children too. A page names them even when the row was
+  // on an earlier page, so this is the component's, not a row's: a row already on screen picks it up.
+  const shadowMap = new SvelteMap<string, string[]>();
+
+  function applyShadows(shadows: TreeShadow[]) {
+    for (const s of shadows) {
+      const key = folderKey(s.into, s.loc);
+      const known = shadowMap.get(key) ?? [];
+      if (known.includes(s.memoryId)) continue;
+      shadowMap.set(key, [...known, s.memoryId]);
+      // A folder already read without that memory's children is read again; one still loading appends with the new
+      // list, because the answer is the same page for every memory.
+      const f = folders.get(key);
+      if (f && (f.status === 'done' || f.status === 'failed')) {
+        f.rows = [];
+        f.after = null;
+        f.hasMore = false;
+        f.status = 'idle';
+        if (f.expanded) void loadFolder(key, s.into, s.loc);
+      }
+    }
+  }
+
+  async function loadFolder(key: string, memory: string, loc: string) {
     const parent = loc === TOP ? '' : loc;
     let f = folders.get(key);
     if (!f) {
-      const fresh = $state<Folder>({ rows: [], after: null, hasMore: false, status: 'idle', expanded: loc === TOP, shadowed });
+      const fresh = $state<Folder>({ rows: [], after: null, hasMore: false, status: 'idle', expanded: loc === TOP });
       folders.set(key, fresh);
       f = fresh;
     }
@@ -101,13 +123,15 @@
     if (f.after !== cursor.after) return;
     // The read answers for the viewed memory, so its page carries the inherited memories' children too; a folder
     // keeps its own memory's rows (the top level keeps all). The cursor still advances over the whole page.
-    f.rows = appendUnique(f.rows, loc === TOP ? page.rows : page.rows.filter((r) => r.memoryId === memory || f.shadowed.includes(r.memoryId)));
+    applyShadows(page.shadows ?? []);
+    const shadowed = shadowMap.get(key) ?? [];
+    f.rows = appendUnique(f.rows, loc === TOP ? page.rows : page.rows.filter((r) => r.memoryId === memory || shadowed.includes(r.memoryId)));
     f.after = page.endCursor;
     f.hasMore = page.hasMore;
     f.status = 'done';
   }
 
-  function toggle(memory: string, loc: string, shadowed: string[] = []) {
+  function toggle(memory: string, loc: string) {
     const key = folderKey(memory, loc);
     const f = folders.get(key);
     if (f?.expanded) {
@@ -115,13 +139,13 @@
       return;
     }
     if (!f) {
-      void loadFolder(key, memory, loc, shadowed);
+      void loadFolder(key, memory, loc);
       const created = folders.get(key);
       if (created) created.expanded = true;
       return;
     }
     f.expanded = true;
-    if (f.status === 'idle') void loadFolder(key, memory, loc, shadowed);
+    if (f.status === 'idle') void loadFolder(key, memory, loc);
   }
 
   type FlatRow =
@@ -655,7 +679,7 @@
                 class="inline-flex h-5 w-5 shrink-0 items-center justify-center text-zinc-500 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-expanded={row.open}
                 aria-label={row.open ? t('nodes-tab.collapse', 'Collapse') : t('nodes-tab.expand', 'Expand')}
-                onclick={() => toggle(row.node.memoryId, row.node.loc, row.node.shadowed)}
+                onclick={() => toggle(row.node.memoryId, row.node.loc)}
               >{row.open ? '▾' : '▸'}</button>
               {/if}
               {#if row.node.hasNode}

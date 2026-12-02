@@ -103,7 +103,7 @@ describe.each(['page', 'children'] as const)('GET nodes/%s', (door) => {
     serve({ tree: [] });
     const empty = await call(door, ok);
     expect(hidden.status).toBe(200);
-    expect(hidden.body).toEqual(door === 'page' ? { rows: [], hasMore: false } : { rows: [], hasMore: false, endCursor: null });
+    expect(hidden.body).toEqual(door === 'page' ? { rows: [], hasMore: false } : { rows: [], hasMore: false, endCursor: null, shadows: [] });
     expect(hidden.body).toEqual(empty.body);
     // and it never read nodes for the unreadable one
     serve({ readable: false });

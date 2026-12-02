@@ -31,9 +31,10 @@ async function readPage(url: string, signal?: AbortSignal): Promise<NodesPage | 
 }
 
 /** portal#2685: one page of a folder's branches. A row without a node of its own has `hasNode: false`. */
-/** `shadowed` (portal#2924): the memories whose node at this loc this row's node replaced; their children list under this row. */
-export type TreeRow = MemoryNode & { hasNode: boolean; shadowed?: string[] };
-export type TreePage = { rows: TreeRow[]; hasMore: boolean; endCursor: string | null };
+export type TreeRow = MemoryNode & { hasNode: boolean };
+/** portal#2924: a segment the server folded into the row of the node that shadows it; that row's folder lists its children too. */
+export type TreeShadow = { loc: string; memoryId: string; into: string };
+export type TreePage = { rows: TreeRow[]; hasMore: boolean; endCursor: string | null; shadows?: TreeShadow[] };
 
 export const readTreePage = async (
   memoryRef: string,

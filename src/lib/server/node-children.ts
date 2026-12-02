@@ -54,12 +54,15 @@ export async function readChildrenPage(
  * missing after the last page is shown as a branch without a node rather than dropped, and logged.
  * No node-type filter is added on either read.
  */
+export type TreeRow = ChildRow & { hasNode: boolean };
+
 /**
- * `shadowed` (portal#2924): the memories whose node at this row's loc the row's own node replaced (the nearest
- * memory's node wins, hrn:node:hadronmemory.com:specs:cor:dmo:050:14). Their segments are folded into this one row, so the row's folder keeps their
- * children. It is data for the folder, never shown.
+ * portal#2924: a segment folded into the row of the node that shadows it (the nearest memory's node wins,
+ * hrn:node:hadronmemory.com:specs:cor:dmo:050:14): the shadowed `memoryId`'s segment at `loc`, `into` the row of the memory whose node won.
+ * The folder of that row also lists the shadowed memory's children. A page names it even when the winner's row was
+ * on an earlier page. Data for the folder, never shown.
  */
-export type TreeRow = ChildRow & { hasNode: boolean; shadowed?: string[] };
+export type TreeShadow = { loc: string; memoryId: string; into: string };
 
 /** The server's cap on `NodeFilter.locs` entries and on a findNodes page. */
 const LOCS_PAGE = 200;
@@ -69,16 +72,21 @@ export async function readSegmentsPage(
   memoryId: string,
   parentLoc: string,
   after: string | null,
-): Promise<{ rows: TreeRow[]; hasMore: boolean; endCursor: string | null }> {
+): Promise<{ rows: TreeRow[]; hasMore: boolean; endCursor: string | null; shadows: TreeShadow[] }> {
   const d = await client.request<{
     memoryLocSegments: { hasMore: boolean; endCursor: string | null; items: Array<{ segment: string; hasNode: boolean; memoryId: string }> };
   }>(LOC_SEGMENTS_QUERY, { memoryId, parentLoc, limit: CHILDREN_PAGE_SIZE, after });
   const page = d.memoryLocSegments;
   const locOf = (segment: string) => (parentLoc === '' ? segment : `${parentLoc}:${segment}`);
   const key = (memory: string, loc: string) => `${memory}\u0000${loc}`;
-  const wanted = new Set(page.items.filter((i) => i.hasNode).map((i) => key(i.memoryId, locOf(i.segment))));
+  const pairs = page.items.filter((i) => i.hasNode).map((i) => ({ key: key(i.memoryId, locOf(i.segment)), loc: locOf(i.segment) }));
+  const wanted = new Set(pairs.map((p) => p.key));
   const locs = [...new Set(page.items.filter((i) => i.hasNode).map((i) => locOf(i.segment)))];
   const nodes = new Map<string, ChildRow>();
+  // The node the locs read returned for each loc: the one that wins there. Only a memory the viewer is reading
+  // counts (the viewed one, or one whose segments this page lists), so a node of a stranger never folds a segment.
+  const inScope = new Set([memoryId, ...page.items.map((i) => i.memoryId)]);
+  const winnerAt = new Map<string, ChildRow>();
   if (locs.length > 0) {
     for (let offset = 0; ; offset += LOCS_PAGE) {
       const c = await client.request<{ findNodes: { hits: Array<{ node: ChildHit }> } }>(NODE_LOCS_QUERY, {
@@ -89,14 +97,15 @@ export async function readSegmentsPage(
       });
       for (const { node: { commentSummary, ...n } } of c.findNodes.hits) {
         const k = key(n.memoryId, n.loc);
-        if (wanted.has(k)) nodes.set(k, { ...n, openThreads: commentSummary?.openThreads ?? 0 });
+        const row = { ...n, openThreads: commentSummary?.openThreads ?? 0 };
+        if (inScope.has(n.memoryId) && !winnerAt.has(n.loc)) winnerAt.set(n.loc, row);
+        if (wanted.has(k)) nodes.set(k, row);
       }
-      if (c.findNodes.hits.length < LOCS_PAGE || [...wanted].every((k) => nodes.has(k))) break;
+      if (c.findNodes.hits.length < LOCS_PAGE || pairs.every((p) => nodes.has(p.key))) break;
     }
-    // A shadowed segment is not a mismatch: the locs read never returns an overridden base node, and another
-    // row at the same loc is joined (portal#2924). Only a pair with nothing joined at its loc is one.
-    const joinedLocs = new Set([...nodes.values()].map((n) => n.loc));
-    const missing = [...wanted].filter((k) => !nodes.has(k) && !joinedLocs.has(k.slice(k.indexOf('\u0000') + 1))).length;
+    // A shadowed segment is not a mismatch: the locs read never returns an overridden base node. Only a pair with
+    // no node at its loc, from any memory, is one.
+    const missing = pairs.filter((p) => !nodes.has(p.key) && !winnerAt.has(p.loc)).length;
     if (missing > 0) {
       console.warn(`[node-children] memoryLocSegments/locs mismatch under "${parentLoc}": ${missing} of ${wanted.size} node-backed segments had no node in the locs read`);
     }
@@ -113,18 +122,19 @@ export async function readSegmentsPage(
   });
   // portal#2924: an inherited node the viewed memory (or a nearer one) overrides is ONE row at its loc, joined to
   // the node that wins. Its own segment has a node but no join, because the locs read never returns an
-  // overridden base node, so it would render as a node-less branch beside the real row. Fold it in and name the
-  // memory on the winner, so the winner's folder keeps that memory's children. A segment with no node
-  // (`hasNode` false) is not a shadow: a branch beside a node at one loc is the shared segment of #2921.
-  const winners = new Map<string, TreeRow>();
-  for (const r of rows) if (r.hasNode && !winners.has(r.loc)) winners.set(r.loc, r);
-  const folded = new Set<number>();
-  page.items.forEach((i, idx) => {
-    if (!i.hasNode || rows[idx].hasNode) return;
-    const winner = winners.get(rows[idx].loc);
-    if (!winner) return;
-    winner.shadowed = [...(winner.shadowed ?? []), i.memoryId];
-    folded.add(idx);
+  // overridden base node, so it would render as a node-less branch beside the real row. Drop it and name it, with
+  // the memory whose node won, so the winner's folder keeps its children. The winner may be on another page (the
+  // segment read pages 20 at a time, own segments first), so the fold goes by the locs read, not by this page's
+  // rows. A segment with no node (`hasNode` false) is not a shadow: a branch beside a node at one loc is the
+  // shared segment of #2921.
+  const shadows: TreeShadow[] = [];
+  const kept = rows.filter((r, idx) => {
+    const i = page.items[idx];
+    if (!i.hasNode || r.hasNode) return true;
+    const winner = winnerAt.get(r.loc);
+    if (!winner) return true;
+    shadows.push({ loc: r.loc, memoryId: i.memoryId, into: winner.memoryId });
+    return false;
   });
-  return { rows: rows.filter((_, idx) => !folded.has(idx)), hasMore: page.hasMore, endCursor: page.hasMore ? page.endCursor : null };
+  return { rows: kept, hasMore: page.hasMore, endCursor: page.hasMore ? page.endCursor : null, shadows };
 }
