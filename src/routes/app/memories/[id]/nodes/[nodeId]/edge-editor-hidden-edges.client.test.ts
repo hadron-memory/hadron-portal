@@ -975,6 +975,7 @@ describe('the editor reopened before the page data reloads after a successful sa
     };
     await go('other-pk', [held('e-B', B)]);
     await go('leaf-pk', [E_LIVE, E_A, ...HIDDEN]);
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
     await click(editButton(mt.target));
     await addRow(mt.target, B);
     expect(payload(mt.target)).toEqual({ add: [{ targetId: 'b-pk', name: null }], remove: [] });
@@ -984,13 +985,32 @@ describe('the editor reopened before the page data reloads after a successful sa
     expect(mt.target.querySelector('#newEdgeTarget')).not.toBeNull();
   });
 
-  it('once the page has loaded the node again, the editor opens from the page data with no extra read', async () => {
+  // A page load that began before the save can publish after it, carrying the pre-save edges; a new object is no proof
+  // the page holds the save, so the reopen still reads.
+  it('a page load carrying the pre-save edges does not stand in for the read', async () => {
     const mt = await savedAddedA();
-    currentNode = { ...WITH_EDGES, revision: 5, outgoingEdges: [E_LIVE, E_A, ...HIDDEN] } as never;
+    currentNode = { ...WITH_EDGES, revision: 5 } as never;
     mt.props.data = await loadNode('leaf-pk');
     await settle();
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
     await click(editButton(mt.target));
-    expect(edgeReads()).toHaveLength(0);
+    expect(edgeReads()).toHaveLength(1);
+    expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
+  });
+
+  it('a read that ends in the page loading the node again leaves the editor closed, and the next open reads', async () => {
+    const mt = await savedAddedA();
+    let release!: (r: Response) => void;
+    edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+    await click(editButton(mt.target));
+    currentNode = { ...WITH_EDGES, revision: 5 } as never;
+    mt.props.data = await loadNode('leaf-pk');
+    await settle();
+    release(new Response(JSON.stringify({ edges: [E_LIVE, E_A, ...HIDDEN] }), { status: 200 }));
+    await settle();
+    expect(mt.target.querySelector('#newEdgeTarget')).toBeNull();
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    await click(editButton(mt.target));
     expect(rows(mt.target)).toHaveLength(2);
   });
 });
