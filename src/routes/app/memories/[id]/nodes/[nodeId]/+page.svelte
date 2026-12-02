@@ -1959,9 +1959,13 @@
     if (staleNode === node || savedNode === node) {
       openingEdges = true;
       const openedOn = node.id;
-      await readEdges();
-      // The person moved to another node meanwhile: its own Edit edges opens its own editor.
-      if (node.id !== openedOn) return;
+      const read = readEdges();
+      const seq = edgeReadSeq;
+      await read;
+      // The person moved to another node meanwhile: its own Edit edges opens its own editor. A node change (and a newer
+      // read) bumps the sequence, so this holds when they came back to this node too: an editor opened since is theirs,
+      // and rebuilding it here would drop what they added.
+      if (node.id !== openedOn || seq !== edgeReadSeq) return;
       // Still in doubt: the read failed, or a later one took its place and owns the label. A page load that arrived
       // meanwhile is fresh data, so the editor opens on that.
       if (staleNode === node || savedNode === node) {

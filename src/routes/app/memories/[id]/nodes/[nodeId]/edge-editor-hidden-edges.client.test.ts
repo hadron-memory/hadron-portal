@@ -960,6 +960,30 @@ describe('the editor reopened before the page data reloads after a successful sa
     expect(mt.target.textContent).toMatch(/couldn.t read this node.s current edges/i);
   });
 
+  // A reopen whose read is still out when the person goes A, B, A and opens A's editor there must not rebuild that
+  // editor when the old answer lands: the pending addition would be dropped.
+  it('a held reopen does not reset the editor opened after leaving and returning to the node', async () => {
+    const mt = await savedAddedA();
+    let release!: (r: Response) => void;
+    edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+    await click(editButton(mt.target));
+    const go = async (nodeId: string, edges: unknown[]) => {
+      currentNode = { ...WITH_EDGES, id: nodeId, outgoingEdges: edges } as never;
+      setStubPage(`http://localhost/app/memories/mem-A/nodes/${nodeId}`, { id: 'mem-A', nodeId });
+      mt.props.data = await loadNode(nodeId);
+      await settle();
+    };
+    await go('other-pk', [held('e-B', B)]);
+    await go('leaf-pk', [E_LIVE, E_A, ...HIDDEN]);
+    await click(editButton(mt.target));
+    await addRow(mt.target, B);
+    expect(payload(mt.target)).toEqual({ add: [{ targetId: 'b-pk', name: null }], remove: [] });
+    release(new Response(JSON.stringify({ edges: [E_LIVE, E_A, ...HIDDEN] }), { status: 200 }));
+    await settle();
+    expect(payload(mt.target)).toEqual({ add: [{ targetId: 'b-pk', name: null }], remove: [] });
+    expect(mt.target.querySelector('#newEdgeTarget')).not.toBeNull();
+  });
+
   it('once the page has loaded the node again, the editor opens from the page data with no extra read', async () => {
     const mt = await savedAddedA();
     currentNode = { ...WITH_EDGES, revision: 5, outgoingEdges: [E_LIVE, E_A, ...HIDDEN] } as never;
