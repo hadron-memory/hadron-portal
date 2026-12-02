@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
-import { setStubPage } from '$lib/test/stubs/app-stores';
+import { page, setStubPage } from '$lib/test/stubs/app-stores';
 import { submitEnhanced, submitEnhancedDeferred, submitEnhancedWithRawResult, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
 import { NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, RECOVERY_EDGES_QUERY } from '$lib/server/queries';
 import { COMMENT_THREADS_QUERY, NODE_COMMENT_SUMMARY_QUERY, SELF_MEMORY_ACCESS_QUERY } from '$lib/server/comments';
@@ -350,6 +350,61 @@ describe('the editor after a successful save', () => {
     editButton(target).click();
     await settle();
     expect(payload(target)).toEqual({ add: [], remove: [] });
+  });
+});
+
+// portal#2932: a successful save is followed by a reload of the page data, and superforms rebinds the form to the
+// freshly loaded one, whose `edges` is the seeded full list (`+page.server.ts`). The editor's own delta is written
+// into the form by an effect that runs only when the delta changes, so a reload that lands AFTER a reopened editor
+// wrote its delta left the stale list in the form: Save then failed the client check ("Edges must be a change
+// with add and remove lists") and sent nothing. Timing-free: the test lands the reload where it wants it.
+describe('a page reload while the Edges editor is open (portal#2932)', () => {
+  const SEEDED = JSON.stringify([{ targetId: 'live-pk', name: 'cites' }]);
+  const hidden = (t: HTMLElement) => t.querySelector<HTMLInputElement>('input[name="edges"]')!.value;
+  // What the load answers after a save: the seeded form, a NEW object, carrying the full list.
+  const reload = async (mt: { props: { data: unknown } }) => {
+    const seeded = { ...((mt.props.data as { edgesForm: object }).edgesForm), valid: true, posted: false, errors: {}, data: { _kind: 'updateEdges', edges: SEEDED } };
+    page.update((p) => ({ ...p, status: 200, data: { ...(p.data as object), edgesForm: seeded } }));
+    await settle();
+  };
+
+  it('the hidden field keeps the session\'s delta, not the seeded list', async () => {
+    const mt = await mountPage('?tab=references');
+    editButton(mt.target).click();
+    await settle();
+    await addRow(mt.target, A);
+    await reload(mt);
+    expect(JSON.parse(hidden(mt.target))).toEqual({ add: [{ targetId: 'a-pk', name: null }], remove: [] });
+  });
+
+  it('Save after the reload submits the delta, and the client check lets it through', async () => {
+    const mt = await mountPage('?tab=references');
+    editButton(mt.target).click();
+    await settle();
+    await addRow(mt.target, A);
+    await reload(mt);
+    const sent = await submitEnhanced(mt.target.querySelector<HTMLFormElement>('form[action="?/updateEdges"]')!, true);
+    expect(sent.cancelled).toBe(false);
+    expect(JSON.parse(String(sent.formData.get('edges')))).toEqual({ add: [{ targetId: 'a-pk', name: null }], remove: [] });
+  });
+
+  it('a change made after the reload is the delta too', async () => {
+    const mt = await mountPage('?tab=references');
+    editButton(mt.target).click();
+    await settle();
+    await reload(mt);
+    await addRow(mt.target, A);
+    expect(JSON.parse(hidden(mt.target))).toEqual({ add: [{ targetId: 'a-pk', name: null }], remove: [] });
+  });
+
+  it('control: with no reload the first save of a session still posts its delta', async () => {
+    const mt = await mountPage('?tab=references');
+    editButton(mt.target).click();
+    await settle();
+    await addRow(mt.target, A);
+    const sent = await submitEnhanced(mt.target.querySelector<HTMLFormElement>('form[action="?/updateEdges"]')!, true);
+    expect(sent.cancelled).toBe(false);
+    expect(JSON.parse(String(sent.formData.get('edges')))).toEqual({ add: [{ targetId: 'a-pk', name: null }], remove: [] });
   });
 });
 
