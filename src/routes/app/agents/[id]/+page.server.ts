@@ -715,10 +715,13 @@ export const actions: Actions = {
             content: "Always respond using the 'respond' tool. Include:\n- message: your response to the user\n- data: any new information you learned\n- next_stage: null to stay, or the next stage name to transition",
           } }));
 
-          await attempt('conversations', () => client.request(CREATE, { input: {
-            memoryRef: systemMemoryRef, loc: 'conversations', name: 'conversations', nodeType: 'system',
-            description: 'Conversation designs',
-          } }));
+          // The marker is written only when everything before it succeeded: with it, a retry would skip the scaffold.
+          if (failed.length === 0) {
+            await attempt('conversations', () => client.request(CREATE, { input: {
+              memoryRef: systemMemoryRef, loc: 'conversations', name: 'conversations', nodeType: 'system',
+              description: 'Conversation designs',
+            } }));
+          }
 
           if (failed.length > 0) {
             return message(form, { type: 'error', text: `Saved, but the chatbot scaffold is incomplete (${failed.join(', ')}). Save again to finish it.` }, { status: 500 });

@@ -111,6 +111,12 @@ describe('agent update action: a failed scaffold create is reported (#2695, blin
     expect(m.text).toContain('prompts:setup:onboard');
   });
 
+  it('does not write the retry gate (`conversations`) when an earlier create failed, so the next save finishes the scaffold', async () => {
+    failOn('prompts:setup:onboard');
+    await runUpdate({ name: 'Agent', urnSlug: 'agent', systemMemoryId: 'mem-9' });
+    expect(createdLocs()).not.toContain('conversations');
+  });
+
   it('treats a node that is already there as done', async () => {
     failOn('prompts:setup:onboard', 'CONFLICT');
     const result = await runUpdate({ name: 'Agent', urnSlug: 'agent', systemMemoryId: 'mem-9' });
