@@ -4,7 +4,7 @@
  * gets no guessed sentence, and an alarm is told apart by severity.
  */
 import { describe, expect, it } from 'vitest';
-import { alarmRuleName, eventActor, eventSentence, httpsHref, isAlarm, KNOWN_ALARM_TYPES } from './events';
+import { alarmRuleName, relaunchRepairText, eventActor, eventSentence, httpsHref, isAlarm, KNOWN_ALARM_TYPES } from './events';
 import type { AgentTaskParty } from './types';
 
 const dara: AgentTaskParty = { id: 'w-dara', kind: 'WORKER', name: 'Dara', urn: 'hrn:worker:acme.com:team:dara' };
@@ -72,7 +72,7 @@ describe('alarms', () => {
   });
 
   it('name each rule; assignment.unassignable is "Couldn’t be assigned" (design §11.4)', () => {
-    expect(KNOWN_ALARM_TYPES.map(alarmRuleName)).toEqual(['Not started', 'No progress', 'Owner didn’t react', 'Couldn’t be assigned', 'Worker starts failing']);
+    expect(KNOWN_ALARM_TYPES.map(alarmRuleName)).toEqual(['Not started', 'No progress', 'Owner didn’t react', 'Couldn’t be assigned', 'Worker starts failing', 'Relaunch stuck']);
     expect(alarmRuleName('stall.something-new')).toBe('stall.something-new');
   });
 });
@@ -189,5 +189,38 @@ describe('portal#1711 — empty App payload', () => {
     expect(eventSentence(ev('app.acme.note', { payload: {} }))).toEqual({ known: true, text: 'recorded app.acme.note' });
     expect(eventSentence(ev('app.acme.note', { payload: { a: 1 } }))).toHaveProperty('detail');
     expect(eventSentence(ev('app.acme.note', {}))).toEqual({ known: true, text: 'recorded app.acme.note' });
+  });
+});
+
+// portal#2931: the relaunch-stuck alarm prints the repair and its reason from closed sets only.
+describe('relaunchRepairText', () => {
+  it('3a: a known REFUSED/FAILED repair shows its reason too', () => {
+    expect(relaunchRepairText({ repair: 'RELAUNCH_REFUSED', repairReason: 'DUPLICATE_AGENT', limitMinutes: 60 }))
+      .toEqual({ repair: 'Relaunch refused', reason: 'Another agent is already running there' });
+    expect(relaunchRepairText({ repair: 'RELAUNCH_FAILED', repairReason: 'VERIFY_FAILED' }))
+      .toEqual({ repair: 'Relaunch failed', reason: 'The host could not confirm the agent came up' });
+  });
+  it('3b: CAP_REACHED and NO_SNAPSHOT show the repair only, with the server\u2019s null reason', () => {
+    expect(relaunchRepairText({ repair: 'CAP_REACHED', repairReason: null })).toEqual({ repair: 'Relaunch attempt cap reached', reason: null });
+    expect(relaunchRepairText({ repair: 'NO_SNAPSHOT', repairReason: null })).toEqual({ repair: 'No launch snapshot', reason: null });
+    expect(relaunchRepairText({ repair: 'CAP_REACHED', repairReason: 'TIMEOUT' })).toEqual({ repair: 'Relaunch attempt cap reached', reason: null });
+  });
+  it('3c: a reason the server never sends for that repair is not printed', () => {
+    expect(relaunchRepairText({ repair: 'RELAUNCH_REFUSED', repairReason: 'PAUSED' })).toEqual({ repair: 'Relaunch refused', reason: null });
+    expect(relaunchRepairText({ repair: 'RELAUNCH_REFUSED', repairReason: 'TIMEOUT' })).toEqual({ repair: 'Relaunch refused', reason: null });
+    expect(relaunchRepairText({ repair: 'RELAUNCH_FAILED', repairReason: 'IDENTITY_MISMATCH' })).toEqual({ repair: 'Relaunch failed', reason: null });
+  });
+  it('3d: an unknown repair or reason prints nothing, never the raw string', () => {
+    expect(relaunchRepairText({ repair: 'SOMETHING_NEW', repairReason: 'DUPLICATE_AGENT' })).toEqual({ repair: null, reason: null });
+    expect(relaunchRepairText({ repair: 'RELAUNCH_FAILED', repairReason: 'BRAND_NEW' })).toEqual({ repair: 'Relaunch failed', reason: null });
+    expect(relaunchRepairText({ repair: 42, repairReason: {} })).toEqual({ repair: null, reason: null });
+  });
+  it('3e/3f: other keys print nowhere, and absent or malformed payloads are no error', () => {
+    expect(relaunchRepairText({ note: 'free text', limitMinutes: 60 })).toEqual({ repair: null, reason: null });
+    expect(relaunchRepairText({})).toEqual({ repair: null, reason: null });
+    expect(relaunchRepairText(null)).toEqual({ repair: null, reason: null });
+    expect(relaunchRepairText(undefined)).toEqual({ repair: null, reason: null });
+    expect(relaunchRepairText('x')).toEqual({ repair: null, reason: null });
+    expect(relaunchRepairText(['RELAUNCH_FAILED'])).toEqual({ repair: null, reason: null });
   });
 });
