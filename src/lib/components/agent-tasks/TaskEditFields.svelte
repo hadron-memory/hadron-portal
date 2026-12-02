@@ -62,6 +62,7 @@
   let tags = $state(seed.tags.join(', '));
   let startByLocal = $state(isoToLocalInput(seed.startBy));
   let closeSession = $state(seed.closeSessionWhenDone);
+  let finishWithChild = $state(seed.finishWithChild);
   let role = $state(baseReq.role ?? '');
   let familyIn = $state<string[]>([...baseReq.familyIn]);
   let familyNotIn = $state<string[]>([...baseReq.familyNotIn]);
@@ -114,6 +115,7 @@
 <input type="hidden" name="tagsBase" value={seed.tags.join(', ')} />
 <input type="hidden" name="startByBase" value={seed.startBy ?? ''} />
 <input type="hidden" name="closeSessionWhenDoneBase" value={String(seed.closeSessionWhenDone)} />
+<input type="hidden" name="finishWithChildBase" value={String(seed.finishWithChild)} />
 <input type="hidden" name="requirementsBase" value={JSON.stringify(baseReq)} />
 <input type="hidden" name="referencesBase" value={JSON.stringify(baseRefs)} />
 <input type="hidden" name="startByUtc" value={startByUtc} />
@@ -198,5 +200,15 @@
   </label>
   <p id="edit-close-help" class="ml-6 {helpClass}">
     {t('app.tasks.write.close-session.help', 'On: the assignee is asked to end its session when the task finishes or is cancelled. Off: its session stays open.')}
+  </p>
+</div>
+
+<div>
+  <label class="flex items-start gap-2 text-sm text-zinc-800 dark:text-zinc-200">
+    <input type="checkbox" id="edit-finish-child" name="finishWithChild" bind:checked={finishWithChild} aria-describedby="edit-finish-child-help" class="mt-0.5" />
+    {t('app.tasks.write.finish-with-child', 'Finish this task when its child tasks finish')}
+  </label>
+  <p id="edit-finish-child-help" class="ml-6 {helpClass}">
+    {t('app.tasks.write.finish-with-child.help', 'On: the platform finishes this task once every child task is finished. A child that is cancelled, pending or in the backlog keeps it open. Off: it is finished by hand.')}
   </p>
 </div>

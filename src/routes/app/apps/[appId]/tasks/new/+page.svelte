@@ -291,6 +291,7 @@
         <input type="hidden" name="sourceBase" value={data.clone.values.source} />
         <input type="hidden" name="tagsBase" value={data.clone.values.tags} />
         <input type="hidden" name="closeSessionWhenDoneBase" value={data.clone.values.closeSessionWhenDone ? 'true' : 'false'} />
+        <input type="hidden" name="finishWithChildBase" value={data.clone.values.finishWithChild ? 'true' : 'false'} />
         <input type="hidden" name="referencesBase" value={data.clone.values.references} />
         <input type="hidden" name="requirementsBase" value={data.clone.values.requirements} />
         <input type="hidden" name="cloneParentBase" value={data.clone.parent.choice} />
@@ -508,6 +509,16 @@
         </label>
         <p id="new-close-help" class="ml-6 {helpClass}">
           {t('app.tasks.write.close-session.help', 'On: the assignee is asked to end its session when the task finishes or is cancelled. Off: its session stays open.')}
+        </p>
+      </div>
+
+      <div>
+        <label class="flex items-start gap-2 text-sm text-zinc-800 dark:text-zinc-200">
+          <input type="checkbox" name="finishWithChild" checked={result?.values ? v('finishWithChild') === 'on' : (data.clone ? data.clone.values.finishWithChild : false)} aria-describedby="new-finish-child-help" class="mt-0.5" />
+          {t('app.tasks.write.finish-with-child', 'Finish this task when its child tasks finish')}
+        </label>
+        <p id="new-finish-child-help" class="ml-6 {helpClass}">
+          {t('app.tasks.write.finish-with-child.help', 'On: the platform finishes this task once every child task is finished. A child that is cancelled, pending or in the backlog keeps it open. Off: it is finished by hand.')}
         </p>
       </div>
 

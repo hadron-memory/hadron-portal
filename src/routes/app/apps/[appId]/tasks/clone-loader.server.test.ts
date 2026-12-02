@@ -16,7 +16,7 @@ const emptyCandidates = { workers: [], people: [], peopleWithheld: false, people
 const source = (over: Record<string, unknown> = {}) => ({
   id: 'src-1', appId: 'app-1', handle: 'AT3.2', title: 'Ship it', status: 'PENDING',
   parentTaskId: 'parent-1', description: 'The plan', source: 'http://x', tags: ['a', 'b'],
-  closeSessionWhenDone: true, priority: 2,
+  closeSessionWhenDone: true, finishWithChild: true, priority: 2,
   references: [{ kind: 'TASK', target: 'hrn:agenttask:acme.com:team:AT1', label: 'First' }],
   requirements: { role: 'portal-engineer', familyIn: ['claude'], familyNotIn: null, excludeWorkerIds: ['w9'], minTier: 'mid' },
   ...over,
@@ -94,7 +94,7 @@ describe('clone load: the source and its values', () => {
     expect(ret!.clone.source).toEqual({ id: 'src-1', handle: 'AT3.2', title: 'Ship it' });
     expect(ret!.clone.values).toMatchObject({
       title: 'Ship it', description: 'The plan', source: 'http://x', tags: 'a, b',
-      closeSessionWhenDone: true, priority: 2,
+      closeSessionWhenDone: true, finishWithChild: true, priority: 2,
     });
     expect(JSON.parse(ret!.clone.values.references)).toEqual([{ kind: 'TASK', target: 'hrn:agenttask:acme.com:team:AT1', label: 'First' }]);
     expect(JSON.parse(ret!.clone.values.requirements)).toEqual({ role: 'portal-engineer', familyIn: ['claude'], familyNotIn: [], excludeWorkers: ['w9'], minTier: 'mid' });
