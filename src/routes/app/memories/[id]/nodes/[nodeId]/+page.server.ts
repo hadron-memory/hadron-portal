@@ -43,6 +43,7 @@ import { answerQuestionAction, loadQuestion, retractQuestionAnswerAction, withdr
 import type { MemoryNode, NodeEdgeRemoval, NodeRevision } from '$lib/types';
 import type { EdgeOutcome } from '$lib/edge-delta';
 import { readChildrenPage, type ChildRow } from '$lib/server/node-children';
+import { resolveClassView, type NodeClassView } from '$lib/node-class-view';
 import { isCapped } from '$lib/server/capped';
 import { APP_DISPLAY_PAGE_SIZE, appListNavigation, appListOffset } from '../../../../apps/[appId]/app-list-pages';
 
@@ -201,8 +202,10 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
   // Read here rather than at the wikilink call below: the breadcrumb needs
   // `graph.urn` too, to qualify an ancestor's loc into a real node URN.
   const { graph } = parentData as {
-    graph?: { urn?: string | null } | null;
+    graph?: { urn?: string | null; class?: string | null } | null;
   };
+  // portal#2695: the view the Children section reads in; an unreadable `class=` falls back to the memory's default.
+  const classView = resolveClassView(url.searchParams, graph?.class);
   // portal#1433: the layout loads no node list (`nodesOff`, portal#1524), so
   // the ancestors come from one bounded `nodeBatch` of their URNs and the
   // wikilink targets from their own bounded read. Both start here so they run
@@ -667,7 +670,9 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
     // children (portal#1656), `childrenHasMore` whether more exist, or null with
     // `childrenUnavailable` when the read failed.
     ancestorsKnown,
-    ...(await loadChildren(gqlClient(locals.token), params.id, node.loc)),
+    // portal#2695: the view the Children section reads in, the URL's `class=` else the memory's default.
+    classView,
+    ...(await loadChildren(gqlClient(locals.token), params.id, node.loc, classView)),
   };
 };
 
@@ -680,9 +685,10 @@ async function loadChildren(
   client: ReturnType<typeof gqlClient>,
   memoryId: string,
   loc: string,
+  view: NodeClassView,
 ): Promise<{ children: ChildRow[] | null; childrenHasMore: boolean; childrenUnavailable: boolean }> {
   try {
-    const page = await readChildrenPage(client, memoryId, loc, 0);
+    const page = await readChildrenPage(client, memoryId, loc, 0, view);
     return { children: page.children, childrenHasMore: page.hasMore, childrenUnavailable: false };
   } catch (err) {
     console.warn('[node-detail] children read failed:', err);

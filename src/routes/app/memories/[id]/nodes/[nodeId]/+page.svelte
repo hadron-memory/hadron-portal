@@ -2809,6 +2809,8 @@
   let morePages = $state.raw<{ against: unknown; rows: MemoryNode[]; hasMore: boolean } | null>(null);
   let morePendingFor = $state.raw<unknown>(null);
   let moreFailedFor = $state.raw<unknown>(null);
+  // portal#2695: the view the loader read the section in; "Show more" reads the next page in the same one.
+  const classView = $derived(data.classView);
   const extraChildren = $derived(morePages && morePages.against === data.children ? morePages : null);
   const children = $derived([...((data.children ?? []) as unknown as MemoryNode[]),
         ...(extraChildren?.rows ?? [])]);
@@ -2822,7 +2824,7 @@
     const offset = children.length;
     morePendingFor = against;
     moreFailedFor = null;
-    const page = await readMoreChildren(basePath, node.id, offset);
+    const page = await readMoreChildren(basePath, node.id, offset, classView);
     if (morePendingFor === against) morePendingFor = null;
     // A page read against older page data writes nothing: keying the render
     // would hide it, but the one shared slot holds the NEWER page's own rows
