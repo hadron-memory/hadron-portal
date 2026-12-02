@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { GraphQLClient } from 'graphql-request';
 import { loadAlarms } from './agent-tasks';
-import { AGENT_ALARMS_QUERY } from './queries';
+import { AGENT_ALARMS_QUERY, AGENT_ALARMS_IN_EFFECT_QUERY } from './queries';
 
 describe('1935 newest-end alarms paging', () => {
   it('starts at the newest end and reaches every alarm beyond 2000 without a walk cap', async () => {
@@ -62,5 +62,12 @@ describe('1935 newest-end alarms paging', () => {
     const client = { request } as unknown as GraphQLClient;
     expect(await loadAlarms(client, 'app', 'last')).toEqual({ kind: 'failed' });
     expect(await loadAlarms(client, 'app', 'last')).toEqual({ kind: 'not-participant' });
+  });
+});
+
+// portal#2931: the relaunch-stuck alarm's repair and reason ride in `payload`; neither alarms read may drop it.
+describe('alarms reads select the payload', () => {
+  it.each([['AGENT_ALARMS_QUERY', AGENT_ALARMS_QUERY], ['AGENT_ALARMS_IN_EFFECT_QUERY', AGENT_ALARMS_IN_EFFECT_QUERY]])('%s', (_n, q) => {
+    expect(q).toMatch(/\n\s+payload\n/);
   });
 });

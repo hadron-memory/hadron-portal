@@ -215,6 +215,8 @@ export interface AgentAlarm {
   acknowledgedAt: string | null;
   acknowledgedBy: AgentTaskParty | null;
   wakes: AgentTeamAlarmWake[] | null;
+  /** Read for `alarm.relaunch-stuck` only; the server withholds the evidence keys from readers who may not see them. */
+  payload?: Record<string, unknown> | null;
 }
 
 /**

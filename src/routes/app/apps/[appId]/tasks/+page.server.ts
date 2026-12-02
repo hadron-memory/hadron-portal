@@ -135,7 +135,7 @@ export const actions = {
     }
     if (!suppliedId || suppliedId.length > 200) return fail(400, result('refused', { code: 'BAD_USER_INPUT' }));
     // A deadline cannot establish whether a write committed. Never retry it here.
-    const out = await withTimeout(taskWrite<{ acknowledgeAlarm: { id: string; acknowledgedAt: string } }>(
+    const out = await withTimeout(taskWrite<{ acknowledgeAlarm: { id: string; acknowledgedAt: string; subjectWorker?: { name?: unknown; urn?: unknown } | null } }>(
       gqlClient(locals.token), ACKNOWLEDGE_ALARM_MUTATION, { eventId }, 'acknowledgeAlarm', classifyAlarmError,
     ), 15000, null);
     if (!out) return fail(502, result('uncertain'));
@@ -143,7 +143,9 @@ export const actions = {
     if (out.kind === 'ok') {
       const alarm = out.data?.acknowledgeAlarm;
       if (alarm?.id === eventId && typeof alarm.acknowledgedAt === 'string' && Number.isFinite(Date.parse(alarm.acknowledgedAt))) {
-        return result('acknowledged', { warnings: out.warnings, more: out.more });
+        const w = alarm.subjectWorker;
+        const subjectWorker = w && typeof w.name === 'string' && w.name ? { name: w.name.slice(0, 200), urn: typeof w.urn === 'string' ? w.urn.slice(0, 300) : null } : undefined;
+        return result('acknowledged', { warnings: out.warnings, more: out.more, ...(subjectWorker ? { subjectWorker } : {}) });
       }
       return fail(502, result('uncertain'));
     }
