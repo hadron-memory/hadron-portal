@@ -160,7 +160,7 @@ function subject(e: Pick<AgentTeamEvent, 'subjectWorker' | 'payload'>, people: K
 }
 
 /** The editable fields the platform names in a `task.edited` payload (hadron-server#2645), in its order. */
-const TASK_EDIT_FIELD_ORDER = ['title', 'description', 'tags', 'requirements', 'startBy', 'closeSessionWhenDone'] as const;
+const TASK_EDIT_FIELD_ORDER = ['title', 'description', 'tags', 'requirements', 'startBy', 'closeSessionWhenDone', 'finishWithChild'] as const;
 
 function taskEditFieldLabel(f: (typeof TASK_EDIT_FIELD_ORDER)[number]): string {
   switch (f) {
@@ -170,6 +170,7 @@ function taskEditFieldLabel(f: (typeof TASK_EDIT_FIELD_ORDER)[number]): string {
     case 'requirements': return t('app.tasks.edit.field.requirements', 'requirements');
     case 'startBy': return t('app.tasks.edit.field.start-by', 'start by');
     case 'closeSessionWhenDone': return t('app.tasks.edit.field.close-session', 'end-session choice');
+    case 'finishWithChild': return t('app.tasks.edit.field.finish-with-child', 'finish-by-children choice');
   }
 }
 

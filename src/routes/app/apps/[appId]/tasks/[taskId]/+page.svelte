@@ -299,6 +299,13 @@
         {/if}
       </dd>
 
+      <dt class="text-zinc-500 dark:text-zinc-400">{t('app.tasks.fact.finish-with-child', 'Finish')}</dt>
+      <dd class="min-w-0">
+        {task.finishWithChild
+          ? t('app.tasks.fact.finish-with-child-on', 'Finishes by itself once every child task is finished')
+          : t('app.tasks.fact.finish-with-child-off', 'Stays open until finished by hand')}
+      </dd>
+
       {#if task.tags.length}
         <dt class="text-zinc-500 dark:text-zinc-400">{t('app.tasks.fact.tags', 'Tags')}</dt>
         <dd class="min-w-0 flex flex-wrap gap-1">

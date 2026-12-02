@@ -39,6 +39,7 @@ describe('eventSentence', () => {
     // portal#1357: names the changed fields only, in the platform's order; never a value.
     ['task.edited', { fields: ['title', 'startBy', 'closeSessionWhenDone'] }, null, 'edited the title, start by and end-session choice'],
     ['task.edited', { fields: ['requirements'] }, null, 'edited the requirements'],
+    ['task.edited', { fields: ['title', 'finishWithChild'] }, null, 'edited the title and finish-by-children choice'],
     ['task.edited', { fields: ['source', 'title'] }, null, 'edited the title'],
     ['task.edited', { fields: ['source'] }, null, 'edited the task'],
     ['task.edited', {}, null, 'edited the task'],

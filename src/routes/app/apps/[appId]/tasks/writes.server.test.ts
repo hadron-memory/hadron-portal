@@ -223,6 +223,15 @@ describe('create action (tasks/new)', () => {
     });
   });
 
+  it('portal#2944: ticked sends finishWithChild: true; unticked sends no such key', async () => {
+    answer({ createAgentTask: { id: 't9' } });
+    await expect(create({ title: 'T', start: 'now', owner: 'me', assignee: 'nobody', finishWithChild: 'on' })).rejects.toMatchObject({ status: 303 });
+    const sent = () => (request.mock.calls.filter((c) => c[0] === CREATE_AGENT_TASK_MUTATION).at(-1)![1] as { input: Record<string, unknown> }).input;
+    expect(sent().finishWithChild).toBe(true);
+    await expect(create({ title: 'T', start: 'now', owner: 'me', assignee: 'nobody' })).rejects.toMatchObject({ status: 303 });
+    expect(sent()).not.toHaveProperty('finishWithChild');
+  });
+
   it('portal#2606: "Make this a project" sends project: true and never isProject', async () => {
     answer({ createAgentTask: { id: 't9' } });
     await expect(create({ title: 'T', start: 'now', owner: 'me', assignee: 'nobody', project: 'on' })).rejects.toMatchObject({ status: 303 });
