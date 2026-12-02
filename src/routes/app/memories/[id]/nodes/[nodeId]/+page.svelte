@@ -1831,6 +1831,10 @@
   // by the object, so a fresh page load (a new object) supersedes them.
   let staleNode = $state.raw<typeof node | null>(null);
   let edgeRead = $state.raw<{ of: typeof node; edges: typeof node.outgoingEdges } | null>(null);
+  // portal#2936: a successful save is followed by a reload of the page data, which may not have landed yet. Until it
+  // does (a new `node` object) the page's edges are the pre-save ones, so a reopen reads them first, as after a failed
+  // save. Unlike `staleNode` it is no doubt about the save, so it shows no notice.
+  let savedNode = $state.raw<typeof node | null>(null);
   const outgoingEdges = $derived(edgeRead?.of === node ? edgeRead.edges : node.outgoingEdges);
 
   const hasReferences = $derived(outgoingEdges.length > 0 || node.incomingEdges.length > 0);
@@ -1906,6 +1910,7 @@
       if (node !== of) throw new Error('the page loaded this node again during the read');
       edgeRead = { of, edges: body.edges };
       staleNode = null;
+      savedNode = null;
       return body.edges;
     } catch (e) {
       if (seq === edgeReadSeq) {
@@ -1950,8 +1955,8 @@
   let reloadNoteBox = $state<HTMLElement | null>(null);
 
   async function startEditEdges() {
-    // Never open on edges a failed save left in doubt.
-    if (staleNode === node) {
+    // Never open on edges a failed save left in doubt, or that a save just changed and the page has not reloaded.
+    if (staleNode === node || savedNode === node) {
       openingEdges = true;
       const openedOn = node.id;
       await readEdges();
@@ -1959,7 +1964,7 @@
       if (node.id !== openedOn) return;
       // Still in doubt: the read failed, or a later one took its place and owns the label. A page load that arrived
       // meanwhile is fresh data, so the editor opens on that.
-      if (staleNode === node) {
+      if (staleNode === node || savedNode === node) {
         openingEdges = false;
         return;
       }
@@ -2123,6 +2128,7 @@
       }
       if (result.type === 'success' || result.type === 'redirect') {
         editingEdges = false;
+        savedNode = node;
         return;
       }
       // The save failed, or got no answer. The action reads the node back and says where it stands; the editor
