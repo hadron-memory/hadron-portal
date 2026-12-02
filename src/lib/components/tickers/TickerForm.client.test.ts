@@ -469,3 +469,76 @@ describe('a result that lands after the component is gone', () => {
     expect(navigationCalls.filter((c) => c.fn === 'invalidateAll')).toHaveLength(0);
   });
 });
+
+describe('portal#2941 — alarm reasons on the ticker form', () => {
+  const withAlarms = { ...stored, alarmReasons: ['alarm:stall.not-started'] };
+  const alarmValues = (root: HTMLElement) => new FormData(formOf(root)).getAll('alarmReasons');
+  const chipsOf = (root: HTMLElement) => [...root.querySelectorAll('[data-testid="alarm-reason-chip"]')].map((c) => c.textContent?.replace(/\s+/g, ' ').trim());
+  const addInput = (root: HTMLElement) => root.querySelector<HTMLInputElement>('input[data-alarm-reason-add]')!;
+  const addButton = (root: HTMLElement) => [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add')!;
+
+  it('shows the stored alarm reasons as removable chips under a labelled control', async () => {
+    const root = await mountIt(TickerForm, { appId: 'app-1', ticker: withAlarms });
+    expect(chipsOf(root)).toEqual([expect.stringContaining('alarm:stall.not-started')]);
+    expect(alarmValues(root)).toEqual(['alarm:stall.not-started']);
+    expect(root.querySelector('label[for="ticker-edit-tk-1-alarm-reason-add"]')).not.toBeNull();
+    const remove = root.querySelector<HTMLButtonElement>('button[aria-label="Remove alarm:stall.not-started"]');
+    expect(remove).not.toBeNull();
+  });
+
+  it('adds an entry with the Add button and with Enter, without submitting the form, and posts it', async () => {
+    const root = await mountIt(TickerForm, { appId: 'app-1', ticker: withAlarms });
+    let submitted = 0;
+    formOf(root).addEventListener('submit', (e) => { submitted++; e.preventDefault(); });
+    type(addInput(root), ' alarm:stall.no-progress ');
+    addButton(root).click();
+    await tick(2);
+    expect(alarmValues(root)).toEqual(['alarm:stall.not-started', 'alarm:stall.no-progress']);
+    expect(addInput(root).value).toBe('');
+    type(addInput(root), 'alarm:alarm.post-limit');
+    addInput(root).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await tick(2);
+    expect(alarmValues(root)).toEqual(['alarm:stall.not-started', 'alarm:stall.no-progress', 'alarm:alarm.post-limit']);
+    expect(submitted).toBe(0);
+  });
+
+  it('removes an entry, and a repeat is not added twice', async () => {
+    const root = await mountIt(TickerForm, { appId: 'app-1', ticker: withAlarms });
+    type(addInput(root), 'alarm:stall.not-started');
+    addButton(root).click();
+    await tick(2);
+    expect(alarmValues(root)).toEqual(['alarm:stall.not-started']);
+    root.querySelector<HTMLButtonElement>('button[aria-label="Remove alarm:stall.not-started"]')!.click();
+    await tick(2);
+    expect(alarmValues(root)).toEqual([]);
+    expect(new FormData(formOf(root)).get('alarmReasonsWas')).toBe(JSON.stringify(['alarm:stall.not-started']));
+  });
+
+  it('does not filter an entry the server would refuse: team.dark is posted as typed', async () => {
+    const root = await mountIt(TickerForm, { appId: 'app-1', ticker: withAlarms });
+    type(addInput(root), 'alarm:team.dark');
+    addButton(root).click();
+    await tick(2);
+    expect(alarmValues(root)).toContain('alarm:team.dark');
+  });
+
+  it('a server that did not send the field gets no control and no alarm values posted', async () => {
+    const root = await mountIt(TickerForm, { appId: 'app-1', ticker: stored });
+    expect(addInput(root)).toBeNull();
+    expect(new FormData(formOf(root)).get('alarmReasonsShown')).toBeNull();
+  });
+
+  it('create offers the control with an empty list', async () => {
+    const root = await mountIt(TickerForm, { appId: 'app-1', ticker: null });
+    expect(addInput(root)).not.toBeNull();
+    expect(chipsOf(root)).toEqual([]);
+    expect(new FormData(formOf(root)).get('alarmReasonsShown')).toBe('1');
+  });
+
+  it('says what alarm reasons do without claiming the Proposed wake-on-existing-alarms rule', async () => {
+    const root = await mountIt(TickerForm, { appId: 'app-1', ticker: withAlarms });
+    const text = root.textContent ?? '';
+    expect(text).toMatch(/alarm/i);
+    expect(text).not.toMatch(/already raised|existing alarms|since the subscription/i);
+  });
+});
