@@ -1,6 +1,7 @@
 import type { gqlClient } from '$lib/server/api';
 import { LOC_SEGMENTS_QUERY, NODE_CHILDREN_QUERY, NODE_LOCS_QUERY } from '$lib/server/queries';
 import type { MemoryNode } from '$lib/types';
+import type { TreeShadow } from '$lib/nodes-tab-client';
 
 /**
  * portal#1656: one page of a loc's direct children, read with `childrenOf`
@@ -56,14 +57,6 @@ export async function readChildrenPage(
  */
 export type TreeRow = ChildRow & { hasNode: boolean };
 
-/**
- * portal#2924: a segment folded into the row of the node that shadows it (the nearest memory's node wins,
- * hrn:node:hadronmemory.com:specs:cor:dmo:050:14): the shadowed `memoryId`'s segment at `loc`, `into` the row of the memory whose node won.
- * The folder of that row also lists the shadowed memory's children. A page names it even when the winner's row was
- * on an earlier page. Data for the folder, never shown.
- */
-export type TreeShadow = { loc: string; memoryId: string; into: string };
-
 /** The server's cap on `NodeFilter.locs` entries and on a findNodes page. */
 const LOCS_PAGE = 200;
 
@@ -88,9 +81,9 @@ export async function readSegmentsPage(
   const branchLocs = page.items.filter((i) => !i.hasNode && i.memoryId !== memoryId).map((i) => locOf(i.segment));
   const locs = [...new Set([...page.items.filter((i) => i.hasNode).map((i) => locOf(i.segment)), ...branchLocs])];
   const nodes = new Map<string, ChildRow>();
-  // The node the locs read returned for each loc: the one that wins there. Only a memory the viewer is reading
-  // counts (the viewed one, or one whose segments this page lists), so a node of a stranger never folds a segment.
-  const inScope = new Set([memoryId, ...page.items.map((i) => i.memoryId)]);
+  // The node the locs read returned for each loc: the one that wins there. The read is for the viewed memory, so every
+  // node it returns is in that memory's readable chain; a winner need not have a segment on this page (its memory's
+  // segments can be on an earlier one).
   const winnerAt = new Map<string, ChildRow>();
   if (locs.length > 0) {
     for (let offset = 0; ; offset += LOCS_PAGE) {
@@ -103,7 +96,7 @@ export async function readSegmentsPage(
       for (const { node: { commentSummary, ...n } } of c.findNodes.hits) {
         const k = key(n.memoryId, n.loc);
         const row = { ...n, openThreads: commentSummary?.openThreads ?? 0 };
-        if (inScope.has(n.memoryId) && !winnerAt.has(n.loc)) winnerAt.set(n.loc, row);
+        if (!winnerAt.has(n.loc)) winnerAt.set(n.loc, row);
         if (wanted.has(k)) nodes.set(k, row);
       }
       if (c.findNodes.hits.length < LOCS_PAGE || pairs.every((p) => nodes.has(p.key))) break;

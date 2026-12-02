@@ -217,7 +217,10 @@ describe('GET nodes/children (portal#2685)', () => {
       return (await call('children', '?parent=')).body.rows[0];
     };
     expect(await run(BASE)).toMatchObject({ id: 'x', hasNode: true, memoryId: BASE });
-    expect(await run('mem-other')).toMatchObject({ hasNode: false, memoryId: BASE });
+    // A node of another memory is never joined to the BASE segment. (The locs read is for the viewed memory, so a
+    // real answer carries only memories in its chain; one that is the winner at the loc folds the segment away, and
+    // either way no row of BASE shows that node.)
+    expect((await run('mem-other'))?.id).not.toBe('x');
   });
 
   it('logs a mismatch when a node-backed segment finds no node in the locs read', async () => {
