@@ -218,7 +218,7 @@
 
     <div>
       <div class="flex flex-wrap items-start gap-2">
-        <input class="{inputClass} min-w-0 flex-1" aria-label={s.collectionName()} placeholder={s.collectionName()}
+        <input class="{inputClass} min-w-[12rem] flex-1" aria-label={s.collectionName()} placeholder={s.collectionName()}
           aria-invalid={collectionError ? 'true' : undefined} bind:value={newCollection}
           oninput={() => (collectionError = null)}
           onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitCollection(); } }} />
