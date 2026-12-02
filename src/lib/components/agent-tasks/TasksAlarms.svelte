@@ -27,7 +27,8 @@
   import type { PortalColumnDef } from '$lib/table/features';
   import { fmtRunTime, parseApiDate } from '$lib/flow/runs';
   import { t } from '$lib/i18n/t';
-  import { START_FAILING_ALARM_TYPE, alarmRuleName } from '$lib/agent-tasks/events';
+  import Urn from '$lib/components/Urn.svelte';
+  import { RELAUNCH_STUCK_ALARM_TYPE, alarmRuleName, isSubjectWorkerAlarm, relaunchRepairText } from '$lib/agent-tasks/events';
   import { partyName, partySearchText } from '$lib/agent-tasks/status';
   import {
     ALARM_FILTERS,
@@ -71,6 +72,8 @@
     alarm: AgentAlarm;
     raisedMs: number;
     rule: string;
+    /** The visible repair and reason, so the global filter finds what the row shows. */
+    detail: string;
     task: string;
     concerns: string;
     woke: string;
@@ -103,6 +106,7 @@
       alarm,
       raisedMs: ms(alarm.createdAt),
       rule: alarmRuleName(alarm.type),
+      detail: alarm.type === RELAUNCH_STUCK_ALARM_TYPE ? Object.values(relaunchRepairText(alarm.payload)).filter(Boolean).join(' ') : '',
       task: alarm.taskId ? [taskRefLabel(alarm.taskId, refs), taskRefHandle(alarm.taskId, refs) ?? ''].join(' ').trim() : '',
       concerns: partySearchText(alarm.subjectWorker),
       woke: wokeText(alarm),
@@ -114,7 +118,7 @@
   let globalFilter = $state('');
   const columns: PortalColumnDef<AlarmRow>[] = [
     { id: 'raised', accessorFn: (r) => r.raisedMs, header: t('app.tasks.alarms.col.raised', 'Raised'), size: 200 },
-    { id: 'rule', accessorFn: (r) => r.rule, header: t('app.tasks.alarms.col.rule', 'Rule'), enableHiding: false, size: 170 },
+    { id: 'rule', accessorFn: (r) => [r.rule, r.detail].filter(Boolean).join(' '), header: t('app.tasks.alarms.col.rule', 'Rule'), enableHiding: false, size: 170 },
     { id: 'task', accessorFn: (r) => r.task, header: t('app.tasks.alarms.col.task', 'Task'), size: 260, minSize: 160 },
     { id: 'status', accessorFn: (r) => r.status, header: t('app.tasks.alarms.col.status', 'Status'), enableHiding: false, size: 300, minSize: 130 },
     { id: 'concerns', accessorFn: (r) => r.concerns, header: t('app.tasks.alarms.col.concerns', 'Concerns'), size: 200, minSize: 120 },
@@ -187,6 +191,12 @@
 <div role="status" aria-live="polite" data-alarm-ack-status class="text-sm text-zinc-700 dark:text-zinc-300">
   {#if ackResult?.kind === 'acknowledged'}
     {t('app.tasks.alarm.ack-success', 'Alarm acknowledged.')}
+    {#if ackResult.subjectWorker}
+      <span class="mt-1 block">
+        <span class="font-medium">{ackResult.subjectWorker.name}</span>
+        {#if ackResult.subjectWorker.urn}<Urn value={ackResult.subjectWorker.urn} type="worker" size={10} compact />{/if}
+      </span>
+    {/if}
   {:else if ackResult?.kind === 'already-acknowledged'}
     {t('app.tasks.alarm.ack-already', 'This alarm is already acknowledged; the first acknowledgement stands.')}
   {/if}
@@ -281,6 +291,12 @@
         <span class="[overflow-wrap:anywhere]">{fmtRunTime(a.createdAt)}</span>
       {:else if cell.column.id === 'rule'}
         <span class="font-medium text-red-700 dark:text-red-300">{row.rule}</span>
+        {#if a.type === RELAUNCH_STUCK_ALARM_TYPE}
+          {@const why = relaunchRepairText(a.payload)}
+          {#if why.repair}
+            <span class="mt-1 block text-xs text-zinc-700 dark:text-zinc-300">{why.repair}{#if why.reason}: {why.reason}{/if}</span>
+          {/if}
+        {/if}
       {:else if cell.column.id === 'task'}
         {#if a.taskId}
           <TaskRef id={a.taskId} {refs} {basePath} />
@@ -288,7 +304,7 @@
           <span class="text-zinc-400">—</span>
         {/if}
       {:else if cell.column.id === 'concerns'}
-        <PartyLabel party={a.subjectWorker} showUrn={a.type === START_FAILING_ALARM_TYPE} />
+        <PartyLabel party={a.subjectWorker} showUrn={isSubjectWorkerAlarm(a.type)} />
       {:else if cell.column.id === 'status'}
         {#if a.acknowledgedAt}
           <span class="text-zinc-700 dark:text-zinc-300">{row.status}</span>
