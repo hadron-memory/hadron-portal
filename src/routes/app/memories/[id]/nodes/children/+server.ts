@@ -29,7 +29,7 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
   try {
     const client = gqlClient(locals.token);
     const memoryId = await resolveMemoryId(client, params.id);
-    if (!memoryId) return json({ rows: [], hasMore: false, endCursor: null }, { headers });
+    if (!memoryId) return json({ rows: [], hasMore: false, endCursor: null, shadows: [] }, { headers });
     const page = await readTreePage(client, memoryId, parent, after);
     return json(page, { headers });
   } catch (e) {

@@ -1,6 +1,7 @@
 import type { gqlClient } from '$lib/server/api';
 import { LOC_SEGMENTS_QUERY, NODE_CHILDREN_QUERY, NODE_LOCS_QUERY } from '$lib/server/queries';
 import type { MemoryNode } from '$lib/types';
+import type { TreeShadow } from '$lib/nodes-tab-client';
 
 /**
  * portal#1656: one page of a loc's direct children, read with `childrenOf`
@@ -64,16 +65,26 @@ export async function readSegmentsPage(
   memoryId: string,
   parentLoc: string,
   after: string | null,
-): Promise<{ rows: TreeRow[]; hasMore: boolean; endCursor: string | null }> {
+): Promise<{ rows: TreeRow[]; hasMore: boolean; endCursor: string | null; shadows: TreeShadow[] }> {
   const d = await client.request<{
     memoryLocSegments: { hasMore: boolean; endCursor: string | null; items: Array<{ segment: string; hasNode: boolean; memoryId: string }> };
   }>(LOC_SEGMENTS_QUERY, { memoryId, parentLoc, limit: CHILDREN_PAGE_SIZE, after });
   const page = d.memoryLocSegments;
   const locOf = (segment: string) => (parentLoc === '' ? segment : `${parentLoc}:${segment}`);
   const key = (memory: string, loc: string) => `${memory}\u0000${loc}`;
-  const wanted = new Set(page.items.filter((i) => i.hasNode).map((i) => key(i.memoryId, locOf(i.segment))));
-  const locs = [...new Set(page.items.filter((i) => i.hasNode).map((i) => locOf(i.segment)))];
+  const pairs = page.items.filter((i) => i.hasNode).map((i) => ({ key: key(i.memoryId, locOf(i.segment)), loc: locOf(i.segment) }));
+  const wanted = new Set(pairs.map((p) => p.key));
+  // portal#2924: the real segment read drops an overridden inherited node from `has_node`, so a shadowed inherited
+  // segment arrives as a node-less branch (it exists only while that memory has nodes below the loc). To tell it
+  // from a plain branch the locs read also names the locs of the page's INHERITED branches, and only those: an own
+  // branch is never shadowed, so a page of own branches still reads no nodes.
+  const branchLocs = page.items.filter((i) => !i.hasNode && i.memoryId !== memoryId).map((i) => locOf(i.segment));
+  const locs = [...new Set([...page.items.filter((i) => i.hasNode).map((i) => locOf(i.segment)), ...branchLocs])];
   const nodes = new Map<string, ChildRow>();
+  // The node the locs read returned for each loc: the one that wins there. The read is for the viewed memory, so every
+  // node it returns is in that memory's readable chain; a winner need not have a segment on this page (its memory's
+  // segments can be on an earlier one).
+  const winnerAt = new Map<string, ChildRow>();
   if (locs.length > 0) {
     for (let offset = 0; ; offset += LOCS_PAGE) {
       const c = await client.request<{ findNodes: { hits: Array<{ node: ChildHit }> } }>(NODE_LOCS_QUERY, {
@@ -84,11 +95,15 @@ export async function readSegmentsPage(
       });
       for (const { node: { commentSummary, ...n } } of c.findNodes.hits) {
         const k = key(n.memoryId, n.loc);
-        if (wanted.has(k)) nodes.set(k, { ...n, openThreads: commentSummary?.openThreads ?? 0 });
+        const row = { ...n, openThreads: commentSummary?.openThreads ?? 0 };
+        if (!winnerAt.has(n.loc)) winnerAt.set(n.loc, row);
+        if (wanted.has(k)) nodes.set(k, row);
       }
-      if (c.findNodes.hits.length < LOCS_PAGE || [...wanted].every((k) => nodes.has(k))) break;
+      if (c.findNodes.hits.length < LOCS_PAGE || pairs.every((p) => nodes.has(p.key))) break;
     }
-    const missing = [...wanted].filter((k) => !nodes.has(k)).length;
+    // A shadowed segment is not a mismatch: the locs read never returns an overridden base node. Only a pair with
+    // no node at its loc, from any memory, is one.
+    const missing = pairs.filter((p) => !nodes.has(p.key) && !winnerAt.has(p.loc)).length;
     if (missing > 0) {
       console.warn(`[node-children] memoryLocSegments/locs mismatch under "${parentLoc}": ${missing} of ${wanted.size} node-backed segments had no node in the locs read`);
     }
@@ -103,5 +118,22 @@ export async function readSegmentsPage(
       isRunnable: null, openThreads: 0, memoryId: i.memoryId, hasNode: false,
     } as TreeRow;
   });
-  return { rows, hasMore: page.hasMore, endCursor: page.hasMore ? page.endCursor : null };
+  // portal#2924: an inherited node the viewed memory (or a nearer one) overrides is ONE row at its loc, joined to
+  // the node that wins. The segment read drops an overridden node from `has_node`, but the inherited memory's segment
+  // there still exists while it has nodes below the loc, so it arrives as a node-less branch beside the winner's row.
+  // Drop it and name it, with the memory whose node won, so the winner's folder keeps its children. The winner may be
+  // on another page (the segment read pages 20 at a time, own segments first), so the fold goes by the locs read,
+  // not by this page's rows. A shared segment no memory holds a node at is not a shadow: it is two rows (#2921).
+  const shadows: TreeShadow[] = [];
+  const kept = rows.filter((r, idx) => {
+    const i = page.items[idx];
+    // Only a row with no node of its own can be folded: an inherited branch, or a node-backed segment the locs read
+    // answered with another memory's node. An own branch stays (the winner could only be a farther memory's).
+    if (r.hasNode || (!i.hasNode && i.memoryId === memoryId)) return true;
+    const winner = winnerAt.get(r.loc);
+    if (!winner || winner.memoryId === i.memoryId) return true;
+    shadows.push({ loc: r.loc, memoryId: i.memoryId, into: winner.memoryId });
+    return false;
+  });
+  return { rows: kept, hasMore: page.hasMore, endCursor: page.hasMore ? page.endCursor : null, shadows };
 }

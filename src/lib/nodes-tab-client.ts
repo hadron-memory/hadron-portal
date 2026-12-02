@@ -32,7 +32,14 @@ async function readPage(url: string, signal?: AbortSignal): Promise<NodesPage | 
 
 /** portal#2685: one page of a folder's branches. A row without a node of its own has `hasNode: false`. */
 export type TreeRow = MemoryNode & { hasNode: boolean };
-export type TreePage = { rows: TreeRow[]; hasMore: boolean; endCursor: string | null };
+/**
+ * portal#2924: a segment folded into the row of the node that shadows it (the nearest memory's node wins,
+ * hrn:node:hadronmemory.com:specs:cor:dmo:050:14): the shadowed `memoryId`'s segment at `loc`, `into` the row of the memory whose node won.
+ * That row's folder lists the shadowed memory's children too. A page names it even when the winner's row was on an
+ * earlier page. Data for the folder, never shown. Shared by the server read and the client.
+ */
+export type TreeShadow = { loc: string; memoryId: string; into: string };
+export type TreePage = { rows: TreeRow[]; hasMore: boolean; endCursor: string | null; shadows?: TreeShadow[] };
 
 export const readTreePage = async (
   memoryRef: string,

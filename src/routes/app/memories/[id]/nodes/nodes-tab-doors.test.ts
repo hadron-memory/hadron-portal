@@ -103,7 +103,7 @@ describe.each(['page', 'children'] as const)('GET nodes/%s', (door) => {
     serve({ tree: [] });
     const empty = await call(door, ok);
     expect(hidden.status).toBe(200);
-    expect(hidden.body).toEqual(door === 'page' ? { rows: [], hasMore: false } : { rows: [], hasMore: false, endCursor: null });
+    expect(hidden.body).toEqual(door === 'page' ? { rows: [], hasMore: false } : { rows: [], hasMore: false, endCursor: null, shadows: [] });
     expect(hidden.body).toEqual(empty.body);
     // and it never read nodes for the unreadable one
     serve({ readable: false });
@@ -173,6 +173,21 @@ describe('GET nodes/children (portal#2685)', () => {
     expect(r.body.rows[0]).toMatchObject({ loc: 'a', name: 'a', hasNode: false });
   });
 
+  // portal#2924: what the page says about a folded shadowed segment is part of the door's answer, so the client can
+  // keep the shadowed memory's children under the row that replaced it. It must reach the JSON the client parses.
+  it('a shadowed inherited segment is folded and named in the door\'s answer', async () => {
+    const BASE = 'mem-base';
+    mockRequest.mockImplementation(async (doc: string) => {
+      if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } };
+      if (doc === LOC_SEGMENTS_QUERY) return { memoryLocSegments: { hasMore: false, endCursor: null, items: [{ segment: 'a', hasNode: true, memoryId: MEM }, { segment: 'a', hasNode: true, memoryId: BASE }] } };
+      if (doc === NODE_LOCS_QUERY) return { findNodes: { hits: [{ node: { id: 'own-a', loc: 'a', name: 'A', description: null, nodeType: 'info', tags: [], seq: null, isRunnable: null, memoryId: MEM, commentSummary: null } }] } };
+      throw new Error('unexpected');
+    });
+    const r = await call('children', '?parent=');
+    expect(r.body.rows.map((x: { id: string; hasNode: boolean }) => [x.id, x.hasNode])).toEqual([['own-a', true]]);
+    expect(r.body.shadows).toEqual([{ loc: 'a', memoryId: BASE, into: MEM }]);
+  });
+
   it('pages a MIXED parent: node-less and node-backed rows interleaved keep each node on its own row', async () => {
     // 30 segments; every third one has no node of its own (only a deeper descendant).
     const tree = Array.from({ length: 30 }, (_, i) =>
@@ -202,7 +217,10 @@ describe('GET nodes/children (portal#2685)', () => {
       return (await call('children', '?parent=')).body.rows[0];
     };
     expect(await run(BASE)).toMatchObject({ id: 'x', hasNode: true, memoryId: BASE });
-    expect(await run('mem-other')).toMatchObject({ hasNode: false, memoryId: BASE });
+    // A node of another memory is never joined to the BASE segment. (The locs read is for the viewed memory, so a
+    // real answer carries only memories in its chain; one that is the winner at the loc folds the segment away, and
+    // either way no row of BASE shows that node.)
+    expect((await run('mem-other'))?.id).not.toBe('x');
   });
 
   it('logs a mismatch when a node-backed segment finds no node in the locs read', async () => {

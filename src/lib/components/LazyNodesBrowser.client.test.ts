@@ -211,10 +211,11 @@ describe('Tree', () => {
   // portal#2685: a tree page is the server's segments page: rows carry hasNode, the page carries the cursor
   // for the next one.
   const seg = (loc: string, name: string) => ({ id: `segment:${MEM}:${loc}`, loc, name, description: null, nodeType: '', tags: [], memoryId: MEM, hasNode: false });
-  const page = (rows: Array<Record<string, unknown>>, more: string | null = null) => ({
+  const page = (rows: Array<Record<string, unknown>>, more: string | null = null, shadows: Array<{ loc: string; memoryId: string; into: string }> = []) => ({
     rows: rows.map((r) => ({ hasNode: true, ...r })),
     hasMore: more !== null,
     endCursor: more,
+    shadows,
   });
   const top = (after: string | null = null) => `children?parent=${after === null ? '' : `&after=${after}`}`;
   const under = (loc: string) => `children?parent=${encodeURIComponent(loc)}`;
@@ -226,6 +227,96 @@ describe('Tree', () => {
     expect(m.target.querySelector('[data-testid="tree-limit"]')?.textContent).toMatch(/Branches without a node of their own are listed and marked/);
     expect(btn(m, /Open the Table/)).toBeTruthy();
     expect(text(m)).toContain('Node 0');
+  });
+
+  // portal#2924: an inherited node shadowed by the own node at one loc is ONE row (joined to the own node), and
+  // the nodes the shadowed memory holds BELOW that loc stay reachable under it. The page the server answers for
+  // the merged row carries `shadowed`, the memories it replaced.
+  describe('a shadowed inherited node (portal#2924)', () => {
+    const BASE = 'mem-base';
+    const merged = () => {
+      const row = node(1, { loc: 'a', name: 'Own a', memoryId: MEM });
+      replies[top()] = [page([row], null, [{ loc: 'a', memoryId: BASE, into: MEM }])];
+      // The door answers one read for the viewed memory: the children of `a` from both memories.
+      replies[under('a')] = [page([
+        node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM }),
+        node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE }),
+      ])];
+    };
+
+    it('shows one row for the loc, with no node-less branch and no inherited marker on it', async () => {
+      merged();
+      const m = await mountTree();
+      expect(m.target.querySelectorAll('[data-testid="tree-node"]')).toHaveLength(1);
+      expect(m.target.querySelectorAll('[data-testid="tree-branch"]')).toHaveLength(0);
+      expect(m.target.querySelectorAll('[data-testid="tree-branch-mark"]')).toHaveLength(0);
+      expect(text(m)).not.toMatch(/\bshadowed\b/i);
+    });
+
+    it('expanding it lists the children of BOTH memories, the shadowed one\'s included', async () => {
+      merged();
+      const m = await mountTree();
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).toContain('Own kid');
+      expect(text(m)).toContain('Base kid');
+    });
+
+    it('Load more on the merged row keeps the shadowed memory\'s children too', async () => {
+      const row = node(1, { loc: 'a', name: 'Own a', memoryId: MEM });
+      replies[top()] = [page([row], null, [{ loc: 'a', memoryId: BASE, into: MEM }])];
+      replies[under('a')] = [page([node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM })], 'c1')];
+      replies[`${under('a')}&after=c1`] = [page([node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE })])];
+      const m = await mountTree();
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).toContain('Own kid');
+      await click(btn(m, /Load more nodes/)!);
+      expect(text(m)).toContain('Base kid');
+    });
+
+    // The segment read pages 20 at a time, own segments first: the page that carries a shadowed segment can come
+    // after the page whose row it was folded into, and the row is already on screen (even open) by then.
+    it('a shadow named by a later page reaches the row an earlier page showed', async () => {
+      replies[top()] = [page([node(1, { loc: 'a', name: 'Own a', memoryId: MEM })], 'c1')];
+      replies[top('c1')] = [page([], null, [{ loc: 'a', memoryId: BASE, into: MEM }])];
+      replies[under('a')] = [page([
+        node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM }),
+        node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE }),
+      ])];
+      const m = await mountTree();
+      await click(btn(m, /Load more nodes/)!);
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).toContain('Own kid');
+      expect(text(m)).toContain('Base kid');
+    });
+
+    it('a shadow that arrives after the row was opened reloads it, so the shadowed memory\'s children appear', async () => {
+      replies[top()] = [page([node(1, { loc: 'a', name: 'Own a', memoryId: MEM })], 'c1')];
+      replies[top('c1')] = [page([], null, [{ loc: 'a', memoryId: BASE, into: MEM }])];
+      const kids = () => page([
+        node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM }),
+        node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE }),
+      ]);
+      replies[under('a')] = [kids(), kids()];
+      const m = await mountTree();
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).not.toContain('Base kid');
+      await click(btn(m, /Load more nodes/)!);
+      expect(text(m)).toContain('Base kid');
+      expect(text(m)).toContain('Own kid');
+    });
+
+    it('control: an ordinary row still keeps only its own memory\'s children', async () => {
+      const row = node(1, { loc: 'a', name: 'Own a', memoryId: MEM });
+      replies[top()] = [page([row])];
+      replies[under('a')] = [page([
+        node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM }),
+        node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE }),
+      ])];
+      const m = await mountTree();
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).toContain('Own kid');
+      expect(text(m)).not.toContain('Base kid');
+    });
   });
 
   it('a node-less branch is marked, is not a link, and still expands', async () => {
