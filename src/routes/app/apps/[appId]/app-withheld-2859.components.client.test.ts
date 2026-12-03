@@ -69,5 +69,11 @@ describe('the memories list (attachedMemories)', () => {
   it('says nothing about it when they are known', async () => {
     const target = await mountMemories({});
     expect(target.querySelector('[data-testid="app-memory-attached-withheld"]')).toBeNull();
+    expect(target.querySelector('[data-testid="app-memory-attached-failed"]')).toBeNull();
+  });
+  it('says the list may be incomplete when the linked-memory read failed', async () => {
+    const target = await mountMemories({ attachedFailed: true });
+    expect(target.querySelector('[data-testid="app-memory-attached-failed"]')?.textContent).toMatch(/may be incomplete/);
+    expect(target.querySelector('[data-testid="app-memory-attached-withheld"]')).toBeNull();
   });
 });

@@ -4484,7 +4484,7 @@
     <h2 class="sr-only">{t('app.tabs.memory', 'Memories')}</h2>
     {#if data.createMemoryForm && data.attachMemoryForm && data.createOwnMemoryForm}
       {#key app.id}
-        <AppMemories memories={tabData.appMemories ?? null} attachedWithheld={tabData.attachedMemoriesWithheld === true} appId={app.id} agentId={app.agentId ?? installedAgents[0]?.id ?? null}
+        <AppMemories memories={tabData.appMemories ?? null} attachedWithheld={tabData.attachedMemoriesWithheld === true} attachedFailed={tabData.attachedMemoriesFailed === true} appId={app.id} agentId={app.agentId ?? installedAgents[0]?.id ?? null}
           hasAgent={installedAgents.length > 0} canCreate={tabData.canCreateMemory ?? null}
           attachForm={data.attachMemoryForm} detachForm={data.detachMemoryForm} ownForm={data.createOwnMemoryForm} ownClasses={tabData.viewerMemoryClasses ?? null} result={form} bind:createOpen={createMemoryOpen}>
           {#snippet create()}

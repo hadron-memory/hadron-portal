@@ -1219,6 +1219,8 @@ export async function _loadAppPage(
     appMemories: withLinkedMemories(appMemoriesFromScope(appMemoryScope, app.id), attachedMemories),
     // portal#2859: the server answered null (a member is not shown the App's attached memories): not "none attached".
     attachedMemoriesWithheld: attachedMemories === 'withheld',
+    // portal#2859 review: a failed linked-memory read leaves the scope rows alone; say the list may be incomplete.
+    attachedMemoriesFailed: attachedMemories === null,
     createMemoryForm,
     attachMemoryForm,
     detachMemoryForm,
