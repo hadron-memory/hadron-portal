@@ -161,12 +161,14 @@ export const actions: Actions = {
     const guard = await tickerOfRouteApp(client, params.appId, params.tickerId);
     if (!guard) return writeFailure('subscribe', tickerNotAvailableRefusal(), values);
     try {
-      const r = await client.request<{ subscribeWorker: { announcement: string | null; subscription: { id: string; endedAt: string | null } } }>(
+      const r = await client.request<{ subscribeWorker: { announcement: string | null; subscription: { id: string; endedAt: string | null } | null } }>(
         SUBSCRIBE_WORKER_MUTATION,
         { tickerRef: guard.tickerId, workerRef: worker },
       );
       // A live subscription, and nothing less: SubscribeResult carries no
-      // created flag, so idempotent and fresh are the same success.
+      // created flag, so idempotent and fresh are the same success. The field is
+      // nullable (hadron-server#5899: null only for a worker's own role-list-only
+      // end), and a null is no confirmation of anything: uncertain (portal#2963).
       const sub = r.subscribeWorker?.subscription;
       if (!sub?.id || sub.endedAt !== null) return writeFailure('subscribe', { kind: 'uncertain' }, values);
       const out: { action: 'subscribe'; ok: true; target: string; announcementFailed?: true } = { action: 'subscribe', ok: true, target: worker };
@@ -190,11 +192,14 @@ export const actions: Actions = {
     const guard = await tickerOfRouteApp(client, params.appId, params.tickerId);
     if (!guard) return writeFailure('unsubscribe', tickerNotAvailableRefusal(), values);
     try {
-      const r = await client.request<{ unsubscribeWorker: { announcement: string | null; subscription: { id: string; endedAt: string | null } } }>(
+      const r = await client.request<{ unsubscribeWorker: { announcement: string | null; subscription: { id: string; endedAt: string | null } | null } }>(
         UNSUBSCRIBE_WORKER_MUTATION,
         { tickerRef: guard.tickerId, workerRef: worker },
       );
-      // The subscription must have ended; anything else is uncertain, never "failed".
+      // The subscription must have ended; anything else, a null included (portal#2963), is uncertain, never "failed".
+      // The server answers null (with a live opt-out) only when the WORKER ends its own subscription
+      // (hadron-server 09b0839a02, resolvers.ticker.ts `selfEnd`: actor.kind === 'worker' and the target itself). This
+      // action sends a person's token, so a null is not that documented success and nothing here expects it.
       const sub = r.unsubscribeWorker?.subscription;
       if (!sub?.id || sub.endedAt === null) return writeFailure('unsubscribe', { kind: 'uncertain' }, values);
       const out: { action: 'unsubscribe'; ok: true; target: string; announcementFailed?: true } = { action: 'unsubscribe', ok: true, target: worker };

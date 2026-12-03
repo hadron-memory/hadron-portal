@@ -74,3 +74,16 @@ describe('portal#1502 (review): the FAILED announcement literal the actions comp
     expect(values).toContain('POSTED');
   });
 });
+
+describe('portal#2963: SubscribeResult.subscription is nullable (hadron-server#5899, merge 09b0839a02)', () => {
+  // The server answers `subscription: null` for a role-list-only self-end and its repeat. This pin reads only the
+  // schema snapshot the portal builds against: a snapshot older than the contract (a non-null field) fails here.
+  // What the two actions do with a null is pinned in the tickers route's controls.server.test.ts, not here.
+  it('schema/schema.graphql declares SubscribeResult.subscription without a non-null marker', () => {
+    const schema = readFileSync('schema/schema.graphql', 'utf8');
+    const m = /type SubscribeResult \{([^}]*)\}/.exec(schema);
+    expect(m, 'SubscribeResult must exist in the schema snapshot').not.toBeNull();
+    const field = /^\s*subscription:\s*(\S+)\s*$/m.exec(m?.[1] ?? '');
+    expect(field?.[1]).toBe('TickerSubscription');
+  });
+});
