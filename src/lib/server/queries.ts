@@ -2099,6 +2099,8 @@ export const AGENT_QUERY = /* GraphQL */ `
       clonedFromAgentRef
       # portal#2194 (hadron-server#4242): how long its workers run.
       lifecycle
+      # portal#2925 (hadron-server#5769): how many open tasks one of its workers may hold before the matcher gives it no more.
+      openTaskLimit
       # portal#1850 (hrn:node:hadronmemory.com:specs:cor:dmo:050:19): manager-only, null for everyone else —
       # the page renders nothing without it. Kept out of AgentFields (like
       # registerDefaults) so surfaces sharing the fragment never select it.
@@ -2158,6 +2160,13 @@ export const AGENT_RESET_CONTEXT_QUERY = /* GraphQL */ `
 export const UPDATE_AGENT_RESET_CONTEXT_MUTATION = /* GraphQL */ `
   mutation UpdateAgentResetContext($ref: ID!, $resetContextAfterTask: Boolean!) {
     updateAgent(ref: $ref, resetContextAfterTask: $resetContextAfterTask) { id resetContextAfterTask }
+  }
+`;
+
+// portal#2925: sends ONLY openTaskLimit (omitted means unchanged on the server).
+export const UPDATE_AGENT_OPEN_TASK_LIMIT_MUTATION = /* GraphQL */ `
+  mutation UpdateAgentOpenTaskLimit($ref: ID!, $openTaskLimit: Int!) {
+    updateAgent(ref: $ref, openTaskLimit: $openTaskLimit) { id openTaskLimit }
   }
 `;
 

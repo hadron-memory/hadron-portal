@@ -97,6 +97,8 @@ export interface Agent {
   clonedFromAgentRef?: string | null;
   /** portal#2194: how long the Agent's workers run; only the detail query selects it. */
   lifecycle?: 'LONG_LIVED' | 'SHORT_LIVED';
+  /** portal#2925: the open-task limit (1 to 100); only the detail query selects it. */
+  openTaskLimit?: number;
   organizationId: string;
   urn: string;
   name: string;
