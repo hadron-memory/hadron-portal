@@ -1058,8 +1058,9 @@ describe('the editor reopened before the page data reloads after a successful sa
     expect(mt.target.textContent).not.toMatch(/couldn.t read this node.s current edges/i);
   });
 
-  // The retries are bounded: a page that keeps reloading ends in the failure message, and the next click reads again.
-  it('a page that reloads on every attempt ends closed with the failure message after three reads', async () => {
+  // The retries are bounded: a page that keeps reloading ends closed after three reads. No request failed, so no failure
+  // is claimed (portal#2952, the gate's decision); the next click reads again.
+  it('a page that reloads on every attempt ends closed, without a failure message, after three reads', async () => {
     const mt = await savedAddedA();
     const held3 = [0, 1, 2].map(() => {
       let release!: (r: Response) => void;
@@ -1078,7 +1079,149 @@ describe('the editor reopened before the page data reloads after a successful sa
     await click1;
     expect(edgeReads()).toHaveLength(3);
     expect(mt.target.querySelector('#newEdgeTarget')).toBeNull();
-    expect(mt.target.textContent).toMatch(/couldn.t read this node.s current edges/i);
+    expect(mt.target.textContent).not.toMatch(/couldn.t read this node.s current edges/i);
+    expect(mt.target.textContent).not.toContain('Loading…');
+  });
+
+  type Mt = Awaited<ReturnType<typeof savedAddedA>>;
+  const go = async (mt: Mt, nodeId: string, edges: unknown[]) => {
+    currentNode = { ...WITH_EDGES, id: nodeId, outgoingEdges: edges } as never;
+    setStubPage(`http://localhost/app/memories/mem-A/nodes/${nodeId}`, { id: 'mem-A', nodeId });
+    mt.props.data = await loadNode(nodeId);
+    await settle();
+  };
+
+  // portal#2952 item 1: a save answered after the person left its node still has to mark that node, or coming back to
+  // it opens the editor on page data that may predate the save, and the next save deletes what it does not list
+  // (hrn:node:hadronmemory.com:specs:cor:api:210:02).
+  describe('a save answered after the person left the node (portal#2952)', () => {
+    /** Opens the node's editor, adds A, sends the save, and leaves it unanswered. */
+    async function sentOnLeaf() {
+      const mt = await mountPage('?tab=references');
+      await click(editButton(mt.target));
+      await addRow(mt.target, A);
+      const pending = await submitEnhancedDeferred(mt.target.querySelector<HTMLFormElement>(FORM_ACTION)!);
+      return { mt, pending };
+    }
+    const lateFailures = [
+      ['an incomplete report', failure('Something went wrong on our side.', { removed: [], added: [], incomplete: true })],
+      ['no report', failure('Something went wrong on our side.')],
+      ['a complete report', failure('boom', { removed: [], added: [{ edgeId: 'e-A', targetId: 'a-pk', name: null }] })],
+    ] as const;
+
+    it('a late success marks the node: back on it, the editor reads first and opens on that answer', async () => {
+      const { mt, pending } = await sentOnLeaf();
+      await go(mt, 'other-pk', [held('e-B', B)]);
+      await pending.finish(success);
+      await settle();
+      await go(mt, 'leaf-pk', [E_LIVE, ...HIDDEN]);
+      nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+      await click(editButton(mt.target));
+      expect(edgeReads()).toHaveLength(1);
+      expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
+    });
+
+    it.each(lateFailures)('a late failure with %s marks it too: the save may have been applied', async (_, result) => {
+      const { mt, pending } = await sentOnLeaf();
+      await go(mt, 'other-pk', [held('e-B', B)]);
+      await pending.finish(result);
+      await settle();
+      await go(mt, 'leaf-pk', [E_LIVE, ...HIDDEN]);
+      nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+      await click(editButton(mt.target));
+      expect(edgeReads()).toHaveLength(1);
+      expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
+    });
+
+    it('the node the person is on is left alone: its editor, its notes and its own requirement', async () => {
+      const { mt, pending } = await sentOnLeaf();
+      await go(mt, 'other-pk', [held('e-B', B)]);
+      await click(editButton(mt.target));
+      await pending.finish(success);
+      await settle();
+      expect(saveButton(mt.target).disabled).toBe(false);
+      expect(reloadButton(mt.target)).toBeUndefined();
+      expect(mt.target.textContent).not.toMatch(/couldn.t confirm|may be out of date/i);
+      expect(rows(mt.target)).toEqual([expect.stringContaining('B')]);
+      // It was never saved: closing and opening it again reads nothing.
+      await click(byText(mt.target, 'button', 'Cancel')!);
+      await click(editButton(mt.target));
+      expect(edgeReads()).toHaveLength(0);
+    });
+
+    it('a validation failure sent nothing, so it marks nothing', async () => {
+      const { mt, pending } = await sentOnLeaf();
+      await go(mt, 'other-pk', [held('e-B', B)]);
+      await pending.finish({ type: 'failure', status: 400, data: { form: { id: 'edges', valid: false, posted: true, errors: { edges: ['bad'] }, data: { _kind: 'updateEdges', edges: '{}' } } } });
+      await settle();
+      await go(mt, 'leaf-pk', [E_LIVE, ...HIDDEN]);
+      await click(editButton(mt.target));
+      expect(edgeReads()).toHaveLength(0);
+      expect(rows(mt.target)).toEqual([expect.stringContaining('Live One')]);
+    });
+
+    it('a save from an editor that was cancelled marks its node, so a later page load does not stand in for a read', async () => {
+      const { mt, pending } = await sentOnLeaf();
+      await click(byText(mt.target, 'button', 'Cancel')!);
+      await pending.finish(success);
+      await settle();
+      nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+      await click(editButton(mt.target));
+      await click(byText(mt.target, 'button', 'Cancel')!);
+      // A page load that began before the save lands with the pre-save edges.
+      currentNode = { ...WITH_EDGES, revision: 5 } as never;
+      mt.props.data = await loadNode('leaf-pk');
+      await settle();
+      nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+      await click(editButton(mt.target));
+      expect(edgeReads()).toHaveLength(2);
+      expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
+    });
+
+    it('control: a node that was never saved opens from its page data, with no read', async () => {
+      const mt = await mountPage('?tab=references');
+      await go(mt, 'other-pk', [held('e-B', B)]);
+      await go(mt, 'leaf-pk', [E_LIVE, ...HIDDEN]);
+      await click(editButton(mt.target));
+      expect(edgeReads()).toHaveLength(0);
+      expect(rows(mt.target)).toEqual([expect.stringContaining('Live One')]);
+    });
+
+    it('control: a success answered on the node itself leaves one marker, and one read on reopen', async () => {
+      const mt = await savedAddedA();
+      nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+      await click(editButton(mt.target));
+      expect(edgeReads()).toHaveLength(1);
+    });
+  });
+
+  // portal#2952 item 2: a read that failed and a read that was replaced are different outcomes. Only a replacement
+  // by a page load is asked again.
+  describe('a failed edge read is not a replaced one (portal#2952)', () => {
+    it('a failure that coincides with a page load is reported once, not asked again', async () => {
+      const mt = await savedAddedA();
+      let release!: (r: Response) => void;
+      edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+      await click(editButton(mt.target));
+      currentNode = { ...WITH_EDGES, revision: 5 } as never;
+      mt.props.data = await loadNode('leaf-pk');
+      await settle();
+      release(new Response('{"error":"x"}', { status: 502 }));
+      await settle();
+      await settle();
+      expect(edgeReads()).toHaveLength(1);
+      expect(mt.target.textContent).toMatch(/couldn.t read this node.s current edges/i);
+      expect(mt.target.querySelector('#newEdgeTarget')).toBeNull();
+    });
+
+    it('a failure alone is one request, the message, and a closed editor', async () => {
+      const mt = await savedAddedA();
+      edgeAnswers.push(new Response('{"error":"x"}', { status: 502 }));
+      await click(editButton(mt.target));
+      expect(edgeReads()).toHaveLength(1);
+      expect(mt.target.textContent).toMatch(/couldn.t read this node.s current edges/i);
+      expect(mt.target.querySelector('#newEdgeTarget')).toBeNull();
+    });
   });
 });
 
