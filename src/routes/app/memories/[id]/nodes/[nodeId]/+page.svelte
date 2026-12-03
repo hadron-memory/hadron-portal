@@ -3,13 +3,18 @@
   import TabRow from '$lib/components/TabRow.svelte';
   import RefreshNodeLoc from './RefreshNodeLoc.svelte';
   import { locOfSameMemoryTarget } from '$lib/urn/move-destination';
-  import { COMPILED_BOOT_PROMPT_TYPE, COMPILED_PROMPT_HINT_ID } from '$lib/compiled-boot-prompt';
+  import { COMPILED_PROMPT_HINT_ID } from '$lib/compiled-boot-prompt';
+  import { isCompiledBootPrompt } from '$lib/definition-nodes';
   import { Expand } from 'lucide-svelte';
   import MoveLocationInput from '$lib/components/MoveLocationInput.svelte';
   import CappedNotice from '$lib/components/CappedNotice.svelte';
   import { formatPortalDate, formatPortalDateTime } from '$lib/format-portal-date';
   import { deleteNodeStrings } from '$lib/i18n/delete-node-strings';
   import { invalidateAll, goto } from '$app/navigation';
+  import { page } from '$app/stores';
+  import NodeClassSwitch from '$lib/components/NodeClassSwitch.svelte';
+  import NodeClassBadge from '$lib/components/NodeClassBadge.svelte';
+  import { CLASS_VIEW_PARAM, type NodeClassView } from '$lib/node-class-view';
   import { get } from 'svelte/store';
   import { canonicalJson, parseDataSource, parsePropertiesSource, sameProperties, PROPERTIES_MAX, PROPERTIES_MAX_DEPTH } from '$lib/properties-source';
   import { displayJson, JsonDraft, SIGNED_OUT, submitJsonDraft, syncDraftWith } from '$lib/json-draft.svelte';
@@ -34,7 +39,7 @@
   import SelectMemory from '$lib/components/SelectMemory.svelte';
   import { scheduleTypeahead, targetUrnOptions, type TypeaheadNode } from '$lib/memory/node-typeahead';
   import { composeNodeUrn } from '$lib/urn/compose-node-urn';
-  import { edgeDelta } from '$lib/edge-delta';
+  import { applyEdgeOutcome, edgeDelta, reconcileEdges } from '$lib/edge-delta';
   import { isOwnershipChainUrn, moveHintGrammar } from '$lib/urn/move-hint-grammar';
   import { cleanLocInput } from '$lib/urn/clean-loc-input';
   import RevisionLabelDialog from '$lib/components/RevisionLabelDialog.svelte';
@@ -42,6 +47,7 @@
   import NodeSkillExport from '$lib/components/NodeSkillExport.svelte';
   import NodeRoleValue from '$lib/components/NodeRoleValue.svelte';
   import NodeProvenanceRows from '$lib/components/NodeProvenanceRows.svelte';
+  import NodeSchemaCheck from '$lib/components/NodeSchemaCheck.svelte';
   import NodeAuthorshipText from '$lib/components/NodeAuthorshipText.svelte';
   import RevisionEditedBy from '$lib/components/RevisionEditedBy.svelte';
   import { revisionEditorView } from '$lib/revision-editor';
@@ -173,12 +179,13 @@
   let copied = $state(false);
   // portal#1899: a compiled boot prompt is written only by a compile (hrn:node:hadronmemory.com:specs:cor:agt:040:11, :12);
   // a save is always refused, so its text and abstract are shown read-only with a pointer to the source.
-  const isCompiledPrompt = $derived(node.nodeType === COMPILED_BOOT_PROMPT_TYPE);
+  // portal#2695: told apart by role (`prompt.boot.compiled`), and a node still typed `compiled-boot-prompt` stays one.
+  const isCompiledPrompt = $derived(isCompiledBootPrompt(node));
   const readOnly = $derived(data.canWriteMemory === false);
   // portal#1901: a compiled node has no write door at all on this page (content, abstract, name/meta, data,
   // properties, storage, flow, edges, move, restore, node delete). Approve, verify, signatures, duplicate and the
   // reads stay, and so do delete-revision and clear-history: deleting history is not writing compiled text
-  // (hrn:node:hadronmemory.com:specs:cor:dmo:150:07), so those keep `readOnly`. The predicate is the node type, never the shared `boot-prompt` role.
+  // (hrn:node:hadronmemory.com:specs:cor:dmo:150:07), so those keep `readOnly`. The predicate is `isCompiledBootPrompt`: the compiled role or the retired type, never the shared legacy `boot-prompt` role.
   const writeLocked = $derived(readOnly || isCompiledPrompt);
   let isEditing = $state(false);
   // #1989: a Save whose edits committed but whose move was refused. The page
@@ -1819,7 +1826,20 @@
     }
   }
 
-  const hasReferences = $derived(node.outgoingEdges.length > 0 || node.incomingEdges.length > 0);
+  // portal#2909: a failed save leaves the page's loaded edges in doubt, and a failed action does not reload them.
+  // `staleNode` is the node object they belonged to; `edgeRead` is a later read of that node's edges. Both are keyed
+  // by the object, so a fresh page load (a new object) supersedes them.
+  let staleNode = $state.raw<typeof node | null>(null);
+  let edgeRead = $state.raw<{ of: typeof node; edges: typeof node.outgoingEdges } | null>(null);
+  // portal#2936: a successful save is followed by a reload of the page data, and a page load that began before the
+  // save can publish (before or after an edge read) a node object with the pre-save edges. So the page's edges are
+  // never trusted again for a node that was saved: every open of its editor reads them first, as after a failed
+  // save, and a read does not end the requirement. A set, not one slot, so a save on another node does not replace
+  // it. Only read in handlers, so it is not reactive. Unlike `staleNode` it is no doubt about the save: no notice.
+  const nodeIdsRequiringEdgeRead = new Set<string>();
+  const outgoingEdges = $derived(edgeRead?.of === node ? edgeRead.edges : node.outgoingEdges);
+
+  const hasReferences = $derived(outgoingEdges.length > 0 || node.incomingEdges.length > 0);
   const hasContent = $derived(!!node.content);
   const hasAbstract = $derived(!!node.abstract);
   const hasData = $derived(node.data != null);
@@ -1868,20 +1888,59 @@
   );
   let newEdgeName = $state('');
 
+  let readingEdges = $state(false);
+  let edgeReadFailed = $state(false);
+  let edgeReadSeq = 0;
+
+  /** The node's outgoing edges as they are now; null when the read failed or a later one took its place. */
+  async function readEdges() {
+    const of = node;
+    const seq = ++edgeReadSeq;
+    readingEdges = true;
+    edgeReadFailed = false;
+    try {
+      // Bounded, so a hung read ends in the failure message rather than a button that reloads for ever.
+      const res = await fetch(`/api/nodes/edges?nodeId=${encodeURIComponent(of.id)}`, { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+      // An error answer carries no list (see the endpoint), so the shape check refuses it too.
+      const body = (await res.json()) as { edges?: typeof of.outgoingEdges };
+      if (!Array.isArray(body.edges)) throw new Error('no edges in the answer');
+      // Superseded by a newer read, or the person moved to another node (which bumps the sequence, see the node-change
+      // reset): this answer is not theirs to report, as a result or as a failure.
+      if (seq !== edgeReadSeq) return null;
+      // The page loaded this node again while the read was out: that is newer than this answer, and a Reload that
+      // lands this one would install an older baseline and offer Save on it.
+      if (node !== of) throw new Error('the page loaded this node again during the read');
+      edgeRead = { of, edges: body.edges };
+      staleNode = null;
+      return body.edges;
+    } catch (e) {
+      if (seq === edgeReadSeq) {
+        console.warn('[node-edges] re-read failed:', e);
+        edgeReadFailed = true;
+      }
+      return null;
+    } finally {
+      if (seq === edgeReadSeq) readingEdges = false;
+    }
+  }
+
   // #656: an outgoing edge whose target sits in a memory the caller can't read
   // comes back with target === null (server #783), and so does one to a deleted
   // node. The editor does not list either, and a save names only the edges that
   // changed, so neither is touched. Which one it is comes only from the server's
   // own report (recoveryEdges, data.deletedEdges); anything else stays masked.
-  const hiddenOutgoingCount = $derived(node.outgoingEdges.filter((e) => !e.target).length);
+  const hiddenOutgoingCount = $derived(outgoingEdges.filter((e) => !e.target).length);
   // The edges the editor opened with: the baseline the submitted change is computed against.
+  // A save that fails part-way is folded in (`applyEdgeOutcome`, portal#2834), so it stays true to the node.
   let editedBaseline = $state<EditableEdge[]>([]);
-  // A save that failed part-way leaves the baseline stale: an edge the editor removed
-  // may already be gone, so a re-add must not be cancelled against it.
-  let saveFailed = $state(false);
+  // portal#2909: the last save's outcome could not be confirmed (no report, or an incomplete one), so the baseline
+  // may not be what the node holds. No save is offered until the edges have been read again.
+  let outcomeUnknown = $state(false);
+  // What the last reload took off the list and put on it; null until a reload answers.
+  let reloadNote = $state<{ dropped: string[]; added: string[] } | null>(null);
 
-  function startEditEdges() {
-    editableEdges = node.outgoingEdges
+  function editableFrom(edges: typeof node.outgoingEdges): EditableEdge[] {
+    return edges
       .filter((e) => e.target != null)
       .map((e) => ({
         edgeId: e.id,
@@ -1890,8 +1949,46 @@
         targetLoc: e.target!.loc,
         name: e.name ?? '',
       }));
+  }
+
+  let openingEdges = $state(false);
+  let reloadButton = $state<HTMLButtonElement | null>(null);
+  let reloadNoteBox = $state<HTMLElement | null>(null);
+
+  async function startEditEdges() {
+    // Never open on edges a failed save left in doubt, or that a save just changed and the page has not reloaded.
+    if (staleNode === node || nodeIdsRequiringEdgeRead.has(node.id)) {
+      openingEdges = true;
+      const openedOn = node.id;
+      let edges: Awaited<ReturnType<typeof readEdges>> = null;
+      // A page load of this node during the read refuses the answer (it would be older than the page), and the click
+      // must not be lost to it: ask again, a few times. readEdges claims its sequence number synchronously, before its
+      // first await, so the number read right after the call is that read's own.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const of = node;
+        const read = readEdges();
+        const seq = edgeReadSeq;
+        edges = await read;
+        // The person moved to another node meanwhile: its own Edit edges opens its own editor. A node change (and a
+        // newer read) bumps the sequence, so this holds when they came back to this node too: an editor opened since
+        // is theirs, and rebuilding it here would drop what they added.
+        if (node.id !== openedOn || seq !== edgeReadSeq) return;
+        // After a failed save (and no save of this node) a page load that arrived is fresh data: no need to ask again.
+        if (edges || node === of || !nodeIdsRequiringEdgeRead.has(openedOn)) break;
+      }
+      // Still in doubt: the read failed, or a later one took its place and owns the label. After a failed save a page
+      // load that arrived meanwhile is fresh data, so the editor opens on that; after a save it is not (see above).
+      if (!edges && (staleNode === node || nodeIdsRequiringEdgeRead.has(node.id))) {
+        openingEdges = false;
+        return;
+      }
+    }
+    openingEdges = false;
+    editableEdges = editableFrom(outgoingEdges);
     editedBaseline = editableEdges.map((e) => ({ ...e }));
-    saveFailed = false;
+    outcomeUnknown = false;
+    reloadNote = null;
+    edgeReadFailed = false;
     newEdgeTargetQuery = '';
     newEdgeName = '';
     addEdgeError = null;
@@ -1909,6 +2006,37 @@
     resolvingEdgeTarget = false;
     editingEdges = false;
     editableEdges = [];
+    edgeReadFailed = false;
+    // The edges listed on the page are the pre-failure ones. Refresh them; if that fails too, the next open reads.
+    if (staleNode === node) {
+      const read = readEdges();
+      const seq = edgeReadSeq;
+      // A failure here is not the open path's: it only leaves the list marked as out of date. And a newer read's
+      // failure is that read's to show.
+      void read.then(() => {
+        if (seq === edgeReadSeq) edgeReadFailed = false;
+      });
+    }
+  }
+
+  async function reloadEdges() {
+    const hadFocus = document.activeElement === reloadButton;
+    const session = edgeEditorSession;
+    const edges = await readEdges();
+    // Cancel supersedes a read only while the page's edges are marked stale; after a page load of the same node it does
+    // not, so a reload sent from a closed or reopened editor must not land in the one open now.
+    if (!edges || session !== edgeEditorSession || !editingEdges) return;
+    // Rows as they are NOW: the person may have changed them while the read was out.
+    const next = reconcileEdges(editedBaseline, editableEdges, editableFrom(edges), new Set(edges.map((e) => e.id)));
+    const label = (e: EditableEdge) => (e.name ? `${e.targetName} (${e.name})` : e.targetName);
+    editedBaseline = next.baseline;
+    editableEdges = next.rows;
+    reloadNote = { dropped: next.dropped.map(label), added: next.found.map(label) };
+    outcomeUnknown = false;
+    // The focused button leaves with the notice: hand focus to what replaces it.
+    if (!hadFocus) return;
+    await tick();
+    if (session === edgeEditorSession && document.activeElement === document.body) reloadNoteBox?.focus();
   }
 
   function removeEditableEdge(idx: number) {
@@ -1966,8 +2094,12 @@
   }
 
   let addEdgeError = $state<string | null>(null);
-  const editableEdgesJson = $derived(JSON.stringify(edgeDelta(editedBaseline, editableEdges, { cancelReadd: !saveFailed })));
+  const editableEdgesJson = $derived(JSON.stringify(edgeDelta(editedBaseline, editableEdges)));
   const initialEdgesForm = untrack(() => submittedForm<NodeUpdateEdgesForm>(form, 'updateEdges') as NodeUpdateEdgesSuperform | null ?? data.edgesForm);
+  // The node and the editing session the save in flight was sent from: this page is reused across nodes, and Cancel
+  // and a reopen start another editing session with another baseline.
+  let edgesSubmitted = { nodeId: '', session: 0 };
+  let edgesInFlight = false;
   const {
     form: edgesFormData,
     errors: edgesErrors,
@@ -1980,14 +2112,77 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
-    onResult: ({ result }) => {
-      if (result.type === 'failure') saveFailed = true;
-      else editingEdges = false;
+    onSubmit: ({ cancel }) => {
+      // The button is disabled too; this holds for any other way of submitting. One save at a time: a second, sent
+      // from a reopened editor while the first is unanswered, would share `edgesSubmitted` with it and the first
+      // answer would then be taken for the second's. The first answer ends the wait, then the reopened editor is
+      // reloaded (below) before it can save.
+      if (outcomeUnknown || edgesInFlight) cancel();
+      else {
+        edgesInFlight = true;
+        reloadNote = null;
+        edgesSubmitted = { nodeId: node.id, session: edgeEditorSession };
+      }
     },
+    onResult: ({ result }) => {
+      // Every submit ends here, a client-side validation failure included (superforms answers it as a failure
+      // result), so the flag cannot outlive its save.
+      edgesInFlight = false;
+      // A late answer for a node the person has left says nothing about the one on screen.
+      if (edgesSubmitted.nodeId !== node.id) return;
+      if (edgesSubmitted.session !== edgeEditorSession) {
+        // Sent from an editor that was cancelled. It must not close, or fold into, the one open now: that editor
+        // opened on edges this save may have changed, so it has to be reloaded before it can save.
+        staleNode = node;
+        if (editingEdges) {
+          outcomeUnknown = true;
+          reloadNote = null;
+        }
+        return;
+      }
+      if (result.type === 'success' || result.type === 'redirect') {
+        editingEdges = false;
+        nodeIdsRequiringEdgeRead.add(node.id);
+        return;
+      }
+      // The save failed, or got no answer. The action reads the node back and says where it stands; the editor
+      // keeps the person's pending changes and judges the next save against that. No report, or an incomplete one,
+      // means unknown.
+      const applied = result.type === 'failure'
+        ? (result.data as { form?: { message?: App.Superforms.Message } } | undefined)?.form?.message?.edgesApplied
+        : undefined;
+      staleNode = node;
+      reloadNote = null;
+      edgeReadFailed = false;
+      outcomeUnknown = !applied || !!applied.incomplete;
+      if (applied) {
+        const next = applyEdgeOutcome(editedBaseline, editableEdges, applied);
+        editedBaseline = next.baseline;
+        editableEdges = next.rows;
+      }
+    },
+    // A save that got no answer is told by the unconfirmed notice. Superforms' default handler rethrows.
+    onError: ({ result }) => console.warn('[node-edges] save got no answer:', result.error),
   });
 
+  // Disabling Save drops focus to the body: once the submit has ended, put it on the way forward.
+  $effect(() => {
+    if (!outcomeUnknown || !editingEdges || $edgesSubmitting) return;
+    void tick().then(() => {
+      if (document.activeElement === document.body) reloadButton?.focus();
+    });
+  });
+
+  // The form's `edges` is always the editor's own delta. portal#2932: it is not enough to write it when the delta
+  // changes. A save is followed by a reload of the page data, and superforms then rebinds the form to the freshly
+  // loaded one, whose `edges` is the seeded full list (`+page.server.ts`); a reload that lands after a reopened
+  // editor wrote its delta left that list in the form, so Save failed the client check and sent nothing. This
+  // effect reads the form too, so a rebind re-runs it. The write is guarded at the CALL (a superForm update
+  // notifies on every call, even for an unchanged value), so it converges after one write and cannot loop; the
+  // field is no input of the person's, so nothing else is competing to set it.
   $effect(() => {
     const edgesJson = editableEdgesJson;
+    if ($edgesFormData.edges === edgesJson) return;
     edgesFormData.update((current) => ({
       ...current,
       edges: edgesJson,
@@ -2042,7 +2237,7 @@
   }
 
   const edgeRows = $derived<EdgeRow[]>([
-    ...node.outgoingEdges.map((e) => ({
+    ...outgoingEdges.map((e) => ({
       edgeId: e.id,
       direction: 'Outgoing' as const,
       name: e.name || '—',
@@ -2638,6 +2833,8 @@
   let morePages = $state.raw<{ against: unknown; rows: MemoryNode[]; hasMore: boolean } | null>(null);
   let morePendingFor = $state.raw<unknown>(null);
   let moreFailedFor = $state.raw<unknown>(null);
+  // portal#2695: the view the loader read the section in; "Show more" reads the next page in the same one.
+  const classView = $derived(data.classView);
   const extraChildren = $derived(morePages && morePages.against === data.children ? morePages : null);
   const children = $derived([...((data.children ?? []) as unknown as MemoryNode[]),
         ...(extraChildren?.rows ?? [])]);
@@ -2651,7 +2848,7 @@
     const offset = children.length;
     morePendingFor = against;
     moreFailedFor = null;
-    const page = await readMoreChildren(basePath, node.id, offset);
+    const page = await readMoreChildren(basePath, node.id, offset, classView);
     if (morePendingFor === against) morePendingFor = null;
     // A page read against older page data writes nothing: keying the render
     // would hide it, but the one shared slot holds the NEWER page's own rows
@@ -2665,10 +2862,20 @@
     morePages = { against, rows: [...(extraChildren?.rows ?? []), ...page.children], hasMore: page.hasMore };
   }
   const hasChildren = $derived(children.length > 0);
+  // portal#2695: a view the reader chose keeps the section (and its switch) reachable when it left the section empty.
+  const showChildren = $derived(hasChildren || data.classViewChosen === true || data.otherViewHasChildren === true);
+  function pickChildrenView(view: NodeClassView) {
+    const next = new URL($page.url);
+    next.searchParams.set('tab', 'children');
+    next.searchParams.set(CLASS_VIEW_PARAM, view);
+    void goto(`${next.pathname}${next.search}`, { replaceState: true, noScroll: true, keepFocus: true });
+  }
   // Reorder rewrites the position of every row it is given, so it is offered
   // only on the whole list: on a partial one it would renumber the rows shown
   // and leave the rest where they were.
-  const childrenReorderable = $derived(!childrenHasMore && children.some((c) => c.seq !== null));
+  // portal#2695: and never in the Instructions view, which lists a class, not the whole sibling set: renumbering
+  // it 1..n would collide with the positions of the siblings it does not show.
+  const childrenReorderable = $derived(classView !== 'instructions' && !childrenHasMore && children.some((c) => c.seq !== null));
   let childDragError = $state<string | null>(null);
   // #309: the children list defaults to the full grid; reordering is a separate
   // mode because drag order is incompatible with sort/filter/pagination.
@@ -2699,14 +2906,14 @@
       // portal#1175: a comment is feedback, not a node to author. It keeps its
       // text (and any children), and its facts move to a read-only Info tab.
       ? ['info', 'content',
-        ...(hasChildren ? (['children'] as NodeTab[]) : [])]
+        ...(showChildren ? (['children'] as NodeTab[]) : [])]
       : [
           ...(isChat ? (['chat'] as NodeTab[]) : []),
           'content',
           // portal#1014: beside Content, where a reader decides whether to trust it.
           ...(commentable ? (['discussion'] as NodeTab[]) : []),
           'abstract', 'data', 'properties', 'flow',
-          ...(hasChildren ? (['children'] as NodeTab[]) : []),
+          ...(showChildren ? (['children'] as NodeTab[]) : []),
           'references',
           'history',
           'settings',
@@ -2772,6 +2979,11 @@
       // (Cloe's QA on #1024).
       discussionOpened = activeTab === 'discussion';
       editingEdges = false;
+      // portal#2909: a read still out belongs to the node just left.
+      edgeReadSeq += 1;
+      readingEdges = false;
+      openingEdges = false;
+      edgeReadFailed = false;
       isEditing = false;
       // portal#2057: this reset also runs on the FIRST mount (lastNodeId
       // starts undefined), and clearing here erased the refusal a full-page
@@ -3016,6 +3228,8 @@
         {#if node.objectType}
           <span class="min-w-0 break-words rounded-full bg-indigo-100 px-2 py-0.5 font-mono text-xs font-normal text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" title={t('node.object-type.badge-title', 'Object type (collection)')}>{node.objectType}</span>
         {/if}
+        <!-- portal#2695: which class the node is in, in words. -->
+        <NodeClassBadge nodeType={node.nodeType} />
       </h1>
       {#if !(isComment || isQuestion)}
         <!-- Approval, mint and signature state as icons beside the name; each opens its detail and controls. -->
@@ -3030,6 +3244,13 @@
       <Urn value={fullUrn} type="node" />
       <NodeEmbeddingBadges enabled={data.graph.vectorIndexEnabled === true}
         pendingAt={node.embeddingPendingAt} failedAt={node.embeddingFailedAt} error={node.embeddingError} />
+      <!-- hadron-portal#2837: only a typed node in a memory with a schema can violate one.
+           Keyed, so a result (or a late one) never outlives the node revision it was asked for. -->
+      {#if data.graph.schema && node.objectType?.trim()}
+        {#key `${node.id}:${node.revision}:${node.updatedAt}`}
+          <NodeSchemaCheck revision={node.revision} />
+        {/key}
+      {/if}
       {#if isComment || isQuestion}
         <!-- portal#2234: a question is approved one question at a time by a decider (portal slice P3), never by the generic row; the server refuses it until then.
              portal#1014: a comment is feedback, never approved or minted (hrn:node:hadronmemory.com:specs:cor:dmo:110:06),
@@ -3538,7 +3759,7 @@
         ...(!isComment ? [{ id: 'data', label: t('node.tabs.data', 'Data') }] : []),
         ...(!isComment ? [{ id: 'properties', label: t('node.tabs.properties', 'Properties') }] : []),
         ...(!isComment ? [{ id: 'flow', label: t('node.tabs.flow', 'Flow') }] : []),
-        ...(hasChildren ? [{ id: 'children', label: t('node.tabs.children', 'Children') }] : []),
+        ...(showChildren ? [{ id: 'children', label: t('node.tabs.children', 'Children') }] : []),
         ...(!isComment ? [{ id: 'references', label: t('node.tabs.references', 'Edges') }] : []),
         ...(!isComment ? [{ id: 'history', label: t('node.tabs.history', 'Revisions') }] : []),
         ...(!isComment ? [{ id: 'settings', label: t('node.tabs.settings', 'Settings') }] : [])
@@ -3566,7 +3787,7 @@
         {#if !hasFlowConfig}<span class="ml-1 rounded-full bg-zinc-200 px-1.5 text-[10px] font-normal text-zinc-500 dark:bg-zinc-800">{createNodeStrings.emptyBadge()}</span>{/if}
       {:else if tab.id === 'children'}{t('node.tabs.children', 'Children')} <span class="ml-1 rounded-full bg-zinc-200 px-1.5 text-xs dark:bg-zinc-800">{children.length}{childrenHasMore ? '+' : ''}</span>{:else if tab.id === 'references'}{t('node.tabs.references', 'Edges')}
         {#if hasReferences}
-          <span class="ml-1 rounded-full bg-zinc-200 px-1.5 text-xs dark:bg-zinc-800">{node.outgoingEdges.length + node.incomingEdges.length}</span>
+          <span class="ml-1 rounded-full bg-zinc-200 px-1.5 text-xs dark:bg-zinc-800">{outgoingEdges.length + node.incomingEdges.length}</span>
         {/if}
       {:else if tab.id === 'history'}{t('node.history.tab', 'Revisions')}
           {:else if tab.id === 'settings'}{t('node.tabs.settings', 'Settings')}{/if}
@@ -4319,6 +4540,14 @@
     {/if}
 
     <!-- ═══ CHILDREN TAB ═══ -->
+    {#if activeTab === 'children' && showChildren}
+      <NodeClassSwitch class="mb-3" value={classView} onselect={pickChildrenView} />
+      {#if !hasChildren && data.childrenUnavailable}
+        <p class="text-sm italic text-zinc-500" data-testid="children-unavailable-view">{t('node-detail.children-unavailable', 'Children unavailable')}</p>
+      {:else if !hasChildren}
+        <p class="text-sm text-zinc-500 dark:text-zinc-400" data-testid="children-empty-view">{classView === 'instructions' ? t('node-detail.children-none-instructions', 'No instruction children.') : t('node-detail.children-none-knowledge', 'No knowledge children.')}</p>
+      {/if}
+    {/if}
     {#if activeTab === 'children' && hasChildren}
       {#if childDragError}
         <p class="mb-2 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{childDragError}</p>
@@ -4418,13 +4647,24 @@
         {#if !editingEdges}
           <button type="button" onclick={startEditEdges} disabled={writeLocked}
             class="rounded-md border border-zinc-300 px-3 py-1 text-xs text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800">
-            Edit edges
+            {openingEdges ? t('node.edges.opening', 'Loading…') : t('node.edges.edit', 'Edit edges')}
           </button>
         {/if}
       </div>
       {#if edgesActionError}
         <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{edgesActionError}</div>
       {/if}
+      <LiveRegion>
+        {#if edgeReadFailed && !editingEdges}
+          <div class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
+            {t('node.edges.read-failed', 'Couldn’t read this node’s current edges, so the editor didn’t open. Try again.')}
+          </div>
+        {:else if staleNode === node && !editingEdges && !readingEdges}
+          <div class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+            {t('node.edges.stale', 'The edges listed here may be out of date after the failed save. Open Edit edges to check them.')}
+          </div>
+        {/if}
+      </LiveRegion>
       <LiveRegion>
         {#if edgesActionSuccess && !editingEdges}
           <div class="mb-3 rounded-lg border border-green-800 bg-green-950 px-4 py-3 text-sm text-green-300">{edgesActionSuccess}</div>
@@ -4540,8 +4780,34 @@
             {/if}
           </div>
 
+          <LiveRegion>
+            {#if outcomeUnknown}
+              <div class="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                <p>{t('node.edges.unconfirmed', 'We couldn’t confirm whether your changes were saved. Reload the edges before saving again. What you changed is still in the list.')}</p>
+                {#if edgeReadFailed}
+                  <p class="mt-1">{t('node.edges.reload-failed', 'Couldn’t reload the edges. Try again.')}</p>
+                {/if}
+                <!-- Never disabled: that would drop focus, and a second press only supersedes the first read. -->
+                <button type="button" bind:this={reloadButton} onclick={reloadEdges}
+                  class="mt-2 rounded-md border border-amber-400 px-3 py-1 text-xs font-medium hover:bg-amber-100 dark:border-amber-700 dark:hover:bg-amber-900">
+                  {readingEdges ? t('node.edges.reloading', 'Reloading…') : t('node.edges.reload', 'Reload edges')}
+                </button>
+              </div>
+            {:else if reloadNote}
+              <div data-testid="edges-reload-note" bind:this={reloadNoteBox} tabindex="-1" class="mt-4 rounded-lg border border-zinc-300 bg-zinc-50 px-4 py-3 text-sm text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+                <p>{t('node.edges.reloaded', 'Edges reloaded. Check the list, then save.')}</p>
+                {#if reloadNote.dropped.length > 0}
+                  <p class="mt-1">{t('node.edges.reload-dropped', 'Removed from the list, the node no longer has: {edges}', { edges: reloadNote.dropped.join(', ') })}</p>
+                {/if}
+                {#if reloadNote.added.length > 0}
+                  <p class="mt-1">{t('node.edges.reload-added', 'Added to the list from the node: {edges}', { edges: reloadNote.added.join(', ') })}</p>
+                {/if}
+              </div>
+            {/if}
+          </LiveRegion>
+
           <div class="mt-4 flex items-center gap-2">
-            <button type="submit" disabled={writeLocked || $edgesSubmitting} class="rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40" style="background: #fb8500;">
+            <button type="submit" disabled={writeLocked || $edgesSubmitting || outcomeUnknown} class="rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40" style="background: #fb8500;">
               {$edgesSubmitting ? t('node.edges.saving', 'Saving...') : t('node.edges.save', 'Save edges')}
             </button>
             <button type="button" onclick={cancelEditEdges}
@@ -4859,7 +5125,7 @@
               </div>
               <div class="flex items-center justify-between px-5 py-3">
                 <span class="text-sm text-zinc-500">Type</span>
-                <span class="text-sm font-medium text-zinc-900 dark:text-white">{node.nodeType}</span>
+                <span class="flex items-center gap-2 text-sm font-medium text-zinc-900 dark:text-white"><NodeClassBadge nodeType={node.nodeType} />{node.nodeType}</span>
               </div>
               <!-- #921: Role and Object type are separate facts from Type, and
                    each is labelled as itself. Role always shows, "Not set"

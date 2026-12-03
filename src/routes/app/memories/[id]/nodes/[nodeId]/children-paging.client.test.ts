@@ -129,7 +129,7 @@ it('"Show more" asks the section endpoint for offset 20 and appends the next pag
   answer = { children: rows(20, 20), hasMore: true };
   showMore(target)!.click();
   await settle();
-  expect(calls).toEqual(['/app/memories/mem-A/nodes/leaf-pk/children?offset=20']);
+  expect(calls).toEqual(['/app/memories/mem-A/nodes/leaf-pk/children?offset=20&class=knowledge']);
   // The table pages its rows itself (25 a page), so the count is the tab's.
   expect(shownLocs(target)).toContain('c20');
   expect(tab!.textContent).toMatch(/Children\s*40\+$/);
@@ -137,7 +137,7 @@ it('"Show more" asks the section endpoint for offset 20 and appends the next pag
   answer = { children: rows(3, 40), hasMore: false };
   showMore(target)!.click();
   await settle();
-  expect(calls[1]).toBe('/app/memories/mem-A/nodes/leaf-pk/children?offset=40');
+  expect(calls[1]).toBe('/app/memories/mem-A/nodes/leaf-pk/children?offset=40&class=knowledge');
   expect(tab!.textContent).toMatch(/Children\s*43$/);
   expect(showMore(target)).toBeNull();
 });

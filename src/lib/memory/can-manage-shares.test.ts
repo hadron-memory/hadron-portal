@@ -11,55 +11,30 @@ import { canEditShares, canSeeShares, isSharePrincipal } from './can-manage-shar
 
 const principal = { userId: 'owner-1' };
 
-describe('canSeeShares (read)', () => {
-  it('lets the principal manage their own memory', () => {
-    expect(canSeeShares(principal, { id: 'owner-1' })).toBe(true);
+describe('canSeeShares (read) — the server field, nothing derived (#2927)', () => {
+  it('is true only when the server says so', () => {
+    expect(canSeeShares({ canSeeShares: true })).toBe(true);
+    expect(canSeeShares({ canSeeShares: false })).toBe(false);
   });
 
-  it('refuses a different signed-in user — the grantee/org-member case', () => {
-    // This is the #839 P1: before the gate, this caller saw an empty list
-    // rendered as "not shared with anyone yet" and was offered a Share button.
-    expect(canSeeShares(principal, { id: 'someone-else' })).toBe(false);
+  it('follows the field, not the principal id: the principal with the field false is refused', () => {
+    expect(canSeeShares({ ...principal, canSeeShares: false })).toBe(false);
   });
 
-  it('lets a platform ADMIN or OWNER through, mirroring the resolver', () => {
-    expect(canSeeShares(principal, { id: 'x', roles: ['ADMIN'] })).toBe(true);
-    expect(canSeeShares(principal, { id: 'x', roles: ['OWNER'] })).toBe(true);
+  it('follows the field, not the principal id: a non-principal with the field true is admitted', () => {
+    expect(canSeeShares({ userId: 'someone-else', canSeeShares: true })).toBe(true);
   });
 
-  it('does not treat an ordinary role as platform admin', () => {
-    expect(canSeeShares(principal, { id: 'x', roles: ['USER', 'MEMBER'] })).toBe(false);
+  it('fails closed on a missing or null field, and on no memory at all', () => {
+    expect(canSeeShares({ ...principal })).toBe(false);
+    expect(canSeeShares({ ...principal, canSeeShares: null })).toBe(false);
+    expect(canSeeShares(null)).toBe(false);
+    expect(canSeeShares(undefined)).toBe(false);
   });
 
-  it('refuses when there is no signed-in user', () => {
-    expect(canSeeShares(principal, null)).toBe(false);
-    expect(canSeeShares(principal, { id: null })).toBe(false);
-    expect(canSeeShares(principal, {})).toBe(false);
-  });
-
-  it('never matches two NULLS into ownership', () => {
-    // An org-owned memory has `userId: null`. A caller with no id must not
-    // satisfy `memory.userId === user.id` by both being nullish.
-    //
-    // Note what actually enforces this: the `!user?.id` early return, not the
-    // `!= null` in the comparison. Mutating that `!= null` away leaves these
-    // assertions green, so this test documents the BEHAVIOUR and does not
-    // prove that particular clause is load-bearing — it is not.
-    expect(canSeeShares({ userId: null }, { id: null })).toBe(false);
-    expect(canSeeShares({ userId: null }, { id: undefined })).toBe(false);
-    expect(canSeeShares({}, {})).toBe(false);
-  });
-
-  it('refuses on an org-owned memory for a non-admin, even a signed-in one', () => {
-    expect(canSeeShares({ userId: null }, { id: 'u-1' })).toBe(false);
-  });
-
-  it('refuses a missing memory, platform admin included', () => {
-    // No memory means nothing to manage. The admin branch must not run ahead
-    // of that check and hand back `true` for an entity that is not there —
-    // which is what an earlier draft of this test wrongly asserted.
-    expect(canSeeShares(null, { id: 'owner-1' })).toBe(false);
-    expect(canSeeShares(undefined, { id: 'owner-1', roles: ['ADMIN'] })).toBe(false);
+  it('accepts only a literal true', () => {
+    expect(canSeeShares({ canSeeShares: 'true' as never })).toBe(false);
+    expect(canSeeShares({ canSeeShares: 1 as never })).toBe(false);
   });
 });
 
@@ -72,9 +47,8 @@ describe('canEditShares (write) — principal only', () => {
     expect(canEditShares(principal, { id: 'owner-1' })).toBe(true);
   });
 
-  it('refuses a platform admin, who may still SEE the list', () => {
+  it('refuses a platform admin, who may not change the list (#2824)', () => {
     const admin = { id: 'x', roles: ['ADMIN'] };
-    expect(canSeeShares(principal, admin)).toBe(true);
     expect(canEditShares(principal, admin)).toBe(false);
   });
 
@@ -82,6 +56,11 @@ describe('canEditShares (write) — principal only', () => {
     expect(canEditShares(principal, { id: 'someone-else' })).toBe(false);
     expect(canEditShares(principal, null)).toBe(false);
     expect(canEditShares({ userId: null }, { id: null })).toBe(false);
+  });
+
+  it('never reads canSeeShares: a read answer is not write access (#2927)', () => {
+    expect(canEditShares({ userId: 'owner-1', canSeeShares: false }, { id: 'owner-1' })).toBe(true);
+    expect(canEditShares({ userId: 'owner-1', canSeeShares: true }, { id: 'someone-else' })).toBe(false);
   });
 
   it('is the same predicate as isSharePrincipal, by construction', () => {

@@ -3,7 +3,7 @@
  * form's own unknown-outcome copy, never the transport text, and the form must submit again. Adding a stage is a
  * create (the person checks the canvas first); the rest are changes that are safe to repeat.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { superValidate } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
@@ -27,6 +27,7 @@ afterEach(() => {
   mounted = undefined;
   document.body.replaceChildren();
   resetKitAppliedResults();
+  vi.restoreAllMocks();
 });
 
 const networkFailure = () => ({ type: 'error', status: 500, error: new TypeError('Failed to fetch') }) as never;
@@ -80,6 +81,7 @@ const cases: ReadonlyArray<readonly [string, () => Promise<Mounted<Record<string
 describe('a flow panel form whose POST fails at the network layer', () => {
   for (const [name, open, selector, copy] of cases) {
     it(`${name}: shows the unknown-outcome copy, not the transport text, and can submit again`, async () => {
+      if (name === 'conversation edge: delete') vi.spyOn(window, 'confirm').mockReturnValue(true);
       await open();
       await tick(5);
       const form = document.querySelector<HTMLFormElement>(selector)!;

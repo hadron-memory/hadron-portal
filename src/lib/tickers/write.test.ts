@@ -83,3 +83,50 @@ describe('buildUpdatePatch', () => {
     expect(r.patch).not.toHaveProperty('enabled');
   });
 });
+
+describe('portal#2941 — alarmReasons on the ticker forms', () => {
+  const was = { nameWas: 'standup', cadenceSecondsWas: '600', reasonsWas: 'READ_TEAM_CHANNEL', reasonsShown: '1', alarmReasonsShown: '1', alarmReasonsWas: '[]' };
+  const same = { name: 'standup', cadenceSeconds: '600', reasons: ['READ_TEAM_CHANNEL'] };
+
+  it('a create with alarm reasons sends them beside the reasons', () => {
+    const r = buildCreateInput(fd({ name: 'a', cadenceSeconds: '60', reasons: ['READ_TEAM_CHANNEL'], alarmReasonsShown: '1', alarmReasons: ['alarm:stall.not-started'] }));
+    expect(r).toEqual({ input: { name: 'a', cadenceSeconds: 60, reasons: ['READ_TEAM_CHANNEL'], alarmReasons: ['alarm:stall.not-started'] } });
+  });
+
+  it('a create with none omits the key (the server reads absent as none)', () => {
+    const r = buildCreateInput(fd({ name: 'a', cadenceSeconds: '60', reasons: ['READ_TEAM_CHANNEL'], alarmReasonsShown: '1' })) as { input: object };
+    expect('alarmReasons' in r.input).toBe(false);
+  });
+
+  it('a create with alarm reasons and no enum reason is allowed: the combined set is what must not be empty', () => {
+    const r = buildCreateInput(fd({ name: 'a', cadenceSeconds: '60', alarmReasonsShown: '1', alarmReasons: ['alarm:stall.not-started'] }));
+    expect(r).toEqual({ input: { name: 'a', cadenceSeconds: 60, reasons: [], alarmReasons: ['alarm:stall.not-started'] } });
+  });
+
+  it('a create with neither is still refused on the reasons field', () => {
+    expect(buildCreateInput(fd({ name: 'a', cadenceSeconds: '60', alarmReasonsShown: '1' }))).toMatchObject({ invalid: { field: 'reasons' } });
+  });
+
+  it('an unrelated save leaves alarmReasons out of the patch', () => {
+    const r = buildUpdatePatch(fd({ ...was, ...same, cadenceSeconds: '300', alarmReasonsWas: JSON.stringify(['alarm:a.b']), alarmReasons: ['alarm:a.b'] }));
+    expect(r).toEqual({ patch: { cadenceSeconds: 300 } });
+  });
+
+  it('adding an alarm reason sends only alarmReasons, as the whole list', () => {
+    expect(buildUpdatePatch(fd({ ...was, ...same, alarmReasons: ['alarm:stall.no-progress'] }))).toEqual({ patch: { alarmReasons: ['alarm:stall.no-progress'] } });
+  });
+
+  it('removing every alarm reason sends the empty list, not nothing', () => {
+    expect(buildUpdatePatch(fd({ ...was, ...same, alarmReasonsWas: JSON.stringify(['alarm:a.b']) }))).toEqual({ patch: { alarmReasons: [] } });
+  });
+
+  it('an alarm-only ticker can clear its enum reasons; clearing both is refused on reasons', () => {
+    const alarmOnly = { ...was, name: 'standup', cadenceSeconds: '600', alarmReasonsWas: JSON.stringify(['alarm:a.b']), alarmReasons: ['alarm:a.b'] };
+    expect(buildUpdatePatch(fd(alarmOnly))).toEqual({ patch: { reasons: [] } });
+    expect(buildUpdatePatch(fd({ ...alarmOnly, alarmReasons: [] }))).toMatchObject({ invalid: { field: 'reasons' } });
+  });
+
+  it('team.dark and other values the server refuses are forwarded, not filtered here', () => {
+    expect(buildUpdatePatch(fd({ ...was, ...same, alarmReasons: ['alarm:team.dark'] }))).toEqual({ patch: { alarmReasons: ['alarm:team.dark'] } });
+  });
+});

@@ -124,4 +124,25 @@ describe('createNodeColumns', () => {
     await c.ensure(['a']);
     expect(fetchChunk).not.toHaveBeenCalled();
   });
+
+  it('a batch from before reset() leaves loading alone while a newer batch is pending (portal#2886)', async () => {
+    const gates = [gate(), gate()];
+    let n = 0;
+    const fetchChunk = vi.fn(async (refs: string[]) => {
+      await gates[n++].p;
+      return { rows: refs.map(row), unavailable: [] as string[] };
+    });
+    const c = createNodeColumns(fetchChunk);
+    const a = c.ensure(['a']);
+    c.reset();
+    const b = c.ensure(['b']);
+    expect(c.loading).toBe(1);
+    gates[0].release();
+    await a;
+    expect(c.loading).toBe(1);
+    gates[1].release();
+    await b;
+    expect(c.loading).toBe(0);
+    c.destroy();
+  });
 });

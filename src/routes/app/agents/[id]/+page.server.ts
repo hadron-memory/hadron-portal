@@ -1,9 +1,11 @@
 import { installMarksOf, type AppAgentInstall } from '$lib/app-install-marks';
+import { INSTRUCTION_NODE_TYPE, ROLE_BOOT_PROMPT_SOURCE, ROLE_CHATBOT_CONVERSATION, ROLE_CHATBOT_PROMPT, ROLE_CHATBOT_STAGE } from '$lib/definition-nodes';
 import { testerLinkEligibility } from '$lib/server/agent-tester/link-eligibility';
 import { loadTesterOrgs } from '$lib/server/agent-tester/resolve-agent';
 import { memberRolesFormId, UNSCOPED_MEMBER_ROLES_FORM_ID } from './member-roles-form-id';
 import { loadAgentExtensions, loadSystemMemoryIdentity } from '$lib/server/agent-profile';
 import { agentBaseSchema, agentIndexRefsSchema } from './inheritance-schema';
+import { parseOpenTaskLimit } from './open-task-limit';
 import { loadInheritanceManagement, loadBaseCandidates, baseVariables, indexVariables, SET_AGENT_BASE_MUTATION, SET_AGENT_INDEX_REFS_MUTATION } from '$lib/server/agent-inheritance-write';
 import { loadAgentInheritance } from '$lib/server/agent-inheritance';
 import {
@@ -48,7 +50,7 @@ import {
   AGENT_REGISTER_DEFAULTS_QUERY,
   AGENT_RESET_CONTEXT_QUERY,
   UPDATE_AGENT_RESET_CONTEXT_MUTATION,
-  UPDATE_AGENT_LIFECYCLE_MUTATION,
+  UPDATE_AGENT_LIFECYCLE_MUTATION, UPDATE_AGENT_OPEN_TASK_LIMIT_MUTATION,
   AGENT_BOOT_POINTER_QUERY,
   AGENT_BOOT_START_QUERY,
   CREATE_NODE_MUTATION,
@@ -565,7 +567,7 @@ export const actions: Actions = {
       }
       attempted = true;
       await client.request(CREATE_NODE_MUTATION, {
-        input: { memoryRef: agent.systemMemoryId, loc: BOOT_SOURCE_LOC, name: 'Boot prompt source', role: 'boot-prompt', content: seed },
+        input: { memoryRef: agent.systemMemoryId, loc: BOOT_SOURCE_LOC, name: 'Boot prompt source', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_BOOT_PROMPT_SOURCE, content: seed },
       });
       return message(form, {
         type: 'success',
@@ -648,7 +650,7 @@ export const actions: Actions = {
       // If a system memory was selected, ensure it has the chatbot scaffold
       if (systemMemoryRef) {
         // hadron-server#460: create-only scaffold. The whole block is gated
-        // on `conversations` being absent, and every call swallows errors —
+        // on `conversations` being absent, and a conflict is tolerated —
         // so on a partially-scaffolded memory a NodeLocConflictError just
         // means "already there" and the existing node is left intact
         // (the old upsert would have overwritten it with scaffold defaults).
@@ -663,54 +665,68 @@ export const actions: Actions = {
         const hasConversations = await client.request<{ node: { id: string } | null }>(NODE_Q, { ref: 'conversations', memoryRef: systemMemoryRef }).catch(() => ({ node: null }));
 
         if (!hasConversations.node) {
-          // conversations parent
-          await client.request(CREATE, { input: {
-            memoryRef: systemMemoryRef, loc: 'conversations', name: 'conversations', nodeType: 'system',
-            description: 'Conversation designs',
-          }}).catch(() => {});
-
-          // setup conversation
-          await client.request(CREATE, { input: {
-            memoryRef: systemMemoryRef, loc: 'conversations:setup', name: 'setup', nodeType: 'system',
+          // portal#2695 (blind P2): a failed create is reported, not swallowed. A node that is already there (a conflict) is
+          // fine, anything else is not. `conversations` is created LAST: the gate above is its absence, so a scaffold
+          // that stopped part-way leaves the gate open and a second save finishes it.
+          const failed: string[] = [];
+          const attempt = async (loc: string, write: () => Promise<unknown>) => {
+            try {
+              await write();
+            } catch (e) {
+              if (extractGqlErrorCode(e) === 'CONFLICT') return;
+              failed.push(loc);
+            }
+          };
+          await attempt('conversations:setup', () => client.request(CREATE, { input: {
+            memoryRef: systemMemoryRef, loc: 'conversations:setup', name: 'setup', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_CONVERSATION,
             description: 'First-time user setup',
             data: { isSetup: true, stageOrder: ['onboard'] },
-          }}).catch(() => {});
+          } }));
 
-          // onboard stage
-          await client.request(CREATE, { input: {
-            memoryRef: systemMemoryRef, loc: 'conversations:setup:onboard', name: 'onboard', nodeType: 'system',
+          await attempt('conversations:setup:onboard', () => client.request(CREATE, { input: {
+            memoryRef: systemMemoryRef, loc: 'conversations:setup:onboard', name: 'onboard', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_STAGE,
             description: 'Onboarding stage',
             data: {
               promptRef: 'prompts:setup:onboard',
               extractionSpec: [{ field: 'memory.name', description: "The user's name", shape: 'string' }],
             },
-          }}).catch(() => {});
+          } }));
 
-          // prompts parent
-          await client.request(CREATE, { input: {
+          await attempt('prompts', () => client.request(CREATE, { input: {
             memoryRef: systemMemoryRef, loc: 'prompts', name: 'prompts', nodeType: 'system',
             description: 'Prompt templates',
-          }}).catch(() => {});
+          } }));
 
-          await client.request(CREATE, { input: {
+          await attempt('prompts:setup', () => client.request(CREATE, { input: {
             memoryRef: systemMemoryRef, loc: 'prompts:setup', name: 'setup', nodeType: 'system',
-          }}).catch(() => {});
+          } }));
 
-          await client.request(CREATE, { input: {
-            memoryRef: systemMemoryRef, loc: 'prompts:setup:onboard', name: 'onboard', nodeType: 'system',
+          await attempt('prompts:setup:onboard', () => client.request(CREATE, { input: {
+            memoryRef: systemMemoryRef, loc: 'prompts:setup:onboard', name: 'onboard', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_PROMPT,
             content: `You are ${agentDisplayName}.\n\nWelcome the user and learn about them.\nAsk for their name to get started.\n\nRespond using the 'respond' tool.`,
-          }}).catch(() => {});
+          } }));
 
-          // partials
-          await client.request(CREATE, { input: {
+          await attempt('prompts:partials', () => client.request(CREATE, { input: {
             memoryRef: systemMemoryRef, loc: 'prompts:partials', name: 'partials', nodeType: 'system',
             description: 'Shared prompt fragments',
-          }}).catch(() => {});
+          } }));
 
-          await client.request(CREATE, { input: {
-            memoryRef: systemMemoryRef, loc: 'prompts:partials:metadata-spec', name: 'metadata-spec', nodeType: 'system',
+          await attempt('prompts:partials:metadata-spec', () => client.request(CREATE, { input: {
+            memoryRef: systemMemoryRef, loc: 'prompts:partials:metadata-spec', name: 'metadata-spec', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_CHATBOT_PROMPT,
             content: "Always respond using the 'respond' tool. Include:\n- message: your response to the user\n- data: any new information you learned\n- next_stage: null to stay, or the next stage name to transition",
-          }}).catch(() => {});
+          } }));
+
+          // The marker is written only when everything before it succeeded: with it, a retry would skip the scaffold.
+          if (failed.length === 0) {
+            await attempt('conversations', () => client.request(CREATE, { input: {
+              memoryRef: systemMemoryRef, loc: 'conversations', name: 'conversations', nodeType: 'system',
+              description: 'Conversation designs',
+            } }));
+          }
+
+          if (failed.length > 0) {
+            return message(form, { type: 'error', text: `Saved, but the chatbot scaffold is incomplete (${failed.join(', ')}). Save again to finish it.` }, { status: 500 });
+          }
         }
       }
 
@@ -799,6 +815,38 @@ export const actions: Actions = {
           return fail(404, { lifecycleError: t('agent.lifecycle.error.not-found', 'This agent is not available to you.') });
         default:
           return fail(400, { lifecycleError: t('agent.lifecycle.error.failed', 'Not saved. Try again.') });
+      }
+    }
+  },
+
+  // portal#2925 (hadron-server#5769, hrn:node:hadronmemory.com:specs:cor:agt:060:05): only openTaskLimit is sent, so a save of anything else on this page never
+  // carries it. The server's updateAgent gate decides who may (the page shows the control to managers and derives no rule of
+  // its own); a refusal, including BAD_USER_INPUT, is shown as it comes back.
+  updateOpenTaskLimit: async ({ request, params, locals }) => {
+    // A body that cannot be parsed (an unsupported content type, a malformed multipart) is refused here, not left to a route error.
+    let raw: FormDataEntryValue | null;
+    try {
+      raw = (await request.formData()).get('openTaskLimit');
+    } catch {
+      raw = null;
+    }
+    const parsed = parseOpenTaskLimit(raw);
+    if (!parsed.ok) return fail(400, { openTaskLimitError: parsed.reason });
+    try {
+      await gqlClient(locals.token).request(UPDATE_AGENT_OPEN_TASK_LIMIT_MUTATION, { ref: params.id, openTaskLimit: parsed.value });
+      return { openTaskLimitSaved: parsed.value };
+    } catch (e: unknown) {
+      // Only a recognised refusal came before any commit; anything else may have come after one (never "Not saved").
+      if (!isDefiniteRefusal(e, ['AGENT_NOT_FOUND'])) return fail(502, { openTaskLimitError: t('agent.open-task-limit.error.unconfirmed', 'Couldn’t confirm the save; checking…'), uncertain: true });
+      switch (extractGqlErrorCode(e)) {
+        case 'FORBIDDEN':
+          return fail(403, { openTaskLimitError: t('agent.open-task-limit.error.forbidden', 'Only the agent’s owner or an organization admin can change this.') });
+        case 'AGENT_NOT_FOUND':
+          return fail(404, { openTaskLimitError: t('agent.open-task-limit.error.not-found', 'This agent is not available to you.') });
+        case 'BAD_USER_INPUT':
+          return fail(400, { openTaskLimitError: extractGqlError(e, t('agent.open-task-limit.error.invalid', 'Enter a whole number from 1 to 100.')) });
+        default:
+          return fail(400, { openTaskLimitError: t('agent.open-task-limit.error.failed', 'Not saved. Try again.') });
       }
     }
   },

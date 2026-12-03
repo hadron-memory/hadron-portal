@@ -10,7 +10,7 @@
  */
 import { t } from '$lib/i18n/t';
 
-export type ChatProbeStatus = 'PASS' | 'FAIL_TEXT_ONLY' | 'FAIL_OTHER_TOOL' | 'FAIL_MULTIPLE_CALLS' | 'FAIL_MALFORMED' | 'FAIL_PROVIDER_UNAVAILABLE' | 'UNSUPPORTED_PROVIDER';
+export type ChatProbeStatus = 'PASS' | 'FAIL_TEXT_ONLY' | 'FAIL_OTHER_TOOL' | 'FAIL_MULTIPLE_CALLS' | 'FAIL_MALFORMED' | 'FAIL_TRUNCATED' | 'FAIL_PROVIDER_UNAVAILABLE' | 'UNSUPPORTED_PROVIDER';
 
 export interface AiConfigTestResult {
   chat?: { status: ChatProbeStatus } | null;
@@ -77,6 +77,7 @@ export function chatProbeView(status: unknown): { ok: boolean; headline: string 
     case 'FAIL_OTHER_TOOL': return { ok: false, headline: t('ai-config.test.chat.other-tool', 'Failed: the model called a different tool.') };
     case 'FAIL_MULTIPLE_CALLS': return { ok: false, headline: t('ai-config.test.chat.multiple-calls', 'Failed: the model called more than one tool.') };
     case 'FAIL_MALFORMED': return { ok: false, headline: t('ai-config.test.chat.malformed', 'Failed: the model returned an invalid response.') };
+    case 'FAIL_TRUNCATED': return { ok: false, headline: t('ai-config.test.chat.truncated', 'Failed: the model’s response was cut off at the test’s length limit. Check the max tokens setting, or try a different model.') };
     case 'FAIL_PROVIDER_UNAVAILABLE': return { ok: false, headline: t('ai-config.test.chat.unavailable', 'The chat test could not complete. Check the provider settings and try again.') };
     case 'UNSUPPORTED_PROVIDER': return { ok: false, headline: t('ai-config.test.chat.unsupported', 'Chat testing is not supported by this provider.') };
     default: return { ok: false, headline: t('ai-config.test.chat.unknown', 'Chat test result unavailable.') };

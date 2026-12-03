@@ -6,7 +6,6 @@ import {
   type OperationDefinitionNode,
   type SelectionSetNode,
 } from 'graphql';
-// @ts-expect-error jsdom is an existing test dependency without installed declarations.
 import { JSDOM } from 'jsdom';
 
 export function searchHitFields(source: string): string[] {

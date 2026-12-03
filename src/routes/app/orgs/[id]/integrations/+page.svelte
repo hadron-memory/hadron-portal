@@ -15,6 +15,7 @@
   import { submittedForm } from '$lib/forms/submitted-form';
   import { t } from '$lib/i18n/t';
   import type { PageData, ActionData } from './$types';
+  import { exchangeReference } from './exchange-ref';
   import { orgRoleCanManage } from '$lib/ai-config-manage';
   import {
     connectExchangeSchema,
@@ -52,6 +53,7 @@
   const appSlug = env.PUBLIC_HADRON_GITHUB_APP_SLUG;
   const hasOfficialApp = $derived(!!appSlug);
   const isUsingCustomApp = $derived(!!org.githubAppId);
+  const exchangeRef = $derived(exchangeReference($page.url.searchParams));
   let showCustomSetup = $state(false);
   let showSetupGuide = $state(false);
   let selectedIntegration = $state('');
@@ -147,6 +149,9 @@
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     onUpdated: afterIntegrationFormUpdate,
+    onSubmit: ({ cancel }) => {
+      if (!confirm('Disconnect GitHub? This removes the installation ID and any stored credentials.')) cancel();
+    },
   });
   const initialConnectExchangeForm = untrack(() => submittedForm<ConnectExchangeForm>(form, 'connectExchange') as ConnectExchangeSuperform | null ?? data.connectExchangeForm);
   const {
@@ -198,6 +203,14 @@
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     onUpdated: afterIntegrationFormUpdate,
+    onSubmit: ({ formData, cancel }) => {
+      if (!confirm('Disconnect this Microsoft account?')) {
+        setDeleteExchangeConnection('');
+        cancel();
+        return;
+      }
+      setDeleteExchangeConnection(String(formData.get('connectionId') ?? ''));
+    },
   });
 
   function setTestExchangeConnection(connectionId: string) {
@@ -256,7 +269,9 @@
       {/if}
     </LiveRegion>
     {#if $page.url.searchParams.get('exchangeError')}
-      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">Exchange error: {$page.url.searchParams.get('exchangeError')}</div>
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{t('form.org-exchange.error-label', 'Exchange error:')} {$page.url.searchParams.get('exchangeError')}
+        {#if exchangeRef}<div data-testid="exchange-reference" class="mt-1">{t('form.org-exchange.reference-label', 'Reference:')} {exchangeRef}</div>{/if}
+      </div>
     {/if}
     {#if deleteExchangeConnectionActionError}
       <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{deleteExchangeConnectionActionError}</div>
@@ -300,9 +315,7 @@
             >
               {showGithubConfig ? 'Hide' : 'Edit'}
             </button>
-            <form method="POST" action="?/unlinkGithub" use:unlinkGithubEnhance novalidate
-              onsubmit={(e) => { if (!confirm('Disconnect GitHub? This removes the installation ID and any stored credentials.')) e.preventDefault(); }}
-            >
+            <form method="POST" action="?/unlinkGithub" use:unlinkGithubEnhance novalidate>
               <input type="hidden" name="_kind" value={$unlinkGithubForm._kind} />
               <button type="submit" disabled={$unlinkGithubSubmitting} class="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">Disconnect</button>
             </form>
@@ -349,12 +362,10 @@
               <input type="hidden" name="connectionId" value={conn.id} />
               <button type="submit" disabled={$testExchangeConnectionSubmitting} onclick={() => setTestExchangeConnection(conn.id)} class="rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">Test</button>
             </form>
-            <form method="POST" action="?/deleteExchangeConnection" use:deleteExchangeConnectionEnhance novalidate
-              onsubmit={(e) => { setDeleteExchangeConnection(conn.id); if (!confirm('Disconnect this Microsoft account?')) e.preventDefault(); }}
-            >
+            <form method="POST" action="?/deleteExchangeConnection" use:deleteExchangeConnectionEnhance novalidate>
               <input type="hidden" name="_kind" value={$deleteExchangeConnectionForm._kind} />
               <input type="hidden" name="connectionId" value={conn.id} />
-              <button type="submit" disabled={$deleteExchangeConnectionSubmitting} onclick={() => setDeleteExchangeConnection(conn.id)} class="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">Disconnect</button>
+              <button type="submit" disabled={$deleteExchangeConnectionSubmitting} class="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">Disconnect</button>
             </form>
           </div>
         </div>

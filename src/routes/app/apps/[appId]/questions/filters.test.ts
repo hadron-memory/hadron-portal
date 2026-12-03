@@ -96,18 +96,18 @@ describe('server arguments (the issue’s table)', () => {
   const base = { status: 'pending', assignee: { kind: 'me' }, sort: 'priority', priority: [], offset: 0 } as const;
   it('default: pending, mine and unassigned, by priority, no priority key', () => {
     const args = questionsServerArgs({ ...base }, 'u1');
-    expect(args).toEqual({ answered: false, assigneeId: 'u1', unassigned: true, sort: 'PRIORITY_DESC', limit: 50, offset: 0 });
+    expect(args).toEqual({ answered: false, assigneeRef: 'u1', unassigned: true, sort: 'PRIORITY_DESC', limit: 50, offset: 0 });
     expect(args).not.toHaveProperty('priority');
   });
   it('answered, everyone, newest, two priorities, a later page: no assignee keys at all', () => {
     const args = questionsServerArgs({ status: 'answered', assignee: { kind: 'all' }, sort: 'newest', priority: ['high', 'urgent'], offset: 50 }, 'u1');
     expect(args).toEqual({ answered: true, sort: 'ASKED_AT_DESC', priority: ['HIGH', 'URGENT'], offset: 50, limit: 50 });
-    expect(args).not.toHaveProperty('assigneeId');
+    expect(args).not.toHaveProperty('assigneeRef');
     expect(args).not.toHaveProperty('unassigned');
   });
-  it('another member: that assigneeId and no unassigned', () => {
+  it('another member: that assigneeRef and no unassigned', () => {
     const args = questionsServerArgs({ ...base, assignee: { kind: 'user', id: 'u2' } }, 'u1');
-    expect(args).toMatchObject({ assigneeId: 'u2' });
+    expect(args).toMatchObject({ assigneeRef: 'u2' });
     expect(args).not.toHaveProperty('unassigned');
   });
   it('status all sends no answered key', () => expect(questionsServerArgs({ ...base, status: 'all' }, 'u1')).not.toHaveProperty('answered'));
@@ -116,7 +116,7 @@ describe('server arguments (the issue’s table)', () => {
   it('page size is 50', () => expect(QUESTIONS_PAGE_SIZE).toBe(50));
   it('"me" with no known viewer asks for everyone rather than inventing an id', () => {
     const args = questionsServerArgs({ ...base }, null);
-    expect(args).not.toHaveProperty('assigneeId');
+    expect(args).not.toHaveProperty('assigneeRef');
     expect(args).not.toHaveProperty('unassigned');
   });
 });

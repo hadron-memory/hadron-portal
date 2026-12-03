@@ -126,7 +126,7 @@ describe('POST /api/ai-configs', () => {
     mockRequest.mockResolvedValueOnce({ deleteAiServiceConfig: true });
     const res = await POST(ev({ body: { action: 'delete', id: 'c9' } }));
     expect(res.status).toBe(200);
-    expect(mockRequest.mock.calls[0][1]).toEqual({ id: 'c9' });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ ref: 'c9' });
   });
 
   it('maps a typed duplicate-name error without echoing the server message', async () => {
@@ -218,7 +218,7 @@ describe('POST /api/ai-configs', () => {
     const res = await POST(ev({ body: { action: 'testSaved', id: 'cfg-org-1' } }));
     expect(res.status).toBe(200);
     expect((await jsonOf(res)).result).toEqual(RESULT);
-    expect(mockRequest.mock.calls[0][1]).toEqual({ id: 'cfg-org-1', override: null });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ ref: 'cfg-org-1', override: null });
     // The portal's own LLM client is never used for a saved config.
     expect(mockCallAgentChatLlm).not.toHaveBeenCalled();
   });
@@ -235,71 +235,48 @@ describe('POST /api/ai-configs', () => {
     expect(JSON.stringify(body)).not.toContain('sk-synthetic-966');
   });
 
-  // #2217: an older server rejects `chatProbe` at validation, before any provider call.
-  const validation = (message: string, extra: Record<string, unknown> = {}) => ({ message, extensions: { code: 'GRAPHQL_VALIDATION_FAILED' }, ...extra });
+  // portal#2804: one saved-Test request, no second attempt. A server that predates
+  // `chatProbe` also predates `ref` (hadron-server#5280), so a retry could not succeed.
+  const validation = (message: string) => ({ message, extensions: { code: 'GRAPHQL_VALIDATION_FAILED' } });
   const rejected = (...errors: unknown[]) => Object.assign(new Error('GraphQL Error'), { response: { errors } });
-  const unknownArg = validation('Unknown argument "chatProbe" on field "Mutation.testAiServiceConfig".');
-  const unknownChat = validation('Cannot query field "chat" on type "AiServiceConfigTestResult".');
-
-  it('testSaved: an older server that rejects chatProbe gets the same Test without it, and shows the Run row only', async () => {
-    mockRequest.mockRejectedValueOnce(rejected(unknownArg, unknownChat)).mockResolvedValueOnce({ testAiServiceConfig: RESULT });
-    const { POST } = await import('./+server');
-    const res = await POST(ev({ body: { action: 'testSaved', id: 'cfg-org-1', override: { model: 'glm-5.4' } } }));
-    expect(res.status).toBe(200);
-    const body = await jsonOf(res);
-    expect(body.result).toEqual(RESULT);
-    expect(body.result.chat).toBeUndefined();
-    expect(mockRequest).toHaveBeenCalledTimes(2);
-    expect(mockRequest.mock.calls[0][0]).toContain('chatProbe: true');
-    expect(mockRequest.mock.calls[1][0]).not.toContain('chatProbe');
-    expect(mockRequest.mock.calls[1][0]).not.toContain('chat {');
-    expect(mockRequest.mock.calls[1][1]).toEqual(mockRequest.mock.calls[0][1]);
-  });
 
   it.each([
+    ['a rejected chatProbe argument', rejected(
+      validation('Unknown argument "chatProbe" on field "Mutation.testAiServiceConfig".'),
+      validation('Cannot query field "chat" on type "AiServiceConfigTestResult".'),
+    ), 500],
     ['a rate limit', rejected({ message: 'slow down', extensions: { code: 'RATE_LIMITED' } }), 429],
-    ['a resolver error', rejected({ message: 'Unknown argument "chatProbe" on field "x".', path: ['testAiServiceConfig'], extensions: { code: 'INTERNAL' } }), 500],
-    ['the argument error mixed with another', rejected(unknownArg, validation('Cannot query field "other" on type "Query".')), 500],
-    ['only the chat field error', rejected(unknownChat), 500],
-    ['a transport error', new Error('ECONNRESET'), 500],
-  ])('testSaved: %s is not absence of chatProbe: one call, a closed failure, no retry', async (_n, err, status) => {
-    mockRequest.mockRejectedValueOnce(err);
+    ['a transport error', new Error('ECONNRESET sk-synthetic-2804'), 500],
+  ])('testSaved: %s is one call and a closed failure', async (_n, err, status) => {
+    mockRequest.mockRejectedValueOnce(err).mockResolvedValue({ testAiServiceConfig: RESULT });
     const { POST } = await import('./+server');
     const res = await POST(ev({ body: { action: 'testSaved', id: 'cfg-org-1' } }));
     expect(res.status).toBe(status);
     expect(mockRequest).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(await jsonOf(res))).not.toMatch(/ECONNRESET|slow down|chatProbe/);
-  });
-
-  it('testSaved: a failing retry is a closed error too', async () => {
-    mockRequest.mockRejectedValueOnce(rejected(unknownArg)).mockRejectedValueOnce(new Error('boom sk-synthetic-2217'));
-    const { POST } = await import('./+server');
-    const res = await POST(ev({ body: { action: 'testSaved', id: 'cfg-org-1' } }));
-    expect(res.status).toBe(500);
-    expect(await jsonOf(res)).toEqual({ error: 'The test could not run.' });
+    expect(JSON.stringify(await jsonOf(res))).not.toMatch(/ECONNRESET|sk-synthetic|slow down|chatProbe/);
   });
 
   it('testSaved: forwards only the values the user changed or typed', async () => {
     mockRequest.mockResolvedValueOnce({ testAiServiceConfig: RESULT });
     const { POST } = await import('./+server');
     await POST(ev({ body: { action: 'testSaved', id: 'c1', override: { model: 'glm-5.4', apiKey: 'sk-typed', provider: '' } } }));
-    expect(mockRequest.mock.calls[0][1]).toEqual({ id: 'c1', override: { model: 'glm-5.4', apiKey: 'sk-typed' } });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ ref: 'c1', override: { model: 'glm-5.4', apiKey: 'sk-typed' } });
   });
 
   it('testSaved: an explicit null key (Remove the stored key) is forwarded, so the test runs keyless', async () => {
     mockRequest.mockResolvedValueOnce({ testAiServiceConfig: RESULT });
     const { POST } = await import('./+server');
     await POST(ev({ body: { action: 'testSaved', id: 'c1', override: { apiKey: null } } }));
-    expect(mockRequest.mock.calls[0][1]).toEqual({ id: 'c1', override: { apiKey: null } });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ ref: 'c1', override: { apiKey: null } });
   });
 
   it('testSaved: forwards edited params, and a cleared (null) set, to the override (hadron-server#1413)', async () => {
     mockRequest.mockResolvedValue({ testAiServiceConfig: RESULT });
     const { POST } = await import('./+server');
     await POST(ev({ body: { action: 'testSaved', id: 'c1', override: { params: { toolCalling: false, maxTokens: 100 } } } }));
-    expect(mockRequest.mock.calls[0][1]).toEqual({ id: 'c1', override: { params: { toolCalling: false, maxTokens: 100 } } });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ ref: 'c1', override: { params: { toolCalling: false, maxTokens: 100 } } });
     await POST(ev({ body: { action: 'testSaved', id: 'c1', override: { params: null } } }));
-    expect(mockRequest.mock.calls[1][1]).toEqual({ id: 'c1', override: { params: null } });
+    expect(mockRequest.mock.calls[1][1]).toEqual({ ref: 'c1', override: { params: null } });
   });
 
   it('testSaved: a CREDITS_EXHAUSTED result keeps its code (#2569; on main it became TEST_FAILED)', async () => {
@@ -394,7 +371,7 @@ describe('POST /api/ai-configs', () => {
     mockRequest.mockResolvedValueOnce({ testAiServiceConfig: RESULT });
     const { POST } = await import('./+server');
     await POST(ev({ body: { action: 'testSaved', id: 'c1', override: { endpoint: null, apiStyle: 'CHAT_COMPLETIONS' } } }));
-    expect(mockRequest.mock.calls[0][1]).toEqual({ id: 'c1', override: { endpoint: null, apiStyle: 'CHAT_COMPLETIONS' } });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ ref: 'c1', override: { endpoint: null, apiStyle: 'CHAT_COMPLETIONS' } });
   });
 
   it('test (inline): refused for a host the portal client would get wrong; no LLM call', async () => {

@@ -4,6 +4,7 @@
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import { conversationPromptSchema } from '$lib/flow/conversation-prompt-form';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
 
   type ConversationPromptForm = Infer<typeof conversationPromptSchema, 'zod4'>;
 
@@ -27,6 +28,8 @@
   } = superForm<ConversationPromptForm, App.Superforms.Message, ConversationPromptForm>(
     initialForm,
     {
+      // portal#2751: the POST may have gone through, so say it is unconfirmed.
+      onError: postFailureOnError((): MessageSink => promptMessage, postFailureText({ kind: 'change', what: t('form.partial-prompt.unconfirmed', 'the partial was saved') })),
       validators: zod4Client(conversationPromptSchema),
       validationMethod: 'oninput',
       scrollToError: 'smooth',

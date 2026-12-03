@@ -3,8 +3,10 @@
  * call went and WHICH key served it, since a pass that hid that is exactly how
  * `zai_glm53` "worked" while every run failed.
  */
+import { readFileSync } from 'node:fs';
+import { buildSchema, GraphQLEnumType } from 'graphql';
 import { describe, expect, it } from 'vitest';
-import { testResultView, type AiConfigTestResult } from './ai-config-test';
+import { chatProbeView, testResultView, type AiConfigTestResult } from './ai-config-test';
 
 function result(over: Partial<AiConfigTestResult> = {}): AiConfigTestResult {
   return {
@@ -81,6 +83,7 @@ describe('#2043 saved run and chat outcomes stay separate', () => {
     ['FAIL_OTHER_TOOL', false, 'Failed: the model called a different tool.'],
     ['FAIL_MULTIPLE_CALLS', false, 'Failed: the model called more than one tool.'],
     ['FAIL_MALFORMED', false, 'Failed: the model returned an invalid response.'],
+    ['FAIL_TRUNCATED', false, 'Failed: the model’s response was cut off at the test’s length limit. Check the max tokens setting, or try a different model.'],
     ['FAIL_PROVIDER_UNAVAILABLE', false, 'The chat test could not complete. Check the provider settings and try again.'],
     ['UNSUPPORTED_PROVIDER', false, 'Chat testing is not supported by this provider.'],
   ] as const;
@@ -94,6 +97,13 @@ describe('#2043 saved run and chat outcomes stay separate', () => {
     expect(testResultView({ ...result(), chat: null }).chat).toBeNull();
     expect(testResultView(result()).chat).toBeNull();
   });
+});
+
+it('#2877 every ChatProbeStatus in the schema snapshot has its own headline, not the unavailable default', () => {
+  const t = buildSchema(readFileSync('schema/schema.graphql', 'utf8')).getType('ChatProbeStatus') as GraphQLEnumType;
+  const values = t.getValues().map((v) => v.name);
+  expect(values).toContain('FAIL_TRUNCATED');
+  for (const v of values) expect(chatProbeView(v).headline, v).not.toBe('Chat test result unavailable.');
 });
 
 it('#2043 never renders an unrecognized chat status as provider text', () => {

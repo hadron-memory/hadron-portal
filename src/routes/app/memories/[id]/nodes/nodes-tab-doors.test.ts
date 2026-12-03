@@ -5,8 +5,8 @@
  * failure, never an empty page.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MEMORY_SCOPE_QUERY, NODES_PAGE_QUERY, NODES_SEARCH_PAGE_QUERY, NODE_CHILDREN_QUERY, LOC_SEGMENTS_QUERY } from '$lib/server/queries';
-import { fakeFindNodesChildren } from '$lib/test/fakeFindNodesChildren';
+import { MEMORY_SCOPE_QUERY, NODES_PAGE_QUERY, NODES_SEARCH_PAGE_QUERY, NODE_CHILDREN_QUERY, NODE_LOCS_QUERY, LOC_SEGMENTS_QUERY } from '$lib/server/queries';
+import { fakeFindNodesChildren, fakeFindNodesLocs } from '$lib/test/fakeFindNodesChildren';
 
 const mockRequest = vi.fn();
 vi.mock('$lib/server/api', () => ({ gqlClient: () => ({ request: mockRequest }) }));
@@ -46,6 +46,7 @@ function serve({ readable = true, tree = rows(45), fail = false }: Opts = {}) {
       return { findNodes: { hits: tree.slice(off, off + lim).map((node) => ({ node })) } };
     }
     if (doc === NODE_CHILDREN_QUERY) return fakeFindNodesChildren(tree, MEM)(vars);
+    if (doc === NODE_LOCS_QUERY) return fakeFindNodesLocs(tree, MEM)(vars);
     if (doc === LOC_SEGMENTS_QUERY) return fakeSegments(tree, vars!);
     throw new Error(`unexpected document ${doc.slice(0, 40)}`);
   });
@@ -68,62 +69,66 @@ async function call(door: 'page' | 'children', search: string, token: string | n
 const docs = () => mockRequest.mock.calls.map(([d]) => d);
 
 describe.each(['page', 'children'] as const)('GET nodes/%s', (door) => {
+  // The page door pages by `offset`; the tree door by the server's `after` cursor (portal#2907: it carries no
+  // node window any more, so a stale `nodeOffset` is simply not read). `harmlessQuery` is a query each door
+  // answers with a normal read.
+  const harmlessQuery = door === 'page' ? '?offset=0' : '?parent=';
+
   it('refuses with no token, before any read', async () => {
     serve();
-    const r = await call(door, `?${param}=0`, null);
+    const r = await call(door, harmlessQuery, null);
     expect(r.status).toBe(401);
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
-  const param = door === 'page' ? 'offset' : 'nodeOffset';
-  it.each(['', `?${param}=`, `?${param}=-1`, `?${param}=1.5`, `?${param}=abc`, `?${param}=1&${param}=2`, `?${param}=2147483648`])(
-    'a bad offset (%s) is a 400 before any read',
-    async (search) => {
-      // the tree's offset is optional (absent = 0), so only the page door refuses none
-      if (door === 'children' && search === '') return;
-      serve();
-      const r = await call(door, search);
-      expect(r.status).toBe(400);
-      expect(r.body).toEqual({ failed: true });
-      expect(mockRequest).not.toHaveBeenCalled();
-    },
-  );
+  if (door === 'page') {
+    it.each(['', '?offset=', '?offset=-1', '?offset=1.5', '?offset=abc', '?offset=1&offset=2', '?offset=2147483648'])(
+      'a bad offset (%s) is a 400 before any read',
+      async (search) => {
+        serve();
+        const r = await call(door, search);
+        expect(r.status).toBe(400);
+        expect(r.body).toEqual({ failed: true });
+        expect(mockRequest).not.toHaveBeenCalled();
+      },
+    );
 
-  it('reads at the largest GraphQL Int offset', async () => {
-    serve();
-    expect((await call(door, `?${param}=2147483647`)).status).toBe(200);
-  });
+    it('reads at the largest GraphQL Int offset', async () => {
+      serve();
+      expect((await call(door, '?offset=2147483647')).status).toBe(200);
+    });
+  }
 
   it('an unreadable or concealed memory answers the SAME empty page an empty one does', async () => {
     serve({ readable: false });
-    const hidden = await call(door, `?${param}=0`);
+    const hidden = await call(door, harmlessQuery);
     serve({ tree: [] });
-    const empty = await call(door, `?${param}=0`);
+    const empty = await call(door, harmlessQuery);
     expect(hidden.status).toBe(200);
-    expect(hidden.body).toEqual(door === 'page' ? { rows: [], hasMore: false } : { rows: [], hasMore: false, endCursor: null, nodeConsumed: 0 });
+    expect(hidden.body).toEqual(door === 'page' ? { rows: [], hasMore: false } : { rows: [], hasMore: false, endCursor: null, shadows: [] });
     expect(hidden.body).toEqual(empty.body);
     // and it never read nodes for the unreadable one
     serve({ readable: false });
     mockRequest.mockClear();
-    await call(door, `?${param}=0`);
+    await call(door, harmlessQuery);
     expect(docs()).toEqual([MEMORY_SCOPE_QUERY]);
   });
 
   it('a failed read is a retryable failure, not an empty page', async () => {
     serve({ fail: true });
-    const r = await call(door, `?${param}=0`);
+    const r = await call(door, harmlessQuery);
     expect(r.body).toEqual({ failed: true });
     expect(r.body.rows).toBeUndefined();
   });
 
   it('answers no-store', async () => {
     serve();
-    expect((await call(door, `?${param}=0`)).cache).toBe('no-store');
+    expect((await call(door, harmlessQuery)).cache).toBe('no-store');
   });
 
   it('resolves the route ref with the viewer and pins the RESOLVED id, not the URL value', async () => {
     serve();
-    await call(door, `?${param}=0`, 'tok', 'hrn:mem:acme.com:m');
+    await call(door, harmlessQuery, 'tok', 'hrn:mem:acme.com:m');
     const scope = mockRequest.mock.calls.find(([d]) => d === MEMORY_SCOPE_QUERY)!;
     expect(scope[1]).toEqual({ ref: 'hrn:mem:acme.com:m' });
     const read = mockRequest.mock.calls.find(([d]) => d === NODES_PAGE_QUERY || d === LOC_SEGMENTS_QUERY)!;
@@ -140,20 +145,20 @@ describe('GET nodes/children (portal#2685)', () => {
     expect(r.body.rows.map((x: { loc: string; hasNode: boolean; id: string }) => [x.loc, x.hasNode])).toEqual([['a', true], ['ghost', false]]);
     expect(r.body.rows[0].id).toBe('x');
     expect(r.body.rows[1].id).toBe('segment:mem-1:ghost');
-    expect(r.body.nodeConsumed).toBe(1);
   });
 
-  it('reads the server cursor page by page and asks childrenOf only for the node-backed rows, from the offset', async () => {
+  it('reads the server cursor page by page and asks for each page\'s node-backed locs by exact loc', async () => {
     serve({ tree: kids(45) });
     const first = await call('children', '?parent=a');
     expect(first.body.rows).toHaveLength(20);
     expect(first.body.hasMore).toBe(true);
     expect(first.body.endCursor).toBe('20');
-    const second = await call('children', `?parent=a&nodeOffset=${first.body.nodeConsumed}&after=${first.body.endCursor}`);
-    const read = mockRequest.mock.calls.filter(([d]) => d === NODE_CHILDREN_QUERY).at(-1)!;
-    expect(read[1]).toMatchObject({ childrenOf: 'a', limit: 20, offset: 20 });
+    const second = await call('children', `?parent=a&after=${first.body.endCursor}`);
+    const read = mockRequest.mock.calls.filter(([d]) => d === NODE_LOCS_QUERY).at(-1)!;
+    expect(read[1]).toMatchObject({ memoryId: MEM, limit: 200, offset: 0 });
+    expect((read[1] as { locs: string[] }).locs).toEqual(kids(45).slice(20, 40).map((k) => k.loc));
     expect(second.body.rows.map((x: { name: string }) => x.name)[0]).toBe('N20');
-    const third = await call('children', `?parent=a&nodeOffset=40&after=${second.body.endCursor}`);
+    const third = await call('children', `?parent=a&after=${second.body.endCursor}`);
     expect(third.body.rows).toHaveLength(5);
     expect(third.body).toMatchObject({ hasMore: false, endCursor: null });
   });
@@ -162,7 +167,7 @@ describe('GET nodes/children (portal#2685)', () => {
     mockRequest.mockImplementation(async (doc: string) => {
       if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } };
       if (doc === LOC_SEGMENTS_QUERY) return { memoryLocSegments: { hasMore: false, endCursor: null, items: [{ segment: 'a', hasNode: true, memoryId: MEM }] } };
-      if (doc === NODE_CHILDREN_QUERY) return { findNodes: { hits: [] } };
+      if (doc === NODE_LOCS_QUERY) return { findNodes: { hits: [] } };
       throw new Error('unexpected');
     });
     const r = await call('children', '?parent=');
@@ -170,7 +175,22 @@ describe('GET nodes/children (portal#2685)', () => {
     expect(r.body.rows[0]).toMatchObject({ loc: 'a', name: 'a', hasNode: false });
   });
 
-  it('pages a MIXED parent: node-less and node-backed rows interleaved keep each node on its own row across the nodeOffset', async () => {
+  // portal#2924: what the page says about a folded shadowed segment is part of the door's answer, so the client can
+  // keep the shadowed memory's children under the row that replaced it. It must reach the JSON the client parses.
+  it('a shadowed inherited segment is folded and named in the door\'s answer', async () => {
+    const BASE = 'mem-base';
+    mockRequest.mockImplementation(async (doc: string) => {
+      if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } };
+      if (doc === LOC_SEGMENTS_QUERY) return { memoryLocSegments: { hasMore: false, endCursor: null, items: [{ segment: 'a', hasNode: true, memoryId: MEM }, { segment: 'a', hasNode: true, memoryId: BASE }] } };
+      if (doc === NODE_LOCS_QUERY) return { findNodes: { hits: [{ node: { id: 'own-a', loc: 'a', name: 'A', description: null, nodeType: 'info', tags: [], seq: null, isRunnable: null, memoryId: MEM, commentSummary: null } }] } };
+      throw new Error('unexpected');
+    });
+    const r = await call('children', '?parent=');
+    expect(r.body.rows.map((x: { id: string; hasNode: boolean }) => [x.id, x.hasNode])).toEqual([['own-a', true]]);
+    expect(r.body.shadows).toEqual([{ loc: 'a', memoryId: BASE, into: MEM }]);
+  });
+
+  it('pages a MIXED parent: node-less and node-backed rows interleaved keep each node on its own row', async () => {
     // 30 segments; every third one has no node of its own (only a deeper descendant).
     const tree = Array.from({ length: 30 }, (_, i) =>
       i % 3 === 2
@@ -178,14 +198,13 @@ describe('GET nodes/children (portal#2685)', () => {
         : { id: `n${i}`, loc: `p:s${String(i).padStart(2, '0')}`, name: `N${i}`, memoryId: MEM });
     serve({ tree });
     const first = await call('children', '?parent=p');
-    const second = await call('children', `?parent=p&nodeOffset=${first.body.nodeConsumed}&after=${first.body.endCursor}`);
+    const second = await call('children', `?parent=p&after=${first.body.endCursor}`);
     const all = [...first.body.rows, ...second.body.rows] as Array<{ loc: string; hasNode: boolean; id: string }>;
     expect(all).toHaveLength(30);
     all.forEach((r, i) => {
       expect(r.hasNode).toBe(i % 3 !== 2);
       if (r.hasNode) expect(r.id).toBe(`n${i}`);
     });
-    expect(first.body.nodeConsumed + second.body.nodeConsumed).toBe(20);
   });
 
   it('joins an inherited branch by ITS memory id: a node of the base memory keeps its link, a foreign-memory node does not', async () => {
@@ -194,25 +213,28 @@ describe('GET nodes/children (portal#2685)', () => {
       mockRequest.mockImplementation(async (doc: string) => {
         if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } };
         if (doc === LOC_SEGMENTS_QUERY) return { memoryLocSegments: { hasMore: false, endCursor: null, items: [{ segment: 'a', hasNode: true, memoryId: BASE }] } };
-        if (doc === NODE_CHILDREN_QUERY) return { findNodes: { hits: [{ node: { id: 'x', loc: 'a', name: 'A', memoryId: nodeMem } }] } };
+        if (doc === NODE_LOCS_QUERY) return { findNodes: { hits: [{ node: { id: 'x', loc: 'a', name: 'A', memoryId: nodeMem } }] } };
         throw new Error('unexpected');
       });
       return (await call('children', '?parent=')).body.rows[0];
     };
     expect(await run(BASE)).toMatchObject({ id: 'x', hasNode: true, memoryId: BASE });
-    expect(await run('mem-other')).toMatchObject({ hasNode: false, memoryId: BASE });
+    // A node of another memory is never joined to the BASE segment. (The locs read is for the viewed memory, so a
+    // real answer carries only memories in its chain; one that is the winner at the loc folds the segment away, and
+    // either way no row of BASE shows that node.)
+    expect((await run('mem-other'))?.id).not.toBe('x');
   });
 
-  it('logs drift when a node-backed segment finds no node in the window', async () => {
+  it('logs a mismatch when a node-backed segment finds no node in the locs read', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockRequest.mockImplementation(async (doc: string) => {
       if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } };
       if (doc === LOC_SEGMENTS_QUERY) return { memoryLocSegments: { hasMore: false, endCursor: null, items: [{ segment: 'a', hasNode: true, memoryId: MEM }] } };
-      if (doc === NODE_CHILDREN_QUERY) return { findNodes: { hits: [] } };
+      if (doc === NODE_LOCS_QUERY) return { findNodes: { hits: [] } };
       throw new Error('unexpected');
     });
     await call('children', '?parent=');
-    expect(warn.mock.calls.some(([m]) => String(m).includes('drift'))).toBe(true);
+    expect(warn.mock.calls.some(([m]) => String(m).includes('mismatch'))).toBe(true);
   });
 
   it('keeps the server order of the segments: nothing re-sorts them by name', async () => {
@@ -232,11 +254,35 @@ describe('GET nodes/children (portal#2685)', () => {
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
+  // portal#2920: every spelling of the retired window parameter is refused, not only a non-zero value.
+  it.each(['?parent=a&offset=', '?parent=a&offset=0', '?parent=a&offset=1&offset=2'])('refuses the stale %s before any read', async (search) => {
+    serve();
+    const r = await call('children', search);
+    expect(r.status).toBe(400);
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  // portal#2920: the other retired parameter, `nodeOffset` (the tree's node window before portal#2907), is not
+  // refused: it is simply not read, so it neither changes the answer nor reaches the server.
+  it.each(['&nodeOffset=20', '&nodeOffset=', '&nodeOffset=abc', '&nodeOffset=1&nodeOffset=2'])('ignores a stale %s: the same page, and it is never sent', async (stale) => {
+    serve();
+    const plain = await call('children', '?parent=a');
+    const plainReads = mockRequest.mock.calls.map(([d, v]) => [d, v]);
+    mockRequest.mockClear();
+    serve();
+    const r = await call('children', `?parent=a${stale}`);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual(plain.body);
+    expect(mockRequest.mock.calls.map(([d, v]) => [d, v])).toEqual(plainReads);
+    expect(JSON.stringify(mockRequest.mock.calls)).not.toContain('nodeOffset');
+  });
+
   it('adds no node-type filter of its own and reads no children when nothing is node-backed', async () => {
     serve({ tree: [{ id: 'y', loc: 'ghost:deep', name: 'Deep', memoryId: MEM }] });
     await call('children', '?parent=');
     const seg = mockRequest.mock.calls.find(([d]) => d === LOC_SEGMENTS_QUERY)!;
     expect(seg[1]).toEqual({ memoryId: MEM, parentLoc: '', limit: 20, after: null });
+    expect(docs()).not.toContain(NODE_LOCS_QUERY);
     expect(docs()).not.toContain(NODE_CHILDREN_QUERY);
   });
 
@@ -398,11 +444,13 @@ describe('GET nodes/page filters and sort (portal#2693 step 1)', () => {
     expect(vars()).toMatchObject({ query: null, mode: null, sort: 'relevance' });
   });
 
-  it('never asks the server for vector, hybrid, deleted rows or a property filter', async () => {
+  // portal#2839's amended gate opened `where` to this door, parsed and capped (see its own describe).
+  it('never asks the server for vector, hybrid or deleted rows', async () => {
     serve();
-    await call('page', '?offset=0&q=x&includeDeleted=true&where=%7B%7D');
-    expect(NODES_SEARCH_PAGE_QUERY).not.toMatch(/includeDeleted|where|vector|hybrid/);
+    await call('page', '?offset=0&q=x&includeDeleted=true');
+    expect(NODES_SEARCH_PAGE_QUERY).not.toMatch(/includeDeleted|vector|hybrid/);
     expect(vars().mode).toBe('keyword');
+    expect(vars()).not.toHaveProperty('where');
   });
 
   it('an unreadable memory answers the same empty page for a filtered read, and reads nothing', async () => {
@@ -572,27 +620,152 @@ describe('GET nodes/page regex mode (portal#2706 PR 2)', () => {
 describe('GET nodes/children: the parent argument', () => {
   it('no parent reads the top level (parentLoc "") at the default page of 20, from the first cursor', async () => {
     serve();
-    const r = await call('children', '?nodeOffset=0');
+    const r = await call('children', '');
     const read = mockRequest.mock.calls.find(([d]) => d === LOC_SEGMENTS_QUERY)!;
     expect(read[1]).toEqual({ memoryId: MEM, parentLoc: '', limit: 20, after: null });
     expect(r.body.rows.length).toBeLessThanOrEqual(20);
   });
 
-  it('a parent loc is only ever the parentLoc and childrenOf argument under the pinned memory', async () => {
+  it('a parent loc is only ever the parentLoc argument under the pinned memory', async () => {
     serve({ tree: Array.from({ length: 9 }, (_, i) => ({ id: `k${i}`, loc: `a:b:c${i}`, name: `C${i}`, memoryId: MEM })) });
-    await call('children', '?parent=a%3Ab&nodeOffset=20&after=7');
+    await call('children', '?parent=a%3Ab&after=7');
     const seg = mockRequest.mock.calls.find(([d]) => d === LOC_SEGMENTS_QUERY)!;
     expect(seg[1]).toEqual({ memoryId: MEM, parentLoc: 'a:b', limit: 20, after: '7' });
-    const read = mockRequest.mock.calls.find(([d]) => d === NODE_CHILDREN_QUERY)!;
-    expect(read[1]).toEqual({ memoryId: MEM, childrenOf: 'a:b', limit: 2, offset: 20 });
+    const read = mockRequest.mock.calls.find(([d]) => d === NODE_LOCS_QUERY)!;
+    expect(read[1]).toEqual({ memoryId: MEM, locs: ['a:b:c7', 'a:b:c8'], limit: 200, offset: 0 });
   });
 
   it('a malicious parent (another memory urn, repeated, or oversized) cannot widen scope', async () => {
     serve();
-    const urn = await call('children', `?parent=${encodeURIComponent('hrn:node:evil.com:other:x')}&nodeOffset=0`);
+    const urn = await call('children', `?parent=${encodeURIComponent('hrn:node:evil.com:other:x')}`);
     expect(urn.status).toBe(200);
     expect(mockRequest.mock.calls.find(([d]) => d === LOC_SEGMENTS_QUERY)![1]).toMatchObject({ memoryId: MEM });
-    expect((await call('children', '?parent=a&parent=b&nodeOffset=0')).status).toBe(400);
-    expect((await call('children', `?parent=${'x'.repeat(513)}&nodeOffset=0`)).status).toBe(400);
+    expect((await call('children', '?parent=a&parent=b')).status).toBe(400);
+    expect((await call('children', `?parent=${'x'.repeat(513)}`)).status).toBe(400);
+  });
+});
+
+describe('GET nodes/page objectType (portal#2838)', () => {
+  const vars = () => mockRequest.mock.calls.find(([d]) => d === NODES_SEARCH_PAGE_QUERY)![1] as Record<string, unknown>;
+
+  it('narrows by the collection through findNodes filter.objectType', async () => {
+    serve();
+    const r = await call('page', '?offset=0&objectType=competitor');
+    expect(r.status).toBe(200);
+    expect(vars()).toMatchObject({ objectType: 'competitor', query: null, mode: null });
+    expect(NODES_SEARCH_PAGE_QUERY).toMatch(/objectType:\s*\$objectType/);
+  });
+
+  it('no objectType param sends none: the narrowed read is the same request as before', async () => {
+    serve();
+    await call('page', '?offset=0&type=info');
+    expect(vars()).not.toHaveProperty('objectType');
+  });
+
+  it.each(['&objectType=a&objectType=b', `&objectType=${'x'.repeat(101)}`, '&objectType=a%00b'])('%s is a 400 before any read', async (extra) => {
+    serve();
+    const r = await call('page', `?offset=0${extra}`);
+    expect(r.status).toBe(400);
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it('the cap itself passes', async () => {
+    serve();
+    expect((await call('page', `?offset=0&objectType=${'x'.repeat(100)}`)).status).toBe(200);
+  });
+});
+
+// portal#2839 gate conditions 1-5: the door takes two more named parameters, `where` and
+// `sortProperty`, each parsed and capped here, and carries the server's refusal and notice.
+describe('GET nodes/page property filter and sort (portal#2839)', () => {
+  const where = { or: [{ path: ['stage'], eq: 'seed' }, { field: 'data', path: ['n'], as: 'number', gt: 1 }] };
+  const sort = { path: ['funding', 'usd'], field: 'properties', as: 'number', direction: 'desc' };
+  const p = (name: string, v: unknown) => `&${name}=${encodeURIComponent(typeof v === 'string' ? v : JSON.stringify(v))}`;
+  const vars = () => mockRequest.mock.calls.find(([d]) => d === NODES_SEARCH_PAGE_QUERY)![1] as Record<string, unknown>;
+  const refuse = (code: string) => mockRequest.mockImplementation(async (doc: string) => {
+    if (doc === MEMORY_SCOPE_QUERY) return { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } };
+    throw Object.assign(new Error('secret text'), { response: { errors: [{ message: 'secret text', extensions: { code } }] } });
+  });
+
+  it('forwards both as findNodes filter.where and sortProperty, in the viewer singleton scope', async () => {
+    serve();
+    const r = await call('page', `?offset=0${p('where', where)}${p('sortProperty', sort)}`);
+    expect(r.status).toBe(200);
+    expect(vars()).toMatchObject({ memoryId: MEM, where, sortProperty: sort });
+    expect(NODES_SEARCH_PAGE_QUERY).toMatch(/where:\s*\$where/);
+    expect(NODES_SEARCH_PAGE_QUERY).toMatch(/sortProperty:\s*\$sortProperty/);
+    expect(NODES_SEARCH_PAGE_QUERY).toMatch(/\bdegraded\b/);
+  });
+
+  it('without them neither is sent', async () => {
+    serve();
+    await call('page', '?offset=0&type=info');
+    expect(vars()).not.toHaveProperty('where');
+    expect(vars()).not.toHaveProperty('sortProperty');
+  });
+
+  it('no other parameter reaches the server', async () => {
+    serve();
+    await call('page', `?offset=0${p('where', where)}&memoryIds=other&includeDeleted=1`);
+    expect(vars()).not.toHaveProperty('memoryIds');
+    expect(vars()).not.toHaveProperty('includeDeleted');
+  });
+
+  it.each([
+    ['an oversize where', p('where', { path: ['a'], eq: 'x'.repeat(4096) })],
+    ['a malformed where', p('where', '{')],
+    ['a where outside the grammar', p('where', { path: ['a'], eq: 1, memoryIds: [] })],
+    ['a repeated where', p('where', where) + p('where', where)],
+    ['an empty where', '&where='],
+    ['a bad sort root', p('sortProperty', { ...sort, field: 'content' })],
+    ['a bad sort cast', p('sortProperty', { ...sort, as: 'json' })],
+    ['a long sort path', p('sortProperty', { path: Array.from({ length: 9 }, () => 'a') })],
+    ['a sort that is not JSON', p('sortProperty', 'loc')],
+    ['an oversize sort text', p('sortProperty', JSON.stringify(sort) + ' '.repeat(1024))],
+    ['a repeated sort', p('sortProperty', sort) + p('sortProperty', sort)],
+    ['both sorts at once', p('sortProperty', sort) + '&sort=loc'],
+  ])('%s is a 400 before any read', async (_name, extra) => {
+    serve();
+    const r = await call('page', `?offset=0${extra}`);
+    expect(r.status).toBe(400);
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it('an unreadable memory answers the same empty page', async () => {
+    serve({ readable: false });
+    const r = await call('page', `?offset=0${p('where', where)}`);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ rows: [], hasMore: false });
+  });
+
+  it.each(['BAD_USER_INPUT', 'FIELD_NOT_DECLARED'])('%s on a read carrying a filter or sort is a refusal, its text never echoed', async (code) => {
+    for (const extra of [p('where', where), p('sortProperty', sort)]) {
+      refuse(code);
+      const r = await call('page', `?offset=0${extra}`);
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({ refused: true });
+    }
+  });
+
+  it('the same code without a filter or sort stays a retryable failure', async () => {
+    refuse('BAD_USER_INPUT');
+    expect((await call('page', '?offset=0&type=info')).body).toEqual({ failed: true });
+  });
+
+  it('another code on a filtered read stays a retryable failure', async () => {
+    refuse('INTERNAL_SERVER_ERROR');
+    expect((await call('page', `?offset=0${p('where', where)}`)).body).toEqual({ failed: true });
+  });
+
+  it.each(['encrypted_data_left_out', 'scope_narrowed,encrypted_data_left_out'])('carries the "memory left out" notice from degraded %s', async (degraded) => {
+    mockRequest.mockImplementation(async (doc: string) =>
+      doc === MEMORY_SCOPE_QUERY ? { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } } : { findNodes: { hits: [], degraded } });
+    expect((await call('page', `?offset=0${p('where', where)}`)).body).toEqual({ rows: [], hasMore: false, encryptedLeftOut: true });
+  });
+
+  it('no notice for another degraded code', async () => {
+    mockRequest.mockImplementation(async (doc: string) =>
+      doc === MEMORY_SCOPE_QUERY ? { memory: { id: MEM, urn: 'hrn:mem:acme.com:m' } } : { findNodes: { hits: [], degraded: 'and_relaxed_to_or' } });
+    expect((await call('page', `?offset=0${p('where', where)}`)).body).toEqual({ rows: [], hasMore: false });
   });
 });

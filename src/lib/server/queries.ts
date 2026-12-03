@@ -271,6 +271,8 @@ export const MEMORY_BY_ID_QUERY = /* GraphQL */ `
     memory(ref: $ref) {
       ...MemoryFields
       lastSyncReport
+      # #2927: the server's answer to "may this caller read the share list?" — gates the Sharing tab.
+      canSeeShares
       organization { urn }
       subscriptions {
         id
@@ -1745,6 +1747,28 @@ export const DELETE_MEMORY_MUTATION = /* GraphQL */ `
   mutation DeleteMemory($ref: ID!) { deleteMemory(ref: $ref) }
 `;
 
+// portal#1346: the "Vector index health" panel. validateMemory has NO check
+// filter: it runs every check over the whole memory and `limit` caps the
+// combined findings, so the portal keeps EMBED_FAILED client-side. Read-only,
+// and a whole-memory scan, so the settings panel runs it only when the reader
+// asks. Gate: the memory READ gate (any reader), not the owner/org-ADMIN one
+// that retryFailedEmbeddings uses.
+// hadron-portal#2837 reads the same document for the Info tab's report and the
+// node page's schema check; `ok` is the health verdict (hrn:node:hadronmemory.com:specs:cor:api:280:01).
+export const VALIDATE_MEMORY_QUERY = /* GraphQL */ `
+  query ValidateMemory($memoryRef: ID!, $limit: Int) {
+    validateMemory(memoryRef: $memoryRef, limit: $limit) {
+      ok
+      nodesChecked
+      totalFindings
+      totalInformational
+      truncated
+      findings { kind nodeId nodeLoc nodeUrn detail }
+      skippedChecks { check reason }
+    }
+  }
+`;
+
 // #695 (server #882, merged in server #883): operator recovery for embeddings
 // that failed PERMANENTLY. Re-stamps every live node carrying
 // embeddingFailedAt, clears the failure state, wakes the embedding worker, and
@@ -1760,23 +1784,6 @@ export const DELETE_MEMORY_MUTATION = /* GraphQL */ `
 // must not render the first as an explanation.
 //
 // Gate: memory owner or org-ADMIN, the same one `updateMemory` uses.
-// portal#1346: the "Vector index health" panel. validateMemory has NO check
-// filter: it runs every check over the whole memory and `limit` caps the
-// combined findings, so the portal keeps EMBED_FAILED client-side. Read-only,
-// and a whole-memory scan, so it only runs when the reader asks.
-export const VALIDATE_MEMORY_QUERY = /* GraphQL */ `
-  query ValidateMemory($memoryRef: ID!, $limit: Int) {
-    validateMemory(memoryRef: $memoryRef, limit: $limit) {
-      nodesChecked
-      totalFindings
-      totalInformational
-      truncated
-      findings { kind nodeId nodeLoc nodeUrn detail }
-      skippedChecks { check reason }
-    }
-  }
-`;
-
 export const RETRY_FAILED_EMBEDDINGS_MUTATION = /* GraphQL */ `
   mutation RetryFailedEmbeddings($memoryRef: ID!) { retryFailedEmbeddings(memoryRef: $memoryRef) }
 `;
@@ -2092,6 +2099,8 @@ export const AGENT_QUERY = /* GraphQL */ `
       clonedFromAgentRef
       # portal#2194 (hadron-server#4242): how long its workers run.
       lifecycle
+      # portal#2925 (hadron-server#5769): how many open tasks one of its workers may hold before the matcher gives it no more.
+      openTaskLimit
       # portal#1850 (hrn:node:hadronmemory.com:specs:cor:dmo:050:19): manager-only, null for everyone else —
       # the page renders nothing without it. Kept out of AgentFields (like
       # registerDefaults) so surfaces sharing the fragment never select it.
@@ -2151,6 +2160,13 @@ export const AGENT_RESET_CONTEXT_QUERY = /* GraphQL */ `
 export const UPDATE_AGENT_RESET_CONTEXT_MUTATION = /* GraphQL */ `
   mutation UpdateAgentResetContext($ref: ID!, $resetContextAfterTask: Boolean!) {
     updateAgent(ref: $ref, resetContextAfterTask: $resetContextAfterTask) { id resetContextAfterTask }
+  }
+`;
+
+// portal#2925: sends ONLY openTaskLimit (omitted means unchanged on the server).
+export const UPDATE_AGENT_OPEN_TASK_LIMIT_MUTATION = /* GraphQL */ `
+  mutation UpdateAgentOpenTaskLimit($ref: ID!, $openTaskLimit: Int!) {
+    updateAgent(ref: $ref, openTaskLimit: $openTaskLimit) { id openTaskLimit }
   }
 `;
 
@@ -2454,12 +2470,12 @@ export const CREATE_AI_SERVICE_CONFIG_MUTATION = /* GraphQL */ `
 export const UPDATE_AI_SERVICE_CONFIG_MUTATION = /* GraphQL */ `
   ${AI_SERVICE_CONFIG_FIELDS}
   mutation UpdateAiServiceConfig(
-    $id: ID!, $name: String, $provider: String, $model: String,
+    $ref: ID!, $name: String, $provider: String, $model: String,
     $apiKey: String, $params: JSON, $enabled: Boolean,
     $endpoint: String, $apiStyle: AiApiStyle
   ) {
     updateAiServiceConfig(
-      id: $id, name: $name, provider: $provider, model: $model,
+      ref: $ref, name: $name, provider: $provider, model: $model,
       apiKey: $apiKey, params: $params, enabled: $enabled,
       endpoint: $endpoint, apiStyle: $apiStyle
     ) {
@@ -2480,8 +2496,8 @@ export const AI_PROVIDER_ENDPOINTS_QUERY = /* GraphQL */ `
 `;
 
 export const DELETE_AI_SERVICE_CONFIG_MUTATION = /* GraphQL */ `
-  mutation DeleteAiServiceConfig($id: ID!) {
-    deleteAiServiceConfig(id: $id)
+  mutation DeleteAiServiceConfig($ref: ID!) {
+    deleteAiServiceConfig(ref: $ref)
   }
 `;
 
@@ -2568,12 +2584,12 @@ export const APP_CHATBOT_AI_CONFIG_QUERY = /* GraphQL */ `
 `;
 
 /**
- * portal#1963 (hadron-server#3957, hrn:node:hadronmemory.com:specs:cor:dmo:050:12): set (configId) or clear (null)
+ * portal#1963 (hadron-server#3957, hrn:node:hadronmemory.com:specs:cor:dmo:050:12): set (configRef) or clear (null)
  * the App's chatbot AI config. Whoever manages the App.
  */
 export const SET_APP_CHATBOT_AI_CONFIG_MUTATION = /* GraphQL */ `
-  mutation SetAppChatbotAiConfig($appRef: ID!, $configId: ID) {
-    setAppChatbotAiConfig(appRef: $appRef, configId: $configId) {
+  mutation SetAppChatbotAiConfig($appRef: ID!, $configRef: ID) {
+    setAppChatbotAiConfig(appRef: $appRef, configRef: $configRef) {
       id
       chatbotAiConfigId
     }
@@ -3498,9 +3514,31 @@ export const APP_CHAT_ROOTS_PAGE_QUERY = /* GraphQL */ `
 // the server's sibling order (hrn:node:hadronmemory.com:specs:cor:dmo:020:01). `total` is null on this filter
 // and nothing else says whether more rows exist; see $lib/server/node-children.
 export const NODE_CHILDREN_QUERY = /* GraphQL */ `
-  query NodeChildren($memoryId: ID!, $childrenOf: String!, $limit: Int!, $offset: Int!) {
-    findNodes(filter: { memoryRefs: [$memoryId], childrenOf: $childrenOf }, limit: $limit, offset: $offset) {
+  query NodeChildren($memoryId: ID!, $childrenOf: String!, $nodeTypes: [String!], $limit: Int!, $offset: Int!) {
+    findNodes(filter: { memoryRefs: [$memoryId], childrenOf: $childrenOf, nodeTypes: $nodeTypes }, limit: $limit, offset: $offset) {
       hits { node { id loc name description nodeType tags seq isRunnable memoryId commentSummary { openThreads } } }
+    }
+  }
+`;
+
+// portal#2907: the node data for one segment page, read by exact loc in the SAME memory scope the segment
+// read used (`NodeFilter.locs`, hadron-server#5568; hrn:node:hadronmemory.com:specs:cor:api:090:02). No
+// `nodeTypes` in Knowledge (portal#2695: Instructions names `system`, the instruction class). The filter
+// sets no order and no total, so the caller pages by `offset` until every wanted pair is joined.
+export const NODE_LOCS_QUERY = /* GraphQL */ `
+  query NodeLocs($memoryId: ID!, $locs: [String!]!, $nodeTypes: [String!], $limit: Int!, $offset: Int!) {
+    findNodes(filter: { memoryRefs: [$memoryId], locs: $locs, nodeTypes: $nodeTypes }, limit: $limit, offset: $offset) {
+      hits { node { id loc name description nodeType tags seq isRunnable memoryId commentSummary { openThreads } } }
+    }
+  }
+`;
+
+// portal#2695: is there a node of the view's class anywhere below a loc? One row is enough; `nodeTypes` is sent
+// in Instructions and left out in Knowledge, exactly as the other reads do.
+export const NODE_BELOW_QUERY = /* GraphQL */ `
+  query NodeBelow($memoryId: ID!, $locPrefix: String!, $nodeTypes: [String!]) {
+    findNodes(filter: { memoryRefs: [$memoryId], locPrefix: $locPrefix, nodeTypes: $nodeTypes }, limit: 1) {
+      hits { node { id } }
     }
   }
 `;
@@ -3553,6 +3591,11 @@ export const NODES_SEARCH_PAGE_QUERY = /* GraphQL */ `
     $nodeTypes: [String!]
     $tags: [String!]
     $contentScope: NodeContentScope
+    # portal#2838: the Nodes tab's object type choice (the #725 collection facet).
+    $objectType: String
+    # portal#2839: the property filter and the sort by property, both checked and capped by the door.
+    $where: NodeWhereInput
+    $sortProperty: NodePropertySort
     $limit: Int!
     $offset: Int!
   ) {
@@ -3560,10 +3603,12 @@ export const NODES_SEARCH_PAGE_QUERY = /* GraphQL */ `
       query: $query
       mode: $mode
       sort: $sort
-      filter: { memoryRefs: [$memoryId], createdBy: $createdBy, updatedAfter: $updatedAfter, nodeTypes: $nodeTypes, tags: $tags, contentScope: $contentScope }
+      sortProperty: $sortProperty
+      filter: { memoryRefs: [$memoryId], createdBy: $createdBy, updatedAfter: $updatedAfter, nodeTypes: $nodeTypes, tags: $tags, contentScope: $contentScope, objectType: $objectType, where: $where }
       limit: $limit
       offset: $offset
     ) {
+      degraded
       hits {
         node {
           id urn loc name description nodeType tags seq isRunnable memoryId updatedAt memory { id urn name } commentSummary { openThreads }
@@ -3695,6 +3740,26 @@ export const NODE_COLUMNS_NO_SIGNING_QUERY = /* GraphQL */ `
         updatedByUser { handle urn }
         updatedByAgent { id name urn }
         updatedByWorker { id name urn }
+      }
+      unavailable
+      omitted
+      truncated
+    }
+  }
+`;
+
+// portal#2838: the node list's property columns for a set of nodes, through
+// `nodeBatch` (cap 200 refs). Only `properties`: the typed record, plaintext at
+// rest (hrn:node:hadronmemory.com:specs:cor:dmo:020:05). Never `data`, which is
+// ciphertext on an encrypted memory. Kept out of NODE_FIELDS and every list
+// read on purpose (#518): the list asks for it only while a property column is
+// on, and only for the rows on screen.
+export const NODE_PROPERTIES_QUERY = /* GraphQL */ `
+  query NodeProperties($refs: [ID!]) {
+    nodeBatch(refs: $refs) {
+      nodes {
+        id
+        properties
       }
       unavailable
       omitted
@@ -3932,6 +3997,20 @@ export const NODE_DATA_READ_QUERY = /* GraphQL */ `
   }
 `;
 
+// hadron-portal#2837: the saved node behind "Check schema": which node the route names,
+// whether the schema check applies to it, and the revision the answer is about.
+export const NODE_SCHEMA_TARGET_QUERY = /* GraphQL */ `
+  query NodeSchemaTarget($ref: ID!) {
+    node(ref: $ref, raw: true) {
+      id
+      memoryId
+      objectType
+      revision
+      memory { schema }
+    }
+  }
+`;
+
 /**
  * #879 / #886 — the fresh read behind a whole-`properties` write (the Task Nodes
  * export checkbox, the node page's Properties Source editor): exactly what
@@ -4096,6 +4175,23 @@ export const NODE_BY_ID_QUERY = /* GraphQL */ `
   }
 `;
 
+// portal#2909: one node's outgoing edges, re-read by the Edges editor after a failed save. The fields are the ones
+// NodeFields lists an edge by, and the read is raw as NodeById is.
+export const NODE_OUTGOING_EDGES_QUERY = /* GraphQL */ `
+  query NodeOutgoingEdges($ref: ID!) {
+    node(ref: $ref, raw: true) {
+      id
+      outgoingEdges {
+        id
+        name
+        loc
+        isRunnable
+        target { id loc name description tags memory { id urn } }
+      }
+    }
+  }
+`;
+
 // Server-rendered single-node export (#421 / hadron-server #386). The server
 // owns the format — full:true is the canonical file (byte-identical to
 // `hadron node export`), full:false renders the selected presentation sections.
@@ -4221,8 +4317,8 @@ export const RECOVERY_NODES_QUERY = /* GraphQL */ `
 
 // #1161: edges with a deleted endpoint, as the server reports them (writer-only).
 export const RECOVERY_EDGES_QUERY = /* GraphQL */ `
-  query RecoveryEdges($memoryRef: ID!, $edgeIds: [ID!]!, $limit: Int) {
-    recoveryEdges(memoryRef: $memoryRef, edgeIds: $edgeIds, limit: $limit) {
+  query RecoveryEdges($memoryRef: ID!, $edgeRefs: [ID!]!, $limit: Int) {
+    recoveryEdges(memoryRef: $memoryRef, edgeRefs: $edgeRefs, limit: $limit) {
       items {
         id
         name
@@ -4419,6 +4515,7 @@ export const MEMORY_SHARES_QUERY = /* GraphQL */ `
       class
       userId
       shareable
+      canSeeShares
       shares {
         role
         createdAt
@@ -5185,8 +5282,8 @@ export const CHAT_TOOL_CHOICE_FOR_QUERY = /* GraphQL */ `
 // server's own run path. The stored key never leaves the server; `override`
 // tests edited-but-unsaved values without storing them.
 export const TEST_AI_SERVICE_CONFIG_MUTATION = /* GraphQL */ `
-  mutation TestAiServiceConfig($id: ID!, $override: AiServiceConfigTestOverride) {
-    testAiServiceConfig(id: $id, override: $override, chatProbe: true) {
+  mutation TestAiServiceConfig($ref: ID!, $override: AiServiceConfigTestOverride) {
+    testAiServiceConfig(ref: $ref, override: $override, chatProbe: true) {
       ok
       provider
       model
@@ -5197,24 +5294,6 @@ export const TEST_AI_SERVICE_CONFIG_MUTATION = /* GraphQL */ `
       reply
       error { code message transient }
       chat { status }
-    }
-  }
-`;
-
-// #2217: the same Test without the chat leg. Sent only after a server that
-// predates `chatProbe` rejected the document above, so the Run row still shows.
-export const TEST_AI_SERVICE_CONFIG_RUN_ONLY_MUTATION = /* GraphQL */ `
-  mutation TestAiServiceConfigRunOnly($id: ID!, $override: AiServiceConfigTestOverride) {
-    testAiServiceConfig(id: $id, override: $override) {
-      ok
-      provider
-      model
-      endpoint
-      apiStyle
-      used { provider model endpoint apiStyle key }
-      latencyMs
-      reply
-      error { code message transient }
     }
   }
 `;
@@ -5753,6 +5832,8 @@ export const AGENT_TASK_DETAIL_QUERY = /* GraphQL */ `
       finishedAt
       cancelledAt
       closeSessionWhenDone
+      # portal#2944 (hadron-server#5910): a server without the field rejects this whole read, so the portal deploys after it.
+      finishWithChild
       # portal#2245 (hadron-server#4414): the role-task refs on result need a server serving
       # 46865d36a or later — a server without the field rejects this whole read, so the
       # portal must deploy after it, like the references below.
@@ -5952,6 +6033,7 @@ export const AGENT_ALARMS_QUERY = /* GraphQL */ `
       acknowledgedAt
       acknowledgedBy { id kind name urn }
       wakes { chainIndex dueAt wokenAt owner { id kind name urn } }
+      payload
     }
   }
 `;
@@ -5976,6 +6058,7 @@ export const AGENT_ALARMS_IN_EFFECT_QUERY = /* GraphQL */ `
       acknowledgedAt
       acknowledgedBy { id kind name urn }
       wakes { chainIndex dueAt wokenAt owner { id kind name urn } }
+      payload
     }
   }
 `;
@@ -6340,7 +6423,7 @@ export const ACCOUNT_USAGE_PROJECTION_QUERY = /* GraphQL */ `
 // portal#1941: the signed-in person acknowledges through the existing server gate.
 export const ACKNOWLEDGE_ALARM_MUTATION = /* GraphQL */ `
   mutation AcknowledgeAlarm($eventId: ID!) {
-    acknowledgeAlarm(eventId: $eventId) { id acknowledgedAt }
+    acknowledgeAlarm(eventId: $eventId) { id acknowledgedAt subjectWorker { id kind name urn } }
   }
 `;
 
@@ -6460,8 +6543,8 @@ export const TEAM_METRICS_QUERY = /* GraphQL */ `
 // portal#2235 (Questions P2, epic hadron-server#1641): the App's Questions tab. Needs a server serving hadron-server#4428
 // (`questions(appRef:)`, the effective assignee, the filters and sorts, `questionLogs`).
 export const APP_QUESTIONS_QUERY = /* GraphQL */ `
-  query AppQuestions($appRef: ID, $answered: Boolean, $assigneeId: ID, $unassigned: Boolean, $priority: [QuestionPriority!], $sort: QuestionSort, $limit: Int, $offset: Int) {
-    questions(appRef: $appRef, answered: $answered, assigneeId: $assigneeId, unassigned: $unassigned, priority: $priority, sort: $sort, limit: $limit, offset: $offset) {
+  query AppQuestions($appRef: ID, $answered: Boolean, $assigneeRef: ID, $unassigned: Boolean, $priority: [QuestionPriority!], $sort: QuestionSort, $limit: Int, $offset: Int) {
+    questions(appRef: $appRef, answered: $answered, assigneeRef: $assigneeRef, unassigned: $unassigned, priority: $priority, sort: $sort, limit: $limit, offset: $offset) {
       total
       items {
         id urn portalUrl code title state answered priority tier askedAt answeredAt revSeq

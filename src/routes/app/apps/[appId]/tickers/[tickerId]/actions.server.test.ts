@@ -71,6 +71,38 @@ describe('portal#1151 — the update and delete actions', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  describe('portal#2941 — alarm reasons', () => {
+    const alarmWas = { ...was, alarmReasonsShown: '1', alarmReasonsWas: '[]' };
+
+    it('a valid alarm-reason save sends exactly alarmReasons', async () => {
+      request.mockResolvedValue({ updateTicker: { id: 'tk-1' } });
+      expect(await run('update', { ...alarmWas, ...same, alarmReasons: ['alarm:stall.not-started'] })).toEqual({ action: 'update', ok: true });
+      expect(request).toHaveBeenCalledWith(UPDATE_TICKER_MUTATION, { ref: 'tk-1', input: { alarmReasons: ['alarm:stall.not-started'] } });
+    });
+
+    it('an unrelated save leaves alarmReasons off the wire', async () => {
+      request.mockResolvedValue({ updateTicker: { id: 'tk-1' } });
+      await run('update', { ...alarmWas, ...same, alarmReasonsWas: JSON.stringify(['alarm:a.b']), alarmReasons: ['alarm:a.b'], cadenceSeconds: '300' });
+      expect(request).toHaveBeenCalledWith(UPDATE_TICKER_MUTATION, { ref: 'tk-1', input: { cadenceSeconds: 300 } });
+    });
+
+    it('the server’s refusal of an alarm kind (team.dark) is shown word for word, with its code', async () => {
+      const sentence = 'alarmReasons: team.dark is not a subscribable alarm (it wakes nobody)';
+      request.mockRejectedValueOnce(gqlError('BAD_USER_INPUT', sentence));
+      const r = (await run('update', { ...alarmWas, ...same, alarmReasons: ['alarm:team.dark'] })) as { status: number; data: { refusal: { kind: string; code: string; message: string } } };
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(r.data.refusal).toEqual({ kind: 'refused', code: 'BAD_USER_INPUT', message: sentence });
+    });
+
+    it('a person who may not manage the ticker has the alarm save refused by the server and sees the refusal, 403', async () => {
+      request.mockRejectedValueOnce(gqlError('FORBIDDEN', 'Forbidden'));
+      const r = (await run('update', { ...alarmWas, ...same, alarmReasons: ['alarm:stall.not-started'] })) as { status: number; data: Record<string, unknown> };
+      expect(r.status).toBe(403);
+      expect(r.data).toMatchObject({ action: 'update', refusal: { kind: 'refused', code: 'FORBIDDEN' } });
+      expect(r.data).not.toHaveProperty('ok');
+    });
+  });
+
   it.each(['update', 'delete'] as const)('a FORBIDDEN on %s renders as that action’s own sentence, 403', async (name) => {
     request.mockRejectedValueOnce(gqlError('FORBIDDEN', 'Forbidden'));
     const r = (await run(name, name === 'update' ? { ...was, ...same, name: 'b' } : {})) as { status: number; data: Record<string, unknown> };

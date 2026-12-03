@@ -11,6 +11,7 @@
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import SelectApp from '$lib/components/SelectApp.svelte';
   import { submittedForm } from '$lib/forms/submitted-form';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { installExistingAppSchema } from './schema';
   import Breadcrumb from '$lib/components/Breadcrumb.svelte';
   import Urn from '$lib/components/Urn.svelte';
@@ -52,6 +53,7 @@
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     onSubmit: () => retireReport(),
+    onError: postFailureOnError((): MessageSink => installMessage, postFailureText({ kind: 'create', what: t('form.install-agent.unconfirmed', 'the App'), checkIn: t('form.install-agent.unconfirmed.check', 'your organization’s Apps') })),
   });
   const nameError = $derived($installErrors.name?.[0] ?? null);
   const urnError = $derived($installErrors.urn?.[0] ?? null);

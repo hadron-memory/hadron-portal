@@ -1,6 +1,7 @@
 <script lang="ts">
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import AgentLifecycle from './AgentLifecycle.svelte';
+  import AgentOpenTaskLimit from './AgentOpenTaskLimit.svelte';
   import TabRow from '$lib/components/TabRow.svelte';
   import BootProvenance from '$lib/components/BootProvenance.svelte';
   import AgentMemberRolesEditor from './AgentMemberRolesEditor.svelte';
@@ -30,6 +31,7 @@
   import { submittedForm } from '$lib/forms/submitted-form';
   import { memberRolesSeedFor } from './member-roles-form-id';
   import { t } from '$lib/i18n/t';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { eligibleCloneTargets, showCloneEntry } from '$lib/agents/clone';
   import BootPromptPointer from '$lib/components/BootPromptPointer.svelte';
   import { pointerResultFor, type PointerResult } from '$lib/boot-prompt-pointer';
@@ -260,6 +262,8 @@
     submitting: agentSettingsSubmitting,
     enhance: agentSettingsEnhance,
   } = superForm<AgentSettingsForm, App.Superforms.Message, AgentSettingsForm>(initialAgentSettingsForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => agentSettingsMessage, postFailureText({ kind: 'change', what: t('form.agent-settings.unconfirmed', 'the agent settings were saved') })),
     validators: zod4Client(agentSettingsSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -275,6 +279,8 @@
     isTainted: registerDefaultsIsTainted,
     reset: registerDefaultsReset,
   } = superForm<AgentRegisterDefaultsForm, App.Superforms.Message, AgentRegisterDefaultsForm>(initialRegisterDefaultsForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => registerDefaultsMessage, postFailureText({ kind: 'change', what: t('form.agent-register-default.unconfirmed', 'the register default was saved') })),
     validators: zod4Client(agentRegisterDefaultsSchema),
     validationMethod: 'oninput',
     clearOnSubmit: 'none',
@@ -339,6 +345,8 @@
     isTainted: resetContextIsTainted,
     reset: resetContextReset,
   } = superForm<AgentResetContextForm, App.Superforms.Message, AgentResetContextForm>(initialResetContextForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => resetContextMessage, postFailureText({ kind: 'change', what: t('form.agent-reset-context.unconfirmed', 'the context reset setting was saved') })),
     validators: zod4Client(agentResetContextSchema),
     validationMethod: 'oninput',
     clearOnSubmit: 'none',
@@ -385,6 +393,8 @@
     submitting: addMemorySubmitting,
     enhance: addMemoryEnhance,
   } = superForm<AddAgentMemoryForm, App.Superforms.Message, AddAgentMemoryForm>(initialAddMemoryForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => addMemoryMessage, postFailureText({ kind: 'change', what: t('form.agent-memory-add.unconfirmed', 'the memory was added') })),
     validators: zod4Client(addAgentMemorySchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -405,6 +415,8 @@
     submitting: updateMemoryRoleSubmitting,
     enhance: updateMemoryRoleEnhance,
   } = superForm<UpdateAgentMemoryRoleForm, App.Superforms.Message, UpdateAgentMemoryRoleForm>(initialUpdateMemoryRoleForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => updateMemoryRoleMessage, postFailureText({ kind: 'change', what: t('form.agent-memory-role.unconfirmed', "the memory's access was changed") })),
     validators: zod4Client(updateAgentMemoryRoleSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -420,6 +432,8 @@
     submitting: removeMemorySubmitting,
     enhance: removeMemoryEnhance,
   } = superForm<RemoveAgentMemoryForm, App.Superforms.Message, RemoveAgentMemoryForm>(initialRemoveMemoryForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => removeMemoryMessage, postFailureText({ kind: 'change', what: t('form.agent-memory-remove.unconfirmed', 'the memory was removed') })),
     validators: zod4Client(removeAgentMemorySchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -434,6 +448,8 @@
     submitting: deleteSubmitting,
     enhance: deleteEnhance,
   } = superForm<DeleteAgentForm, App.Superforms.Message, DeleteAgentForm>(initialDeleteForm, {
+    // portal#2751: the POST may have gone through, so say it is unconfirmed.
+    onError: postFailureOnError((): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.agent-delete.unconfirmed', 'the agent was deleted') })),
     validators: zod4Client(deleteAgentSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -1900,6 +1916,11 @@
            still decides and its refusal is shown as text. -->
       {#if data.canManageAgent === true}
         <AgentLifecycle ownerId={agent.id} lifecycle={agent.lifecycle ?? 'LONG_LIVED'} />
+        <!-- portal#2925: how many open tasks one of its workers may hold. Managers only; the server still decides. A missing
+             value shows no control rather than a made-up number. -->
+        {#if typeof agent.openTaskLimit === 'number'}
+          <AgentOpenTaskLimit agentId={agent.id} limit={agent.openTaskLimit} />
+        {/if}
       {/if}
 
       <!-- Danger zone -->

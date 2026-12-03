@@ -1,4 +1,5 @@
 import type { MemoryNode } from '$lib/types';
+import { CLASS_VIEW_PARAM, type NodeClassView } from '$lib/node-class-view';
 
 /**
  * portal#1656: the client half of the Children section's "Show more"; see
@@ -10,9 +11,10 @@ export async function readMoreChildren(
   basePath: string,
   nodeId: string,
   offset: number,
+  view: NodeClassView = 'knowledge',
 ): Promise<{ children: MemoryNode[]; hasMore: boolean } | null> {
   try {
-    const response = await fetch(`${basePath}/nodes/${encodeURIComponent(nodeId)}/children?offset=${offset}`, {
+    const response = await fetch(`${basePath}/nodes/${encodeURIComponent(nodeId)}/children?offset=${offset}&${CLASS_VIEW_PARAM}=${view}`, {
       headers: { accept: 'application/json' },
       cache: 'no-store',
     });

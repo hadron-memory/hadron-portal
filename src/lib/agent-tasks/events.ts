@@ -160,7 +160,7 @@ function subject(e: Pick<AgentTeamEvent, 'subjectWorker' | 'payload'>, people: K
 }
 
 /** The editable fields the platform names in a `task.edited` payload (hadron-server#2645), in its order. */
-const TASK_EDIT_FIELD_ORDER = ['title', 'description', 'tags', 'requirements', 'startBy', 'closeSessionWhenDone'] as const;
+const TASK_EDIT_FIELD_ORDER = ['title', 'description', 'tags', 'requirements', 'startBy', 'closeSessionWhenDone', 'finishWithChild'] as const;
 
 function taskEditFieldLabel(f: (typeof TASK_EDIT_FIELD_ORDER)[number]): string {
   switch (f) {
@@ -170,6 +170,7 @@ function taskEditFieldLabel(f: (typeof TASK_EDIT_FIELD_ORDER)[number]): string {
     case 'requirements': return t('app.tasks.edit.field.requirements', 'requirements');
     case 'startBy': return t('app.tasks.edit.field.start-by', 'start by');
     case 'closeSessionWhenDone': return t('app.tasks.edit.field.close-session', 'end-session choice');
+    case 'finishWithChild': return t('app.tasks.edit.field.finish-with-child', 'finish-by-children choice');
   }
 }
 
@@ -323,6 +324,16 @@ export function isAlarm(e: Pick<AgentTeamEvent, 'severity'>): boolean {
 // hrn:node:hadronmemory.com:specs:cor:agt:050:11 and hrn:node:hadronmemory.com:specs:cor:agt:070:08.
 export const START_FAILING_ALARM_TYPE = 'alarm.start-failing';
 
+// hadron-server#5826 (hrn:node:hadronmemory.com:specs:cor:agt:070:01): a host has reported for longer
+// than the App's limit that it cannot bring a worker back. Task-less, with a subject worker, like
+// start-failing.
+export const RELAUNCH_STUCK_ALARM_TYPE = 'alarm.relaunch-stuck';
+
+/** Alarm kinds that name a worker and have no task, so the worker is shown with its URN. */
+export function isSubjectWorkerAlarm(type: string): boolean {
+  return type === START_FAILING_ALARM_TYPE || type === RELAUNCH_STUCK_ALARM_TYPE;
+}
+
 export function alarmRuleName(type: string): string {
   switch (type) {
     case 'stall.not-started':
@@ -335,10 +346,47 @@ export function alarmRuleName(type: string): string {
       return t('app.tasks.alarm.unassignable', 'Couldn’t be assigned');
     case START_FAILING_ALARM_TYPE:
       return t('app.tasks.alarm.start-failing', 'Worker starts failing');
+    case RELAUNCH_STUCK_ALARM_TYPE:
+      return t('app.tasks.alarm.relaunch-stuck', 'Relaunch stuck');
     default:
       return type;
   }
 }
 
 /** Every alarm type the portal names; anything else renders its raw type. */
-export const KNOWN_ALARM_TYPES = ['stall.not-started', 'stall.no-progress', 'stall.owner-unreactive', 'assignment.unassignable', START_FAILING_ALARM_TYPE] as const;
+export const KNOWN_ALARM_TYPES = ['stall.not-started', 'stall.no-progress', 'stall.owner-unreactive', 'assignment.unassignable', START_FAILING_ALARM_TYPE, RELAUNCH_STUCK_ALARM_TYPE] as const;
+
+/**
+ * The repair a relaunch-stuck alarm reports and, for the two repairs that carry one, why
+ * (hadron-server `STAY_DOWN_REPAIRS`, `RELAUNCH_REFUSED_REASONS`, `RELAUNCH_FAILED_REASONS`).
+ * Only these closed sets are printed, each as a fixed string: a code outside them, a reason sent
+ * with another repair, and every other payload key print nothing, so nothing a host sent reaches
+ * the page. PAUSED, HALTED and LEAVE_ALONE never open an episode, so they are not here.
+ */
+export function relaunchRepairText(payload: unknown): { repair: string | null; reason: string | null } {
+  const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const repairs: Record<string, string> = {
+    RELAUNCH_REFUSED: t('app.tasks.alarm.relaunch.repair.RELAUNCH_REFUSED', 'Relaunch refused'),
+    RELAUNCH_FAILED: t('app.tasks.alarm.relaunch.repair.RELAUNCH_FAILED', 'Relaunch failed'),
+    CAP_REACHED: t('app.tasks.alarm.relaunch.repair.CAP_REACHED', 'Relaunch attempt cap reached'),
+    NO_SNAPSHOT: t('app.tasks.alarm.relaunch.repair.NO_SNAPSHOT', 'No launch snapshot'),
+  };
+  const reasons: Record<string, Record<string, string>> = {
+    RELAUNCH_REFUSED: {
+      IDENTITY_MISMATCH: t('app.tasks.alarm.relaunch.reason.IDENTITY_MISMATCH', 'Identity does not match its launch snapshot'),
+      DUPLICATE_AGENT: t('app.tasks.alarm.relaunch.reason.DUPLICATE_AGENT', 'Another agent is already running there'),
+      NO_LAUNCHER_PROFILE: t('app.tasks.alarm.relaunch.reason.NO_LAUNCHER_PROFILE', 'No launcher profile'),
+    },
+    RELAUNCH_FAILED: {
+      LAUNCH_EXIT_NONZERO: t('app.tasks.alarm.relaunch.reason.LAUNCH_EXIT_NONZERO', 'The launcher exited with an error'),
+      TERMINAL_CREATE_REFUSED: t('app.tasks.alarm.relaunch.reason.TERMINAL_CREATE_REFUSED', 'Orca refused to create the terminal'),
+      TIMEOUT: t('app.tasks.alarm.relaunch.reason.TIMEOUT', 'The relaunch timed out'),
+      SETUP_FAILED: t('app.tasks.alarm.relaunch.reason.SETUP_FAILED', 'The host could not prepare the launch'),
+      VERIFY_FAILED: t('app.tasks.alarm.relaunch.reason.VERIFY_FAILED', 'The host could not confirm the agent came up'),
+    },
+  };
+  const code = typeof p.repair === 'string' && Object.hasOwn(repairs, p.repair) ? p.repair : null;
+  if (!code) return { repair: null, reason: null };
+  const why = typeof p.repairReason === 'string' && reasons[code] && Object.hasOwn(reasons[code], p.repairReason) ? reasons[code][p.repairReason] : null;
+  return { repair: repairs[code], reason: why };
+}

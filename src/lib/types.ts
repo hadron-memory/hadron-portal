@@ -47,6 +47,8 @@ export interface Memory {
   // notably team chat, which lives in its App's shared app-class memory.
   appId?: string | null;
   isEncrypted?: boolean;
+  /** `Memory.canSeeShares` (#2927): the server's answer to "may this caller read the share list?". Selected by the layout query. */
+  canSeeShares?: boolean;
   // Spec 033-rag-vector-retrieval: per-memory vector-index config. Chunk
   // dials are nullable (null = platform default 512 / 64). vectorIndexEncryptedAckAt
   // is the FR-026 disclosure-acceptance timestamp (null until acknowledged).
@@ -95,6 +97,8 @@ export interface Agent {
   clonedFromAgentRef?: string | null;
   /** portal#2194: how long the Agent's workers run; only the detail query selects it. */
   lifecycle?: 'LONG_LIVED' | 'SHORT_LIVED';
+  /** portal#2925: the open-task limit (1 to 100); only the detail query selects it. */
+  openTaskLimit?: number;
   organizationId: string;
   urn: string;
   name: string;

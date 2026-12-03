@@ -1,8 +1,11 @@
 import type { gqlClient } from '$lib/server/api';
 import { MEMORY_SCOPE_QUERY, NODES_PAGE_QUERY, NODES_SEARCH_PAGE_QUERY } from '$lib/server/queries';
 import { CHILDREN_PAGE_SIZE, readSegmentsPage, type TreeRow } from '$lib/server/node-children';
-import { FILTERABLE_NODE_TYPES, isRefusedTag } from '$lib/nodes-tab-views';
+import { FILTERABLE_NODE_TYPES, isRefusedObjectType, isRefusedTag } from '$lib/nodes-tab-views';
+import { parseDoorSortParam, parseDoorWhereParam, type Where } from '$lib/search/door-query';
+import type { PropertySort } from '$lib/search/property-sort';
 import type { MemoryNode } from '$lib/types';
+import { classViewNodeTypes, parseClassView, type NodeClassView } from '$lib/node-class-view';
 
 /**
  * portal#1700: the two bounded reads behind the restored Nodes tab. Neither
@@ -65,6 +68,12 @@ export interface PageQuery {
   updatedAfter?: string;
   createdBy?: string;
   contentScope?: (typeof SCOPES)[keyof typeof SCOPES];
+  /** portal#2838: the collection facet (findNodes filter.objectType). */
+  objectType?: string;
+  /** portal#2839: the property filter (findNodes filter.where), shape-checked and capped here. */
+  where?: Where;
+  /** portal#2839: the sort by a property (findNodes sortProperty). Never with `sort`. */
+  sortProperty?: PropertySort;
 }
 
 /** The one value of a single-valued param: undefined = absent or blank, null = repeated. */
@@ -97,9 +106,14 @@ export function parsePageQuery(url: URL, viewerId: string | null, now = Date.now
     if (out.q === undefined) return null;
     out.regex = true;
   }
+  // portal#2695: the view. Instructions names the instruction class and nothing else (a type chip left over from
+  // Knowledge cannot widen it); Knowledge, named or not, names no type of its own. A value naming neither is refused.
+  const view = parseClassView(url.searchParams);
+  if (view === undefined) return null;
   const types = [...new Set(url.searchParams.getAll('type').map((v) => v.trim()).filter((v) => v !== ''))];
   if (types.length > FILTER_LIST_MAX || !types.every((v) => FILTERABLE_NODE_TYPES.includes(v))) return null;
-  if (types.length) out.nodeTypes = types;
+  if (view === 'instructions') out.nodeTypes = classViewNodeTypes(view)!;
+  else if (types.length) out.nodeTypes = types;
   const tags = [...new Set(url.searchParams.getAll('tag').map((v) => v.trim()).filter((v) => v !== ''))];
   if (tags.length > FILTER_LIST_MAX || tags.some(isRefusedTag)) return null;
   if (tags.length) out.tags = tags;
@@ -114,6 +128,26 @@ export function parsePageQuery(url: URL, viewerId: string | null, now = Date.now
   const scope = one(url, 'scope');
   if (scope === null || (scope !== undefined && scope !== 'content' && !Object.hasOwn(SCOPES, scope))) return null;
   if (scope !== undefined && scope !== 'content') out.contentScope = SCOPES[scope as keyof typeof SCOPES];
+  const objectType = one(url, 'objectType');
+  if (objectType === null || (objectType !== undefined && isRefusedObjectType(objectType))) return null;
+  if (objectType !== undefined) out.objectType = objectType;
+  // portal#2839: two more named parameters, each parsed and capped here; the server stays the
+  // authority on what the predicate means. Present but blank is not "none": the client never sends it.
+  const where = url.searchParams.getAll('where');
+  if (where.length > 1) return null;
+  if (where.length === 1) {
+    const parsed = parseDoorWhereParam(where[0]);
+    if (parsed === 'invalid') return null;
+    out.where = parsed;
+  }
+  const sortProperty = url.searchParams.getAll('sortProperty');
+  if (sortProperty.length > 1) return null;
+  if (sortProperty.length === 1) {
+    const parsed = parseDoorSortParam(sortProperty[0]);
+    // One order at a time: the server would let the property sort silently replace the other.
+    if (parsed === 'invalid' || out.sort !== undefined) return null;
+    out.sortProperty = parsed;
+  }
   const mine = one(url, 'mine');
   if (mine === null || (mine !== undefined && mine !== '1')) return null;
   if (mine !== undefined) {
@@ -129,6 +163,15 @@ export function isInvalidPatternError(e: unknown): boolean {
   return first?.extensions?.code === 'BAD_USER_INPUT';
 }
 
+/** portal#2839: the server's refusal of a filter or sort it was asked: bad input, or a field a strict collection does not declare. */
+export function isRefusedQueryError(e: unknown): boolean {
+  const first = (e as { response?: { errors?: { extensions?: { code?: unknown } }[] } } | null)?.response?.errors?.[0];
+  return first?.extensions?.code === 'BAD_USER_INPUT' || first?.extensions?.code === 'FIELD_NOT_DECLARED';
+}
+
+/** hrn:node:hadronmemory.com:specs:cor:sec:040:05: the findNodes `degraded` code for an encrypted memory a `data` filter or sort left out. */
+const ENCRYPTED_DATA_LEFT_OUT = 'encrypted_data_left_out';
+
 export type TablePageRow = Pick<MemoryNode, 'id' | 'urn' | 'loc' | 'name' | 'description' | 'nodeType' | 'tags' | 'seq' | 'isRunnable' | 'memoryId' | 'updatedAt' | 'memory'> & { comment?: unknown };
 
 export async function readTablePage(
@@ -136,8 +179,8 @@ export async function readTablePage(
   memoryId: string,
   offset: number,
   query?: PageQuery,
-): Promise<{ rows: TablePageRow[]; hasMore: boolean }> {
-  const d = await client.request<{ findNodes: { hits: Array<{ node: TablePageRow & { commentSummary?: unknown; asComment?: unknown } }> } }>(
+): Promise<{ rows: TablePageRow[]; hasMore: boolean; encryptedLeftOut?: true }> {
+  const d = await client.request<{ findNodes: { degraded?: string | null; hits: Array<{ node: TablePageRow & { commentSummary?: unknown; asComment?: unknown } }> } }>(
     query === undefined ? NODES_PAGE_QUERY : NODES_SEARCH_PAGE_QUERY,
     query === undefined
       ? { memoryId, limit: TABLE_PAGE_SIZE + 1, offset }
@@ -152,13 +195,23 @@ export async function readTablePage(
           nodeTypes: query.nodeTypes ?? null,
           tags: query.tags ?? null,
           contentScope: query.contentScope ?? null,
+          // portal#2838: sent only when chosen, so every other narrowed read is the same request as before.
+          ...(query.objectType !== undefined ? { objectType: query.objectType } : {}),
+          ...(query.where !== undefined ? { where: query.where } : {}),
+          ...(query.sortProperty !== undefined ? { sortProperty: query.sortProperty } : {}),
           limit: TABLE_PAGE_SIZE + 1,
           offset,
         },
   );
   // portal#2706: a comment hit keeps its feedback shape as `comment` (what NodeList renders); content has none.
   const rows = d.findNodes.hits.map(({ node: { commentSummary: _c, asComment, ...n } }) => (asComment ? { ...n, comment: asComment } : n) as TablePageRow);
-  return { rows: rows.slice(0, TABLE_PAGE_SIZE), hasMore: rows.length > TABLE_PAGE_SIZE };
+  // `degraded` is a comma-separated set of codes: parse it, never compare the whole string.
+  const leftOut = (d.findNodes.degraded ?? '').split(',').some((c) => c.trim() === ENCRYPTED_DATA_LEFT_OUT);
+  return {
+    rows: rows.slice(0, TABLE_PAGE_SIZE),
+    hasMore: rows.length > TABLE_PAGE_SIZE,
+    ...(leftOut ? { encryptedLeftOut: true as const } : {}),
+  };
 }
 
 export async function readTreePage(
@@ -166,9 +219,9 @@ export async function readTreePage(
   memoryId: string,
   parentLoc: string,
   after: string | null,
-  nodeOffset: number,
-): Promise<{ rows: TreeRow[]; hasMore: boolean; endCursor: string | null; nodeConsumed: number }> {
-  return readSegmentsPage(client, memoryId, parentLoc, after, nodeOffset);
+  view: NodeClassView = 'knowledge',
+): Promise<{ rows: TreeRow[]; hasMore: boolean; endCursor: string | null }> {
+  return readSegmentsPage(client, memoryId, parentLoc, after, view);
 }
 
 export { CHILDREN_PAGE_SIZE };

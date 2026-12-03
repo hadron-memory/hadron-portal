@@ -47,7 +47,7 @@ async function mountShare(shares: ReturnType<typeof share>[]) {
     data: {
       shareMemory: {
         id: 'mem-1', name: 'Notes', urn: 'hrn:mem:acme.com:notes',
-        class: 'personal', userId: 'owner-1', shareable: true, shares,
+        class: 'personal', userId: 'owner-1', shareable: true, canSeeShares: true, shares,
       },
       shares,
       user: { id: 'owner-1', handle: 'holger', roles: [] },

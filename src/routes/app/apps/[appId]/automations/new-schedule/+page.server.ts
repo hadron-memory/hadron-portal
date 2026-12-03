@@ -1,10 +1,10 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
 import { loadTasksApp } from '$lib/server/agent-tasks';
-import { createSchedule } from '$lib/server/automation-schedule';
+import { createSchedule, loadScheduleAgentChoice, readScheduleAgentRoster } from '$lib/server/automation-schedule';
 import { loadNodeMemories } from '$lib/server/node-memories';
 import { createScheduleInput } from '$lib/automation/schedule-write';
-import { parseTimingForm } from '$lib/automation/schedule-form';
+import { parseAgentForm, parseTimingForm } from '$lib/automation/schedule-form';
 import { refusalText } from '$lib/automation/schedule-refusal';
 import { t } from '$lib/i18n/t';
 import type { Actions, PageServerLoad } from './$types';
@@ -19,10 +19,11 @@ export const load: PageServerLoad = async ({ params, locals }) => {
   const client = gqlClient(locals.token);
   const app = await loadTasksApp(client, params.appId);
   if (!app) throw error(404, 'App not found');
-  return { app, nodeMemories: loadNodeMemories(client, 'new-schedule') };
+  // portal#1926: the Agents to pick from, only for an App with several installed; null otherwise.
+  return { app, agents: await loadScheduleAgentChoice(client, app.id), nodeMemories: loadNodeMemories(client, 'new-schedule') };
 };
 
-type Field = 'entry' | 'name' | 'create' | 'when' | 'hours' | 'time' | 'days' | 'date';
+type Field = 'entry' | 'agent' | 'name' | 'create' | 'when' | 'hours' | 'time' | 'days' | 'date';
 const failed = (status: number, field: Field, message: string) => fail(status, { failure: { field, message } });
 
 export const actions: Actions = {
@@ -46,7 +47,12 @@ export const actions: Actions = {
     const app = await loadTasksApp(client, params.appId);
     if (!app) throw error(404, 'App not found');
 
-    const result = await createSchedule(client, createScheduleInput({ appRef: app.id, name, entryNodeUrn, zone, timing: timing.timing }));
+    // portal#1926: judged against the roster read here, not the form's claim of it.
+    const roster = await readScheduleAgentRoster(client, app.id);
+    const agent = parseAgentForm(form, roster.ok ? roster.choice : 'unavailable', true);
+    if (!agent.ok) return failed(agent.retry ? 503 : 400, 'agent', agent.message);
+
+    const result = await createSchedule(client, createScheduleInput({ appRef: app.id, name, entryNodeUrn, zone, timing: timing.timing, agentRef: agent.agentRef }));
     if (!result.ok) return failed(result.reason === 'forbidden' ? 403 : result.reason === 'not-found' ? 404 : 400, 'create', refusalText('create', result.reason));
     // A schedule is approved by its creator; its page shows when it runs next.
     throw redirect(303, `/app/apps/${encodeURIComponent(app.id)}/automations/schedule/${encodeURIComponent(result.id)}?created=1`);

@@ -71,7 +71,7 @@ export function createViewController<T extends RowData>(args: {
         target = await persistMergeBestEffort(store, listKey, resolved, { ...resolved.view, columnOrder: merged });
         views = views.map((v) => (v.id === target.id ? target : v));
       }
-      applyView(table, target.view, { columnsOnly: args.initialColumnsOnly, initial: true });
+      applyView(table, target.view, { columnsOnly: args.initialColumnsOnly, initial: true, viewId: target.id });
       activeId = target.id;
     }
   }
@@ -101,7 +101,7 @@ export function createViewController<T extends RowData>(args: {
   }
 
   function reset() {
-    if (activeView) applyView(table, activeView.view);
+    if (activeView) applyView(table, activeView.view, { viewId: activeView.id });
   }
 
   async function rename(id: string, name: string) {

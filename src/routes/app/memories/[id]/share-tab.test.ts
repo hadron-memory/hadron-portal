@@ -8,7 +8,7 @@
  * clicked — but the portal would still be advertising a tab whose only honest
  * content is "you cannot see this".
  *
- * The two gates must not drift apart, so both call `canManageShares` and both
+ * The two gates must not drift apart, so both call `canSeeShares` and both
  * are pinned in both directions.
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -45,6 +45,9 @@ function renderLayout(opts: {
   org?: Record<string, unknown> | null;
   orgReadFailed?: boolean;
   canWriteMemory?: boolean;
+  impersonation?: { adminId: string } | null;
+  /** The server's `Memory.canSeeShares`. Defaults to what the server answers for the principal. */
+  canSeeShares?: boolean | null;
 }) {
   const graph = {
     id: 'mem-1',
@@ -55,6 +58,7 @@ function renderLayout(opts: {
     organizationId: opts.organizationId ?? null,
     isEncrypted: false,
     tags: [],
+    canSeeShares: opts.canSeeShares === undefined ? (opts.userId === undefined && !opts.impersonation && (opts.user ?? OWNER).id === 'owner-1') : opts.canSeeShares,
   };
   return render(Layout, {
     props: {
@@ -64,6 +68,7 @@ function renderLayout(opts: {
         orgReadFailed: opts.orgReadFailed ?? false,
         user: opts.user ?? OWNER,
         canWriteMemory: opts.canWriteMemory ?? false,
+        impersonation: opts.impersonation ?? null,
       } as never,
       children: createRawSnippet(() => ({ render: () => '<div>tab body</div>' })),
     } as never,
@@ -84,8 +89,15 @@ describe('#668 Sharing tab visibility', () => {
     expect(html).not.toContain(`href="/app/memories/mem-1/settings"`);
   });
 
-  it('offers it to a platform admin, mirroring the resolver', () => {
-    expect(renderLayout({ user: { ...STRANGER, roles: ['ADMIN'] } })).toContain(SHARING_TAB);
+  it('withholds it from a platform admin who is not the owner (#2824, hrn:node:hadronmemory.com:specs:cor:dmo:060:08)', () => {
+    // The server answers `[]` to a platform admin, so the tab's only honest content would be "you cannot see this".
+    expect(renderLayout({ user: { ...STRANGER, roles: ['ADMIN'] } })).not.toContain(SHARING_TAB);
+    expect(renderLayout({ user: { ...STRANGER, roles: ['OWNER'] } })).not.toContain(SHARING_TAB);
+  });
+
+  it('withholds it from the owner while an admin impersonates them (#2824, hrn:node:hadronmemory.com:specs:cor:acl:100:03)', () => {
+    expect(renderLayout({ impersonation: { adminId: 'admin-1' } })).not.toContain(SHARING_TAB);
+    expect(renderLayout({ impersonation: null })).toContain(SHARING_TAB);
   });
 
   it('withholds it on a system memory even from the principal (#755 shape)', () => {
@@ -131,5 +143,19 @@ describe('#668 Sharing tab visibility', () => {
       user: STRANGER, userId: null, memoryClass: 'knowledge', organizationId: 'org-1', orgReadFailed: true,
     });
     expect(html).toContain('href="/app/memories/mem-1/settings"');
+  });
+});
+
+describe('#2927 the Sharing tab reads Memory.canSeeShares', () => {
+  it('hides it from the principal when the server says false', () => {
+    expect(renderLayout({ canSeeShares: false })).not.toContain(SHARING_TAB);
+  });
+
+  it('offers it to a non-principal when the server says true', () => {
+    expect(renderLayout({ user: STRANGER, canSeeShares: true })).toContain(SHARING_TAB);
+  });
+
+  it('hides it when the field is null', () => {
+    expect(renderLayout({ canSeeShares: null })).not.toContain(SHARING_TAB);
   });
 });

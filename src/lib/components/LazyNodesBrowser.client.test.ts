@@ -164,12 +164,25 @@ describe('Table (default)', () => {
     expect(before!.textContent).toContain('No matching or visible nodes');
   });
 
-  it('states the listing scope (system nodes are not listed, comments only when chosen) and the offset caveat', async () => {
+  it('states the listing scope (instruction nodes are in the other view, comments only when chosen) and the offset caveat', async () => {
     replies['page?offset=0'] = [{ rows: range(0, 1), hasMore: false }];
     const m = await mount();
     const scope = m.target.querySelector('[data-testid="nodes-scope"]')?.textContent ?? '';
-    expect(scope).toMatch(/System nodes are not listed here, and comments only when you choose them/);
+    expect(scope).toMatch(/Instruction nodes are in the Instructions view, and comments only when you choose them/);
     expect(scope).toMatch(/skip or repeat a row/);
+  });
+
+  it('under Instructions the scope line does not say system nodes are left out, and an empty list says where the notes are (portal#2695)', async () => {
+    // Any page read answers empty, whatever the query string carries.
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ rows: [], hasMore: false }), { status: 200 }));
+    const m = mountComponent(LazyNodesBrowser as never, { memoryId: MEM, view: 'instructions' } as never) as Mounted<Record<string, unknown>>;
+    mounted.push(m);
+    await wait(5);
+    flushSync();
+    const scope = m.target.querySelector('[data-testid="nodes-scope"]')?.textContent ?? '';
+    expect(scope).toMatch(/Listing live instruction nodes/);
+    expect(scope).not.toMatch(/System nodes are not listed/);
+    expect(text(m)).toContain('No instructions in this memory. Switch to Knowledge to see its notes.');
   });
 
   it('links each row to its OWN memory, including an inherited base-memory row', async () => {
@@ -209,16 +222,16 @@ describe('Tree', () => {
     return mount();
   }
   // portal#2685: a tree page is the server's segments page: rows carry hasNode, the page carries the cursor
-  // for the next one and how many node rows it consumed.
+  // for the next one.
   const seg = (loc: string, name: string) => ({ id: `segment:${MEM}:${loc}`, loc, name, description: null, nodeType: '', tags: [], memoryId: MEM, hasNode: false });
-  const page = (rows: Array<Record<string, unknown>>, more: string | null = null) => ({
+  const page = (rows: Array<Record<string, unknown>>, more: string | null = null, shadows: Array<{ loc: string; memoryId: string; into: string }> = []) => ({
     rows: rows.map((r) => ({ hasNode: true, ...r })),
     hasMore: more !== null,
     endCursor: more,
-    nodeConsumed: rows.filter((r) => r.hasNode !== false).length,
+    shadows,
   });
-  const top = (nodeOffset = 0, after: string | null = null) => `children?parent=&nodeOffset=${nodeOffset}${after === null ? '' : `&after=${after}`}`;
-  const under = (loc: string) => `children?parent=${encodeURIComponent(loc)}&nodeOffset=0`;
+  const top = (after: string | null = null) => `children?parent=${after === null ? '' : `&after=${after}`}`;
+  const under = (loc: string) => `children?parent=${encodeURIComponent(loc)}`;
 
   it('reads only the top level on open, says node-less branches are listed and marked, and links to the Table', async () => {
     replies[top()] = [page(range(0, 20), 'c1')];
@@ -227,6 +240,96 @@ describe('Tree', () => {
     expect(m.target.querySelector('[data-testid="tree-limit"]')?.textContent).toMatch(/Branches without a node of their own are listed and marked/);
     expect(btn(m, /Open the Table/)).toBeTruthy();
     expect(text(m)).toContain('Node 0');
+  });
+
+  // portal#2924: an inherited node shadowed by the own node at one loc is ONE row (joined to the own node), and
+  // the nodes the shadowed memory holds BELOW that loc stay reachable under it. The page the server answers for
+  // the merged row carries `shadowed`, the memories it replaced.
+  describe('a shadowed inherited node (portal#2924)', () => {
+    const BASE = 'mem-base';
+    const merged = () => {
+      const row = node(1, { loc: 'a', name: 'Own a', memoryId: MEM });
+      replies[top()] = [page([row], null, [{ loc: 'a', memoryId: BASE, into: MEM }])];
+      // The door answers one read for the viewed memory: the children of `a` from both memories.
+      replies[under('a')] = [page([
+        node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM }),
+        node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE }),
+      ])];
+    };
+
+    it('shows one row for the loc, with no node-less branch and no inherited marker on it', async () => {
+      merged();
+      const m = await mountTree();
+      expect(m.target.querySelectorAll('[data-testid="tree-node"]')).toHaveLength(1);
+      expect(m.target.querySelectorAll('[data-testid="tree-branch"]')).toHaveLength(0);
+      expect(m.target.querySelectorAll('[data-testid="tree-branch-mark"]')).toHaveLength(0);
+      expect(text(m)).not.toMatch(/\bshadowed\b/i);
+    });
+
+    it('expanding it lists the children of BOTH memories, the shadowed one\'s included', async () => {
+      merged();
+      const m = await mountTree();
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).toContain('Own kid');
+      expect(text(m)).toContain('Base kid');
+    });
+
+    it('Load more on the merged row keeps the shadowed memory\'s children too', async () => {
+      const row = node(1, { loc: 'a', name: 'Own a', memoryId: MEM });
+      replies[top()] = [page([row], null, [{ loc: 'a', memoryId: BASE, into: MEM }])];
+      replies[under('a')] = [page([node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM })], 'c1')];
+      replies[`${under('a')}&after=c1`] = [page([node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE })])];
+      const m = await mountTree();
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).toContain('Own kid');
+      await click(btn(m, /Load more nodes/)!);
+      expect(text(m)).toContain('Base kid');
+    });
+
+    // The segment read pages 20 at a time, own segments first: the page that carries a shadowed segment can come
+    // after the page whose row it was folded into, and the row is already on screen (even open) by then.
+    it('a shadow named by a later page reaches the row an earlier page showed', async () => {
+      replies[top()] = [page([node(1, { loc: 'a', name: 'Own a', memoryId: MEM })], 'c1')];
+      replies[top('c1')] = [page([], null, [{ loc: 'a', memoryId: BASE, into: MEM }])];
+      replies[under('a')] = [page([
+        node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM }),
+        node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE }),
+      ])];
+      const m = await mountTree();
+      await click(btn(m, /Load more nodes/)!);
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).toContain('Own kid');
+      expect(text(m)).toContain('Base kid');
+    });
+
+    it('a shadow that arrives after the row was opened reloads it, so the shadowed memory\'s children appear', async () => {
+      replies[top()] = [page([node(1, { loc: 'a', name: 'Own a', memoryId: MEM })], 'c1')];
+      replies[top('c1')] = [page([], null, [{ loc: 'a', memoryId: BASE, into: MEM }])];
+      const kids = () => page([
+        node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM }),
+        node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE }),
+      ]);
+      replies[under('a')] = [kids(), kids()];
+      const m = await mountTree();
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).not.toContain('Base kid');
+      await click(btn(m, /Load more nodes/)!);
+      expect(text(m)).toContain('Base kid');
+      expect(text(m)).toContain('Own kid');
+    });
+
+    it('control: an ordinary row still keeps only its own memory\'s children', async () => {
+      const row = node(1, { loc: 'a', name: 'Own a', memoryId: MEM });
+      replies[top()] = [page([row])];
+      replies[under('a')] = [page([
+        node(2, { loc: 'a:own', name: 'Own kid', memoryId: MEM }),
+        node(3, { loc: 'a:base', name: 'Base kid', memoryId: BASE }),
+      ])];
+      const m = await mountTree();
+      await click(m.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!);
+      expect(text(m)).toContain('Own kid');
+      expect(text(m)).not.toContain('Base kid');
+    });
   });
 
   it('a node-less branch is marked, is not a link, and still expands', async () => {
@@ -241,6 +344,65 @@ describe('Tree', () => {
     const expands = [...m.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')];
     await click(expands[1]);
     expect(text(m)).toContain('Ghost kid');
+  });
+
+  // portal#2921: a segment both the viewed memory and an inherited one contribute is two rows with one loc.
+  // Folder state keyed by loc alone made them one folder: duplicate each keys, and neither row expanded.
+  describe('a segment shared by the own and an inherited memory (portal#2921)', () => {
+    const OTHER = 'mem-base';
+    const shared = () => {
+      const own = { ...seg('a', 'a'), id: `segment:${MEM}:a`, memoryId: MEM };
+      const inherited = { ...seg('a', 'a'), id: `segment:${OTHER}:a`, memoryId: OTHER };
+      replies[top()] = [page([own, inherited])];
+      // The door answers one read for the viewed memory: the children of `a` from both memories.
+      const kids = () => page([
+        node(1, { loc: 'a:n01', name: 'Own kid', memoryId: MEM }),
+        node(2, { loc: 'a:a0', name: 'Base kid', memoryId: OTHER }),
+      ]);
+      replies[under('a')] = [kids(), kids()];
+    };
+    const expanders = (m: Mounted<Record<string, unknown>>) => [...m.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')];
+    const labels = (m: Mounted<Record<string, unknown>>) => [...m.target.querySelectorAll('[data-testid="tree-node"], [data-testid="tree-branch"]')].map((e) => e.textContent?.trim());
+
+    it('expands the own row without a duplicate-key error, showing its own children only', async () => {
+      shared();
+      const errors: unknown[] = [];
+      const spy = vi.spyOn(console, 'error').mockImplementation((...a) => { errors.push(a); });
+      const m = await mountTree();
+      expect(expanders(m)).toHaveLength(2);
+      const before = labels(m).length;
+      await click(expanders(m)[0]);
+      expect(errors.map(String).join()).not.toMatch(/each_key_duplicate/);
+      spy.mockRestore();
+      expect(labels(m).length).toBe(before + 1);
+      expect(text(m)).toContain('Own kid');
+      expect(text(m)).not.toContain('Base kid');
+    });
+
+    it('a page with only the other memory\'s children and more to come offers Load more, not "No child nodes"', async () => {
+      const own = { ...seg('a', 'a'), memoryId: MEM };
+      replies[top()] = [page([own, { ...seg('a', 'a'), id: `segment:${OTHER}:a`, memoryId: OTHER }])];
+      replies[under('a')] = [page([node(2, { loc: 'a:a0', name: 'Base kid', memoryId: OTHER })], 'c1')];
+      const m = await mountTree();
+      await click(expanders(m)[0]);
+      expect(text(m)).not.toContain('No child nodes');
+      expect(btn(m, /Load more nodes/)).toBeTruthy();
+    });
+
+    it('each row expands independently: the inherited one opens with its own children, the other stays closed', async () => {
+      shared();
+      const m = await mountTree();
+      await click(expanders(m)[1]);
+      expect(text(m)).toContain('Base kid');
+      expect(text(m)).not.toContain('Own kid');
+      const open = () => [...m.target.querySelectorAll('button[aria-expanded]')].map((b) => b.getAttribute('aria-expanded'));
+      expect(open().slice(0, 2)).toEqual(['false', 'true']);
+      await click(expanders(m)[0]);
+      expect(open()[0]).toBe('true');
+      expect(text(m)).toContain('Own kid');
+      expect(text(m)).toContain('Base kid');
+      expect(fetched.filter((f) => f === under('a'))).toHaveLength(2);
+    });
   });
 
   it('shows the rows in the server order, however the names sort', async () => {
@@ -299,18 +461,18 @@ describe('Tree', () => {
 
   it('Load more follows the cursor and the node offset, and dedupes a repeated row', async () => {
     replies[top()] = [page(range(0, 20), 'c1')];
-    replies[top(20, 'c1')] = [page([node(19), ...range(20, 2)])];
+    replies[top('c1')] = [page([node(19), ...range(20, 2)])];
     const m = await mountTree();
     await click(btn(m, /Load more nodes/));
-    expect(fetched).toEqual([top(), top(20, 'c1')]);
+    expect(fetched).toEqual([top(), top('c1')]);
     expect(m.target.querySelectorAll('[data-testid="tree-node"]')).toHaveLength(22);
   });
 
   it('a parent with more than 20 branches shows every one, node-less ones included', async () => {
     const mixed = (from: number, n: number) => Array.from({ length: n }, (_, i) => ((from + i) % 3 === 0 ? seg(`s${from + i}`, `seg ${from + i}`) : node(from + i)));
     replies[top()] = [page(mixed(0, 20), 'c1')];
-    replies[top(13, 'c1')] = [page(mixed(20, 20), 'c2')];
-    replies[top(26, 'c2')] = [page(mixed(40, 5))];
+    replies[top('c1')] = [page(mixed(20, 20), 'c2')];
+    replies[top('c2')] = [page(mixed(40, 5))];
     const m = await mountTree();
     const scroller = m.target.querySelector<HTMLElement>('[data-testid="tree-scroller"]')!;
     const toEnd = () => { Object.defineProperty(scroller, 'scrollTop', { value: 1e9, configurable: true }); scroller.dispatchEvent(new Event('scroll')); flushSync(); };
@@ -319,8 +481,8 @@ describe('Tree', () => {
     toEnd();
     await click(btn(m, /Load more nodes/));
     toEnd();
-    // every page was asked from the cursor and node offset the one before returned: nothing was skipped
-    expect(fetched).toEqual([top(), top(13, 'c1'), top(26, 'c2')]);
+    // every page was asked from the cursor the one before returned: nothing was skipped
+    expect(fetched).toEqual([top(), top('c1'), top('c2')]);
     expect(btn(m, /Load more nodes/)).toBeUndefined();
     const ul = m.target.querySelector<HTMLElement>('[data-testid="tree-list"]')!;
     expect(parseInt(ul.style.height, 10)).toBe(45 * 32);
@@ -328,7 +490,7 @@ describe('Tree', () => {
 
   it('keeps the DOM bounded as pages accumulate (windowed rows)', async () => {
     replies[top()] = [page(range(0, 20), 'c1')];
-    for (let p = 1; p <= 40; p++) replies[top(p * 20, `c${p}`)] = [page(range(p * 20, 20), p < 40 ? `c${p + 1}` : null)];
+    for (let p = 1; p <= 40; p++) replies[top(`c${p}`)] = [page(range(p * 20, 20), p < 40 ? `c${p + 1}` : null)];
     const m = await mountTree();
     const scroller = m.target.querySelector<HTMLElement>('[data-testid="tree-scroller"]')!;
     const toEnd = () => { Object.defineProperty(scroller, 'scrollTop', { value: 1e9, configurable: true }); scroller.dispatchEvent(new Event('scroll')); flushSync(); };
@@ -817,7 +979,7 @@ describe('saved views on the Nodes tab (#2705)', () => {
   // portal#2781: applying a view starts the tag box over.
   it.each([
     ['duplicate', 'x', 'nodes-tag-duplicate', /already applied/],
-    ['refusal', 'bad\u0000tag', 'nodes-tag-refused', /cannot contain control characters/],
+    ['refusal', 'bad\u0000tag', 'nodes-tag-refused', /cannot contain a tab or other control character/],
   ] as const)('applying a saved view retires the tag %s message', async (_kind, second, testid, message) => {
     window.localStorage.setItem(viewRecordsKey(nodesListKey('u1', MEM)), JSON.stringify([
       { id: 'v1', name: 'Mine', isDefault: false, createdAt: 't', updatedAt: 't', view: filters([{ id: 'types', value: ['info'] }]) },
@@ -1304,7 +1466,7 @@ describe('regex follow-ups (#2711)', () => {
     tag.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await wait(5);
     flushSync();
-    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain control characters/);
+    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain a tab or other control character/);
     const matches = [...m.target.querySelectorAll(REGEX_ALERT)];
     expect(matches.map((a) => a.getAttribute('data-testid'))).toEqual(['nodes-regex-invalid']);
     expect(matches[0].textContent).toMatch(/not a valid pattern/i);
@@ -1504,7 +1666,7 @@ describe('Nodes tab follow-ups (#2702)', () => {
     enter(input);
     await wait(5);
     flushSync();
-    expect(q(m, 'nodes-tag-refused')?.textContent).toMatch(/cannot contain control characters/);
+    expect(q(m, 'nodes-tag-refused')?.textContent).toMatch(/cannot contain a tab or other control character/);
     expect(fetched).toEqual(['page?offset=0']);
     input.value = 'good';
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1836,7 +1998,7 @@ describe('Nodes tab follow-ups (#2763)', () => {
 
   it.each([
     ['duplicate', 'x', 'nodes-tag-duplicate', /already applied/],
-    ['refusal', 'bad\u0000tag', 'nodes-tag-refused', /cannot contain control characters/],
+    ['refusal', 'bad\u0000tag', 'nodes-tag-refused', /cannot contain a tab or other control character/],
   ] as const)('Clear retires the tag %s message', async (_kind, second, testid, message) => {
     replies['page?offset=0'] = [found(range(0, 1)), found(range(0, 1))];
     replies[tagPage(['x'])] = [found(range(0, 1))];
@@ -1856,7 +2018,7 @@ describe('Nodes tab follow-ups (#2763)', () => {
     const m = await mount();
     await addTag(m, 'x');
     await addTag(m, 'bad\u0000tag');
-    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain control characters/);
+    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain a tab or other control character/);
     await click(m.target.querySelector('[data-testid="nodes-tag-chip"] button') as HTMLButtonElement);
     expect(q(m, 'nodes-tag-refused').textContent).toBe('');
     expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBeNull();
@@ -1874,7 +2036,7 @@ describe('Nodes tab follow-ups (#2763)', () => {
     await addTag(m, refused);
     for (let attempt = 0; attempt < 2; attempt++) {
       expect(draft(m)).toBe(refused);
-      expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain control characters/);
+      expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain a tab or other control character/);
       expect(q(m, 'nodes-tag-input').getAttribute('aria-invalid')).toBe('true');
       enter(q(m, 'nodes-tag-input') as HTMLInputElement);
       await wait(5);
@@ -2000,7 +2162,7 @@ describe('Nodes tab follow-ups (#2763)', () => {
   it('a refusal at the limit names the refusal, not the limit', async () => {
     const m = await atLimit();
     await addTag(m, 'bad\u0000tag');
-    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain control characters/);
+    expect(q(m, 'nodes-tag-refused').textContent).toMatch(/cannot contain a tab or other control character/);
     expect(limitSays(m)).toBe('');
     expect(q(m, 'nodes-tag-input').getAttribute('aria-describedby')).toBe(q(m, 'nodes-tag-refused').id);
   });

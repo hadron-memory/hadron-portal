@@ -6,6 +6,7 @@
   import { renderChatMarkdown } from '$lib/markdown/chat-markdown';
   import DOMPurify from 'dompurify';
   import { scopedActionError } from '$lib/forms/scoped-message';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
   import { failedSubmission } from '$lib/forms/submitted-form';
   import { t } from '$lib/i18n/t';
   import { postTeamChatMessageSchema } from '$lib/forms/team-chat-message-schema';
@@ -185,6 +186,7 @@
       invalidateAll: true,
       clearOnSubmit: 'none',
       resetForm: true,
+      onError: postFailureOnError((): MessageSink => postMessage, postFailureText({ kind: 'send', what: t('form.team-chat-post.unconfirmed', 'your message was sent') })),
       // #1916: runs BEFORE superforms' `invalidateAll`, so the fresh page data
       // that reload brings is known to answer this viewer's own post.
       onUpdate: ({ form: f, result }) => {
@@ -298,7 +300,7 @@
     scopedActionError<PostTeamChatMessageForm>(matchingSubmission, 'postTeamChatMessage', $postMessage, $postErrors, [
       'body',
       '_kind',
-    ]),
+    ]) ?? unconfirmedPostText($postMessage),
   );
 
   // #785: the most recent polled WINDOW. The poll reads it directly instead of

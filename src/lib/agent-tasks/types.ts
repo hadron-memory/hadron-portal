@@ -101,6 +101,8 @@ export interface AgentTaskDetail extends AgentTaskRow {
   finishedAt: string | null;
   cancelledAt: string | null;
   closeSessionWhenDone: boolean;
+  /** portal#2944 (hadron-server#5910): the platform finishes the task when every child task is finished. */
+  finishWithChild: boolean;
   result: AgentTaskResult | null;
   sessionEndRequest: AgentTaskSessionEndRequest | null;
   /** portal#1571: the latest hand-back (hadron-server#2651); null when the task was never handed back. */
@@ -215,6 +217,8 @@ export interface AgentAlarm {
   acknowledgedAt: string | null;
   acknowledgedBy: AgentTaskParty | null;
   wakes: AgentTeamAlarmWake[] | null;
+  /** Read for `alarm.relaunch-stuck` only; the server withholds the evidence keys from readers who may not see them. */
+  payload?: Record<string, unknown> | null;
 }
 
 /**

@@ -11,25 +11,37 @@
   import NodeList from './NodeList.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import ViewToggle from '$lib/components/ViewToggle.svelte';
+  import PropertyFilter from '$lib/components/PropertyFilter.svelte';
+  import PropertySortFields from '$lib/components/PropertySortFields.svelte';
+  import { PATH_MAX_SEGMENTS, WHERE_MAX_BYTES, WHERE_MAX_DEPTH, WHERE_MAX_IN, WHERE_MAX_LEAVES, parseDoorWhere } from '$lib/search/door-query';
+  import type { PropertySort } from '$lib/search/property-sort';
   import { t } from '$lib/i18n/t';
-  import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreePage, type TableCriteria, type TreeRow } from '$lib/nodes-tab-client';
+  import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreePage, type TableCriteria, type TreeRow, type TreeShadow } from '$lib/nodes-tab-client';
   import type { MemoryNode } from '$lib/types';
+  import type { NodeClassView } from '$lib/node-class-view';
   import type { SavedView } from '$lib/table/savedView';
   import { localStorageViewStore } from '$lib/table/localStorageViewStore';
   import { resolveInitialView } from '$lib/table/viewStore';
-  import { FILTERABLE_NODE_TYPES, FILTER_MAX, SEARCH_DEBOUNCE_MS, SEARCH_MAX, TAG_MAX, criteriaToServerView, isRefusedTag, nodesListKey, viewToCriteria } from '$lib/nodes-tab-views';
+  import { forgetRefusal, readRefusal, rememberRefusal } from '$lib/nodes-tab-refusal';
+  import { FILTERABLE_NODE_TYPES, FILTER_MAX, OBJECT_TYPE_MAX, SEARCH_DEBOUNCE_MS, SEARCH_MAX, TAG_MAX, criteriaToServerView, hasControlCharacter, isRefusedObjectType, isRefusedTag, nodesListKey, readViewCriteria } from '$lib/nodes-tab-views';
+  import { objectTypeNames, readMemorySchema } from '$lib/schema/memory-schema';
+  import { keepPropertyColumns, propertyColumnChoices, type NodePropertiesRow } from '$lib/node-properties';
+  import { createNodeColumns } from '$lib/node-columns.svelte';
 
   // portal#2705: `viewerId` scopes the saved views (browser storage is per profile, not per person);
   // with no id there is no strip, never a shared key.
-  let { memoryId, viewerId = '' }: { memoryId: string; viewerId?: string } = $props();
+  // portal#2838: `schema` is the memory's Memory.schema (the layout's memory read already carries it):
+  // its declared collections feed the object type choice and its declared fields the property columns.
+  // portal#2695: `view` is the Knowledge or Instructions view the tab shows (hrn:node:hadronmemory.com:hadron-portal:nodes-tab,
+  // $lib/node-class-view). It is fixed for the life of the component: a change of view re-keys it, so the folders and the
+  // table are read afresh and a late answer for the other view can never land in this one.
+  let { memoryId, viewerId = '', schema = null, view = 'knowledge' }: { memoryId: string; viewerId?: string; schema?: unknown; view?: NodeClassView } = $props();
 
-  type Status = 'idle' | 'loading' | 'failed' | 'invalid' | 'done';
+  type Status = 'idle' | 'loading' | 'failed' | 'invalid' | 'refused' | 'done';
   interface Folder {
     rows: TreeRow[];
     /** portal#2685: the server's cursor for the next page of branches (null before the first page). */
     after: string | null;
-    /** childrenOf rows the earlier pages consumed: where the next page's node data starts. */
-    nodeOffset: number;
     hasMore: boolean;
     status: Status;
     expanded: boolean;
@@ -65,19 +77,47 @@
   // A Map, not a record: a loc is user data, and a node named 'constructor' must not read the prototype.
   const folders = new SvelteMap<string, Folder>();
 
-  async function loadFolder(loc: string) {
+  // portal#2921: a segment the viewed memory and an inherited one both contribute is two rows with ONE loc,
+  // so a folder is keyed by (memory, loc), never loc alone. The top level has no memory (it lists every one).
+  const folderKey = (memory: string, loc: string) => (loc === TOP ? TOP : `${memory}\u0000${loc}`);
+
+  // portal#2924: the memories whose segment at a loc the server folded into the row of the node that shadows it,
+  // by that row's folder key. The row's folder lists their children too. A page names them even when the row was
+  // on an earlier page, so this is the component's, not a row's: a row already on screen picks it up.
+  const shadowMap = new SvelteMap<string, string[]>();
+
+  function applyShadows(shadows: TreeShadow[]) {
+    for (const s of shadows) {
+      const key = folderKey(s.into, s.loc);
+      const known = shadowMap.get(key) ?? [];
+      if (known.includes(s.memoryId)) continue;
+      shadowMap.set(key, [...known, s.memoryId]);
+      // A folder already read without that memory's children is read again; one still loading appends with the new
+      // list, because the answer is the same page for every memory.
+      const f = folders.get(key);
+      if (f && (f.status === 'done' || f.status === 'failed')) {
+        f.rows = [];
+        f.after = null;
+        f.hasMore = false;
+        f.status = 'idle';
+        if (f.expanded) void loadFolder(key, s.into, s.loc);
+      }
+    }
+  }
+
+  async function loadFolder(key: string, memory: string, loc: string) {
     const parent = loc === TOP ? '' : loc;
-    let f = folders.get(loc);
+    let f = folders.get(key);
     if (!f) {
-      const fresh = $state<Folder>({ rows: [], after: null, nodeOffset: 0, hasMore: false, status: 'idle', expanded: loc === TOP });
-      folders.set(loc, fresh);
+      const fresh = $state<Folder>({ rows: [], after: null, hasMore: false, status: 'idle', expanded: loc === TOP });
+      folders.set(key, fresh);
       f = fresh;
     }
     // A second expansion or click while a page is in flight must not append it twice.
     if (f.status === 'loading') return;
     f.status = 'loading';
-    const cursor = { after: f.after, nodeOffset: f.nodeOffset };
-    const page = await readTreePage(memoryId, parent, cursor, treeCtl.signal);
+    const cursor = { after: f.after };
+    const page = await readTreePage(memoryId, parent, cursor, treeCtl.signal, view);
     if (!alive) return;
     if (!page) {
       f.status = 'failed';
@@ -85,59 +125,65 @@
     }
     // A response for a page already consumed (a late duplicate) changes nothing.
     if (f.after !== cursor.after) return;
-    f.rows = appendUnique(f.rows, page.rows);
+    // The read answers for the viewed memory, so its page carries the inherited memories' children too; a folder
+    // keeps its own memory's rows (the top level keeps all). The cursor still advances over the whole page.
+    applyShadows(page.shadows ?? []);
+    const shadowed = shadowMap.get(key) ?? [];
+    f.rows = appendUnique(f.rows, loc === TOP ? page.rows : page.rows.filter((r) => r.memoryId === memory || shadowed.includes(r.memoryId)));
     f.after = page.endCursor;
-    f.nodeOffset = cursor.nodeOffset + page.nodeConsumed;
     f.hasMore = page.hasMore;
     f.status = 'done';
   }
 
-  function toggle(loc: string) {
-    const f = folders.get(loc);
+  function toggle(memory: string, loc: string) {
+    const key = folderKey(memory, loc);
+    const f = folders.get(key);
     if (f?.expanded) {
       f.expanded = false;
       return;
     }
     if (!f) {
-      void loadFolder(loc);
-      const created = folders.get(loc);
+      void loadFolder(key, memory, loc);
+      const created = folders.get(key);
       if (created) created.expanded = true;
       return;
     }
     f.expanded = true;
-    if (f.status === 'idle') void loadFolder(loc);
+    if (f.status === 'idle') void loadFolder(key, memory, loc);
   }
 
   type FlatRow =
     | { kind: 'node'; node: TreeRow; depth: number; open: boolean }
-    | { kind: 'status'; status: 'loading' | 'failed' | 'empty' | 'more'; loc: string; depth: number };
+    | { kind: 'status'; status: 'loading' | 'failed' | 'empty' | 'more'; key: string; memory: string; loc: string; depth: number };
 
   const flatRows = $derived.by(() => {
     const out: FlatRow[] = [];
-    const walk = (loc: string, depth: number) => {
-      const f = folders.get(loc);
+    const walk = (memory: string, loc: string, depth: number) => {
+      const key = folderKey(memory, loc);
+      const f = folders.get(key);
       if (!f) return;
       for (const node of f.rows) {
-        const open = node.loc !== '' && folders.get(node.loc)?.expanded === true;
+        const open = node.loc !== '' && folders.get(folderKey(node.memoryId, node.loc))?.expanded === true;
         out.push({ kind: 'node', node, depth, open });
-        if (open) walk(node.loc, depth + 1);
+        if (open) walk(node.memoryId, node.loc, depth + 1);
       }
-      if (f.status === 'loading') out.push({ kind: 'status', status: 'loading', loc, depth });
-      else if (f.status === 'failed') out.push({ kind: 'status', status: 'failed', loc, depth });
-      else if (f.status === 'done' && f.rows.length === 0) out.push({ kind: 'status', status: 'empty', loc, depth });
-      else if (f.status === 'done' && f.hasMore) out.push({ kind: 'status', status: 'more', loc, depth });
+      if (f.status === 'loading') out.push({ kind: 'status', status: 'loading', key, memory, loc, depth });
+      else if (f.status === 'failed') out.push({ kind: 'status', status: 'failed', key, memory, loc, depth });
+      // A folder keeps only its own memory's rows of a page that spans several, so a page can add none while more remain.
+      else if (f.status === 'done' && f.rows.length === 0 && !f.hasMore) out.push({ kind: 'status', status: 'empty', key, memory, loc, depth });
+      else if (f.status === 'done' && f.hasMore) out.push({ kind: 'status', status: 'more', key, memory, loc, depth });
     };
-    walk(TOP, 0);
+    walk(memoryId, TOP, 0);
     return out;
   });
 
   // One persistent region announces the folders that are still loading, one entry per folder, so a second
   // folder that starts while the first is pending is a new addition and is announced. The per-row line is
   // plain text, because a virtualised row is re-keyed when its status changes and cannot hold a live region.
-  const loadingFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'loading' ? [r.loc] : [])));
+  const loadingFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'loading' ? [{ key: r.key, loc: r.loc }] : [])));
   // portal#2775: the folders whose read failed, for the one persistent alert region below. A row is
   // windowed in and out of the DOM, so its own text cannot be the live region.
-  const failedFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'failed' ? [r.loc] : [])));
+  const failedFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'failed' ? [{ key: r.key, loc: r.loc }] : [])));
 
   // Bounded window: only the rows in (and just around) the scroller's viewport are mounted.
   let scrollTop = $state(0);
@@ -199,42 +245,184 @@
     tagOverLimit = false;
   }
   let criteria = $state<TableCriteria>(NO_CRITERIA);
+
+  // ── Object type and property columns (portal#2838) ────────────────────
+  // The object type narrows the list on the server (findNodes filter.objectType). The property columns
+  // show values from each node's `properties` (plaintext at rest, hrn:node:hadronmemory.com:specs:cor:dmo:020:05), read lazily for the
+  // rows on screen and only while a column is on, so with none on the list reads exactly what it did.
+  // Never `data`: a different, unschematised field, ciphertext on an encrypted memory (hrn:node:hadronmemory.com:specs:cor:sec:040:05).
+  const memorySchema = $derived(readMemorySchema(schema));
+  const collectionNames = $derived(objectTypeNames(memorySchema));
+  const columnChoices = $derived(propertyColumnChoices(memorySchema, criteria.objectType));
+  let propertyColumns = $state<string[]>([]);
+  // The declared fields, then any field added by name, so an added one can be turned off again.
+  const offeredFields = $derived([...new Set([...columnChoices.declared, ...propertyColumns])]);
+  let propertyDraft = $state('');
+  // portal#2871: a field name with a control character is refused, said, and stays typed.
+  let propertyRefused = $state(false);
+  const propertyAlertId = `nodes-property-add-alert-${uid}`;
+  // A schema-less memory takes the object type as text; it applies on Enter.
+  let objectTypeDraft = $state('');
+  let objectTypeRefused = $state(false);
+  const objectTypeAlertId = `nodes-object-type-alert-${uid}`;
+  const nodeProperties = createNodeColumns<NodePropertiesRow>(async (refs) => {
+    const res = await fetch('/api/nodes/properties', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refs }),
+    });
+    if (!res.ok) throw new Error(`properties ${res.status}`);
+    return (await res.json()) as { rows: NodePropertiesRow[]; unavailable: string[]; omitted: string[] };
+  });
+  onDestroy(() => nodeProperties.destroy());
+  const propertyData = $derived(Object.fromEntries(Object.entries(nodeProperties.rows).map(([id, r]) => [id, r.properties])));
+  const readVisibleProperties = (ids: string[]) => void nodeProperties.ensure(ids);
+
+  // A new object type re-scopes the chosen columns: a strict collection keeps only what it declares.
+  function rescopePropertyColumns() {
+    propertyColumns = keepPropertyColumns(propertyColumns, propertyColumnChoices(memorySchema, criteria.objectType));
+    // A strict collection has no add box, so no reason is left behind for it.
+    if (!propertyColumnChoices(memorySchema, criteria.objectType).canAdd) propertyRefused = false;
+  }
+
+  // ── Property filter and sort by property (portal#2839) ────────────────
+  // Run by the server over the whole memory (findNodes filter.where and sortProperty) and saved with
+  // a view. A stored one that fails the door's checks, or that the server refuses, is removed and
+  // said; one the reader just typed stays for them to change.
+  let viewNotice = $state<'invalid' | 'refused-both' | 'refused-filter' | 'refused-sort' | null>(null);
+  // The values were just removed by a refusal, not by the reader: an editor holding an unapplied draft keeps it.
+  let holdDrafts = $state(false);
+  // Where each of the filter and sort now asked came from: a saved view the server has not answered
+  // yet ('view'), one it has since accepted, or the reader.
+  type Origin = 'view' | 'accepted' | 'typed';
+  const QUERY_KEYS = ['where', 'sortProperty'] as const;
+  const origin: Record<(typeof QUERY_KEYS)[number], Origin> = { where: 'typed', sortProperty: 'typed' };
+  // Every read the server has answered.
+  const answeredReads = new Set<string>();
+  // portal#2910: the saved view the live filter and sort were last restored from, and what it stored,
+  // so a refusal of exactly those values can be remembered for that view (see $lib/nodes-tab-refusal).
+  let appliedViewId: string | null = null;
+  let appliedQuery: { where: string; sortProperty: string } = { where: '', sortProperty: '' };
+  let filterStatus = $state('');
+  let editorVersion = $state(0);
+  let encryptedLeftOut = $state(false);
+  const collection = $derived(
+    memorySchema && Object.hasOwn(memorySchema.objectTypes, criteria.objectType) ? memorySchema.objectTypes[criteria.objectType] : null,
+  );
+  // The chosen collection's fields, or every declared one: what a sort path can be picked from.
+  const sortCollections = $derived(collection ? [collection] : Object.values(memorySchema?.objectTypes ?? {}));
+
+  function checkWhere(text: string): string | null {
+    const parsed: unknown = JSON.parse(text);
+    // parseDoorWhere reads null as "none asked", which is not a filter to apply.
+    if (parsed !== null && parseDoorWhere(parsed) !== 'invalid') return null;
+    return t('nodes-tab.filter-limits', 'This filter cannot be applied. Use the path and operator grammar, within {depth} levels, {leaves} conditions, {values} values in a list, {segments} path parts and {bytes} bytes.', {
+      depth: WHERE_MAX_DEPTH, leaves: WHERE_MAX_LEAVES, values: WHERE_MAX_IN, segments: PATH_MAX_SEGMENTS, bytes: WHERE_MAX_BYTES,
+    });
+  }
+
+  function changeQuery(patch: Pick<Partial<TableCriteria>, 'where' | 'sortProperty'>) {
+    if (patch.where !== undefined) origin.where = 'typed';
+    if (patch.sortProperty !== undefined) origin.sortProperty = 'typed';
+    // A value the reader types or applies is sent, whatever was remembered as refused for the view (only a
+    // restore consults the marker). The marker stays until the server accepts that exact value (see loadTablePage).
+    viewNotice = null;
+    holdDrafts = false;
+    setCriteria(patch);
+  }
+  const applyWhere = (text: string) => changeQuery({ where: text.trim() ? JSON.stringify(JSON.parse(text)) : '' });
+  const applySort = (sortProperty: PropertySort | null) => changeQuery({ sortProperty });
+
+  function setObjectType(value: string) {
+    const v = value.trim();
+    objectTypeRefused = isRefusedObjectType(v);
+    if (objectTypeRefused) return;
+    // A declared field belongs to one collection: its filter does not carry to another.
+    if (v !== criteria.objectType && criteria.where !== '') {
+      filterStatus = t('nodes-tab.filter-type-changed', 'Property filter removed because the object type changed.');
+      changeQuery({ where: '' });
+    }
+    setCriteria({ objectType: v });
+    rescopePropertyColumns();
+  }
+
+  function toggleProperty(field: string) {
+    propertyColumns = propertyColumns.includes(field) ? propertyColumns.filter((f) => f !== field) : [...propertyColumns, field];
+  }
+
+  function addProperty() {
+    const field = propertyDraft.trim();
+    if (field === '') return;
+    propertyRefused = hasControlCharacter(field);
+    if (propertyRefused) return;
+    if (!propertyColumns.includes(field)) propertyColumns = [...propertyColumns, field];
+    propertyDraft = '';
+  }
   const narrowed = $derived(hasCriteria(criteria));
   // portal#2702: a sort changes the order and filters nothing, so it must not say it searched or filtered.
-  const sortOnly = $derived(criteria.sort !== '' && !hasCriteria({ ...criteria, sort: '' }));
+  const sortOnly = $derived((criteria.sort !== '' || criteria.sortProperty !== null) && !hasCriteria({ ...criteria, sort: '', sortProperty: null }));
 
   function setCriteria(patch: Partial<TableCriteria>) {
     const next = { ...criteria, ...patch };
+    // One order at a time. The plain sort's own control passes sortProperty: null.
+    if (next.sortProperty) next.sort = '';
     if (next.q === '') next.regex = false;
     // Relevance only means something for a text search, and a pattern match has no ranking.
     if (next.sort === 'relevance' && (next.q === '' || next.regex)) next.sort = '';
     if (JSON.stringify(next) === JSON.stringify(criteria)) return;
     criteria = next;
+    // portal#2871: what was read, and what failed, belongs to the list being replaced.
+    nodeProperties.reset();
     tableCtl.abort();
     tableCtl = new AbortController();
     tableRows = [];
     tableConsumed = 0;
     tableHasMore = false;
     tableStatus = 'idle';
+    encryptedLeftOut = false;
     void loadTablePage();
   }
 
   // portal#2705: the views strip reads and applies the criteria through the same setCriteria, so a
   // view is the typed search again: one bounded nodes/page read, the viewer's own token.
-  const listKey = $derived(viewerId ? nodesListKey(viewerId, memoryId) : undefined);
+  const listKey = $derived(viewerId ? nodesListKey(viewerId, memoryId, view) : undefined);
   const serverView = {
     get: () => criteriaToServerView(criteria),
-    apply: (view: SavedView) => {
+    apply: (view: SavedView, options?: { viewId?: string }) => {
       // ViewTabs' init resumes after an awaited storage read: it can land after teardown.
       if (!alive) return;
-      const next = viewToCriteria(view, TYPE_CHOICES);
+      const { criteria: next, dropped } = readViewCriteria(view, TYPE_CHOICES);
+      appliedViewId = options?.viewId ?? null;
+      appliedQuery = { where: next.where, sortProperty: next.sortProperty ? JSON.stringify(next.sortProperty) : '' };
+      // portal#2910: values the server already refused for this view in this session are not sent again.
+      const refused = listKey && appliedViewId ? readRefusal(listKey, appliedViewId) : {};
+      const lostWhere = refused.where !== undefined && refused.where === appliedQuery.where;
+      const lostSort = refused.sortProperty !== undefined && refused.sortProperty === appliedQuery.sortProperty;
+      if (lostWhere) next.where = '';
+      if (lostSort) next.sortProperty = null;
+      // Both going (one refused earlier, the other no longer valid) names both; a lone loss names itself.
+      const storedHas = (id: string) => Array.isArray(view?.columnFilters) && view.columnFilters.some((f) => typeof f === 'object' && f !== null && f.id === id && f.value != null);
+      const goneWhere = lostWhere || (dropped && storedHas('where') && next.where === '');
+      const goneSort = lostSort || (dropped && storedHas('sortProperty') && next.sortProperty === null);
+      viewNotice = lostWhere || lostSort
+        ? goneWhere && goneSort ? 'refused-both' : lostWhere ? 'refused-filter' : 'refused-sort'
+        : dropped ? 'invalid' : null;
+      // A view whose read the server has already answered (an identical view sends none) has nothing
+      // unanswered in it.
+      origin.where = origin.sortProperty = answeredReads.has(JSON.stringify(next)) ? 'accepted' : 'view';
+      holdDrafts = false;
+      filterStatus = '';
+      editorVersion++;
       clearTimeout(searchTimer);
       typed = next.q;
       // The checkbox mirrors the view's flag, so an applied pattern view is not shown as plain words.
       regexOn = next.regex;
       tagDraft = '';
       retireTagReasons();
+      objectTypeDraft = next.objectType;
+      objectTypeRefused = false;
       setCriteria(next);
+      rescopePropertyColumns();
       // An empty-criteria view changes nothing, yet the list still has to be read once.
       ensureLoaded();
     },
@@ -297,6 +485,13 @@
     tagDraft = '';
     retireTagReasons();
     regexOn = false;
+    objectTypeDraft = '';
+    objectTypeRefused = false;
+    filterStatus = '';
+    viewNotice = null;
+    origin.where = origin.sortProperty = 'typed';
+    holdDrafts = false;
+    editorVersion++;
     setCriteria(NO_CRITERIA);
   }
 
@@ -305,7 +500,7 @@
     tableStatus = 'loading';
     const offset = tableConsumed;
     const ctl = tableCtl;
-    const page = await readTablePage(memoryId, offset, ctl.signal, criteria);
+    const page = await readTablePage(memoryId, offset, ctl.signal, criteria, view);
     // A newer search replaced this one while it was in flight: its answer is not ours to show.
     if (!alive || ctl !== tableCtl) return;
     if (!page) {
@@ -316,17 +511,57 @@
       tableStatus = 'invalid';
       return;
     }
+    if (page === 'refused') {
+      // "Filter applied." would contradict the refusal.
+      filterStatus = '';
+      // portal#2839 condition 5 (ruled on the issue): a view's filter and sort in a refused read are all
+      // removed, in one notice, and none is tried alone. The suspects are the saved values the server has
+      // not answered yet; failing those, accepted ones when the server now refuses a read it has answered.
+      const asked = QUERY_KEYS.filter((k) => criteria[k]);
+      let drop = asked.filter((k) => origin[k] === 'view');
+      if (drop.length === 0 && asked.every((k) => origin[k] === 'accepted') && answeredReads.has(JSON.stringify(criteria))) drop = asked;
+      if (drop.length === 0) {
+        tableStatus = 'refused';
+        return;
+      }
+      viewNotice = drop.length > 1 ? 'refused-both' : drop[0] === 'where' ? 'refused-filter' : 'refused-sort';
+      // portal#2910: what the stored view held and the server refused, so a reopen or remount drops it too.
+      if (listKey && appliedViewId) {
+        const sent = { where: criteria.where, sortProperty: criteria.sortProperty ? JSON.stringify(criteria.sortProperty) : '' };
+        const held = QUERY_KEYS.filter((k) => drop.includes(k) && sent[k] !== '' && sent[k] === appliedQuery[k]);
+        if (held.length > 0) rememberRefusal(listKey, appliedViewId, Object.fromEntries(held.map((k) => [k, sent[k]])));
+      }
+      holdDrafts = true;
+      tableStatus = 'idle';
+      setCriteria({ ...(drop.includes('where') ? { where: '' } : {}), ...(drop.includes('sortProperty') ? { sortProperty: null } : {}) });
+      return;
+    }
     if (tableConsumed !== offset) return;
+    for (const k of QUERY_KEYS) if (origin[k] === 'view') origin[k] = 'accepted';
+    answeredReads.add(JSON.stringify(criteria));
+    // portal#2910: the server accepted a value the view had remembered as refused (the reader entered it by hand):
+    // the marker for it no longer stands. A retry still refused, or still in flight, leaves it.
+    if (listKey && appliedViewId) {
+      const held = readRefusal(listKey, appliedViewId);
+      const accepted = QUERY_KEYS.filter((k) => held[k] !== undefined && (k === 'where' ? criteria.where : criteria.sortProperty ? JSON.stringify(criteria.sortProperty) : '') === held[k]);
+      if (accepted.length > 0) forgetRefusal(listKey, appliedViewId, accepted);
+    }
+    encryptedLeftOut = page.encryptedLeftOut === true;
     tableRows = appendUnique(tableRows, page.rows);
     tableConsumed = offset + page.rows.length;
     tableHasMore = page.hasMore;
     tableStatus = 'done';
   }
 
+  // portal#2695: an empty Instructions list says where the notes are.
+  const noneText = $derived(view === 'instructions'
+    ? t('nodes-tab.none-instructions', 'No instructions in this memory. Switch to Knowledge to see its notes.')
+    : t('nodes-tab.none', 'No matching or visible nodes.'));
+
   // What an empty answer says: what was searched (the scope), and never the pattern (a regex is not echoed).
   const emptyText = $derived.by(() => {
     const { q, regex, scope } = criteria;
-    if (!narrowed || sortOnly) return t('nodes-tab.none', 'No matching or visible nodes.');
+    if (!narrowed || sortOnly) return noneText;
     if (q !== '' && regex) {
       // Never the pattern: it is the reader's own text and a regex is not echoed.
       if (scope === 'comments') return t('nodes-tab.regex-none-comments', 'No comments in this memory match that pattern.');
@@ -379,7 +614,7 @@
 
   function ensureLoaded() {
     if (pane === 'table' && tableStatus === 'idle') void loadTablePage();
-    if (pane === 'tree' && !folders.has(TOP)) void loadFolder(TOP);
+    if (pane === 'tree' && !folders.has(TOP)) void loadFolder(TOP, memoryId, TOP);
   }
 
   onMount(() => {
@@ -424,7 +659,11 @@
     onselect={show}
   />
   <p class="text-xs text-zinc-500" data-testid="nodes-scope">
-    {t('nodes-tab.scope', 'Listing live nodes. System nodes are not listed here, and comments only when you choose them. Pages load as you ask; the list can skip or repeat a row if the memory changes while you browse.')}
+    {#if view === 'instructions'}
+      {t('nodes-tab.scope-instructions', 'Listing live instruction nodes, and comments only when you choose them. Pages load as you ask; the list can skip or repeat a row if the memory changes while you browse.')}
+    {:else}
+      {t('nodes-tab.scope', 'Listing live nodes. Instruction nodes are in the Instructions view, and comments only when you choose them. Pages load as you ask; the list can skip or repeat a row if the memory changes while you browse.')}
+    {/if}
   </p>
 
   {#if pane === 'tree'}
@@ -432,17 +671,17 @@
       {t('nodes-tab.tree-limit', 'Branches without a node of their own are listed and marked. The Table lists every node.')}
       <button type="button" class="text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => show('table')}>{t('nodes-tab.open-table', 'Open the Table')}</button>
     </p>
-    <LiveRegion class="sr-only" data-testid="tree-loading">{#each loadingFolders as loc (loc)}<span class="block">{loc === TOP ? t('nodes-tab.loading', 'Loading…') : t('nodes-tab.loading-folder', 'Loading {loc}…', { loc })}</span>{/each}</LiveRegion>
+    <LiveRegion class="sr-only" data-testid="tree-loading">{#each loadingFolders as { key, loc } (key)}<span class="block">{loc === TOP ? t('nodes-tab.loading', 'Loading…') : t('nodes-tab.loading-folder', 'Loading {loc}…', { loc })}</span>{/each}</LiveRegion>
     <!-- portal#2775 + the portal#1627 live-region law: mounted once, only its content changes. The failed
          row below is windowed in and out of the DOM, so the row shows the text and this region announces it. -->
-    <span class="sr-only" role="alert" data-testid="tree-failed">{#each failedFolders as loc (loc)}<span class="block">{loc === TOP ? t('nodes-tab.failed', 'Could not load this page.') : t('nodes-tab.failed-folder', 'Could not load folder {loc}.', { loc })}</span>{/each}</span>
+    <span class="sr-only" role="alert" data-testid="tree-failed">{#each failedFolders as { key, loc } (key)}<span class="block">{loc === TOP ? t('nodes-tab.failed', 'Could not load this page.') : t('nodes-tab.failed-folder', 'Could not load folder {loc}.', { loc })}</span>{/each}</span>
     <div
       class="max-h-[28rem] overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800"
       data-testid="tree-scroller"
       onscroll={(e) => { scrollTop = e.currentTarget.scrollTop; viewport = e.currentTarget.clientHeight || FALLBACK_VIEWPORT; }}
     >
       <ul data-testid="tree-list" aria-label={t('nodes-tab.tree', 'Tree')} style:height="{flatRows.length * rowHeight}px" style:padding-top="{first * rowHeight}px" style:box-sizing="border-box">
-        {#each windowed as row (row.kind === 'node' ? row.node.id : `${row.status}:${row.loc}`)}
+        {#each windowed as row (row.kind === 'node' ? row.node.id : `${row.status}:${row.key}`)}
           <li style:height="{rowHeight}px" style:padding-left="{row.depth * 16 + 8}px" class="flex items-center gap-2 text-sm">
             {#if row.kind === 'node'}
               {#if row.node.loc === ''}
@@ -453,7 +692,7 @@
                 class="inline-flex h-5 w-5 shrink-0 items-center justify-center text-zinc-500 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-expanded={row.open}
                 aria-label={row.open ? t('nodes-tab.collapse', 'Collapse') : t('nodes-tab.expand', 'Expand')}
-                onclick={() => toggle(row.node.loc)}
+                onclick={() => toggle(row.node.memoryId, row.node.loc)}
               >{row.open ? '▾' : '▸'}</button>
               {/if}
               {#if row.node.hasNode}
@@ -472,12 +711,12 @@
             {:else if row.status === 'loading'}
               <span class="text-xs text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</span>
             {:else if row.status === 'failed'}
-              <span class="text-xs text-red-500">{t('nodes-tab.failed', 'Could not load this page.')}</span>
-              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
+              <span class="text-xs text-red-600 dark:text-red-400">{t('nodes-tab.failed', 'Could not load this page.')}</span>
+              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.key, row.memory, row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
             {:else if row.status === 'empty'}
-              <span class="text-xs text-zinc-500">{row.loc === TOP ? t('nodes-tab.none', 'No matching or visible nodes.') : t('nodes-tab.no-children', 'No child nodes.')}</span>
+              <span class="text-xs text-zinc-500">{row.loc === TOP ? noneText : t('nodes-tab.no-children', 'No child nodes.')}</span>
             {:else}
-              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.loc)}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
+              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.key, row.memory, row.loc)}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
             {/if}
           </li>
         {/each}
@@ -513,8 +752,10 @@
     <!-- the reader's own pattern: said once, here beside the box, never echoed, and nothing to retry.
          Said whenever the status is invalid, not only with the box ticked: a refused read never goes silent.
          portal#2775 + the portal#1627 live-region law: the region stays mounted and only its content changes. -->
-    <p id={alertId} class="empty:m-0 text-sm text-red-500" role="alert" data-testid="nodes-regex-invalid">{#if tableStatus === 'invalid'}{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}{/if}</p>
+    <p id={alertId} class="empty:m-0 text-sm text-red-600 dark:text-red-400" role="alert" data-testid="nodes-regex-invalid">{#if tableStatus === 'invalid'}{t('nodes-tab.regex-invalid', 'That is not a valid pattern. Change it and press Enter.')}{/if}</p>
     <div class="flex flex-wrap items-center gap-2" data-testid="nodes-filters">
+      <!-- portal#2695: in Instructions the class is the type, so the type chips (which never name `system`) are not offered. -->
+      {#if view === 'knowledge'}
       <div role="group" aria-label={t('nodes-tab.filter-types', 'Node type')} class="flex flex-wrap gap-1">
         {#each TYPE_CHOICES as type (type)}
           <button
@@ -526,6 +767,7 @@
           >{typeLabel(type)}</button>
         {/each}
       </div>
+      {/if}
       <label class="inline-flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400 pointer-coarse:min-h-11">
         <input type="checkbox" data-testid="nodes-mine" checked={criteria.mine} onchange={(e) => setCriteria({ mine: e.currentTarget.checked })} />
         {t('nodes-tab.filter-mine', 'My nodes')}
@@ -557,13 +799,19 @@
         data-testid="nodes-sort"
         aria-label={t('nodes-tab.sort', 'Sort')}
         class="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 pointer-coarse:min-h-11"
-        value={criteria.sort}
-        onchange={(e) => setCriteria({ sort: e.currentTarget.value as TableCriteria['sort'] })}
+        value={criteria.sortProperty ? 'property' : criteria.sort}
+        onchange={(e) => {
+          const sort = e.currentTarget.value as TableCriteria['sort'];
+          viewNotice = null;
+          holdDrafts = false;
+          setCriteria({ sort, sortProperty: null });
+        }}
       >
         <option value="">{t('nodes-tab.sort-default', 'Default order')}</option>
         <option value="loc">{t('nodes-tab.sort-loc', 'By location')}</option>
         <option value="updated">{t('nodes-tab.sort-updated', 'Recently changed')}</option>
         <option value="relevance" disabled={criteria.q === '' || criteria.regex}>{t('nodes-tab.sort-relevance', 'Best match')}</option>
+        {#if criteria.sortProperty}<option value="property">{t('nodes-tab.sort-by-property-chosen', 'By property')}</option>{/if}
       </select>
     </div>
     <div class="flex flex-wrap items-center gap-2" data-testid="nodes-tags">
@@ -587,9 +835,9 @@
          only their content changes — a region inserted into the DOM already populated is not
          reliably announced. They sit OUTSIDE the gap-2 row above (an idle span inside it would be a
          phantom flex item) and drop their margin while empty, so an idle region draws nothing. -->
-    <span id={tagRefusedId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-refused">{#if tagRefused}{t('nodes-tab.tag-refused', 'A tag cannot contain control characters or be longer than {max} characters.', { max: TAG_MAX })}{/if}</span>
-    <span id={tagDuplicateId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-duplicate">{#if tagDuplicate}{t('nodes-tab.tag-duplicate', 'That tag is already applied.')}{/if}</span>
-    <span id={tagOverLimitId} class="block empty:m-0 text-xs text-red-500" role="alert" data-testid="nodes-tag-over-limit">{#if tagOverLimit}{t('nodes-tab.tag-over-limit', 'You can filter by at most {max} tags. Remove one to add another.', { max: FILTER_MAX })}{/if}</span>
+    <span id={tagRefusedId} class="block empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="nodes-tag-refused">{#if tagRefused}{t('nodes-tab.tag-refused', 'A tag cannot contain a tab or other control character, or be longer than {max} characters.', { max: TAG_MAX })}{/if}</span>
+    <span id={tagDuplicateId} class="block empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="nodes-tag-duplicate">{#if tagDuplicate}{t('nodes-tab.tag-duplicate', 'That tag is already applied.')}{/if}</span>
+    <span id={tagOverLimitId} class="block empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="nodes-tag-over-limit">{#if tagOverLimit}{t('nodes-tab.tag-over-limit', 'You can filter by at most {max} tags. Remove one to add another.', { max: FILTER_MAX })}{/if}</span>
     <!-- portal#2763 item 2: the chips come after the two messages, so a reason stays next to the box
          however many tags are applied. -->
     {#if criteria.tags.length > 0}
@@ -602,8 +850,122 @@
         {/each}
       </div>
     {/if}
+    <!-- portal#2838: what the user wants is to see chosen property values as columns, optionally for one object type. -->
+    <div class="flex flex-wrap items-start gap-2" data-testid="nodes-properties">
+      {#if collectionNames.length > 0}
+        <select
+          data-testid="nodes-object-type"
+          aria-label={t('nodes-tab.object-type', 'Object type')}
+          class="min-w-0 max-w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 pointer-coarse:min-h-11"
+          value={criteria.objectType}
+          onchange={(e) => setObjectType(e.currentTarget.value)}
+        >
+          <option value="">{t('nodes-tab.object-type-any', 'Any object type')}</option>
+          {#each collectionNames as name (name)}
+            <option value={name}>{name}</option>
+          {/each}
+          <!-- portal#2871: a stored view can name a type the schema no longer declares; it narrows the list, so it is shown. -->
+          {#if criteria.objectType !== '' && !collectionNames.includes(criteria.objectType)}
+            <option value={criteria.objectType}>{t('nodes-tab.object-type-undeclared', '{name} (not declared by the schema)', { name: criteria.objectType })}</option>
+          {/if}
+        </select>
+      {:else}
+        <input
+          type="text"
+          data-testid="nodes-object-type-input"
+          class="w-40 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs text-zinc-900 placeholder-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white pointer-coarse:min-h-11"
+          placeholder={t('nodes-tab.object-type-placeholder', 'Filter by object type')}
+          aria-label={t('nodes-tab.object-type-label', 'Filter by an object type')}
+          maxlength={OBJECT_TYPE_MAX}
+          aria-invalid={objectTypeRefused ? 'true' : undefined}
+          aria-describedby={objectTypeRefused ? objectTypeAlertId : undefined}
+          bind:value={objectTypeDraft}
+          oninput={() => { objectTypeRefused = false; }}
+          onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); setObjectType(objectTypeDraft); } }}
+        />
+      {/if}
+      <details class="text-xs" data-testid="nodes-property-columns">
+        <summary class="cursor-pointer rounded-lg border border-zinc-300 px-2.5 py-1.5 text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-300 pointer-coarse:min-h-11">
+          {propertyColumns.length > 0
+            ? t('nodes-tab.property-columns-count', 'Property columns ({n})', { n: propertyColumns.length })
+            : t('nodes-tab.property-columns', 'Property columns')}
+        </summary>
+        <div class="mt-2 w-72 max-w-full space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+          {#if offeredFields.length === 0}
+            <p class="text-zinc-500 dark:text-zinc-400">{t('nodes-tab.property-none-declared', 'No fields are declared for this object type.')}</p>
+          {:else}
+            <div class="space-y-1">
+              {#each offeredFields as field (field)}
+                <label class="flex items-center gap-2 text-zinc-700 dark:text-zinc-300 pointer-coarse:min-h-11">
+                  <input type="checkbox" data-testid="nodes-property-column" value={field} checked={propertyColumns.includes(field)} onchange={() => toggleProperty(field)} />
+                  <span class="min-w-0 truncate font-mono">{field}</span>
+                </label>
+              {/each}
+            </div>
+          {/if}
+          {#if columnChoices.canAdd}
+            <div class="flex items-center gap-1">
+              <input
+                type="text"
+                data-testid="nodes-property-add-input"
+                class="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2 py-1.5 font-mono text-xs text-zinc-900 placeholder-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white pointer-coarse:min-h-11"
+                placeholder={t('nodes-tab.property-add-placeholder', 'Field name')}
+                aria-label={t('nodes-tab.property-add-label', 'Add a column for a field')}
+                maxlength={200}
+                bind:value={propertyDraft}
+                oninput={() => { propertyRefused = false; }}
+                aria-invalid={propertyRefused ? 'true' : undefined}
+                aria-describedby={propertyRefused ? propertyAlertId : undefined}
+                onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); addProperty(); } }}
+              />
+              <button type="button" data-testid="nodes-property-add" class="rounded-md px-2 py-1 text-indigo-500 hover:underline disabled:opacity-40 pointer-coarse:min-h-11 pointer-coarse:px-3" disabled={propertyDraft.trim() === ''} onclick={addProperty}>{t('nodes-tab.property-add', 'Add')}</button>
+            </div>
+          {/if}
+          <!-- Mounted whether or not there is an add box (the portal#1627 live-region law): only its content changes. Directly after the add row, before the help text (portal#2886). -->
+          <span id={propertyAlertId} class="block empty:m-0 text-red-600 dark:text-red-400" role="alert" data-testid="nodes-property-add-refused">{#if propertyRefused}{t('nodes-tab.property-add-refused', 'A field name cannot contain a tab or other control character.')}{/if}</span>
+          {#if columnChoices.canAdd}
+            <p class="text-zinc-500 dark:text-zinc-400">{t('nodes-tab.property-add-help', 'Values come from the node properties. Fields the schema does not declare can be added by name.')}</p>
+          {/if}
+        </div>
+      </details>
+      <details class="min-w-0 max-w-full text-xs" data-testid="nodes-property-filter">
+        <summary class="cursor-pointer rounded-lg border border-zinc-300 px-2.5 py-1.5 text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-300 pointer-coarse:min-h-11">
+          {criteria.where !== '' ? t('nodes-tab.property-filter-on', 'Property filter (on)') : t('nodes-tab.property-filter', 'Property filter')}
+        </summary>
+        <div class="mt-2 w-72 max-w-full rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+          {#key `${criteria.objectType}:${editorVersion}`}
+            <PropertyFilter {collection} {holdDrafts} check={checkWhere} onstatus={(message) => (filterStatus = message)} bind:value={() => criteria.where, applyWhere} />
+          {/key}
+        </div>
+      </details>
+      <details class="min-w-0 max-w-full text-xs" data-testid="nodes-property-sort">
+        <summary class="cursor-pointer rounded-lg border border-zinc-300 px-2.5 py-1.5 text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-300 pointer-coarse:min-h-11">
+          {criteria.sortProperty ? t('nodes-tab.property-sort-on', 'Sort by property (on)') : t('nodes-tab.property-sort', 'Sort by property')}
+        </summary>
+        <div class="mt-2 w-72 max-w-full rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+          {#key editorVersion}
+            <PropertySortFields {holdDrafts} collections={sortCollections} value={criteria.sortProperty} onapply={applySort} />
+          {/key}
+        </div>
+      </details>
+    </div>
+    <LiveRegion data-testid="nodes-property-filter-status">{#if filterStatus}<p class="text-xs text-zinc-500 dark:text-zinc-400">{filterStatus}</p>{/if}</LiveRegion>
+    <!-- portal#2839 + the portal#1627 live-region law: mounted once, only the content changes. -->
+    <p class="empty:m-0 text-sm text-amber-700 dark:text-amber-400" role="alert" data-testid="nodes-view-dropped">{#if viewNotice === 'invalid'}{t('nodes-tab.view-query-invalid', "This view's saved property filter or sort is no longer valid, so it was removed.")}{:else if viewNotice === 'refused-both'}{t('nodes-tab.view-query-refused-both', "The server refused this view's read, so both its property filter and its sort were removed.")}{:else if viewNotice === 'refused-filter'}{t('nodes-tab.view-query-refused-filter', "The server refused this view's property filter, so it was removed.")}{:else if viewNotice === 'refused-sort'}{t('nodes-tab.view-query-refused-sort', "The server refused this view's sort by property, so it was removed.")}{/if}</p>
+    <p class="empty:m-0 text-sm text-red-600 dark:text-red-400" role="alert" data-testid="nodes-query-refused">{#if tableStatus === 'refused'}{criteria.regex ? t('nodes-tab.read-refused', 'The server refused this search. Check the property filter, the property sort and the pattern.') : t('nodes-tab.query-refused', 'The server refused this property filter or sort. Change it or clear it.')}{/if}</p>
+    <LiveRegion data-testid="nodes-encrypted-left-out">{#if encryptedLeftOut}<p class="text-sm text-amber-700 dark:text-amber-400">{t('nodes-tab.encrypted-left-out', 'This memory was left out: it is encrypted, so a filter or sort on data cannot read it. A filter or sort on properties works.')}</p>{/if}</LiveRegion>
+    <span id={objectTypeAlertId} class="block empty:m-0 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="nodes-object-type-refused">{#if objectTypeRefused}{t('nodes-tab.object-type-refused', 'An object type cannot contain a tab or other control character, or be longer than {max} characters.', { max: OBJECT_TYPE_MAX })}{/if}</span>
+    <LiveRegion data-testid="nodes-property-status">
+      {#if propertyColumns.length > 0 && nodeProperties.loading > 0}<p class="text-xs text-zinc-500">{t('nodes-tab.property-loading', 'Loading property values…')}</p>{/if}
+      {#if propertyColumns.length > 0 && nodeProperties.failed > 0}
+        <p class="text-xs text-red-600 dark:text-red-400">
+          {t('nodes-tab.property-failed', "Property values for {n} nodes couldn't be loaded.", { n: nodeProperties.failed })}
+          <button type="button" class="ml-1 font-medium text-indigo-500 hover:underline" onclick={() => void nodeProperties.retry()}>{t('nodes-tab.retry', 'Retry')}</button>
+        </p>
+      {/if}
+    </LiveRegion>
     <LiveRegion data-testid="nodes-tab-none">
-      {#if tableStatus === 'done' && tableRows.length === 0}
+      {#if tableStatus === 'done' && tableRows.length === 0 && !encryptedLeftOut}
         <p class="text-sm text-zinc-500">{emptyText}</p>
       {/if}
     </LiveRegion>
@@ -648,6 +1010,9 @@
         {listKey}
         {serverView}
         emptyMessage=""
+        {propertyColumns}
+        {propertyData}
+        onvisiblenodes={readVisibleProperties}
         onviewinit={(applied) => {
           // #2713 item 9: startWithViews skipped the plain first read on the promise
           // that the strip's init applies a stored view. When that init settles
@@ -659,11 +1024,11 @@
       />
     {:else if tableRows.length > 0}
       <!-- keyed on the criteria: a new search starts a fresh table (page, sort and scroll reset) -->
-      {#key criteria}<NodeList nodes={tableView} hideSearch viewMemoryId={memoryId} />{/key}
+      {#key criteria}<NodeList nodes={tableView} hideSearch viewMemoryId={memoryId} {propertyColumns} {propertyData} onvisiblenodes={readVisibleProperties} />{/key}
     {/if}
     <LiveRegion>{#if tableStatus === 'loading'}<p class="text-sm text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</p>{/if}</LiveRegion>
     <!-- portal#2775 + the portal#1627 live-region law: the failed message and its Retry sit inside a region that stays mounted. -->
-    <p class="empty:m-0 text-sm text-red-500" role="alert" data-testid="nodes-table-failed">{#if tableStatus === 'failed'}
+    <p class="empty:m-0 text-sm text-red-600 dark:text-red-400" role="alert" data-testid="nodes-table-failed">{#if tableStatus === 'failed'}
       {t('nodes-tab.failed', 'Could not load this page.')}
       <button type="button" class="text-indigo-500 hover:underline" onclick={() => { tableStatus = 'idle'; void loadTablePage(); }}>{t('nodes-tab.retry', 'Retry')}</button>
     {/if}</p>
@@ -673,6 +1038,8 @@
       <!-- said beside the search box above -->
     {:else if tableStatus === 'failed'}
       <!-- said and retried in the alert region above -->
+    {:else if tableStatus === 'refused'}
+      <!-- said above; the reader changes the filter or sort -->
     {:else if tableStatus === 'done' && tableHasMore}
       <button type="button" class="rounded-md border border-zinc-300 px-3 py-1.5 text-sm pointer-coarse:min-h-11 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900" onclick={loadTablePage}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
     {/if}

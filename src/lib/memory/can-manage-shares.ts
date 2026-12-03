@@ -1,65 +1,35 @@
 /**
- * May this caller see and manage a memory's shares? (#668, @codex P1 on #839)
+ * May this caller see a memory's shares, and may they change them? (#668, @codex P1 on #839; #2824; #2927)
  *
- * ## Why the portal derives this at all
+ * Governing rules:
+ * - `hrn:node:hadronmemory.com:specs:cor:dmo:060:08` "Who reads shares" (**Proposed**, built in hadron-server#2005): only the memory's owner reads its list of
+ *   shares; anyone else gets an empty list rather than a refusal, including a platform or organization admin and anyone
+ *   impersonating the owner. The portal renders what the server answers; if that rule changes, the server's field changes with it.
+ * - `hrn:node:hadronmemory.com:specs:cor:acl:010:02` (Decided): the platform admin role gives no way into another user's personal memory.
+ * - `hrn:node:hadronmemory.com:specs:cor:acl:100:03`: identity-scoped things stay closed under impersonation, even as the owner's own identity.
  *
- * Normally it should not — the server owns authorization and the portal renders
- * its answer. But `Memory.shares` gives no answer to render:
+ * ## READ is the server's answer; EDIT is the principal
  *
- *     shares: [MemoryShare!]!
+ * - **read** (`Memory.shares`): `Memory.canSeeShares` (hadron-server#5840), read as-is. `Memory.shares` is non-null and returns
+ *   `[]` on every unauthorized path, so an empty list cannot tell "you may not see this" from "nobody has access"; the field can.
+ *   Until it existed the portal derived the answer from the principal id and `data.impersonation` (#2824).
+ * - **write** (`createMemoryShare` and friends): `requireMemorySharePrincipal`, which is `memory.userId === ctx.userId`.
+ *   See {@link canEditShares}. A read answer is never write access, so no share-change control follows `canSeeShares`; the
+ *   add-share form and the row controls use `canEditShares` and, separately, the impersonation flag.
  *
- * It is **non-null**, and hadron-server's resolver
- * (`resolvers.types.ts`, `Memory.shares`) returns **`[]`** on every
- * unauthorized path — not null, not an error. So "you may not see this" and
- * "nobody has access" arrive as the identical value, and a page that renders
- * the empty list tells a non-owner the memory is shared with nobody and offers
- * them a grant form. That is a false statement about someone else's memory, not
- * a missing feature.
- *
- * Nothing on the wire distinguishes the two, so the gate has to be computed
- * from facts that ARE on the entity.
- *
- * ## READ and EDIT are different gates, and the server does not treat them alike
- *
- * @copilot on #839 caught this and it is verified in the resolvers:
- *
- * - **read** (`Memory.shares`, `resolvers.types.ts`) allows the principal, a
- *   platform ADMIN/OWNER, or an org ADMIN/OWNER of the owning org.
- * - **write** (`createMemoryShare` / `updateMemoryShareRole` /
- *   `deleteMemoryShare` with a grantee) goes through
- *   `requireMemorySharePrincipal` → `isMemorySharePrincipal`, which is exactly
- *   `memory.userId === ctx.userId`. **No platform-admin bypass.**
- *
- * So a platform admin may LIST a memory's shares and may not change them. One
- * predicate for both would either hide the list from them or offer them three
- * controls whose every submission is FORBIDDEN. Hence two functions.
- *
- * The org-admin read branch is deliberately not modelled here: shares exist
- * only on personal-class memories, which are user-owned, and the read resolver
- * short-circuits `if (!orgId) return []` before reaching it.
- *
- * ## It is a DISPLAY gate, never the boundary
- *
- * The server refuses regardless. This exists so the portal does not make a
- * claim it cannot support — and it is deliberately the ONE place the predicate
- * lives, because the tab and the page body both need it and two copies drifting
- * is how one of them starts lying again.
- *
- * The real fix is server-side: a derived `Memory.canManageShares`, exactly as
- * `Memory.shareable` (#766) was added so clients could "surface or gate the
- * share action before a createMemoryShare attempt rather than discovering
- * InvalidMemoryClassForShareError at execution time". Reported; until it
- * exists, this is the honest approximation and says so.
+ * It is a DISPLAY gate, never the boundary: the server refuses regardless.
  */
 
 export interface ShareGateMemory {
   /** The memory's principal — `Memory.userId`. Null for an org-owned memory. */
   userId?: string | null;
+  /** `Memory.canSeeShares`: the server's answer to "may this caller read the share list?". */
+  canSeeShares?: boolean | null;
 }
 
 export interface ShareGateUser {
   id?: string | null;
-  /** Platform roles. ADMIN/OWNER read any memory's shares, per the resolver. */
+  /** Platform roles. No role reads another user's shares (hrn:node:hadronmemory.com:specs:cor:dmo:060:08); kept because the other gates read it. */
   roles?: string[] | null;
 }
 
@@ -78,15 +48,12 @@ export function isSharePrincipal(
   return memory.userId != null && memory.userId === user.id;
 }
 
-/** May this caller SEE the share list? Principal, or a platform admin. */
-export function canSeeShares(
-  memory: ShareGateMemory | null | undefined,
-  user: ShareGateUser | null | undefined,
-): boolean {
-  if (!memory || !user?.id) return false;
-  if (isSharePrincipal(memory, user)) return true;
-  const roles = user.roles ?? [];
-  return roles.includes('ADMIN') || roles.includes('OWNER');
+/**
+ * May this caller SEE the share list? The server's `Memory.canSeeShares`, nothing derived. A missing or null field is
+ * `false`: fail closed rather than tell a non-owner that the memory is shared with nobody.
+ */
+export function canSeeShares(memory: ShareGateMemory | null | undefined): boolean {
+  return memory?.canSeeShares === true;
 }
 
 /**

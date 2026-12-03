@@ -30,6 +30,7 @@
   import { copyText } from '$lib/clipboard';
   import { ROSTER_FETCH_TIMEOUT_MS } from '$lib/roster-fetch';
   import { applyAction } from '$app/forms';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { page } from '$app/stores';
   import { dropNamedActions } from './app-list-pages';
   import { beforeNavigate, goto, afterNavigate, invalidateAll, preloadData, replaceState } from '$app/navigation';
@@ -1688,6 +1689,7 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onError: postFailureOnError((): MessageSink => appSettingsMessage, postFailureText({ kind: 'change', what: t('form.app-settings.unconfirmed', 'the settings were saved') })),
     onUpdated: ({ form }) => {
       if (form.valid && form.message?.type !== 'error') editMode = false;
     },
@@ -1721,6 +1723,8 @@
       addAgentMessage.set(undefined);
       linkRequestGeneration.set(formElement, agentLinkGeneration);
     },
+    // Rotating the form id on an App change (below) already drops an answer meant for the App left behind.
+    onError: postFailureOnError((): MessageSink => addAgentMessage, postFailureText({ kind: 'create', what: t('form.agent-link.unconfirmed', 'the Agent was linked'), checkIn: t('form.agent-link.unconfirmed.check', 'this App’s Agents') })),
     // The form consumes success/refusal itself, so Kit cannot apply an old
     // page.form or reset B's focus after this hook. Only a current redirect
     // needs Kit; rotating the id also fences an App change during a reload.
@@ -1819,6 +1823,7 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onError: postFailureOnError((): MessageSink => createKeyMessage, postFailureText({ kind: 'create', what: t('form.key-create.unconfirmed', 'the key'), checkIn: t('form.key-create.unconfirmed.check', 'this App’s keys') })),
     onUpdated: ({ form }) => {
       if (form.valid && form.message?.type !== 'error') createKeyForm.update((current) => ({ ...current, label: '' }), { taint: false });
     },
@@ -1844,6 +1849,7 @@
       installAgentMessage.set(undefined);
       unlinkRequestGeneration.set(formElement, agentLinkGeneration);
     },
+    onError: postFailureOnError((): MessageSink => removeAgentMessage, postFailureText({ kind: 'change', what: t('form.agent-unlink.unconfirmed', 'the Agent was unlinked') })),
     applyAction: false,
     onResult: async ({ result, formElement, cancel }) => {
       if (unlinkRequestGeneration.get(formElement) !== agentLinkGeneration) cancel();
@@ -1883,6 +1889,7 @@
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     resetForm: false,
+    onError: postFailureOnError((): MessageSink => updateAgentToolsMessage, postFailureText({ kind: 'change', what: t('form.agent-tools.unconfirmed', 'the plugins were saved') })),
   });
 
   const initialRevokeKeyForm = untrack(() => submittedForm<RevokeAppKeyForm>(form, 'revokeKey') as RevokeAppKeySuperform | null ?? data.revokeKeyForm);
@@ -1898,6 +1905,45 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onSubmit: ({ formElement, formData, cancel }) => {
+      // The hidden table form is already confirmed by revokeAppKey.
+      if (formElement !== revokeKeyFormEl) {
+        const keyId = String(formData.get('keyId') ?? '');
+        const label = formElement.dataset.confirmKeyLabel ?? 'Unnamed key';
+        if (!confirm(`Revoke key "${label}"? It will stop working immediately.`)) {
+          setRevokeKey('');
+          cancel();
+          return;
+        }
+        setRevokeKey(keyId);
+      }
+      revokeKeyAttemptGeneration = revokeKeyGeneration;
+      clearUnconfirmedRevokeKey();
+    },
+    // portal#2890: superforms' default rethrows, leaving every Revoke disabled with
+    // nothing shown. No answer came back, so the key's state isn't known: claim neither.
+    onError: () => {
+      if (revokeKeyAttemptGeneration !== revokeKeyGeneration) return;
+      revokeKeyPostFailed();
+    },
+  });
+  const revokeKeyPostFailed = postFailureOnError(
+    (): MessageSink => revokeKeyMessage,
+    t('app.keys.revoke.unconfirmed', 'The revoke could not be confirmed. The key may or may not have been revoked. Reload the page to check its current state.'),
+  );
+  // `clearOnSubmit: 'none'` keeps messages, so the unknown-outcome one is dropped by hand:
+  // on the next attempt (a second failure is then announced again) and on leaving the App.
+  function clearUnconfirmedRevokeKey() {
+    if ($revokeKeyMessage?.unconfirmed) revokeKeyMessage.set(undefined);
+  }
+  let revokeKeyContextApp = untrack(() => data.app.id);
+  let revokeKeyGeneration = 0;
+  let revokeKeyAttemptGeneration = -1;
+  $effect(() => {
+    if (app.id === revokeKeyContextApp) return;
+    revokeKeyContextApp = app.id;
+    revokeKeyGeneration += 1;
+    untrack(clearUnconfirmedRevokeKey);
   });
 
   // ── Grant a scope (portal#1487) ──────────────────────────────────────
@@ -2204,6 +2250,10 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onSubmit: ({ cancel }) => {
+      if (!confirm(`Delete app "${app.name}"? The API key will stop working immediately. This cannot be undone.`)) cancel();
+    },
+    onError: postFailureOnError((): MessageSink => deleteAppMessage, postFailureText({ kind: 'change', what: t('form.app-delete.unconfirmed', 'the App was deleted') })),
   });
 
   // ── Casting (#974) ───────────────────────────────────────────────────
@@ -2366,6 +2416,7 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onError: postFailureOnError((): MessageSink => retireWorkerMessage, postFailureText({ kind: 'change', what: t('form.worker-retire.unconfirmed', 'the worker was retired') })),
   });
 
   const initialReleaseWorkerForm = untrack(() => submittedForm<ReleaseWorkerForm>(form, 'releaseWorker') as ReleaseWorkerSuperform | null ?? data.releaseWorkerForm);
@@ -2380,6 +2431,7 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onError: postFailureOnError((): MessageSink => releaseWorkerMessage, postFailureText({ kind: 'change', what: t('form.worker-release.unconfirmed', 'the hold was released') })),
     // #825 — a stale-hold refusal means this ROSTER is known to be wrong: the
     // hold it drew is not the hold the server found. Superforms only
     // invalidates on success, so without this the user re-reads the same stale
@@ -5053,9 +5105,7 @@
       <!-- Danger zone -->
       <CollapsibleSection id="danger-zone" title={t('app.settings.section.danger', 'Danger zone')} tone="danger" bind:open={openSections['danger-zone']}>
       <div class="max-w-lg">
-        <form method="POST" action="?/deleteApp" use:deleteAppEnhance onsubmit={(e) => {
-          if (!confirm(`Delete app "${app.name}"? The API key will stop working immediately. This cannot be undone.`)) e.preventDefault();
-        }} novalidate>
+        <form method="POST" action="?/deleteApp" use:deleteAppEnhance novalidate>
           <input type="hidden" name="_kind" value="deleteApp" />
           <button type="submit" disabled={$deleteAppSubmitting} class="rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-500 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950">
             Delete app
@@ -5108,20 +5158,11 @@
                     {/if}
                   </p>
                 </div>
-                <!-- Keep both handlers: onclick updates before client validation for button activation;
-                     onsubmit covers keyboard/requestSubmit paths and the confirmation. -->
                 {#if keyControls !== 'withheld'}
-                <form method="POST" action="?/revokeKey" use:revokeKeyEnhance onsubmit={(e) => {
-                  if (!confirm(`Revoke key "${key.label ?? 'Unnamed key'}"? It will stop working immediately.`)) {
-                    e.preventDefault();
-                    setRevokeKey('');
-                    return;
-                  }
-                  setRevokeKey(key.id);
-                }} novalidate>
+                <form method="POST" action="?/revokeKey" use:revokeKeyEnhance data-confirm-key-label={key.label ?? 'Unnamed key'} novalidate>
                   <input type="hidden" name="_kind" value="revokeKey" />
                   <input type="hidden" name="keyId" value={key.id} />
-                  <button type="submit" disabled={$revokeKeySubmitting} onclick={() => setRevokeKey(key.id)} class="text-xs text-red-400 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50">Revoke</button>
+                  <button type="submit" disabled={$revokeKeySubmitting} class="text-xs text-red-400 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50">Revoke</button>
                 </form>
                 {/if}
               </div>

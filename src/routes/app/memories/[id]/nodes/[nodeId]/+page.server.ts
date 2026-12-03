@@ -13,7 +13,9 @@ import { fetchAllItems } from '$lib/server/paginate';
 import { deletedEdgeEndpoints } from '$lib/server/deleted-edge-endpoints';
 import { requireNonConsumer } from '$lib/server/guards';
 import { withQuery } from '$lib/safeRedirect';
-import { RECOVERY_NODE_QUERY, CREATE_EDGE_MUTATION, DELETE_EDGE_MUTATION, NODE_BY_ID_QUERY, NODE_DATA_READ_QUERY, NODE_PROPERTIES_READ_QUERY, NODE_QUERY, DELETE_NODE_MUTATION, CREATE_NODE_MUTATION, MOVE_NODE_MUTATION, CLONE_NODE_MUTATION, ORG_APPS_RUNNABLE_QUERY, RUN_TASK_APP_MUTATION, MEMORIES_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_EDGE_REMOVALS_QUERY, NODE_PROVENANCE_QUERY, NODE_REVISIONS_PROVENANCE_PAGE_QUERY, NODE_APPROVAL_QUERY, NODE_SIGNATURES_QUERY, REQUEST_SIGNATURE_MUTATION, APPROVE_NODE_MUTATION, VERIFY_NODE_QUERY } from '$lib/server/queries';
+import { NODE_SCHEMA_TARGET_QUERY, VALIDATE_MEMORY_QUERY, RECOVERY_NODE_QUERY, CREATE_EDGE_MUTATION, DELETE_EDGE_MUTATION, NODE_BY_ID_QUERY, NODE_DATA_READ_QUERY, NODE_PROPERTIES_READ_QUERY, NODE_QUERY, DELETE_NODE_MUTATION, CREATE_NODE_MUTATION, MOVE_NODE_MUTATION, CLONE_NODE_MUTATION, ORG_APPS_RUNNABLE_QUERY, RUN_TASK_APP_MUTATION, MEMORIES_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_EDGE_REMOVALS_QUERY, NODE_PROVENANCE_QUERY, NODE_REVISIONS_PROVENANCE_PAGE_QUERY, NODE_APPROVAL_QUERY, NODE_SIGNATURES_QUERY, REQUEST_SIGNATURE_MUTATION, APPROVE_NODE_MUTATION, VERIFY_NODE_QUERY } from '$lib/server/queries';
+import { nodeConformanceView, validationFailure, VALIDATION_LIMIT } from '$lib/memory-validation';
+import type { ValidateMemoryResult } from '$lib/vector-health';
 import { bindToRevision, type NodeProvenance, type ProvenanceResult } from '$lib/node-provenance';
 import { bindMintToRevision, type NodeMintStatus } from '$lib/node-mint';
 import { bindSignaturesToRevision, signatureRequestRefusalText, type NodeSignatureRead, type NodeSignatureStatus } from '$lib/node-signatures';
@@ -39,7 +41,9 @@ import { outputFromNodeData, rowsFromNodeData, rowsToSpec } from '$lib/flow/extr
 import { t } from '$lib/i18n/t';
 import { answerQuestionAction, loadQuestion, retractQuestionAnswerAction, withdrawQuestionAction } from '$lib/server/questions';
 import type { MemoryNode, NodeEdgeRemoval, NodeRevision } from '$lib/types';
+import type { EdgeOutcome } from '$lib/edge-delta';
 import { readChildrenPage, type ChildRow } from '$lib/server/node-children';
+import { parseClassView, resolveClassView, type NodeClassView } from '$lib/node-class-view';
 import { isCapped } from '$lib/server/capped';
 import { APP_DISPLAY_PAGE_SIZE, appListNavigation, appListOffset } from '../../../../apps/[appId]/app-list-pages';
 
@@ -122,6 +126,14 @@ function parseValidatedFlowPayload(value: string): Record<string, unknown> | und
 // is rejected before this action runs — this guards the sub-limit range and
 // non-browser callers that skip the client-side check.
 
+type SchemaTarget = {
+  id: string;
+  memoryId: string;
+  objectType: string | null;
+  revision: number;
+  memory: { schema: unknown } | null;
+};
+
 export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
   // parent() and the node read are independent — fetch in parallel.
   // SvelteKit memoizes parent() across the load, so the guard's later call
@@ -190,8 +202,10 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
   // Read here rather than at the wikilink call below: the breadcrumb needs
   // `graph.urn` too, to qualify an ancestor's loc into a real node URN.
   const { graph } = parentData as {
-    graph?: { urn?: string | null } | null;
+    graph?: { urn?: string | null; class?: string | null } | null;
   };
+  // portal#2695: the view the Children section reads in; an unreadable `class=` falls back to the memory's default.
+  const classView = resolveClassView(url.searchParams, graph?.class);
   // portal#1433: the layout loads no node list (`nodesOff`, portal#1524), so
   // the ancestors come from one bounded `nodeBatch` of their URNs and the
   // wikilink targets from their own bounded read. Both start here so they run
@@ -656,7 +670,11 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
     // children (portal#1656), `childrenHasMore` whether more exist, or null with
     // `childrenUnavailable` when the read failed.
     ancestorsKnown,
-    ...(await loadChildren(gqlClient(locals.token), params.id, node.loc)),
+    // portal#2695: the view the Children section reads in, the URL's `class=` else the memory's default.
+    classView,
+    // Whether the URL named the view: a chosen view keeps the Children section reachable when it left it empty.
+    classViewChosen: parseClassView(url.searchParams) != null,
+    ...(await loadChildren(gqlClient(locals.token), params.id, node.loc, classView, parseClassView(url.searchParams) != null)),
   };
 };
 
@@ -669,13 +687,23 @@ async function loadChildren(
   client: ReturnType<typeof gqlClient>,
   memoryId: string,
   loc: string,
-): Promise<{ children: ChildRow[] | null; childrenHasMore: boolean; childrenUnavailable: boolean }> {
+  view: NodeClassView,
+  chosen: boolean,
+): Promise<{ children: ChildRow[] | null; childrenHasMore: boolean; childrenUnavailable: boolean; otherViewHasChildren: boolean }> {
   try {
-    const page = await readChildrenPage(client, memoryId, loc, 0);
-    return { children: page.children, childrenHasMore: page.hasMore, childrenUnavailable: false };
+    const page = await readChildrenPage(client, memoryId, loc, 0, view);
+    // portal#2695: on a fresh visit an empty default view still offers the section when the other view has children,
+    // so its switch stays reachable. A chosen view already keeps it; a failed probe is "no".
+    let otherViewHasChildren = false;
+    if (!chosen && page.children.length === 0) {
+      try {
+        otherViewHasChildren = (await readChildrenPage(client, memoryId, loc, 0, view === 'instructions' ? 'knowledge' : 'instructions')).children.length > 0;
+      } catch { /* the section just stays hidden */ }
+    }
+    return { children: page.children, childrenHasMore: page.hasMore, childrenUnavailable: false, otherViewHasChildren };
   } catch (err) {
     console.warn('[node-detail] children read failed:', err);
-    return { children: null, childrenHasMore: false, childrenUnavailable: true };
+    return { children: null, childrenHasMore: false, childrenUnavailable: true, otherViewHasChildren: false };
   }
 }
 
@@ -821,7 +849,73 @@ function isSameNodeAddress(a: string, b: string): boolean {
   return strip(a) === strip(b);
 }
 
+/**
+ * portal#2834: what a failed `updateEdges` left on the node, from a fresh read of it. Of what the save asked for:
+ * the removals the node no longer has, and the adds it now holds, each with the edge's id. `undefined` when the
+ * read fails or finds no node: the caller falls back to what the save's own calls answered, marked incomplete if
+ * any mutation was sent.
+ */
+async function edgesAppliedAfterFailure(
+  client: ReturnType<typeof gqlClient>,
+  nodeId: string,
+  change: { add: Array<{ targetId: string; name?: string | null }>; remove: string[] },
+): Promise<EdgeOutcome | undefined> {
+  try {
+    const { node } = await client.request<{ node: MemoryNode | null }>(NODE_BY_ID_QUERY, { ref: nodeId });
+    if (!node) return undefined;
+    const held = node.outgoingEdges ?? [];
+    const heldIds = new Set(held.map((e) => e.id));
+    // An empty name and no name are the same edge.
+    const keyOf = (targetId: string, name: string | null | undefined) => JSON.stringify([targetId, name || null]);
+    const idByKey = new Map(held.filter((e) => e.target).map((e) => [keyOf(e.target!.id, e.name), e.id] as const));
+    const added: EdgeOutcome['added'] = [];
+    for (const a of change.add) {
+      const edgeId = idByKey.get(keyOf(a.targetId, a.name));
+      if (edgeId) added.push({ edgeId, targetId: a.targetId, name: a.name || null });
+    }
+    return { removed: [...new Set(change.remove)].filter((id) => !heldIds.has(id)), added };
+  } catch {
+    return undefined;
+  }
+}
+
 export const actions: Actions = {
+  // hadron-portal#2837: this node's schema-conformance findings, on click only (ruling
+  // B on review finding F1): validateMemory has no node filter and scans the whole
+  // memory. The route names the node and its memory; the posted revision is the one on
+  // screen. The saved node must be at it before the scan, and after the scan still be
+  // the same node, memory, revision and schema.
+  checkSchema: async ({ request, params, locals }) => {
+    const shown = Number((await request.formData()).get('revision'));
+    const fallback = t('node.schema.unavailable', "Schema conformance couldn't be checked.");
+    if (!Number.isInteger(shown) || shown < 1) return fail(400, { schemaError: fallback });
+    const changed = t('node.schema.changed', 'This node changed since the page loaded. Reload the page to check it.');
+    try {
+      const client = gqlClient(locals.token);
+      const saved = async () =>
+        (await client.request<{ node: SchemaTarget | null }>(NODE_SCHEMA_TARGET_QUERY, { ref: params.nodeId })).node;
+      const before = await saved();
+      // A displayed page's URL names the node's own memory: load redirects any other.
+      if (!before || before.memoryId !== params.id) return fail(404, { schemaError: fallback });
+      if (before.revision !== shown) return fail(409, { schemaError: changed });
+      // Without both, the server skips the node silently and an empty list would read as clean.
+      if (!before.objectType?.trim() || !before.memory?.schema) return fail(409, { schemaError: fallback });
+      const r = await client.request<{ validateMemory: ValidateMemoryResult }>(
+        VALIDATE_MEMORY_QUERY,
+        { memoryRef: before.memoryId, limit: VALIDATION_LIMIT },
+      );
+      const after = await saved();
+      if (!after) return fail(404, { schemaError: fallback });
+      // A schema change does not move the node's revision, and a removed schema lists nothing.
+      const moved = after.id !== before.id || after.memoryId !== before.memoryId || after.revision !== shown
+        || JSON.stringify(after.memory?.schema) !== JSON.stringify(before.memory.schema);
+      if (moved) return fail(409, { schemaError: changed });
+      return { schemaConformance: nodeConformanceView(r.validateMemory, before.id) };
+    } catch (e: unknown) {
+      const { status, text } = validationFailure(e, fallback);
+      return fail(status, { schemaError: text });
+    }
+  },
   // portal#2234 (Questions P1): answer, take back, withdraw. Each is bound to
   // the revision the card rendered and refuses by known code only.
   answerQuestion: (ev) => answerQuestionAction(ev, gqlClient),
@@ -1642,6 +1736,9 @@ export const actions: Actions = {
     // listed, such as one to a soft-deleted node, which a restore expects to
     // find again (hrn:node:hadronmemory.com:specs:cor:dmo:010:04). The client sends { add, remove }; an edge it
     // did not name is never read as a removal.
+    // portal#2889: an explicit removal wins. A row listed while its target was live may be removed after the target
+    // is soft-deleted: the fresh read still lists that edge (with a null target), so it is deleted, permanently, and
+    // restoring the node does not bring it back (hrn:node:hadronmemory.com:specs:cor:dmo:010:04, D-2026-12-01-R13).
     const form = await superValidate<NodeUpdateEdgesForm>(
       await request.formData(),
       nodeUpdateEdgesFormAdapter,
@@ -1653,6 +1750,10 @@ export const actions: Actions = {
     // Counted across the whole save so a failure can say how far it got.
     let applied = 0;
     let total = 0;
+    // What the save's own calls answered: the fallback report if the node cannot be read back after a failure.
+    const answered: EdgeOutcome = { removed: [], added: [] };
+    // Whether any mutation was sent: only then can a change have taken effect without an answer.
+    let sent = false;
     try {
       const { node } = await client.request<{ node: MemoryNode | null }>(
         NODE_BY_ID_QUERY, { ref: params.nodeId },
@@ -1680,14 +1781,30 @@ export const actions: Actions = {
         return true;
       });
       total = removals.length + additions.length;
+      // portal#2888: creates go first, so a create the server refuses (a limit, a deleted target) costs the person no
+      // edge they renamed or replaced. The one exception is an add whose key is a removed edge's own key: creating it
+      // first would hit that same key, so it runs after the removals (delete first, as before).
+      const removedKeys = new Set(
+        outgoing.filter((e) => e.target && removals.includes(e.id)).map((e) => keyOf(e.target!.id, e.name)),
+      );
+      const createsFirst = additions.filter((e) => !removedKeys.has(keyOf(e.targetId, e.name)));
+      const createsAfter = additions.filter((e) => removedKeys.has(keyOf(e.targetId, e.name)));
+      const createEdge = async (e: (typeof additions)[number]) => {
+        sent = true;
+        const created = await client.request<{ createEdge?: { id?: string } | null }>(CREATE_EDGE_MUTATION, { sourceRef: node.id, targetRef: e.targetId, name: e.name || null });
+        applied += 1;
+        // Read defensively: an answer with no id is a create the editor cannot attach a row to, not a failure.
+        const edgeId = created?.createEdge?.id;
+        if (edgeId) answered.added.push({ edgeId, targetId: e.targetId, name: nameOf(e.name) });
+      };
+      for (const e of createsFirst) await createEdge(e);
       for (const edgeRef of removals) {
+        sent = true;
         await client.request(DELETE_EDGE_MUTATION, { edgeRef });
         applied += 1;
+        answered.removed.push(edgeRef);
       }
-      for (const e of additions) {
-        await client.request(CREATE_EDGE_MUTATION, { sourceRef: node.id, targetRef: e.targetId, name: e.name || null });
-        applied += 1;
-      }
+      for (const e of createsAfter) await createEdge(e);
       return message(form, { type: 'success', text: t('node.edges.saved', 'Edges saved.') });
     } catch (e: unknown) {
       const limit = limitRefusal(e, { link: false });
@@ -1695,7 +1812,11 @@ export const actions: Actions = {
       const text = applied > 0
         ? t('node.edges.partly-saved', '{applied} of {total} changes saved. {reason}', { applied, total, reason })
         : reason;
-      return message(form, { type: 'error', text }, { status: limit?.status ?? 500 });
+      // portal#2834: say what the node holds now, so the editor can judge its next save against it. It is read back,
+      // not counted from the calls that answered: a change can take effect upstream and still lose its response.
+      const edgesApplied = (await edgesAppliedAfterFailure(client, params.nodeId, change))
+        ?? (sent ? { ...answered, incomplete: true as const } : answered);
+      return message(form, { type: 'error', text, edgesApplied }, { status: limit?.status ?? 500 });
     }
   },
 

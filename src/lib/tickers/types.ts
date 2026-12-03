@@ -38,6 +38,8 @@ export interface Ticker {
   relevance: 'ALL' | 'MENTIONS';
   /** Why it fires; any one is enough. Empty never fires (the server refuses to store it). */
   reasons: (TickerReasonName | (string & {}))[];
+  /** portal#2941: `alarm:<event-type>` kinds that fire it, beside `reasons`. Absent from a server that predates hadron-server#5794. */
+  alarmReasons?: string[];
   /** Empty means every channel the subscriber watches. */
   channels: TickerChannel[];
   owner: ActorRef | null;
@@ -155,6 +157,8 @@ export interface AgentTickerTemplate {
   /** Raw JSON as for a ticker; parse with `parseQuietHours`. */
   quietHours: unknown;
   reasons: (TickerReasonName | (string & {}))[];
+  /** portal#2941: `alarm:<event-type>` kinds that fire it, beside `reasons`. */
+  alarmReasons?: string[];
   relevance: 'ALL' | 'MENTIONS';
   revision: number;
   tickCode: string;

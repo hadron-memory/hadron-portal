@@ -63,6 +63,13 @@ export function taskClonePatch(fd: FormData): TaskClonePatch {
     if ((was === 'true' || was === 'false') && now !== (was === 'true')) input.closeSessionWhenDone = now;
   }
 
+  // portal#2944 (hadron-server#5910): the finish-by-children switch, sent only when the reader changed it.
+  if (fd.has('finishWithChildBase')) {
+    const was = fd.get('finishWithChildBase');
+    const now = fd.get('finishWithChild') === 'on';
+    if ((was === 'true' || was === 'false') && now !== (was === 'true')) input.finishWithChild = now;
+  }
+
   if (fd.has('referencesBase')) {
     const was = readReferences(fd.get('referencesBase'));
     const now = readReferences(fd.get('references'));

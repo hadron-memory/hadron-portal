@@ -85,6 +85,37 @@
   const focusScopes = new Set<() => void>();
   let destroyed = false;
   onDestroy(() => { destroyed = true; view++; for (const end of focusScopes) end(); });
+  // portal#2849: while a revoke is pending, remember a focus move the person
+  // made outside the dialog. Focus inside the dialog is ignored. `opener` is
+  // what was focused at submit, normally the Revoke button, so it is not the
+  // trap's restore target: after Cancel the trap restores focus to the row's
+  // trigger, which is recorded here too. That is harmless, because a revoked
+  // row no longer renders that trigger, so `moved.isConnected` is false and
+  // the target rule applies (portal#2867).
+  let revokeFocusEnd: (() => void) | null = null;
+  let revokeMovedFocus: HTMLElement | null = null;
+  let revokeSubmittedId: string | null = null;
+  function startRevokeFocusWatch() {
+    endRevokeFocusWatch();
+    const opener = document.activeElement;
+    revokeMovedFocus = null;
+    revokeSubmittedId = confirmId;
+    const remember = (event: FocusEvent) => {
+      const el = event.target;
+      if (el instanceof HTMLElement && el !== document.body && el !== opener && !el.closest('[data-testid="revoke-confirm"]')) revokeMovedFocus = el;
+    };
+    document.addEventListener('focusin', remember);
+    const end = () => { document.removeEventListener('focusin', remember); focusScopes.delete(end); };
+    focusScopes.add(end);
+    revokeFocusEnd = end;
+  }
+  function endRevokeFocusWatch(): HTMLElement | null {
+    revokeFocusEnd?.();
+    revokeFocusEnd = null;
+    const moved = revokeMovedFocus;
+    revokeMovedFocus = null;
+    return moved;
+  }
   // The re-read for a confirmed delete: false only when it failed, so the
   // dialog says the list is stale. It reads the view current at reply time.
   // Only the newest re-read lands (an older answer is the older list), and
@@ -238,7 +269,10 @@
     enhance: revokeEnhance,
   } = superForm<RevokeUserApiKeyForm, App.Superforms.Message, RevokeUserApiKeyForm>(initialRevokeForm, {
     // portal#2751: the POST may have gone through, so say it is unconfirmed.
-    onError: postFailureOnError((): MessageSink => revokeMessage, postFailureText({ kind: 'change', what: t('form.api-key-revoke.unconfirmed', 'the key was revoked') })),
+    onError: (event) => {
+      endRevokeFocusWatch();
+      return postFailureOnError((): MessageSink => revokeMessage, postFailureText({ kind: 'change', what: t('form.api-key-revoke.unconfirmed', 'the key was revoked') }))(event);
+    },
     validators: zod4Client(revokeUserApiKeySchema),
     validationMethod: 'onsubmit',
     scrollToError: 'smooth',
@@ -247,8 +281,27 @@
     clearOnSubmit: 'none',
     resetForm: true,
     onUpdated({ form }) {
-      if (form.message?.type === 'success') closeConfirm();
+      const moved = endRevokeFocusWatch();
+      if (form.message?.type !== 'success') return;
+      const id = revokeSubmittedId ?? confirmId;
+      closeConfirm();
+      // portal#2849: a revoked row swaps its ⋯ trigger for ApiKeyVisibilityAction,
+      // so the dialog's opener is gone and the focus trap has nothing to restore
+      // to. Kit has already reset focus to <body> by now, so a deliberate move
+      // made while the submit was pending is put back, not overridden.
+      void tick().then(() => {
+        if (destroyed) return;
+        if (moved?.isConnected) {
+          moved.focus();
+          // A control that went disabled or hidden cannot take focus: fall through to the target.
+          if (document.activeElement === moved) return;
+        }
+        if (!id) return;
+        const row = document.querySelector<HTMLElement>(`[data-key-id="${CSS.escape(id)}"] button[aria-haspopup="menu"]`);
+        (row ?? hiddenToggle)?.focus();
+      });
     },
+    onSubmit: () => startRevokeFocusWatch(),
   });
   const labelError = $derived($createErrors.label?.[0] ?? null);
   const createActionError = $derived(

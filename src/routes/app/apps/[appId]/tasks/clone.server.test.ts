@@ -42,6 +42,7 @@ const BASE: Record<string, string | string[]> = {
   source: 'http://x', sourceBase: 'http://x',
   tags: 'a, b', tagsBase: 'a, b',
   closeSessionWhenDone: 'on', closeSessionWhenDoneBase: 'true',
+  finishWithChildBase: 'false',
   references: '[]', referencesBase: '[]',
   requirementsBase: JSON.stringify({ role: null, familyIn: [], familyNotIn: [], excludeWorkers: [], minTier: null }),
   role: '', minTier: '', familyIn: [], familyNotIn: [], excludeWorkers: [],
@@ -86,6 +87,16 @@ describe('clone save: the call (acceptance 2, 3, 5)', () => {
     expect(CREATE_AGENT_TASK_MUTATION).toContain('createAgentTask');
     expect(request.mock.calls.every(([q]) => !String(q).includes('createAgentTask'))).toBe(true);
     expect(rawRequest.mock.calls.every(([q]) => !String(q).includes('createAgentTask'))).toBe(true);
+  });
+
+  it('portal#2944: the finish-with-children switch is sent only when changed against the source’s value', async () => {
+    request.mockResolvedValue({ cloneAgentTask: { id: 'new-1' } });
+    await post({ finishWithChild: 'on' });
+    expect(cloneVars().input).toEqual({ finishWithChild: true });
+    await post({ finishWithChildBase: 'true' });
+    expect(cloneVars().input).toEqual({ finishWithChild: false });
+    await post({ finishWithChildBase: 'true', finishWithChild: 'on' });
+    expect(cloneVars().input).toEqual({});
   });
 
   it('a changed title goes as the override; nothing else does', async () => {

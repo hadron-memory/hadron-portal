@@ -84,6 +84,10 @@ async function setEnabled(params: { appId: string; kind: string; ref: string }, 
       // The wording is a courtesy; a failed lookup must not turn a refusal into an error page.
     }
   }
+  // portal#1926: the two Agent refusals are the reader's to fix (400), not an access refusal; only the first has a picker to point at.
+  if (r.reason === 'agent-required' || r.reason === 'no-agent-installed') {
+    return fail(400, { scheduleRefused: true as const, scheduleMessage: refusalText('resume', r.reason), ...(r.reason === 'agent-required' ? { scheduleNeedsAgent: true as const } : {}) });
+  }
   return fail(403, { scheduleRefused: true as const, scheduleMessage: refusalText(enabled ? 'resume' : 'pause', r.reason, creatorOnly) });
 }
 

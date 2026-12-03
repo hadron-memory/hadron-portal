@@ -9,6 +9,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { UPDATE_AGENT_MUTATION } from '$lib/server/queries';
+import { ROLE_CHATBOT_CONVERSATION, ROLE_CHATBOT_PROMPT, ROLE_CHATBOT_STAGE } from '$lib/definition-nodes';
 
 const mockRequest = vi.fn();
 vi.mock('$lib/server/api', () => ({
@@ -70,6 +71,62 @@ describe('agent update action (#488)', () => {
   it('passes visibility through verbatim (uppercase enum)', async () => {
     await runUpdate({ name: 'Agent', urnSlug: 'agent', visibility: 'ORGANIZATION' });
     expect(updateAgentVariables().visibility).toBe('ORGANIZATION');
+  });
+});
+
+// portal#2695 (hrn:node:hadronmemory.com:specs:cor:dmo:020:04): the scaffold a first-attached system memory gets is
+// type `system`, and the conversation, stage and prompt templates carry their roles; the parents carry none.
+describe('agent update action: the scaffold of a newly attached system memory (#2695)', () => {
+  it('writes the chatbot roles on the conversation, stage and prompts and none on the parents', async () => {
+    await runUpdate({ name: 'Agent', urnSlug: 'agent', systemMemoryId: 'mem-9' });
+    const created = mockRequest.mock.calls
+      .map(([, vars]) => (vars as { input?: { loc?: string; nodeType?: string; role?: string } } | undefined)?.input)
+      .filter((i): i is { loc: string; nodeType?: string; role?: string } => typeof i?.loc === 'string');
+    const byLoc = Object.fromEntries(created.map((i) => [i.loc, i]));
+    expect(Object.keys(byLoc).sort()).toEqual([
+      'conversations', 'conversations:setup', 'conversations:setup:onboard',
+      'prompts', 'prompts:partials', 'prompts:partials:metadata-spec', 'prompts:setup', 'prompts:setup:onboard',
+    ]);
+    expect(created.every((i) => i.nodeType === 'system')).toBe(true);
+    expect(byLoc['conversations:setup'].role).toBe(ROLE_CHATBOT_CONVERSATION);
+    expect(byLoc['conversations:setup:onboard'].role).toBe(ROLE_CHATBOT_STAGE);
+    expect(byLoc['prompts:setup:onboard'].role).toBe(ROLE_CHATBOT_PROMPT);
+    expect(byLoc['prompts:partials:metadata-spec'].role).toBe(ROLE_CHATBOT_PROMPT);
+    for (const parent of ['conversations', 'prompts', 'prompts:setup', 'prompts:partials']) expect(byLoc[parent]).not.toHaveProperty('role');
+  });
+});
+
+describe('agent update action: a failed scaffold create is reported (#2695, blind P2)', () => {
+  const failOn = (loc: string, code?: string) => mockRequest.mockImplementation(async (_q: string, vars?: { input?: { loc?: string } }) => {
+    if (vars?.input?.loc === loc) throw Object.assign(new Error('boom'), { response: { errors: [{ message: 'boom', extensions: code ? { code } : {} }] } });
+    return {};
+  });
+  const createdLocs = () => mockRequest.mock.calls.map(([, v]) => (v as { input?: { loc?: string } } | undefined)?.input?.loc).filter((l): l is string => typeof l === 'string');
+
+  it('says so, naming the node, instead of answering "Changes saved."', async () => {
+    failOn('prompts:setup:onboard');
+    const result = await runUpdate({ name: 'Agent', urnSlug: 'agent', systemMemoryId: 'mem-9' });
+    const m = superFormFrom(result)?.message as { type: string; text: string };
+    expect(m.type).toBe('error');
+    expect(m.text).toContain('prompts:setup:onboard');
+  });
+
+  it('does not write the retry gate (`conversations`) when an earlier create failed, so the next save finishes the scaffold', async () => {
+    failOn('prompts:setup:onboard');
+    await runUpdate({ name: 'Agent', urnSlug: 'agent', systemMemoryId: 'mem-9' });
+    expect(createdLocs()).not.toContain('conversations');
+  });
+
+  it('treats a node that is already there as done', async () => {
+    failOn('prompts:setup:onboard', 'CONFLICT');
+    const result = await runUpdate({ name: 'Agent', urnSlug: 'agent', systemMemoryId: 'mem-9' });
+    expect(superFormFrom(result)?.message).toEqual({ type: 'success', text: 'Changes saved.' });
+  });
+
+  it('creates `conversations`, the node the retry gate looks for, last', async () => {
+    await runUpdate({ name: 'Agent', urnSlug: 'agent', systemMemoryId: 'mem-9' });
+    const locs = createdLocs();
+    expect(locs[locs.length - 1]).toBe('conversations');
   });
 });
 

@@ -47,8 +47,13 @@ export function chunkIds(ids: readonly string[], size: number = COLUMN_BATCH): s
   return out;
 }
 
-export interface ColumnChunk {
-  rows: NodeColumnRow[];
+/** A lazily read row: the #1174 columns, or (#2838) a node's properties. */
+export interface IdRow {
+  id: string;
+}
+
+export interface ColumnChunk<R extends IdRow = NodeColumnRow> {
+  rows: R[];
   /** Ids the server would not return (denied or gone). */
   unavailable: string[];
   /** Ids the server dropped to stay under its response-size cap: failed, not absent. */
@@ -57,8 +62,8 @@ export interface ColumnChunk {
   signing?: boolean;
 }
 
-export interface ColumnLoad {
-  rows: Record<string, NodeColumnRow>;
+export interface ColumnLoad<R extends IdRow = NodeColumnRow> {
+  rows: Record<string, R>;
   /** Ids in chunks that failed to load. They stay absent, never guessed. */
   failed: number;
   /** Ids the server would not return (denied or gone). */
@@ -71,12 +76,12 @@ export interface ColumnLoad {
  * rows only. `onProgress` gets the number of ids settled so far (loaded or
  * failed); an aborted signal stops before the next chunk.
  */
-export async function loadNodeColumns(
+export async function loadNodeColumns<R extends IdRow = NodeColumnRow>(
   ids: readonly string[],
-  fetchChunk: (refs: string[]) => Promise<ColumnChunk>,
+  fetchChunk: (refs: string[]) => Promise<ColumnChunk<R>>,
   opts: { signal?: AbortSignal; onProgress?: (settled: number) => void },
-): Promise<ColumnLoad> {
-  const out: ColumnLoad = { rows: {}, failed: 0, unavailable: 0 };
+): Promise<ColumnLoad<R>> {
+  const out: ColumnLoad<R> = { rows: {}, failed: 0, unavailable: 0 };
   let settled = 0;
   for (const refs of chunkIds(ids)) {
     if (opts.signal?.aborted) break;

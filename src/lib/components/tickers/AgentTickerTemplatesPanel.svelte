@@ -20,7 +20,7 @@
   import { createSvelteTable } from '$lib/table/createSvelteTable.svelte';
   import type { PortalColumnDef } from '$lib/table/features';
   import { t } from '$lib/i18n/t';
-  import { cadenceText, isKnownReason, isWellFormedReasons, noReasonsText, quietHoursSummary, reasonHelp, reasonLabel, reasonsSearchText, reasonsUnavailableText, unrecognisedReasonText } from '$lib/tickers/format';
+  import { alarmReasonList, cadenceText, isKnownReason, isWellFormedReasons, noReasonsText, quietHoursSummary, reasonHelp, reasonLabel, reasonsSearchText, reasonsUnavailableText, unrecognisedReasonText } from '$lib/tickers/format';
   import type { AgentTickerTemplate, AgentTickerTemplates, TickerRead } from '$lib/tickers/types';
 
   let {
@@ -43,7 +43,7 @@
       name: `${tp.name} ${tp.tickCode}`,
       cadence: tp.cadenceSeconds,
       quiet: tp.quietHours != null ? quietHoursSummary(tp.quietHours) : '',
-      reasonsText: reasonsSearchText(tp.reasons),
+      reasonsText: reasonsSearchText(tp.reasons, tp.alarmReasons),
     })),
   );
 
@@ -122,13 +122,17 @@
             <span class="flex min-w-0 flex-wrap items-center gap-1">
               {#if !isWellFormedReasons(row.template.reasons)}
                 <span class="text-zinc-500 dark:text-zinc-400">{reasonsUnavailableText()}</span>
-              {:else if row.template.reasons.length === 0}
+              {:else if row.template.reasons.length === 0 && alarmReasonList(row.template.alarmReasons).length === 0}
                 <span class="text-zinc-500 dark:text-zinc-400">{noReasonsText()}</span>
               {:else}
                 {#each row.template.reasons as reason (reason)}
                   <span class="rounded px-1.5 py-0.5 text-xs {reason === 'EVERY_TICK'
                     ? 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'
                     : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'}" title={reasonHelp(reason) ?? undefined}>{reasonLabel(reason)}{#if !isKnownReason(reason)} <span class="text-zinc-600 dark:text-zinc-400">{unrecognisedReasonText()}</span>{/if}</span>
+                {/each}
+                {#if alarmReasonList(row.template.alarmReasons).length > 0}<span class="text-xs text-zinc-500 dark:text-zinc-400">{t('app.tickers.alarms-caption', 'Alarms')}</span>{/if}
+                {#each alarmReasonList(row.template.alarmReasons) as kind (kind)}
+                  <span class="break-all rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{kind}</span>
                 {/each}
               {/if}
             </span>

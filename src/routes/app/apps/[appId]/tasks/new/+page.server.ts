@@ -124,6 +124,7 @@ type ClonePrefill = {
     source: string;
     tags: string;
     closeSessionWhenDone: boolean;
+    finishWithChild: boolean;
     priority: number | null;
     references: string;
     requirements: string;
@@ -164,6 +165,7 @@ async function clonePrefill(client: GraphQLClient, src: AgentTaskDetail): Promis
       source: src.source ?? '',
       tags: src.tags.join(', '),
       closeSessionWhenDone: src.closeSessionWhenDone,
+      finishWithChild: src.finishWithChild,
       priority: src.priority ?? null,
       references: JSON.stringify((src.references ?? []).map((r) => ({ kind: r.kind, target: r.target, label: r.label ?? null }))),
       requirements: JSON.stringify({
@@ -398,6 +400,8 @@ export const actions: Actions = {
     const tags = str(fd, 'tags').split(',').map((x) => x.trim()).filter(Boolean);
     if (tags.length) input.tags = tags;
     input.closeSessionWhenDone = fd.get('closeSessionWhenDone') === 'on';
+    // portal#2944: the server's default is false, so only a ticked switch is sent.
+    if (fd.get('finishWithChild') === 'on') input.finishWithChild = true;
     // portal#2606 (hadron-server#4997): a project is a top-level task with the marker; `project: true`
     // makes both, and the server refuses a contradiction in its own words. Unticked sends nothing.
     if (fd.get('project') === 'on') input.project = true;

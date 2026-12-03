@@ -23,6 +23,7 @@
   import { t } from '$lib/i18n/t';
   import type { WriteRefusal } from '$lib/agent-tasks/actions';
   import WriteRefusalAlert from '$lib/components/agent-tasks/WriteRefusal.svelte';
+  import AlarmReasonsField from '$lib/components/tickers/AlarmReasonsField.svelte';
   import { isKnownReason, isWellFormedReasons, quietHoursSummary, reasonHelp, reasonLabel, cadenceText } from '$lib/tickers/format';
   import { WRITABLE_REASONS } from '$lib/tickers/write';
   import type { AgentTickerTemplate } from '$lib/tickers/types';
@@ -33,7 +34,7 @@
   }: {
     agentId: string;
     /** The template to edit; null adds one. */
-    template?: Pick<AgentTickerTemplate, 'id' | 'name' | 'cadenceSeconds' | 'reasons' | 'quietHours' | 'revision'> | null;
+    template?: Pick<AgentTickerTemplate, 'id' | 'name' | 'cadenceSeconds' | 'reasons' | 'alarmReasons' | 'quietHours' | 'revision'> | null;
   } = $props();
 
   type Tpl = NonNullable<typeof template>;
@@ -44,7 +45,7 @@
   // reload or this form's own save.
   let base = $state.raw<Tpl | null>(null);
   let baseSeeded = false;
-  const dirty = () => typedName !== undefined || typedCadence !== undefined || typedReasons !== undefined || clearQuiet;
+  const dirty = () => typedName !== undefined || typedCadence !== undefined || typedReasons !== undefined || typedAlarm !== undefined || clearQuiet;
   async function adoptLatest() {
     await tick();
     base = template;
@@ -62,6 +63,9 @@
 
   const reasonsEditable = $derived(!base || (isWellFormedReasons(base.reasons) && base.reasons.every(isKnownReason)));
   const storedReasons = $derived<string[]>(base ? (isWellFormedReasons(base.reasons) ? base.reasons : []) : ['READ_TEAM_CHANNEL']);
+  // portal#2941: offered unless the server sent no alarmReasons for this template (it then predates the field).
+  const alarmEditable = $derived(!base || Array.isArray(base.alarmReasons));
+  const storedAlarm = $derived<string[]>(base?.alarmReasons ?? []);
   const storedName = $derived(base?.name ?? '');
   const storedCadence = $derived(base ? String(base.cadenceSeconds) : '');
   const quietText = $derived(base && base.quietHours != null ? quietHoursSummary(base.quietHours) : null);
@@ -69,6 +73,7 @@
   let typedName = $state<string | undefined>(undefined);
   let typedCadence = $state<string | undefined>(undefined);
   let typedReasons = $state<string[] | undefined>(undefined);
+  let typedAlarm = $state<string[] | undefined>(undefined);
   let clearQuiet = $state(false);
   let submitting = $state(false);
   let refusal = $state<WriteRefusal | null>(null);
@@ -83,6 +88,7 @@
   const name = $derived(typedName ?? storedName);
   const cadence = $derived(typedCadence ?? storedCadence);
   const reasons = $derived(typedReasons ?? storedReasons);
+  const alarm = $derived(typedAlarm ?? storedAlarm);
   const cadenceHint = $derived(/^\d+$/.test(cadence.trim()) && Number(cadence) > 0 ? cadenceText(Number(cadence)) : null);
   const stale = $derived(refusal?.kind === 'refused' && (refusal.code === 'TICKER_TEMPLATE_REVISION_MISMATCH' || refusal.code === 'TICKER_TEMPLATE_NOT_FOUND'));
 
@@ -94,7 +100,7 @@
     const key = `${agentId}:${template?.id ?? ''}`;
     if (seededFor !== key) {
       generation++;
-      typedName = typedCadence = typedReasons = undefined;
+      typedName = typedCadence = typedReasons = typedAlarm = undefined;
       clearQuiet = false;
       refusal = null;
       status = null;
@@ -154,6 +160,7 @@
       const sentName = typedName;
       const sentCadence = typedCadence;
       const sentReasons = typedReasons;
+      const sentAlarm = typedAlarm;
       status = null;
       return async ({ result }: { result: { type: string; data?: Record<string, unknown> } }) => {
         if (mine !== generation) return;
@@ -169,10 +176,11 @@
             if (mine !== generation) return;
             await adoptLatest();
             if (mine !== generation) return;
-            const keptDraft = typedName !== sentName || typedCadence !== sentCadence || typedReasons !== sentReasons;
+            const keptDraft = typedName !== sentName || typedCadence !== sentCadence || typedReasons !== sentReasons || typedAlarm !== sentAlarm;
             if (typedName === sentName) typedName = undefined;
             if (typedCadence === sentCadence) typedCadence = undefined;
             if (typedReasons === sentReasons) typedReasons = undefined;
+            if (typedAlarm === sentAlarm) typedAlarm = undefined;
             clearQuiet = false;
             refusal = null;
             status = !editing
@@ -283,6 +291,10 @@
     </fieldset>
   {:else}
     <p class="text-xs text-zinc-600 dark:text-zinc-400">{t('agent.tickers.write.reasons.locked', 'This template has a reason this page can’t show, so its reasons are left as they are.')}</p>
+  {/if}
+
+  {#if alarmEditable}
+    <AlarmReasonsField {formId} value={alarm} stored={storedAlarm} onchange={(next) => (typedAlarm = next)} />
   {/if}
 
   {#if quietText}
