@@ -252,6 +252,29 @@ describe('GET nodes/children (portal#2685)', () => {
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
+  // portal#2920: every spelling of the retired window parameter is refused, not only a non-zero value.
+  it.each(['?parent=a&offset=', '?parent=a&offset=0', '?parent=a&offset=1&offset=2'])('refuses the stale %s before any read', async (search) => {
+    serve();
+    const r = await call('children', search);
+    expect(r.status).toBe(400);
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  // portal#2920: the other retired parameter, `nodeOffset` (the tree's node window before portal#2907), is not
+  // refused: it is simply not read, so it neither changes the answer nor reaches the server.
+  it.each(['&nodeOffset=20', '&nodeOffset=', '&nodeOffset=abc', '&nodeOffset=1&nodeOffset=2'])('ignores a stale %s: the same page, and it is never sent', async (stale) => {
+    serve();
+    const plain = await call('children', '?parent=a');
+    const plainReads = mockRequest.mock.calls.map(([d, v]) => [d, v]);
+    mockRequest.mockClear();
+    serve();
+    const r = await call('children', `?parent=a${stale}`);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual(plain.body);
+    expect(mockRequest.mock.calls.map(([d, v]) => [d, v])).toEqual(plainReads);
+    expect(JSON.stringify(mockRequest.mock.calls)).not.toContain('nodeOffset');
+  });
+
   it('adds no node-type filter of its own and reads no children when nothing is node-backed', async () => {
     serve({ tree: [{ id: 'y', loc: 'ghost:deep', name: 'Deep', memoryId: MEM }] });
     await call('children', '?parent=');
