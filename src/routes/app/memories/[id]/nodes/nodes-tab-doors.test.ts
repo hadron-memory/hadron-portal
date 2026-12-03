@@ -69,16 +69,18 @@ async function call(door: 'page' | 'children', search: string, token: string | n
 const docs = () => mockRequest.mock.calls.map(([d]) => d);
 
 describe.each(['page', 'children'] as const)('GET nodes/%s', (door) => {
+  // The page door pages by `offset`; the tree door by the server's `after` cursor (portal#2907: it carries no
+  // node window any more, so a stale `nodeOffset` is simply not read). `harmlessQuery` is a query each door
+  // answers with a normal read.
+  const harmlessQuery = door === 'page' ? '?offset=0' : '?parent=';
+
   it('refuses with no token, before any read', async () => {
     serve();
-    const r = await call(door, ok, null);
+    const r = await call(door, harmlessQuery, null);
     expect(r.status).toBe(401);
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
-  // The page door pages by `offset`; the tree door by the server's `after` cursor (portal#2907: it carries no
-  // node window any more, so a stale `nodeOffset` is simply not read). `ok` is a harmless query for each.
-  const ok = door === 'page' ? '?offset=0' : '?parent=';
   if (door === 'page') {
     it.each(['', '?offset=', '?offset=-1', '?offset=1.5', '?offset=abc', '?offset=1&offset=2', '?offset=2147483648'])(
       'a bad offset (%s) is a 400 before any read',
@@ -99,34 +101,34 @@ describe.each(['page', 'children'] as const)('GET nodes/%s', (door) => {
 
   it('an unreadable or concealed memory answers the SAME empty page an empty one does', async () => {
     serve({ readable: false });
-    const hidden = await call(door, ok);
+    const hidden = await call(door, harmlessQuery);
     serve({ tree: [] });
-    const empty = await call(door, ok);
+    const empty = await call(door, harmlessQuery);
     expect(hidden.status).toBe(200);
     expect(hidden.body).toEqual(door === 'page' ? { rows: [], hasMore: false } : { rows: [], hasMore: false, endCursor: null, shadows: [] });
     expect(hidden.body).toEqual(empty.body);
     // and it never read nodes for the unreadable one
     serve({ readable: false });
     mockRequest.mockClear();
-    await call(door, ok);
+    await call(door, harmlessQuery);
     expect(docs()).toEqual([MEMORY_SCOPE_QUERY]);
   });
 
   it('a failed read is a retryable failure, not an empty page', async () => {
     serve({ fail: true });
-    const r = await call(door, ok);
+    const r = await call(door, harmlessQuery);
     expect(r.body).toEqual({ failed: true });
     expect(r.body.rows).toBeUndefined();
   });
 
   it('answers no-store', async () => {
     serve();
-    expect((await call(door, ok)).cache).toBe('no-store');
+    expect((await call(door, harmlessQuery)).cache).toBe('no-store');
   });
 
   it('resolves the route ref with the viewer and pins the RESOLVED id, not the URL value', async () => {
     serve();
-    await call(door, ok, 'tok', 'hrn:mem:acme.com:m');
+    await call(door, harmlessQuery, 'tok', 'hrn:mem:acme.com:m');
     const scope = mockRequest.mock.calls.find(([d]) => d === MEMORY_SCOPE_QUERY)!;
     expect(scope[1]).toEqual({ ref: 'hrn:mem:acme.com:m' });
     const read = mockRequest.mock.calls.find(([d]) => d === NODES_PAGE_QUERY || d === LOC_SEGMENTS_QUERY)!;

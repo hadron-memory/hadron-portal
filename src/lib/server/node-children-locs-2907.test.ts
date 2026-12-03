@@ -11,6 +11,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readSegmentsPage } from './node-children';
 import { NODE_LOCS_QUERY } from './queries';
+import { fakeFindNodesLocs } from '$lib/test/fakeFindNodesChildren';
 
 const OWN = 'mem-own';
 const SYS = 'mem-sys';
@@ -46,9 +47,9 @@ function server(nodes: Fx[], opts: { failLocs?: boolean; locsRows?: (vars: Recor
     const offset = (vars.offset as number) ?? 0;
     if (Array.isArray(vars.locs)) {
       if (opts.failLocs) throw new Error('locs read failed');
-      const wanted = new Set(vars.locs as string[]);
-      const rows = opts.locsRows ? opts.locsRows(vars) : nodes.filter((n) => wanted.has(n.loc)).sort(byLoc);
-      return { findNodes: { hits: rows.slice(offset, offset + limit).map(hit) } };
+      // The shared fake models the locs read; the scope is the viewed memory and the one it inherits.
+      if (!opts.locsRows) return fakeFindNodesLocs(nodes, OWN, [OWN, SYS])(vars);
+      return { findNodes: { hits: opts.locsRows(vars).slice(offset, offset + limit).map(hit) } };
     }
     if (typeof vars.childrenOf === 'string') {
       const parent = vars.childrenOf;
@@ -69,8 +70,8 @@ beforeEach(() => {
 describe('portal#2907: the tree joins node data with one locs read', () => {
   it('an inherited node the childrenOf window misses renders as a node', async () => {
     // Own memory has a:n01..a:n20; the inherited memory has a:a0, which sorts FIRST by loc. The segment page
-    // lists own first (n01..n20), but a window of 20 over the interleaved childrenOf read is a0,n01..n19, so
-    // n20 was shown as a node-less branch on main.
+    // lists own first (n01..n20), but a window of 20 over the interleaved childrenOf read was a0,n01..n19, so
+    // the earlier tree showed n20 as a node-less branch. It must now join to its node.
     const nodes: Fx[] = [
       { id: 'sys-a0', loc: 'a:a0', memoryId: SYS },
       ...Array.from({ length: 20 }, (_, i) => ({ id: `own-n${i + 1}`, loc: `a:n${String(i + 1).padStart(2, '0')}`, memoryId: OWN })),
