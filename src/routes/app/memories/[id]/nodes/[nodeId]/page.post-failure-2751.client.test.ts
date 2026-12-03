@@ -9,12 +9,12 @@ import { flushSync } from 'svelte';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { setStubPage } from '$lib/test/stubs/app-stores';
-import { beginEnhanced, submitEnhanced, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
-import { NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_APPROVAL_QUERY } from '$lib/server/queries';
+import { beginEnhanced, lastRequestSignal, submitEnhanced, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
+import { MOVE_NODE_MUTATION, NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_APPROVAL_QUERY } from '$lib/server/queries';
 import { COMMENT_THREADS_QUERY, NODE_COMMENT_SUMMARY_QUERY, SELF_MEMORY_ACCESS_QUERY } from '$lib/server/comments';
 // Static imports: the page is large (see form-ids.client.test.ts).
 import Page from './+page.svelte';
-import { load } from './+page.server';
+import { actions, load } from './+page.server';
 
 const mockRequest = vi.fn();
 vi.mock('$lib/server/api', () => ({ gqlClient: () => ({ request: mockRequest }) }));
@@ -46,6 +46,9 @@ beforeEach(() => {
     if (doc === COMMENT_THREADS_QUERY) return { commentThreads: { total: 0, items: [] } };
     if (doc === NODE_COMMENT_SUMMARY_QUERY) {
       return { node: { id: 'leaf-pk', revision: 4, memory: { id: 'mem-A', urn: PARENT.graph.urn }, commentSummary: { openThreads: 0, resolvedThreads: 0, comments: 0, viewerOpenThreadId: null } } };
+    }
+    if (doc === MOVE_NODE_MUTATION) {
+      throw Object.assign(new Error('occupied'), { response: { errors: [{ message: 'A node already occupies loc taken', extensions: { code: 'NODE_ALREADY_EXISTS' } }] } });
     }
     if (doc === SELF_MEMORY_ACCESS_QUERY) return { effectiveAccess: { canWrite: true, canManage: false } };
     // Superseded approval: the approve form and the verify form are both offered.
@@ -198,5 +201,45 @@ describe('an answer that arrives after the reader moved to another node', () => 
     await submitEnhancedWithResult(again, networkFailure());
     await settle();
     expect(target.textContent).toMatch(copy);
+  });
+});
+
+describe('the real move action answers a refusal', () => {
+  it('its own refusal shows after a POST that got no answer, and the unknown-outcome copy is gone', async () => {
+    const target = await mountNodePage();
+    openMenuItem(target, 'Move');
+    typeMoveLoc(target);
+    const form = target.querySelector<HTMLFormElement>('form[action="?/move"]')!;
+    await submitEnhancedWithResult(form, networkFailure());
+    await settle();
+    expect(target.textContent).toMatch(/couldn.t confirm that the node was moved/i);
+    const fd = new FormData();
+    fd.set('_kind', 'moveNode');
+    fd.set('target', 'hrn:node:acme.com:mem-a:taken');
+    const r = (await (actions as Record<string, (e: never) => Promise<unknown>>).move({
+      request: { formData: async () => fd },
+      params: { id: 'mem-A', nodeId: 'leaf-pk' },
+      locals: { token: 'tok' },
+    } as never)) as { status: number; data: { form: { errors?: { target?: string[] }; message?: { text?: string } } } };
+    const refusalText = r.data.form.errors?.target?.[0] ?? r.data.form.message?.text;
+    expect(refusalText, 'the action refused with a text').toBeTruthy();
+    await submitEnhancedWithResult(form, { type: 'failure', status: r.status, data: r.data as never });
+    target.answer(r.data as never);
+    await settle();
+    expect(target.textContent).toContain(refusalText);
+    expect(target.textContent).not.toMatch(/couldn.t confirm/i);
+  });
+});
+
+describe('a request still in flight when the reader moves to another node', () => {
+  it('is aborted, so its late failure cannot land on the next node', async () => {
+    const target = await mountNodePage();
+    const form = target.querySelector<HTMLFormElement>('form[action="?/duplicate"]')!;
+    await beginEnhanced(form);
+    expect(lastRequestSignal(form).aborted).toBe(false);
+    const data = target.props.data as Record<string, unknown>;
+    target.props.data = { ...data, node: { ...(data.node as object), id: 'other-pk' } };
+    await settle();
+    expect(lastRequestSignal(form).aborted).toBe(true);
   });
 });

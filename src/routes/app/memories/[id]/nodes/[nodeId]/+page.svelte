@@ -801,8 +801,15 @@
   // portal#2751: this component is reused across node navigation, so a POST sent from node A that gets no answer
   // after the reader moved to B must not put A's unknown-outcome copy on B. Each form records the node it was sent
   // from, and its handler speaks only while that node is still the one shown.
+  // Superforms' own timeout can free a form for a second submit while the first request is still in flight, so
+  // moving to another node also aborts what the node left behind sent: its late failure then arrives while the
+  // marker still names the old node, and is dropped.
   const postSentFor: Record<string, string> = {};
-  const sentFrom = (key: string) => () => { postSentFor[key] = node.id; };
+  const postInFlight: Record<string, AbortController> = {};
+  const sentFrom = (key: string) => ({ controller }: { controller: AbortController }) => {
+    postSentFor[key] = node.id;
+    postInFlight[key] = controller;
+  };
   function nodeFencedOnError(key: string, message: () => MessageSink, text: string) {
     const own = postFailureOnError(message, text);
     return (event?: unknown): void => { if (postSentFor[key] === node.id) own(event); };
@@ -1133,6 +1140,9 @@
   $effect(() => {
     void node.id;
     untrack(() => {
+      for (const [key, controller] of Object.entries(postInFlight)) {
+        if (postSentFor[key] !== node.id) { controller.abort(); delete postInFlight[key]; }
+      }
       for (const store of [flowMessage, testFlowMessage, moveMessage, deleteMessage, createParentMessage, duplicateMessage, convertToTaskMessage, approveMessage, verifyMessage]) {
         if (unconfirmedPostText(get(store))) store.set(undefined);
       }
