@@ -1,6 +1,7 @@
 <script lang="ts">
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import AgentLifecycle from './AgentLifecycle.svelte';
+  import AgentOpenTaskLimit from './AgentOpenTaskLimit.svelte';
   import TabRow from '$lib/components/TabRow.svelte';
   import BootProvenance from '$lib/components/BootProvenance.svelte';
   import AgentMemberRolesEditor from './AgentMemberRolesEditor.svelte';
@@ -1915,6 +1916,11 @@
            still decides and its refusal is shown as text. -->
       {#if data.canManageAgent === true}
         <AgentLifecycle ownerId={agent.id} lifecycle={agent.lifecycle ?? 'LONG_LIVED'} />
+        <!-- portal#2925: how many open tasks one of its workers may hold. Managers only; the server still decides. A missing
+             value shows no control rather than a made-up number. -->
+        {#if typeof agent.openTaskLimit === 'number'}
+          <AgentOpenTaskLimit ownerId={agent.id} limit={agent.openTaskLimit} />
+        {/if}
       {/if}
 
       <!-- Danger zone -->

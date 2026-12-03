@@ -1,15 +1,18 @@
 /**
- * portal#2925 (hadron-server#5769, cor:agt:060:05): the Agent page lets a manager set the open-task limit. The action
+ * portal#2925 (hadron-server#5769, hrn:node:hadronmemory.com:specs:cor:agt:060:05): the Agent page lets a manager set the open-task limit. The action
  * sends `updateAgent(ref, openTaskLimit)` and nothing else, refuses anything but a whole number from 1 to 100 before any
  * request, shows the server's BAD_USER_INPUT text as it comes back, and the server's refusal for a person who may not
  * manage the Agent is shown as a refused save (the gate is the server's; the page derives none).
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UPDATE_AGENT_MUTATION, AGENT_QUERY } from '$lib/server/queries';
 
 const mockRequest = vi.fn();
 vi.mock('$lib/server/api', () => ({ gqlClient: () => ({ request: mockRequest }) }));
 vi.mock('$lib/server/guards', () => ({ requireNonConsumer: vi.fn().mockResolvedValue(undefined) }));
+
+// The page module is large: load it once, outside any case's own timeout.
+beforeAll(async () => { await import('./+page.server'); }, 120_000);
 
 beforeEach(() => {
   mockRequest.mockReset();

@@ -5,6 +5,7 @@ import { loadTesterOrgs } from '$lib/server/agent-tester/resolve-agent';
 import { memberRolesFormId, UNSCOPED_MEMBER_ROLES_FORM_ID } from './member-roles-form-id';
 import { loadAgentExtensions, loadSystemMemoryIdentity } from '$lib/server/agent-profile';
 import { agentBaseSchema, agentIndexRefsSchema } from './inheritance-schema';
+import { parseOpenTaskLimit } from './open-task-limit';
 import { loadInheritanceManagement, loadBaseCandidates, baseVariables, indexVariables, SET_AGENT_BASE_MUTATION, SET_AGENT_INDEX_REFS_MUTATION } from '$lib/server/agent-inheritance-write';
 import { loadAgentInheritance } from '$lib/server/agent-inheritance';
 import {
@@ -49,7 +50,7 @@ import {
   AGENT_REGISTER_DEFAULTS_QUERY,
   AGENT_RESET_CONTEXT_QUERY,
   UPDATE_AGENT_RESET_CONTEXT_MUTATION,
-  UPDATE_AGENT_LIFECYCLE_MUTATION,
+  UPDATE_AGENT_LIFECYCLE_MUTATION, UPDATE_AGENT_OPEN_TASK_LIMIT_MUTATION,
   AGENT_BOOT_POINTER_QUERY,
   AGENT_BOOT_START_QUERY,
   CREATE_NODE_MUTATION,
@@ -814,6 +815,31 @@ export const actions: Actions = {
           return fail(404, { lifecycleError: t('agent.lifecycle.error.not-found', 'This agent is not available to you.') });
         default:
           return fail(400, { lifecycleError: t('agent.lifecycle.error.failed', 'Not saved. Try again.') });
+      }
+    }
+  },
+
+  // portal#2925 (hadron-server#5769, hrn:node:hadronmemory.com:specs:cor:agt:060:05): only openTaskLimit is sent, so a save of anything else on this page never
+  // carries it. The server's updateAgent gate decides who may (the page shows the control to managers and derives no rule of
+  // its own); a refusal, including BAD_USER_INPUT, is shown as it comes back.
+  updateOpenTaskLimit: async ({ request, params, locals }) => {
+    const parsed = parseOpenTaskLimit((await request.formData()).get('openTaskLimit'));
+    if (!parsed.ok) return fail(400, { openTaskLimitError: parsed.reason });
+    try {
+      await gqlClient(locals.token).request(UPDATE_AGENT_OPEN_TASK_LIMIT_MUTATION, { ref: params.id, openTaskLimit: parsed.value });
+      return { openTaskLimitSaved: parsed.value };
+    } catch (e: unknown) {
+      // Only a recognised refusal came before any commit; anything else may have come after one (never "Not saved").
+      if (!isDefiniteRefusal(e, ['AGENT_NOT_FOUND'])) return fail(502, { openTaskLimitError: t('agent.open-task-limit.error.unconfirmed', 'Couldn’t confirm the save; checking…'), uncertain: true });
+      switch (extractGqlErrorCode(e)) {
+        case 'FORBIDDEN':
+          return fail(403, { openTaskLimitError: t('agent.open-task-limit.error.forbidden', 'Only the agent’s owner or an organization admin can change this.') });
+        case 'AGENT_NOT_FOUND':
+          return fail(404, { openTaskLimitError: t('agent.open-task-limit.error.not-found', 'This agent is not available to you.') });
+        case 'BAD_USER_INPUT':
+          return fail(400, { openTaskLimitError: extractGqlError(e, t('agent.open-task-limit.error.invalid', 'Enter a whole number from 1 to 100.')) });
+        default:
+          return fail(400, { openTaskLimitError: t('agent.open-task-limit.error.failed', 'Not saved. Try again.') });
       }
     }
   },
