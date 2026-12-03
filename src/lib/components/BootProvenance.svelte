@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '$lib/i18n/t';
   import { onDestroy, tick } from 'svelte';
-  import type { ProvenancePage, ProvenanceRow } from '$lib/boot-install';
+  import { PROVENANCE_PAGE_SIZE, type ProvenancePage, type ProvenanceRow } from '$lib/boot-install';
   import DataTable from './table/DataTable.svelte';
   import Urn from './Urn.svelte';
   import { createSvelteTable } from '$lib/table/createSvelteTable.svelte';
@@ -30,7 +30,7 @@
       : s.signed ? t('boot.provenance.signed-only', 'Signed only') : '';
     return only ? `${which} · ${only}` : which;
   }
-  const table = createSvelteTable<ProvenanceRow>({ get data() { return page?.items ?? []; }, columns, enableColumnResizing: true, columnResizeMode: 'onChange', initialState: { pagination: { pageIndex: 0, pageSize: 20 } } });
+  const table = createSvelteTable<ProvenanceRow>({ get data() { return page?.items ?? []; }, columns, enableColumnResizing: true, columnResizeMode: 'onChange', initialState: { pagination: { pageIndex: 0, pageSize: PROVENANCE_PAGE_SIZE } } });
   async function load(next: number, retry = false) {
     const stamp = ++epoch, expected = identity;
     busy = true; attemptedOffset = next;
@@ -75,8 +75,8 @@
       </DataTable>
       <p>{t('boot.provenance.range', '{start}–{end} of {total}', { start: page.items.length ? offset + 1 : 0, end: offset + page.items.length, total: page.total })}</p>
       <nav class="flex gap-3 text-sm" aria-label={t('boot.provenance.paging', 'Provenance pages')}>
-      <button class="rounded border border-zinc-300 px-3 py-1.5 disabled:opacity-40 dark:border-zinc-600" type="button" disabled={busy || offset === 0} onclick={() => load(Math.max(0, offset - 20))}>{t("boot.install.50f94286ba", "Previous")}</button>
-      <button class="rounded border border-zinc-300 px-3 py-1.5 disabled:opacity-40 dark:border-zinc-600" type="button" disabled={busy || !page.hasMore} onclick={() => load(offset + 20)}>{t("boot.install.bc981983e7", "Next")}</button>
+      <button class="rounded border border-zinc-300 px-3 py-1.5 disabled:opacity-40 dark:border-zinc-600" type="button" disabled={busy || offset === 0} onclick={() => load(Math.max(0, offset - PROVENANCE_PAGE_SIZE))}>{t("boot.install.50f94286ba", "Previous")}</button>
+      <button class="rounded border border-zinc-300 px-3 py-1.5 disabled:opacity-40 dark:border-zinc-600" type="button" disabled={busy || !page.hasMore} onclick={() => load(offset + PROVENANCE_PAGE_SIZE)}>{t("boot.install.bc981983e7", "Next")}</button>
       </nav>
     </section>
   {/if}

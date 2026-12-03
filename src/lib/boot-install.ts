@@ -28,6 +28,8 @@ export function servedNowText(value: Serve, owner: CompileOwner, nodeId: string)
     ? t('boot.install.worker-serve', 'This worker’s next bind would get revision {n} of {prompt}.', { n: s.servedRevSeq, prompt })
     : t('boot.install.app-serve', 'A worker without its own prompt, a chat or a run started now would get revision {n} of {prompt}.', { n: s.servedRevSeq, prompt });
 }
+/** One page of provenance rows: the query's `limit`, the table's page size and both paging buttons' stride. */
+export const PROVENANCE_PAGE_SIZE = 20;
 export type ProvenanceRow = { name: string | null; urn: string | null; omitted: boolean; kind: string; order: number; depth: number; revNo: number; selection: { rev: number | null; approved: boolean; signed: boolean }; pruned: boolean | null };
 export type ProvenancePage = { items: ProvenanceRow[]; total: number; hasMore: boolean; pruned: boolean; offset: number };
 export type InstallCompiled = { id: string; urn: string; revision: number; content: string; pending: boolean; lint: { items: { kind: string; position: number; text: string }[]; total: number } | null };
