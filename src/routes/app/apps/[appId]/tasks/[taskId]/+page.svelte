@@ -19,6 +19,7 @@
   import TaskHandle from '$lib/components/agent-tasks/TaskHandle.svelte';
   import TaskClones from '$lib/components/agent-tasks/TaskClones.svelte';
   import TaskLineage from '$lib/components/agent-tasks/TaskLineage.svelte';
+  import type { TaskEndCondition } from '$lib/agent-tasks/types';
   import { isProjectZero, taskHref } from '$lib/agent-tasks/handle';
   import TaskActionBar from '$lib/components/agent-tasks/TaskActionBar.svelte';
   import { fmtRunTime } from '$lib/flow/runs';
@@ -103,6 +104,27 @@
     if (r?.minTier) parts.push(t('app.tasks.req.min-tier', 'a {tier}-tier model or higher', { tier: r.minTier }));
     return parts.join(', ');
   });
+
+  /**
+   * portal#2962: a known condition shows its plain wording, never the enum name. A value this build does not know (a
+   * server ahead of it) shows raw with no help line, so no condition is hidden. A new member of `TaskEndCondition`
+   * fails the exhaustiveness check here at compile time.
+   */
+  const endConditionLabel = (c: TaskEndCondition): string => {
+    switch (c) {
+      case 'PR_FROZEN': return t('app.tasks.end-condition.pr-frozen', 'PR head frozen');
+      case 'SEATS_STARTED': return t('app.tasks.end-condition.seats-started', 'Review seats started');
+      default: return String(c satisfies never);
+    }
+  };
+  const endConditionHelp = (c: TaskEndCondition): string => {
+    switch (c) {
+      case 'PR_FROZEN': return t('app.tasks.end-condition.pr-frozen-help', 'The task’s PR has a frozen head.');
+      case 'SEATS_STARTED':
+        return t('app.tasks.end-condition.seats-started-help', 'The task’s PR has a frozen head and a review schedule, and every scheduled review seat has a current task started or finished at the latest frozen head.');
+      default: { c satisfies never; return ''; }
+    }
+  };
 
   const resolutionLabel = (r: string | null) =>
     r === 'ENDED'
@@ -305,6 +327,22 @@
           ? t('app.tasks.fact.finish-with-child-on', 'Finishes by itself once every child task is finished')
           : t('app.tasks.fact.finish-with-child-off', 'Stays open until finished by hand')}
       </dd>
+
+      {#if task.endConditions?.length}
+        <dt class="text-zinc-500 dark:text-zinc-400">{t('app.tasks.fact.end-conditions', 'Finishes only when')}</dt>
+        <dd class="min-w-0" data-testid="task-end-conditions">
+          <ul class="space-y-1">
+            {#each task.endConditions as c (c)}
+              <li>
+                {endConditionLabel(c)}
+                {#if endConditionHelp(c)}
+                  <span class="block text-xs text-zinc-500 dark:text-zinc-400">{endConditionHelp(c)}</span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        </dd>
+      {/if}
 
       {#if task.tags.length}
         <dt class="text-zinc-500 dark:text-zinc-400">{t('app.tasks.fact.tags', 'Tags')}</dt>
