@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
-import { submitEnhanced, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
+import { beginEnhanced, submitEnhanced, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
@@ -26,19 +26,19 @@ const channel = {
   lastSeq: 12, lastMessageAt: null, createdAt: '2026-09-01T00:00:00Z', memoryId: 'mem-shared', memory: SHARED,
 };
 
-async function mountPage() {
+async function mountPage(actionData: unknown = null) {
   const data = {
     appRows: [], orgRows: [], attendees: [], canManageRegister: true, registerLoadFailed: false,
     addAttendanceForm: await superValidate(zod4(addAttendanceSchema), { errors: false }),
     editAttendanceForm: await superValidate(zod4(editAttendanceSchema), { errors: false }),
     removeAttendanceForm: await superValidate(zod4(removeAttendanceSchema), { errors: false }),
     app: { id: 'app-1', name: 'Team', urn: 'hrn:app:acme.com:team', organizationId: 'org-1', defaultChannel: { id: 'ch-other' }, sharedMemory: SHARED },
-    channels: [channel], total: 1, defaultChannelId: 'ch-other', canWrite: { 'mem-shared': true },
+    channels: [channel, { ...channel, id: 'ch-x', name: 'Other', loc: 'chats:x', chatRootUrn: 'hrn:node:acme.com:team-shared:chats:x' }], total: 2, defaultChannelId: 'ch-other', canWrite: { 'mem-shared': true },
     createForm: await superValidate(zod4(createChannelSchema), { errors: false }),
     renameForm: await superValidate(zod4(renameChannelSchema), { errors: false }),
     deleteForm: await superValidate(zod4(deleteChannelSchema), { errors: false }),
   };
-  const m = mountComponent(Page as never, reactiveProps<Record<string, unknown>>({ data, form: null }) as never) as Mounted<Record<string, unknown>>;
+  const m = mountComponent(Page as never, reactiveProps<Record<string, unknown>>({ data, form: actionData }) as never) as Mounted<Record<string, unknown>>;
   mounted.push(m);
   await tick(3);
   return m.target;
@@ -64,5 +64,48 @@ describe('a Channels POST that fails at the network layer', () => {
     expect(target.textContent).toMatch(copy);
     expect(target.textContent).not.toContain('Failed to fetch');
     expect((await submitEnhanced(form!)).cancelled).toBe(false);
+  });
+});
+
+describe('an answer that arrives after the dialog moved to another Channel', () => {
+  it.each([
+    ['rename', '?/renameChannel', 'Rename'],
+    ['delete', '?/deleteChannel', 'Delete'],
+  ] as const)('%s: A\u2019s unknown-outcome copy never lands in B\u2019s dialog', async (_n, action, item) => {
+    const target = await mountPage();
+    rowMenuItems(target, item)[0]?.click();
+    await tick(3);
+    const deliver = await beginEnhanced(target.querySelector<HTMLFormElement>(`form[action$="${action}"]`)!);
+    // A's own menu no longer offers the item, so the last one offered is B's.
+    rowMenuItems(target, item).at(-1)?.click();
+    await tick(3);
+    expect(target.querySelector<HTMLInputElement>(`form[action$="${action}"] input[name=ref]`)?.value, 'the dialog moved to B').toBe('ch-x');
+    await deliver(networkFailure());
+    await tick(3);
+    expect(target.textContent).not.toMatch(/couldn.t confirm/i);
+  });
+
+  it('the copy still shows when the dialog has not moved', async () => {
+    const target = await mountPage();
+    rowMenuItems(target, 'Rename')[0]?.click();
+    await tick(3);
+    const deliver = await beginEnhanced(target.querySelector<HTMLFormElement>('form[action$="?/renameChannel"]')!);
+    await deliver(networkFailure());
+    await tick(3);
+    expect(target.textContent).toMatch(/couldn.t confirm that the Channel was renamed/i);
+  });
+});
+
+describe('a Channel create whose earlier answer was a refusal', () => {
+  it('shows the unknown-outcome copy for the new attempt, not the old refusal', async () => {
+    const failed = await superValidate({ _kind: 'createChannel', name: 'Taken' }, zod4(createChannelSchema));
+    failed.message = { type: 'error', text: 'That name is refused.' };
+    const target = await mountPage({ form: failed });
+    expect(target.textContent).toContain('That name is refused.');
+    const form = target.querySelector<HTMLFormElement>('form[action$="?/createChannel"]')!;
+    await submitEnhancedWithResult(form, networkFailure());
+    await tick(3);
+    expect(target.textContent).toMatch(/check this App.s Channels before you try again/i);
+    expect(target.textContent).not.toContain('That name is refused.');
   });
 });

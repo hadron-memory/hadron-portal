@@ -67,6 +67,8 @@
 
   // ── rename (one form, re-pointed at the row being edited) ──
   let editing = $state<string | null>(null);
+  let renameSentFor: string | null = null;
+  const renamePostFailed = postFailureOnError((): MessageSink => renameMessage, postFailureText({ kind: 'change', what: t('form.channel-rename.unconfirmed', 'the Channel was renamed') }));
   const {
     form: renameData, errors: renameErrors, message: renameMessage, submitting: renaming, enhance: renameEnhance,
   } = superForm<RenameForm, App.Superforms.Message, RenameForm>(
@@ -76,7 +78,9 @@
       clearOnSubmit: 'none',
       invalidateAll: false,
       onUpdated: written,
-      onError: postFailureOnError((): MessageSink => renameMessage, postFailureText({ kind: 'change', what: t('form.channel-rename.unconfirmed', 'the Channel was renamed') })),
+      onSubmit: () => { renameSentFor = editing; },
+      // One form serves every row: an answer that arrives once the editor moved to another row is not that row's.
+      onError: (event) => { if (editing === renameSentFor) renamePostFailed(event); },
       onResult: ({ result }) => {
         if (result.type === 'success') editing = null;
       },
@@ -94,6 +98,8 @@
 
   // ── delete (confirmed per row; the App's default gets a stronger warning) ──
   let confirmingDelete = $state<string | null>(null);
+  let deleteSentFor: string | null = null;
+  const deletePostFailed = postFailureOnError((): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.channel-delete.unconfirmed', 'the Channel was deleted') }));
   const {
     form: deleteData, message: deleteMessage, submitting: deleting, enhance: deleteEnhance,
   } = superForm<DeleteForm, App.Superforms.Message, DeleteForm>(
@@ -102,7 +108,8 @@
       validators: zod4Client(deleteChannelSchema),
       invalidateAll: false,
       onUpdated: written,
-      onError: postFailureOnError((): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.channel-delete.unconfirmed', 'the Channel was deleted') })),
+      onSubmit: () => { deleteSentFor = confirmingDelete; },
+      onError: (event) => { if (confirmingDelete === deleteSentFor) deletePostFailed(event); },
       onResult: ({ result }) => {
         if (result.type === 'success') confirmingDelete = null;
       },

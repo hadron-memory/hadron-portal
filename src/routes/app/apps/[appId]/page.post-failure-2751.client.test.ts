@@ -107,7 +107,7 @@ describe('an answer that arrives after the App changed', () => {
     const data = props!.data;
     if (moved) props!.data = { ...data, app: { ...(data.app as object), id: 'a2' } };
     await tick(3);
-    await deliver(networkFailure()).catch(() => undefined);
+    await deliver(networkFailure());
     await tick(3);
     expect(/before you try again/i.test(target.textContent ?? '')).toBe(!moved);
   });
