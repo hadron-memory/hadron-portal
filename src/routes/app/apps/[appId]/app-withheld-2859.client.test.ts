@@ -123,6 +123,15 @@ describe('the owner’s view, with real values', () => {
   });
 });
 
+describe('the chatbot AI config, for a manager whose App has none set', () => {
+  // chatbotAiConfigId is null for "none set" AND for "withheld"; only the member projection tells them apart,
+  // so a manager with an explicit null must still get the picker, never "Not shown to you".
+  it('offers the picker and does not say it is withheld', async () => {
+    const target = await mountPage('settings', { ...OWNER_VALUES, role: 'OWNER', chatbotAiConfigId: null, agentId: 'ag1', agent: { id: 'ag1', urn: 'hrn:agent:acme.com:scribe', name: 'Scribe', personaRole: 'writer' } }, { canManageApp: true, org: { id: 'o1', name: 'Acme', urn: 'hrn:org:acme.com' } }, 'chatbot-ai-config');
+    expect(target.querySelector('[data-testid="chatbot-ai-config-withheld"]')).toBeNull();
+  });
+});
+
 describe.each(kinds)('App settings sections, as %s', (_name, app, data) => {
   it('says the sweep mode is not shown, never "OFF"', async () => {
     const target = await mountPage('settings', app, data, 'sweep-mode');
