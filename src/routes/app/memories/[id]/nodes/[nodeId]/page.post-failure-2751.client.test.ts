@@ -222,7 +222,8 @@ describe('the real move action answers a refusal', () => {
       locals: { token: 'tok' },
     } as never)) as { status: number; data: { form: { errors?: { target?: string[] }; message?: { text?: string } } } };
     const refusalText = r.data.form.errors?.target?.[0] ?? r.data.form.message?.text;
-    expect(refusalText, 'the action refused with a text').toBeTruthy();
+    expect(mockRequest.mock.calls.some(([q]) => q === MOVE_NODE_MUTATION), 'the move mutation was reached').toBe(true);
+    expect(refusalText, 'the action refused with the occupied-location text').toMatch(/already occupies/i);
     await submitEnhancedWithResult(form, { type: 'failure', status: r.status, data: r.data as never });
     target.answer(r.data as never);
     await settle();
@@ -232,15 +233,21 @@ describe('the real move action answers a refusal', () => {
 });
 
 describe('a request still in flight when the reader moves to another node', () => {
-  it('is aborted, so its late failure cannot land on the next node', async () => {
-    const target = await mountNodePage();
-    const form = target.querySelector<HTMLFormElement>('form[action="?/duplicate"]')!;
-    await beginEnhanced(form);
-    expect(lastRequestSignal(form).aborted).toBe(false);
-    const data = target.props.data as Record<string, unknown>;
-    target.props.data = { ...data, node: { ...(data.node as object), id: 'other-pk' } };
-    await settle();
-    expect(lastRequestSignal(form).aborted).toBe(true);
+  it('is not aborted (its outcome may be committed), and a second submit waits for it even past superforms\' 8 s timeout', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const target = await mountNodePage();
+      const form = target.querySelector<HTMLFormElement>('form[action="?/duplicate"]')!;
+      await beginEnhanced(form);
+      const data = target.props.data as Record<string, unknown>;
+      target.props.data = { ...data, node: { ...(data.node as object), id: 'other-pk' } };
+      await settle();
+      expect(lastRequestSignal(form).aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(9000);
+      expect((await submitEnhanced(form)).cancelled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
