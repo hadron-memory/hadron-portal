@@ -31,6 +31,17 @@ const gqlError = (code: string, message: string) => ({ response: { errors: [{ me
 const writes = () => mockRequest.mock.calls.filter(([q]) => typeof q === 'string' && q.includes('openTaskLimit') && q.includes('mutation'));
 
 describe('Agent open-task limit action (portal#2925)', () => {
+  // blind F1: a body that cannot be parsed is a field-level 400 (and nothing is sent), not a route error.
+  it('a body that cannot be parsed answers 400 with the reason and sends nothing', async () => {
+    const { actions } = await import('./+page.server');
+    const result = (await (actions as Record<string, (e: never) => Promise<unknown>>).updateOpenTaskLimit(
+      { request: { formData: async () => { throw new TypeError('Content-Type was not one of "multipart/form-data"'); } }, params: { id: 'agent-1' }, locals: { token: 'tok' } } as never,
+    )) as { status: number; data: { openTaskLimitError: string } };
+    expect(result.status).toBe(400);
+    expect(result.data.openTaskLimitError).toMatch(/whole number from 1 to 100/);
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
   it.each(['1', '5', '100', ' 7 '])('sends %j as a number, with exactly ref and openTaskLimit', async (value) => {
     const result = await run(value);
     expect(writes()).toHaveLength(1);

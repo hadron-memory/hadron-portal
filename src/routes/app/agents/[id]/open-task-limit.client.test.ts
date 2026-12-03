@@ -45,6 +45,14 @@ describe('Agent Settings: open-task limit (portal#2925)', () => {
     expect(save(root).disabled).toBe(false);
   });
 
+  // blind F2: the mutation sends a number, so "003" over a saved 3 is no change.
+  it('a value that is the saved number written another way is no change', async () => {
+    const root = await mountSettings(true, 3);
+    type(input(root)!, '003');
+    expect(save(root).disabled).toBe(true);
+    expect(form(root).querySelector('[role="alert"]')!.hasAttribute('hidden')).toBe(true);
+  });
+
   it('saving a valid value sends it', async () => {
     const root = await mountSettings(true, 3);
     type(input(root)!, '12');
