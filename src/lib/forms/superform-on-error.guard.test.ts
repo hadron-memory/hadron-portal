@@ -15,8 +15,6 @@ import { findSuperFormCallsWithoutOnError } from './superform-on-error-scan';
 
 const SRC = resolve(__dirname, '../..');
 const NOT_YET_CONVERTED: readonly string[] = [
-  'routes/app/apps/[appId]/+page.svelte',
-  'routes/app/apps/[appId]/AppChannelsBody.svelte',
   'routes/app/memories/[id]/nodes/[nodeId]/+page.svelte',
   'routes/app/memories/[id]/settings/+page.svelte',
 ];

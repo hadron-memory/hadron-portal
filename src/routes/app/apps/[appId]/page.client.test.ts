@@ -5562,13 +5562,17 @@ describe('Link and Unlink answers belong to their App visit (#1776)', () => {
       await tick(3);
       expect(fresh.m.target.textContent).toContain(`CURRENT ${kind} refusal`);
     });
-    it(`${kind}: B own failed request keeps its existing error handling`, async () => {
+    // portal#2751: the default onError rethrew here and left the form submitting; B's own failed request now
+    // shows the form's unknown-outcome copy and never the transport text.
+    it(`${kind}: B own failed request shows the unknown-outcome copy, not the transport text`, async () => {
       const { m, props } = await mountAgents();
       await begin(m.target, kind);
       await move(props, 'a2');
       const b = await begin(m.target, kind);
-      await expect(b.delayed.finish(await answer(kind, 'error', b.id, 'B') as never))
-        .rejects.toMatchObject({ message: 'B failed request' });
+      await b.delayed.finish(await answer(kind, 'error', b.id, 'B') as never);
+      await tick(3);
+      expect(m.target.textContent).toMatch(/couldn.t confirm/i);
+      expect(m.target.textContent).not.toContain('B failed request');
     });
     it.each(['success', 'refusal', 'redirect'] as const)(`${kind}: B own %s still lands after navigation`, async outcome => {
       const { m, props } = await mountAgents();
