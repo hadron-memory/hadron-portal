@@ -10,6 +10,9 @@ const base: AiConfigTestResult = {
   latencyMs: 1, reply: null, error: null,
 };
 const html = (r: AiConfigTestResult) => render(AiConfigTestFeedback, { props: { result: testResultView(r) } }).body;
+const RUN_SENTENCE = 'Run checks that Hadron can call the provider with these settings.';
+const CHAT_SENTENCE = 'Chat checks that the model replies by calling a tool, which chat needs.';
+const SPLIT_SENTENCE = 'One can pass while the other does not.';
 
 // portal#2868: one parse per rendered result, and every window it opens is
 // closed after the test, whether the test passed or failed.
@@ -32,6 +35,13 @@ const parse = (h: string) => {
   const dom = new JSDOM(h);
   openWindows.push(dom.window);
   return dom.window;
+
+};
+// The overall heading and explanation must occur inside the overall card.
+const overallCard = (doc: Document) => {
+  const el = doc.querySelector('[data-testid="ai-config-test-overall"]');
+  expect(el).not.toBeNull();
+  return el!.textContent ?? '';
 };
 const card = (doc: Document, leg: 'run' | 'chat') => {
   const el = doc.querySelector(`[data-testid="ai-config-test-${leg}"]`);
@@ -69,13 +79,14 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
   it('Run passes and Chat fails: reports the overall result and retains both named legs', () => {
     const h = html({ ...base, chat: { status: 'FAIL_MALFORMED' } });
     expect(h).toContain('data-testid="ai-config-test-overall"');
-    expect(h).toContain('Test did not fully pass');
-    expect(h).toContain('Run checks a provider call');
-    expect(h).toContain('Chat checks a tool-calling response');
-    expect(h).toContain('One can pass while the other does not');
+    const document = parse(h).document;
+    const o = overallCard(document);
+    expect(o).toContain('Test did not fully pass');
+    expect(o).toContain(RUN_SENTENCE);
+    expect(o).toContain(CHAT_SENTENCE);
+    expect(o).toContain(SPLIT_SENTENCE);
     expect(h).toContain('data-testid="ai-config-test-run"');
     expect(h).toContain('data-testid="ai-config-test-chat"');
-    const { document } = parse(h);
     expect(hasExactDescendantText(card(document, 'run'), 'Run')).toBe(true);
     expect(hasExactDescendantText(card(document, 'chat'), 'Chat')).toBe(true);
     expect(h).toContain('Works: p / m');
@@ -85,7 +96,13 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
   it('both fail: reports one overall result and retains each failure without provider error text', () => {
     const h = html({ ...base, ok: false, error: { code: 'LLM_CALL_FAILED', message: 'SECRET_PROVIDER_TEXT', transient: false }, chat: { status: 'FAIL_TEXT_ONLY' } });
     expect(h).toContain('data-testid="ai-config-test-overall"');
-    expect(h).toContain('Test did not fully pass');
+    const document = parse(h).document;
+    const o = overallCard(document);
+    expect(o).toContain('Test failed');
+    expect(o).not.toContain('Test did not fully pass');
+    expect(o).toContain(RUN_SENTENCE);
+    expect(o).toContain(CHAT_SENTENCE);
+    expect(o).not.toContain('One can pass while the other does not');
     expect(h).toContain('data-testid="ai-config-test-run"');
     expect(h).toContain('data-testid="ai-config-test-chat"');
     expect(h).toContain('The provider call failed.');
@@ -95,7 +112,12 @@ describe('#2835 a single test explains both Run and Chat checks', () => {
 
   it('Run fails and Chat passes: still reports an incomplete test and preserves both outcomes', () => {
     const h = html({ ...base, ok: false, error: { code: 'NO_API_KEY', message: 'SECRET', transient: false }, chat: { status: 'PASS' } });
-    expect(h).toContain('Test did not fully pass');
+    const document = parse(h).document;
+    const o = overallCard(document);
+    expect(o).toContain('Test did not fully pass');
+    expect(o).toContain(RUN_SENTENCE);
+    expect(o).toContain(CHAT_SENTENCE);
+    expect(o).toContain(SPLIT_SENTENCE);
     expect(h).toContain('This configuration has no key stored.');
     expect(h).toContain('Passed: the model returned one valid response.');
     expect(h).not.toContain('SECRET');
