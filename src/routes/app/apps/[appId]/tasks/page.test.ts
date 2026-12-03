@@ -7,6 +7,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import { parseHandle } from '$lib/agent-tasks/handle';
+import { selectsFieldPath } from '$lib/test/graphql-selection';
+import { AGENT_TASK_DETAIL_QUERY } from '$lib/server/queries';
 
 // The node lane has no $app/* (only the client lane aliases navigation).
 vi.mock('$app/navigation', () => ({ invalidateAll: vi.fn(), goto: vi.fn(), beforeNavigate: () => {} }));
@@ -204,20 +206,26 @@ describe('task page', () => {
   });
 
   describe('Finishes only when (portal#2962)', () => {
-    it('lists both conditions, in enum order, by their plain wording and never the enum names', () => {
+    const box = (html: string) => html.match(/data-testid="task-end-conditions"[\s\S]*?<\/ul>/)?.[0] ?? '';
+
+    it('lists both conditions by their plain wording, in the order the server sent, and never the enum names', () => {
       const html = taskPage({ task: detail({ endConditions: ['PR_FROZEN', 'SEATS_STARTED'] }) });
       expect(html).toContain('Finishes only when');
-      const a = html.indexOf('PR head frozen');
-      const b = html.indexOf('Review seats started');
+      const a = box(html).indexOf('PR head frozen');
+      const b = box(html).indexOf('Review seats started');
       expect(a).toBeGreaterThan(-1);
       expect(b).toBeGreaterThan(a);
-      expect(html).not.toContain('PR_FROZEN');
-      expect(html).not.toContain('SEATS_STARTED');
+      expect(box(html)).not.toContain('PR_FROZEN');
+      expect(box(html)).not.toContain('SEATS_STARTED');
+    });
+    it('shows the server order as sent, not a sort of its own', () => {
+      const html = box(taskPage({ task: detail({ endConditions: ['SEATS_STARTED', 'PR_FROZEN'] }) }));
+      expect(html.indexOf('Review seats started')).toBeLessThan(html.indexOf('PR head frozen'));
     });
     it('states each condition as the server judges it, never as reviewed or approved', () => {
-      const html = taskPage({ task: detail({ endConditions: ['PR_FROZEN', 'SEATS_STARTED'] }) });
+      const html = box(taskPage({ task: detail({ endConditions: ['PR_FROZEN', 'SEATS_STARTED'] }) }));
       expect(html).toContain('The task’s PR has a frozen head.');
-      expect(html).toContain('Every scheduled review seat is started at the latest frozen head.');
+      expect(html).toContain('a review schedule, and every scheduled review seat is started at the latest frozen head.');
       expect(html).not.toMatch(/reviewed|approved/i);
     });
     it('shows one condition alone', () => {
@@ -228,11 +236,23 @@ describe('task page', () => {
     it('shows no section for an empty list', () => {
       const html = taskPage({ task: detail({ endConditions: [] }) });
       expect(html).not.toContain('Finishes only when');
+      expect(html).not.toContain('task-end-conditions');
     });
-    it('the empty list is the contract: a row with no field does not throw', () => {
+    it('a row with no field renders no section and does not throw', () => {
       const t = detail() as Record<string, unknown>;
       delete t.endConditions;
-      expect(() => taskPage({ task: t })).not.toThrow();
+      let html = '';
+      expect(() => { html = taskPage({ task: t }); }).not.toThrow();
+      expect(html).not.toContain('task-end-conditions');
+    });
+    it('a condition this build does not know shows raw, with no empty help line', () => {
+      const html = box(taskPage({ task: detail({ endConditions: ['SOMETHING_NEW'] }) }));
+      expect(html).toContain('SOMETHING_NEW');
+      expect(html).not.toMatch(/<span[^>]*>\s*<\/span>/);
+    });
+    it('the detail query selects endConditions on the task', () => {
+      expect(selectsFieldPath(AGENT_TASK_DETAIL_QUERY, 'AgentTaskDetail', ['agentTask', 'endConditions'])).toBe(true);
+      expect(selectsFieldPath(AGENT_TASK_DETAIL_QUERY.replace(/^\s*endConditions$/m, ''), 'AgentTaskDetail', ['agentTask', 'endConditions'])).toBe(false);
     });
   });
 

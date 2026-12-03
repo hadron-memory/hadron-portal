@@ -8,10 +8,10 @@ import type { RoleTaskRef } from './role-task-refs';
 
 export type AgentTaskStatus = 'BACKLOG' | 'PENDING' | 'STARTED' | 'FINISHED' | 'CANCELLED';
 
-/** A worker or a person. A worker carries its URN; a person has none in this shape. */
 /** The server's closed `TaskEndCondition` enum, in its declaration order. */
 export type TaskEndCondition = 'PR_FROZEN' | 'SEATS_STARTED';
 
+/** A worker or a person. A worker carries its URN; a person has none in this shape. */
 export interface AgentTaskParty {
   id: string;
   kind: 'WORKER' | 'USER';
