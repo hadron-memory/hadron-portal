@@ -112,7 +112,7 @@ describe('portal#2956: a node-less branch is listed only in a view with somethin
 
   it('known limit: Knowledge’s unqualified read leaves chat-message out too, so a branch holding only chat messages is hidden there', async () => {
     // This carries over what Knowledge already does for a node-backed chat-message row (#2836, UNQUALIFIED_SEARCH_EXCLUDED_NODE_TYPES).
-    // It does not mean Knowledge is "not system": cor:dmo:020:04 counts chat messages as knowledge. Whether the view shows them is a separate portal question.
+    // It does not mean Knowledge is "not system": hrn:node:hadronmemory.com:specs:cor:dmo:020:04 counts chat messages as knowledge. Whether the view shows them is a separate portal question.
     const k = await readSegmentsPage(server(), MEM, '', null, 'knowledge');
     expect(locsOf(k.rows)).not.toContain('chat');
   });
