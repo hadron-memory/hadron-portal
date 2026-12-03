@@ -164,7 +164,7 @@
       bind:globalFilter
     >
       {#snippet cell(cell, app)}
-        {#if WITHHELD_COLUMNS.has(cell.column.id) && cell.getValue() === null}
+        {#if WITHHELD_COLUMNS.has(cell.column.id) && (app as unknown as Record<string, unknown>)[cell.column.id] === null}
           <!-- portal#2859: the server withheld this value from the viewer, which is not an empty cell ("—"). -->
           <div class="truncate text-zinc-500 dark:text-zinc-400" data-testid="withheld-cell">{t('org-apps.cell.not-shown', 'Not shown')}</div>
         {:else if cell.column.id === 'name'}
