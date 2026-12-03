@@ -10,7 +10,6 @@ describe('exchangeReference', () => {
     ['exchangeError=x&ref=' + 'a'.repeat(64), 'a'.repeat(64)],
     ['exchangeError=x&ref=NotAUuid42', 'NotAUuid42'],
   ])('%s', (query, expected) => {
-    if (expected === null) return;
     expect(exchangeReference(q(query))).toBe(expected);
   });
 
