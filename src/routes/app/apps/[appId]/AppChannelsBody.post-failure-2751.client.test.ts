@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
-import { beginEnhanced, submitEnhanced, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
+import { beginEnhanced, lastRequestSignal, submitEnhanced, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
@@ -71,18 +71,49 @@ describe('an answer that arrives after the dialog moved to another Channel', () 
   it.each([
     ['rename', '?/renameChannel', 'Rename'],
     ['delete', '?/deleteChannel', 'Delete'],
-  ] as const)('%s: A\u2019s unknown-outcome copy never lands in B\u2019s dialog', async (_n, action, item) => {
+  ] as const)('%s: A\u2019s unknown-outcome copy never lands in B\u2019s dialog, nor in A\u2019s reopened one', async (_n, action, item) => {
     const target = await mountPage();
+    const refOf = () => target.querySelector<HTMLInputElement>(`form[action$="${action}"] input[name=ref]`)?.value;
     rowMenuItems(target, item)[0]?.click();
     await tick(3);
     const deliver = await beginEnhanced(target.querySelector<HTMLFormElement>(`form[action$="${action}"]`)!);
     // A's own menu no longer offers the item, so the last one offered is B's.
     rowMenuItems(target, item).at(-1)?.click();
     await tick(3);
-    expect(target.querySelector<HTMLInputElement>(`form[action$="${action}"] input[name=ref]`)?.value, 'the dialog moved to B').toBe('ch-x');
+    expect(refOf(), 'the dialog moved to B').toBe('ch-x');
+    // Back to A: its menu offers the item again now that B holds the dialog.
+    rowMenuItems(target, item)[0]?.click();
+    await tick(3);
+    expect(refOf(), 'the dialog is A again').toBe('ch-team');
     await deliver(networkFailure());
     await tick(3);
     expect(target.textContent).not.toMatch(/couldn.t confirm/i);
+  });
+
+  it.each([
+    ['rename', '?/renameChannel', 'Rename'],
+    ['delete', '?/deleteChannel', 'Delete'],
+  ] as const)('%s: two overlapping requests (A timed out, B sent) keep A\u2019s late failure off B\u2019s dialog', async (_n, action, item) => {
+    const target = await mountPage();
+    const formOf = () => target.querySelector<HTMLFormElement>(`form[action$="${action}"]`)!;
+    rowMenuItems(target, item)[0]?.click();
+    await tick(3);
+    const formA = formOf();
+    const deliverA = await beginEnhanced(formA);
+    rowMenuItems(target, item).at(-1)?.click();
+    await tick(3);
+    expect(lastRequestSignal(formA).aborted, 'moving on ends A\u2019s request').toBe(true);
+    // An aborted fetch answers at once, before the person can send B: that answer is A's, and is dropped.
+    await deliverA(networkFailure());
+    await tick(3);
+    expect(target.textContent).not.toMatch(/couldn.t confirm/i);
+    const deliverB = await beginEnhanced(formOf());
+    await tick(3);
+    expect(target.textContent).not.toMatch(/couldn.t confirm/i);
+    // B's own failure still shows on B.
+    await deliverB(networkFailure());
+    await tick(3);
+    expect(target.textContent).toMatch(/couldn.t confirm/i);
   });
 
   it('the copy still shows when the dialog has not moved', async () => {

@@ -67,7 +67,10 @@
 
   // ── rename (one form, re-pointed at the row being edited) ──
   let editing = $state<string | null>(null);
-  let renameSentFor: string | null = null;
+  // Counts every opening of the editor: a request belongs to the opening that sent it, even when the same row is reopened.
+  let renameOpened = 0;
+  let renameSentAt = -1;
+  let renameInflight: AbortController | null = null;
   const renamePostFailed = postFailureOnError((): MessageSink => renameMessage, postFailureText({ kind: 'change', what: t('form.channel-rename.unconfirmed', 'the Channel was renamed') }));
   const {
     form: renameData, errors: renameErrors, message: renameMessage, submitting: renaming, enhance: renameEnhance,
@@ -78,9 +81,9 @@
       clearOnSubmit: 'none',
       invalidateAll: false,
       onUpdated: written,
-      onSubmit: () => { renameSentFor = editing; },
+      onSubmit: ({ controller }) => { renameSentAt = renameOpened; renameInflight = controller; },
       // One form serves every row: an answer that arrives once the editor moved to another row is not that row's.
-      onError: (event) => { if (editing === renameSentFor) renamePostFailed(event); },
+      onError: (event) => { if (renameOpened === renameSentAt) renamePostFailed(event); },
       onResult: ({ result }) => {
         if (result.type === 'success') editing = null;
       },
@@ -89,6 +92,10 @@
   const renameError = $derived(scopedActionError<RenameForm>(form, 'renameChannel', $renameMessage, $renameErrors, ['name', 'description', 'ref', '_kind']) ?? unconfirmedPostText($renameMessage));
   function startRename(c: Channel) {
     editing = c.id;
+    renameOpened += 1;
+    // Superforms lets a second submit start after its 8 s timeout without ending the first: end it here, so its
+    // answer can neither overlap the next request's identity nor reach this dialog.
+    renameInflight?.abort();
     // One form serves every row: a previous row's refusal must not show up in
     // this one's editor.
     renameMessage.set(undefined);
@@ -98,7 +105,9 @@
 
   // ── delete (confirmed per row; the App's default gets a stronger warning) ──
   let confirmingDelete = $state<string | null>(null);
-  let deleteSentFor: string | null = null;
+  let deleteOpened = 0;
+  let deleteSentAt = -1;
+  let deleteInflight: AbortController | null = null;
   const deletePostFailed = postFailureOnError((): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.channel-delete.unconfirmed', 'the Channel was deleted') }));
   const {
     form: deleteData, message: deleteMessage, submitting: deleting, enhance: deleteEnhance,
@@ -108,8 +117,8 @@
       validators: zod4Client(deleteChannelSchema),
       invalidateAll: false,
       onUpdated: written,
-      onSubmit: () => { deleteSentFor = confirmingDelete; },
-      onError: (event) => { if (confirmingDelete === deleteSentFor) deletePostFailed(event); },
+      onSubmit: ({ controller }) => { deleteSentAt = deleteOpened; deleteInflight = controller; },
+      onError: (event) => { if (deleteOpened === deleteSentAt) deletePostFailed(event); },
       onResult: ({ result }) => {
         if (result.type === 'success') confirmingDelete = null;
       },
@@ -121,6 +130,8 @@
   // (Chip, team chat #2186). So opening the confirm sets it, as rename does.
   function startDelete(id: string) {
     confirmingDelete = id;
+    deleteOpened += 1;
+    deleteInflight?.abort();
     // A previous row's refusal must not show while confirming this one.
     deleteMessage.set(undefined);
     deleteData.set({ _kind: 'deleteChannel', ref: id }, { taint: false });
