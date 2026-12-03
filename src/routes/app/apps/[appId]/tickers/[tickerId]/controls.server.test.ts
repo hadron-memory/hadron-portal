@@ -221,6 +221,16 @@ describe('portal#1497 — the actions’ event', () => {
       expect(refusalOf(r).kind).toBe('uncertain');
     });
 
+    // hadron-server#5899: `SubscribeResult.subscription` is null for a role-list-only self-end. Nothing a manager's
+    // subscribe is shown to expect, so it is no confirmation: uncertain, never a success banner, never a crash.
+    it('a null subscription is uncertain: no success, no crash (portal#2963)', async () => {
+      request.mockResolvedValue({ subscribeWorker: { announcement: null, subscription: null } });
+      const r = (await run('subscribe', { worker: 'w-2' })) as { status: number };
+      expect(r.status).toBe(502);
+      expect(refusalOf(r).kind).toBe('uncertain');
+      expect(r).not.toHaveProperty('ok');
+    });
+
     it.each([true, false] as const)('SUBSCRIBE_FORBIDDEN has one portal sentence per value of extensions.held (held=%s)', async (held) => {
       request.mockRejectedValueOnce(gqlError('SUBSCRIBE_FORBIDDEN', 'server prose', { held }));
       const r = (await run('subscribe', { worker: 'w-2' })) as { status: number };
@@ -287,6 +297,14 @@ describe('portal#1497 — the actions’ event', () => {
       const r = (await run('unsubscribe', { worker: 'w-2' })) as { status: number };
       expect(r.status).toBe(502);
       expect(refusalOf(r).kind).toBe('uncertain');
+    });
+
+    it('a null subscription is uncertain: no success, no crash (portal#2963)', async () => {
+      request.mockResolvedValue({ unsubscribeWorker: { announcement: null, subscription: null } });
+      const r = (await run('unsubscribe', { worker: 'w-2' })) as { status: number };
+      expect(r.status).toBe(502);
+      expect(refusalOf(r).kind).toBe('uncertain');
+      expect(r).not.toHaveProperty('ok');
     });
 
     it('a stale row WITH authority: SUBSCRIPTION_NOT_FOUND, fixed "No longer subscribed" copy', async () => {
