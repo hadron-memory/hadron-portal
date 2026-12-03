@@ -1,4 +1,5 @@
 import { t } from '$lib/i18n/t';
+import { readAlarmReasons } from '$lib/tickers/alarm-reasons';
 import { WRITABLE_REASONS, type WritableReason } from '$lib/tickers/write';
 
 /**
@@ -55,17 +56,19 @@ function parseRevision(fd: FormData): number | null {
 
 export function buildTemplateCreateInput(
   fd: FormData,
-): { input: { name: string; cadenceSeconds: number; reasons: WritableReason[] } } | TemplateInvalid {
+): { input: { name: string; cadenceSeconds: number; reasons: WritableReason[]; alarmReasons?: string[] } } | TemplateInvalid {
   const name = String(fd.get('name') ?? '').trim();
   if (!name) return { invalid: { field: 'name', message: nameMessage() } };
   const cadenceSeconds = parseWhole(String(fd.get('cadenceSeconds') ?? '').trim());
   if (cadenceSeconds === null) return { invalid: { field: 'cadenceSeconds', message: cadenceMessage() } };
   const reasons = chosenReasons(fd);
-  if (reasons.length === 0) return { invalid: { field: 'reasons', message: reasonsMessage() } };
-  return { input: { name, cadenceSeconds, reasons } };
+  // portal#2941: reasons and alarm reasons together must not be empty; the key is absent when there are none.
+  const alarm = readAlarmReasons(fd)?.current ?? [];
+  if (reasons.length === 0 && alarm.length === 0) return { invalid: { field: 'reasons', message: reasonsMessage() } };
+  return { input: { name, cadenceSeconds, reasons, ...(alarm.length > 0 ? { alarmReasons: alarm } : {}) } };
 }
 
-export type TemplatePatch = { name?: string; cadenceSeconds?: number; reasons?: WritableReason[]; clearQuietHours?: true };
+export type TemplatePatch = { name?: string; cadenceSeconds?: number; reasons?: WritableReason[]; alarmReasons?: string[]; clearQuietHours?: true };
 
 export function buildTemplateUpdate(
   fd: FormData,
@@ -75,6 +78,7 @@ export function buildTemplateUpdate(
   if (id === null || expectedRevision === null) return formInvalid();
 
   const patch: TemplatePatch = {};
+  const alarm = readAlarmReasons(fd);
 
   const name = String(fd.get('name') ?? '').trim();
   if (!name) return { invalid: { field: 'name', message: nameMessage() } };
@@ -90,9 +94,17 @@ export function buildTemplateUpdate(
     const was = String(fd.get('reasonsWas') ?? '').split(',').filter(isWritable);
     const changed = reasons.length !== was.length || reasons.some((r) => !was.includes(r));
     if (changed) {
-      if (reasons.length === 0) return { invalid: { field: 'reasons', message: reasonsMessage() } };
+      if (reasons.length === 0 && (alarm?.current.length ?? 0) === 0) return { invalid: { field: 'reasons', message: reasonsMessage() } };
       patch.reasons = reasons;
     }
+  }
+
+  // portal#2941: sent only when the reader changed it, as the whole list; [] removes them.
+  if (alarm?.changed) {
+    if (alarm.current.length === 0 && fd.get('reasonsShown') === '1' && chosenReasons(fd).length === 0) {
+      return { invalid: { field: 'reasons', message: reasonsMessage() } };
+    }
+    patch.alarmReasons = alarm.current;
   }
 
   if (fd.get('clearQuietHours') === '1') patch.clearQuietHours = true;

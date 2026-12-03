@@ -22,6 +22,7 @@
   import { invalidateAll } from '$app/navigation';
   import { t } from '$lib/i18n/t';
   import type { WriteRefusal } from '$lib/agent-tasks/actions';
+  import AlarmReasonsField from '$lib/components/tickers/AlarmReasonsField.svelte';
   import WriteRefusalAlert from '$lib/components/agent-tasks/WriteRefusal.svelte';
   import TaskWarnings from '$lib/components/agent-tasks/TaskWarnings.svelte';
   import { warningsBelow, type TaskWarning } from '$lib/agent-tasks/warnings';
@@ -38,7 +39,7 @@
   }: {
     appId: string;
     /** The ticker to edit; null creates one. */
-    ticker?: Pick<Ticker, 'id' | 'name' | 'cadenceSeconds' | 'reasons'> | null;
+    ticker?: Pick<Ticker, 'id' | 'name' | 'cadenceSeconds' | 'reasons' | 'alarmReasons'> | null;
     impersonating?: string | null;
     /** The form action that creates; a host that is not the Tickers page names its own. */
     createAction?: string;
@@ -57,6 +58,9 @@
   const storedReasons = $derived<string[]>(
     ticker ? (isWellFormedReasons(ticker.reasons) ? ticker.reasons : []) : ['READ_TEAM_CHANNEL'],
   );
+  // portal#2941: offered unless the server sent no alarmReasons for this ticker (it then predates the field, and the form sends nothing).
+  const alarmEditable = $derived(!ticker || Array.isArray(ticker.alarmReasons));
+  const storedAlarm = $derived<string[]>(ticker?.alarmReasons ?? []);
   const storedName = $derived(ticker?.name ?? '');
   const storedCadence = $derived(ticker ? String(ticker.cadenceSeconds) : '');
 
@@ -64,6 +68,7 @@
   let typedName = $state<string | undefined>(undefined);
   let typedCadence = $state<string | undefined>(undefined);
   let typedReasons = $state<string[] | undefined>(undefined);
+  let typedAlarm = $state<string[] | undefined>(undefined);
   let submitting = $state(false);
   let refusal = $state<WriteRefusal | null>(null);
   let created = $state<{ id: string; name: string } | null>(null);
@@ -76,6 +81,7 @@
   const name = $derived(typedName ?? storedName);
   const cadence = $derived(typedCadence ?? storedCadence);
   const reasons = $derived(typedReasons ?? storedReasons);
+  const alarm = $derived(typedAlarm ?? storedAlarm);
   const cadenceHint = $derived(/^\d+$/.test(cadence.trim()) && Number(cadence) > 0 ? cadenceText(Number(cadence)) : null);
 
   // `generation` fences a result that lands late: each submit takes a number, a
@@ -86,7 +92,7 @@
     const key = `${appId}:${ticker?.id ?? ''}`;
     if (seededFor !== key) {
       generation++;
-      typedName = typedCadence = typedReasons = undefined;
+      typedName = typedCadence = typedReasons = typedAlarm = undefined;
       refusal = null;
       created = null;
       warnings = [];
@@ -119,6 +125,7 @@
       const sentName = typedName;
       const sentCadence = typedCadence;
       const sentReasons = typedReasons;
+      const sentAlarm = typedAlarm;
       status = null;
       created = null;
       warnings = [];
@@ -133,10 +140,11 @@
           await reload();
           if (mine !== generation) return;
           // Show the stored values, except where the reader has typed since the submit: that is theirs.
-          const keptDraft = typedName !== sentName || typedCadence !== sentCadence || typedReasons !== sentReasons;
+          const keptDraft = typedName !== sentName || typedCadence !== sentCadence || typedReasons !== sentReasons || typedAlarm !== sentAlarm;
           if (typedName === sentName) typedName = undefined;
           if (typedCadence === sentCadence) typedCadence = undefined;
           if (typedReasons === sentReasons) typedReasons = undefined;
+          if (typedAlarm === sentAlarm) typedAlarm = undefined;
           refusal = null;
           warnings = Array.isArray(data.warnings) ? (data.warnings as TaskWarning[]) : [];
           moreWarnings = typeof data.more === 'number' ? data.more : 0;
@@ -250,6 +258,10 @@
       </fieldset>
     {:else}
       <p class="text-xs text-zinc-600 dark:text-zinc-400">{t('app.tickers.write.reasons.locked', 'This ticker has a reason this page can’t show, so its reasons are left as they are.')}</p>
+    {/if}
+
+    {#if alarmEditable}
+      <AlarmReasonsField {formId} value={alarm} stored={storedAlarm} onchange={(next) => (typedAlarm = next)} />
     {/if}
 
     {#if refusal}<WriteRefusalAlert {refusal} />{/if}

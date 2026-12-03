@@ -116,3 +116,38 @@ describe('buildTemplateDelete', () => {
     expect(buildTemplateDelete(fd({ id: 'tpl-1', expectedRevision: '4.5' }))).toMatchObject({ invalid: { field: 'form' } });
   });
 });
+
+describe('portal#2941 — alarmReasons on the template forms', () => {
+  const shown = { alarmReasonsShown: '1', alarmReasonsWas: '[]' };
+
+  it('a create sends alarm reasons beside the reasons, and omits the key when there are none', () => {
+    expect(buildTemplateCreateInput(fd({ name: 'a', cadenceSeconds: '60', reasons: ['EVERY_TICK'], alarmReasonsShown: '1', alarmReasons: ['alarm:stall.not-started'] }))).toEqual({
+      input: { name: 'a', cadenceSeconds: 60, reasons: ['EVERY_TICK'], alarmReasons: ['alarm:stall.not-started'] },
+    });
+    const none = buildTemplateCreateInput(fd({ name: 'a', cadenceSeconds: '60', reasons: ['EVERY_TICK'], alarmReasonsShown: '1' })) as { input: object };
+    expect('alarmReasons' in none.input).toBe(false);
+  });
+
+  it('a create with only alarm reasons is allowed; with neither it is refused on reasons', () => {
+    expect(buildTemplateCreateInput(fd({ name: 'a', cadenceSeconds: '60', alarmReasonsShown: '1', alarmReasons: ['alarm:stall.not-started'] }))).toEqual({
+      input: { name: 'a', cadenceSeconds: 60, reasons: [], alarmReasons: ['alarm:stall.not-started'] },
+    });
+    expect(buildTemplateCreateInput(fd({ name: 'a', cadenceSeconds: '60', alarmReasonsShown: '1' }))).toMatchObject({ invalid: { field: 'reasons' } });
+  });
+
+  it('an unrelated edit leaves alarmReasons out', () => {
+    const r = buildTemplateUpdate(fd({ ...unchanged, ...shown, alarmReasonsWas: JSON.stringify(['alarm:a.b']), alarmReasons: ['alarm:a.b'], name: 'daily' }));
+    expect(r).toEqual({ id: 'tpl-1', expectedRevision: 4, patch: { name: 'daily' } });
+  });
+
+  it('adding sends the whole list; removing the last sends []', () => {
+    expect(buildTemplateUpdate(fd({ ...unchanged, ...shown, alarmReasons: ['alarm:stall.no-progress'] }))).toEqual({ id: 'tpl-1', expectedRevision: 4, patch: { alarmReasons: ['alarm:stall.no-progress'] } });
+    expect(buildTemplateUpdate(fd({ ...unchanged, ...shown, alarmReasonsWas: JSON.stringify(['alarm:a.b']) }))).toEqual({ id: 'tpl-1', expectedRevision: 4, patch: { alarmReasons: [] } });
+  });
+
+  it('clearing the enum reasons of an alarm-only template sends reasons: []; clearing both is refused', () => {
+    const alarmOnly = { ...stored, name: 'standup', cadenceSeconds: '600', ...shown, alarmReasonsWas: JSON.stringify(['alarm:a.b']), alarmReasons: ['alarm:a.b'] };
+    expect(buildTemplateUpdate(fd(alarmOnly))).toEqual({ id: 'tpl-1', expectedRevision: 4, patch: { reasons: [] } });
+    expect(buildTemplateUpdate(fd({ ...alarmOnly, alarmReasons: [] }))).toMatchObject({ invalid: { field: 'reasons' } });
+  });
+});

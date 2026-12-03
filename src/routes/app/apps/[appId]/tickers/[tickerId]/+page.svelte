@@ -15,7 +15,7 @@
   import { makeGlobalFilterFn } from '$lib/table/global-filter';
   import type { PortalColumnDef } from '$lib/table/features';
   import { fmtRunTime, parseApiDate } from '$lib/flow/runs';
-  import { cadenceText, isKnownReason, isWellFormedReasons, noReasonsText, parseQuietHours, reasonHelp, reasonLabel, reasonsUnavailableText, subscriptionSearchText, unrecognisedReasonText, windowText } from '$lib/tickers/format';
+  import { alarmReasonList, cadenceText, isKnownReason, isWellFormedReasons, noReasonsText, parseQuietHours, reasonHelp, reasonLabel, reasonsUnavailableText, subscriptionSearchText, unrecognisedReasonText, windowText } from '$lib/tickers/format';
   import { tickerSubscribeWhoText, type TickerRemoveOutcome } from '$lib/tickers/controls';
   import { takeTickerRemoveOutcomeMarker } from '$lib/tickers/ticker-remove-outcome-marker';
   import type { TickerSubscriber } from '$lib/tickers/types';
@@ -283,7 +283,7 @@
       <dd class="text-zinc-900 dark:text-white">
         {#if !isWellFormedReasons(tk.reasons)}
           {reasonsUnavailableText()}
-        {:else if tk.reasons.length === 0}
+        {:else if tk.reasons.length === 0 && alarmReasonList(tk.alarmReasons).length === 0}
           {noReasonsText()}
         {:else}
           <ul class="space-y-1">
@@ -291,7 +291,15 @@
               <li><span class="font-medium">{reasonLabel(reason)}</span>{#if !isKnownReason(reason)} <span class="text-zinc-500 dark:text-zinc-400">{unrecognisedReasonText()}</span>{/if}{#if reasonHelp(reason)}: <span class="text-zinc-600 dark:text-zinc-400">{reasonHelp(reason)}</span>{/if}</li>
             {/each}
           </ul>
-          {#if tk.reasons.length > 1}<p class="text-xs text-zinc-500 dark:text-zinc-400">{t('app.ticker.reasons.any-of', 'Any one of these wakes a subscriber.')}</p>{/if}
+          {#if alarmReasonList(tk.alarmReasons).length > 0}
+            <p class="mt-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">{t('app.ticker.alarm-reasons', 'Alarms')}</p>
+            <ul class="flex flex-wrap gap-1" data-testid="ticker-alarm-reasons">
+              {#each alarmReasonList(tk.alarmReasons) as kind (kind)}
+                <li class="break-all rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">{kind}</li>
+              {/each}
+            </ul>
+          {/if}
+          {#if tk.reasons.length + alarmReasonList(tk.alarmReasons).length > 1}<p class="text-xs text-zinc-500 dark:text-zinc-400">{t('app.ticker.reasons.any-of', 'Any one of these wakes a subscriber.')}</p>{/if}
         {/if}
       </dd>
     </div>

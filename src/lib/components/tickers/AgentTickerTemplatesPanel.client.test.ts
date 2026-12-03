@@ -598,3 +598,32 @@ describe('LOCAL review P2s (portal#1613)', () => {
     expect(field(updateForm(root) as never, 'name').value).toBe('night draft');
   });
 });
+
+describe('portal#2941 — alarm reasons on the template screens', () => {
+  it('the template form carries the same control, posting the stored list and the shown marker', async () => {
+    const { mountComponent, tick } = await import('$lib/test/mountComponent');
+    const AgentTickerTemplateForm = (await import('./AgentTickerTemplateForm.svelte')).default;
+    const m = mountComponent(AgentTickerTemplateForm as never, {
+      agentId: 'agent-1',
+      template: { id: 'tpl-1', name: 'standup', cadenceSeconds: 600, reasons: ['READ_TEAM_CHANNEL'], alarmReasons: ['alarm:stall.not-started'], quietHours: null, revision: 3 },
+    } as never);
+    await tick(2);
+    const form = m.target.querySelector('form')!;
+    const fd = new FormData(form);
+    expect(fd.get('alarmReasonsShown')).toBe('1');
+    expect(fd.getAll('alarmReasons')).toEqual(['alarm:stall.not-started']);
+    expect(fd.get('alarmReasonsWas')).toBe(JSON.stringify(['alarm:stall.not-started']));
+    m.unmount();
+  });
+
+  it('the list shows alarm reasons beside the reasons, and an alarm-only template does not read as never firing', async () => {
+    const alarmOnly = { ...standup, id: 'tpl-4', name: 'alarms', reasons: [], alarmReasons: ['alarm:stall.not-started'] };
+    const mixed = { ...standup, id: 'tpl-5', name: 'mixed', alarmReasons: ['alarm:alarm.post-limit'] };
+    const root = await mountPanel({ templates: ok(true, [alarmOnly, mixed]) });
+    const text = root.textContent ?? '';
+    expect(text).toContain('alarm:stall.not-started');
+    expect(text).toContain('alarm:alarm.post-limit');
+    expect(text).toContain('Team chat');
+    expect(text).not.toContain('Never fires');
+  });
+});

@@ -171,19 +171,29 @@ export function reasonsText(reasons: unknown): string {
  * "(unrecognised)" note a well-formed unknown reason renders after its raw name. A list
  * that is not well formed shows "Reasons unavailable" and no note, so it adds none.
  */
-export function reasonsSearchText(reasons: unknown): string {
-  const text = reasonsText(reasons);
-  if (!isWellFormedReasons(reasons)) return text;
-  return reasons.some((r) => !isKnownReason(String(r))) ? `${text} ${unrecognisedReasonText()}` : text;
+export function reasonsSearchText(reasons: unknown, alarmReasons?: unknown): string {
+  const alarms = alarmReasonList(alarmReasons);
+  if (!isWellFormedReasons(reasons)) return [reasonsText(reasons), ...alarms].join(' ');
+  const base = reasons.length === 0 && alarms.length > 0 ? '' : reasonsText(reasons);
+  const unknownNote = reasons.some((r) => !isKnownReason(String(r))) ? unrecognisedReasonText() : '';
+  return [base, unknownNote, ...alarms].filter(Boolean).join(' ');
 }
 
-export function tickerSearchText(tk: { name: string; urn: string | null; enabled: boolean; relevance: string; reasons?: unknown }): string {
+/**
+ * portal#2941: the `alarm:<event-type>` kinds a ticker or template fires on, beside its reasons.
+ * Absent (a server that predates the field) or malformed reads as none; nothing is guessed.
+ */
+export function alarmReasonList(alarmReasons: unknown): string[] {
+  return Array.isArray(alarmReasons) && alarmReasons.every((r) => typeof r === 'string') ? (alarmReasons as string[]) : [];
+}
+
+export function tickerSearchText(tk: { name: string; urn: string | null; enabled: boolean; relevance: string; reasons?: unknown; alarmReasons?: unknown }): string {
   return [
     tk.name,
     tk.urn ?? '',
     tickerStateLabel(tk.enabled),
     tk.relevance === 'MENTIONS' ? t('app.tickers.relevance.mentions', 'Mentions only') : '',
-    reasonsSearchText(tk.reasons),
+    reasonsSearchText(tk.reasons, tk.alarmReasons),
   ].filter(Boolean).join(' ');
 }
 
