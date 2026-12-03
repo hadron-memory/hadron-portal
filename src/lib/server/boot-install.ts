@@ -1,7 +1,7 @@
 import { t } from '$lib/i18n/t';
 import { INSTRUCTION_NODE_TYPE, ROLE_BOOT_PROMPT_SOURCE } from '$lib/definition-nodes';
 import type { GraphQLClient } from 'graphql-request';
-import { compileOwnerKey, servedNowText, type CompileOwner, type InstallCompileView, type ProvenancePage, type Serve } from '$lib/boot-install';
+import { PROVENANCE_PAGE_SIZE, compileOwnerKey, servedNowText, type CompileOwner, type InstallCompileView, type ProvenancePage, type Serve } from '$lib/boot-install';
 import { compileRefusalStatus, compileRefusalText } from '$lib/boot-compile';
 import { approvalRefusalStatus, approveRefusalText } from '$lib/node-approval';
 import { customisationRefusalLead } from '$lib/install-customisation';
@@ -39,9 +39,15 @@ export async function readInstallPrompt(client: Client, owner: CompileOwner): Pr
   const { pointer } = await installIdentity(client, owner);
   let source: InstallCompileView['source'] = null;
   let canStart = false;
-  if (owner.level === 'worker') {
+  // One read of the install memory serves both the worker's source and the compiled node. Its failure is
+  // not the same for the two: the source read fails closed (no Start offered), the compiled read says unavailable.
+  let installMemory: { id: string; urn: string } | null = null;
+  let memoryReadFailed = false;
+  try {
+    installMemory = (await client.request<{ installMemory: { id: string; urn: string } | null }>(INSTALL_MEMORY_QUERY, { appRef: owner.app, agentRef: owner.agent })).installMemory;
+  } catch { memoryReadFailed = true; }
+  if (owner.level === 'worker' && !memoryReadFailed) {
     try {
-      const { installMemory } = await client.request<{ installMemory: { id: string } | null }>(INSTALL_MEMORY_QUERY, { appRef: owner.app, agentRef: owner.agent });
       if (!installMemory) canStart = true;
       else {
         const r = await client.request<{ node: { id: string; urn: string; name?: string } | null }>(SOURCE_NODE, { ref: `boot:workers:${owner.worker}:source`, memoryRef: installMemory.id });
@@ -52,24 +58,22 @@ export async function readInstallPrompt(client: Client, owner: CompileOwner): Pr
   }
   // The compiled loc is fixed, including when worker setPointer:false keeps a different pointer.
   let compiled = null;
-  let compiledReadFailed = false;
-  try {
-    const { installMemory } = await client.request<{ installMemory: { id: string; urn: string } | null }>(INSTALL_MEMORY_QUERY, { appRef: owner.app, agentRef: owner.agent });
-    if (installMemory) {
+  let compiledReadFailed = memoryReadFailed;
+  if (installMemory) {
+    try {
       const loc = owner.level === 'worker' ? `boot:workers:${owner.worker}:compiled` : 'boot:compiled';
       const r = await client.request<{ node: { id: string } | null }>(SOURCE_NODE, { ref: loc, memoryRef: installMemory.id });
       if (r.node) {
         compiled = await readCompiled(client, r.node.id);
         compiledReadFailed = compiled === null;
       }
-    }
-  } catch { compiledReadFailed = true; }
+    } catch { compiledReadFailed = true; }
+  }
   return { key, source, canStart, compiled, compiledReadFailed, pointerMatches: compiled ? pointer === compiled.id || pointer === compiled.urn : null };
 }
 export type InstallIntent = { intent: 'compile' | 'approve' | 'start'; nodeId?: string; revision?: number };
-export async function writeInstallPrompt(client: Client, owner: CompileOwner, input: InstallIntent, impersonating: boolean) {
+export async function writeInstallPrompt(client: Client, owner: CompileOwner, input: InstallIntent) {
   const refused = (text: string, status = 403) => ({ ok: false, text, status, key: compileOwnerKey(owner) });
-  if (impersonating) return refused(t('boot.install.56e8d83035', 'This prompt can’t be updated while impersonating. Sign in as yourself.'));
   try { await installIdentity(client, owner); } catch { return refused(t('boot.install.0ecdfc6a12', 'This worker’s Agent or App changed, or the installation is unavailable. Reload the page before trying again.'), 409); }
   if (input.intent === 'start') {
     if (owner.level !== 'worker') return refused(t('boot.install.worker-required', 'A worker is required.'), 400);
@@ -129,11 +133,11 @@ export async function writeInstallPrompt(client: Client, owner: CompileOwner, in
       : t('boot.install.approval-state-unknown', 'Couldn’t confirm its approval state. Reload the page to check.');
   return { ok: true, key: compileOwnerKey(owner), text: `${t('boot.install.built-revision', 'Built revision {n}.', { n: result.revNo })} ${approvalText} ${servedNowText(state, owner, result.node.id)}${pointer}` };
 }
-export const PROVENANCE = /* GraphQL */ `query CompileProvenance($nodeRef: ID!, $revNo: Int!, $offset: Int!) { compiledPromptProvenance(nodeRef: $nodeRef, revNo: $revNo, offset: $offset, limit: 20) { items { nodeId kind order depth revNo selection { rev approved signed } pruned } total hasMore pruned } }`;
+export const PROVENANCE = /* GraphQL */ `query CompileProvenance($nodeRef: ID!, $revNo: Int!, $offset: Int!, $limit: Int!) { compiledPromptProvenance(nodeRef: $nodeRef, revNo: $revNo, offset: $offset, limit: $limit) { items { nodeId kind order depth revNo selection { rev approved signed } pruned } total hasMore pruned } }`;
 const NAMES = /* GraphQL */ `query CompileProvenanceNames($refs: [ID!]!) { nodeBatch(refs: $refs) { nodes { id urn name } unavailable omitted } }`;
 export async function readProvenance(client: Client, nodeRef: string, revNo: number, offset: number): Promise<ProvenancePage | null> {
   type Occurrence = { nodeId: string; kind: string; order: number; depth: number; revNo: number; selection: { rev: number | null; approved: boolean; signed: boolean }; pruned: boolean | null };
-  const { compiledPromptProvenance: page } = await client.request<{ compiledPromptProvenance: { items: Occurrence[]; total: number; hasMore: boolean; pruned: boolean } | null }>(PROVENANCE, { nodeRef, revNo, offset });
+  const { compiledPromptProvenance: page } = await client.request<{ compiledPromptProvenance: { items: Occurrence[]; total: number; hasMore: boolean; pruned: boolean } | null }>(PROVENANCE, { nodeRef, revNo, offset, limit: PROVENANCE_PAGE_SIZE });
   if (!page) return null;
   if (page.items.length === 0) return { items: [], total: page.total, hasMore: page.hasMore, pruned: page.pruned, offset };
   const { nodeBatch } = await client.request<{ nodeBatch: { nodes: { id: string; urn: string; name: string }[]; omitted: string[]; unavailable: string[] } }>(NAMES, { refs: [...new Set(page.items.map(i => i.nodeId))] });

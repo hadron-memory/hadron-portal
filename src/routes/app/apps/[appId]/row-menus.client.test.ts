@@ -6,6 +6,7 @@ import { superValidate } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { setStubPage } from '$lib/test/stubs/app-stores';
+import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { submitEnhanced } from '$lib/test/stubs/app-forms';
 import { postTeamChatMessageSchema } from '$lib/forms/team-chat-message-schema';
 import Page from './+page.svelte';
@@ -556,5 +557,45 @@ describe('closing the customisation panel when its opener is gone (#1369)', () =
     expect(heading.tagName).toBe('P');
     expect(heading.textContent).toContain('The agents installed in this App.');
     expect(heading.className).toMatch(/focus:outline/);
+  });
+});
+
+// portal#2970: the arms of the App page's compile wiring that the focus and wiring cases above do not reach.
+// The App page renders no ServedPrompt (that is the worker page's Boot briefing), so it has three arms, not four.
+describe('App page compile wiring arms (#2970)', () => {
+  const compileItem = (target: HTMLElement) => openMenu(target, 'Actions for Beta').find(i => i.textContent?.trim() === 'Update the prompt…');
+  it('offers no Update the prompt action to a viewer who does not manage the App', async () => {
+    const target = await mountTab('agents', { canManageApp: false });
+    expect(compileItem(target)).toBeUndefined();
+    expect(target.querySelector('[data-install-compile]')).toBeNull();
+  });
+  it('offers no Update the prompt action while impersonating, even for a manager', async () => {
+    const target = await mountTab('agents', { canManageApp: true, impersonation: { id: 'u9' } });
+    expect(compileItem(target)).toBeUndefined();
+  });
+  it('offers it to the manager who is not impersonating (the arm the two above refuse)', async () => {
+    const target = await mountTab('agents', { canManageApp: true });
+    expect(compileItem(target)).toBeDefined();
+  });
+  it('closes the open compile panel when the page is reused for another App', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+      const url = new URL(String(input), 'https://example.test');
+      if (url.pathname === '/app/boot-prompt') return { ok: true, json: async () => ({ key: `appCompile:${url.searchParams.get('app')}:ag1`, compiled: null, source: null, canStart: false, pointerMatches: null }) };
+      return { ok: true, json: async () => ({}) };
+    }));
+    setStubPage('https://example.test/app/apps/a1?tab=agents', { appId: 'a1' });
+    const props = reactiveProps({ data: { ...(await pageData('agents')), canManageApp: true }, form: null } as Record<string, unknown>);
+    const m = mountComponent(Page as never, props as never) as Mounted<Record<string, unknown>>;
+    mounted.push(m);
+    await tick(2);
+    compileItem(m.target)!.click();
+    await tick(10);
+    expect(m.target.querySelector('[data-install-compile]')?.getAttribute('data-install-compile')).toBe('appCompile:a1:ag1');
+    const next = await pageData('agents');
+    setStubPage('https://example.test/app/apps/a2?tab=agents', { appId: 'a2' });
+    props.data = { ...next, canManageApp: true, app: { ...next.app, id: 'a2', urn: 'hrn:app:acme.com:other' }, bootPointerAppKey: 'a2' };
+    flushSync();
+    await tick(10);
+    expect(m.target.querySelector('[data-install-compile]')).toBeNull();
   });
 });

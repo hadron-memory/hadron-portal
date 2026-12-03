@@ -44,6 +44,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const owner = ownerOf(body.owner);
   if (!owner || !['compile', 'start', 'approve'].includes(body.intent)) return json({ ok: false }, { status: 400 });
   if (body.intent === 'approve' && (typeof body.nodeId !== 'string' || !Number.isInteger(body.revision) || body.revision < 1)) return json({ ok: false }, { status: 400 });
-  const result = await writeInstallPrompt(gqlClient(locals.token), owner, body, false);
+  const result = await writeInstallPrompt(gqlClient(locals.token), owner, body);
   return json(result, { status: 'status' in result ? result.status : 200 });
 };

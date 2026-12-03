@@ -1,12 +1,14 @@
 import { INSTRUCTION_NODE_TYPE, ROLE_BOOT_PROMPT_SOURCE } from '$lib/definition-nodes';
 import { describe, it, expect, vi } from 'vitest';
 import { PROVENANCE, readInstallPrompt, readProvenance, writeInstallPrompt } from './boot-install';
+import { INSTALL_MEMORY_QUERY } from './queries';
+import { PROVENANCE_PAGE_SIZE } from '$lib/boot-install';
 const owner = { level: 'worker' as const, worker: 'w', app: 'a', agent: 'g' };
 const worker = { worker: { id: 'w', app: { id: 'a' }, agent: { id: 'g' }, bootPromptRef: null } };
 describe('portal#1666 install compile boundary', () => {
   it('worker compile explicitly never moves the pointer, then independently reads serving', async () => {
     const request = vi.fn().mockResolvedValueOnce(worker).mockResolvedValueOnce({ compileWorkerBootPrompt: { node: { id: 'c' }, revNo: 3 } }).mockResolvedValueOnce({ worker: { bootPromptServe: null } });
-    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'compile' }, false);
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'compile' });
     expect(request.mock.calls[1][1]).toEqual({ workerRef: 'w', setPointer: false });
     expect(request.mock.calls[2][0]).toContain('bootPromptServe');
     expect(result.text).toContain('Built revision 3');
@@ -18,7 +20,7 @@ describe('portal#1666 install compile boundary', () => {
     ['Agent', { agent: { id: 'other' } }],
   ])('a changed worker %s identity refuses before any write', async (_arm, change) => {
     const request = vi.fn().mockResolvedValue({ worker: { ...worker.worker, ...change } });
-    expect((await writeInstallPrompt({ request } as never, owner, { intent: 'start' }, false)).text).toContain('changed');
+    expect((await writeInstallPrompt({ request } as never, owner, { intent: 'start' })).text).toContain('changed');
     expect(request).toHaveBeenCalledTimes(1);
   });
   it.each([
@@ -31,20 +33,15 @@ describe('portal#1666 install compile boundary', () => {
       .mockResolvedValueOnce({ compileWorkerBootPrompt: malformed })
       .mockResolvedValueOnce({ worker: { bootPromptServe: null } })
       .mockResolvedValueOnce(worker);
-    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'compile' }, false);
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'compile' });
     expect(result.ok).toBe(false);
     expect(result.text).toContain('Couldn’t confirm whether the prompt was built');
     expect(result.text).not.toContain('Nothing changed');
     expect(request).toHaveBeenCalledTimes(2);
   });
-  it('impersonation refuses before any GraphQL request', async () => {
-    const request = vi.fn();
-    expect((await writeInstallPrompt({ request } as never, owner, { intent: 'compile' }, true)).ok).toBe(false);
-    expect(request).not.toHaveBeenCalled();
-  });
   it('creates only the fixed empty source through install, never copies text', async () => {
     const request = vi.fn().mockResolvedValueOnce(worker).mockResolvedValueOnce({ createNode: { id: 'src' } });
-    await writeInstallPrompt({ request } as never, owner, { intent: 'start' }, false);
+    await writeInstallPrompt({ request } as never, owner, { intent: 'start' });
     expect(request.mock.calls[1][0]).toContain('createNode');
     expect(request.mock.calls[1][0]).not.toContain('updateNode');
     expect(request.mock.calls[1][1]).toEqual({ input: { install: { appRef: 'a', agentRef: 'g' }, loc: 'boot:workers:w:source', name: 'Worker boot prompt source', nodeType: INSTRUCTION_NODE_TYPE, role: ROLE_BOOT_PROMPT_SOURCE, content: '' } });
@@ -73,12 +70,12 @@ describe('compile and approval outcomes', () => {
   const error = (code: string) => ({ response: { errors: [{ extensions: { code }, message: 'private upstream prose' }] } });
   it.each(['INTERNAL_SERVER_ERROR', 'UNKNOWN', null])('unknown compile %s never says nothing changed', async code => {
     const request = vi.fn().mockResolvedValueOnce(worker).mockRejectedValueOnce(code ? error(code) : new Error('socket'));
-    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'compile' }, false);
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'compile' });
     expect(result.ok).toBe(false); expect(result.text).toContain('Couldn’t confirm whether'); expect(result.text).not.toContain('Nothing changed');
   });
   it('CONFLICT has its fixed retry copy and no serving read or serving tail', async () => {
     const request = vi.fn().mockResolvedValueOnce(worker).mockRejectedValueOnce(error('CONFLICT')).mockResolvedValueOnce({ worker: { bootPromptServe: { refusal: null, served: { compiledNodeId: 'c', servedRevSeq: 3, pointerLevel: 'WORKER' } } } });
-    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'compile' }, false);
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'compile' });
     expect(result).toMatchObject({ ok: false, status: 409, text: 'The prompt couldn’t be built right now. Try again.' });
     expect(result.text).not.toContain('Nothing changed');
     expect(result.text).not.toContain('would get');
@@ -86,7 +83,7 @@ describe('compile and approval outcomes', () => {
   });
   it('source loc race refuses create without an update or retry', async () => {
     const request = vi.fn().mockResolvedValueOnce(worker).mockRejectedValueOnce(error('NodeLocConflictError'));
-    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'start' }, false);
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'start' });
     expect(result.text).toContain('already has a source'); expect('status' in result && result.status).toBe(409);
     expect(request).toHaveBeenCalledTimes(2);
   });
@@ -100,7 +97,7 @@ describe('compile and approval outcomes', () => {
     // No draft exists to keep, and the server's answer teaches nothing about a
     // source, so the start refusal states the refusal and nothing more.
     const request = vi.fn().mockResolvedValueOnce(worker).mockRejectedValueOnce(error(code));
-    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'start' }, false);
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'start' });
     expect(result.ok).toBe(false);
     expect('status' in result && result.status).toBe(status);
     expect(result.text).toContain(lead);
@@ -108,7 +105,7 @@ describe('compile and approval outcomes', () => {
   });
   it('an unknown code on a start is an unconfirmed outcome (502), never a 403 refusal', async () => {
     const request = vi.fn().mockResolvedValueOnce(worker).mockRejectedValueOnce(error('SOMETHING_NEW'));
-    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'start' }, false);
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'start' });
     expect(result).toMatchObject({ ok: false, status: 502 });
     expect(result.text).toContain('Could not confirm the source was started');
     expect(result.text).not.toMatch(/draft/i);
@@ -116,32 +113,32 @@ describe('compile and approval outcomes', () => {
   const install = { installMemory: { id: 'install', urn: 'hrn:mem:example.com:install' } };
   const node = { node: { id: 'c', urn: 'hrn:node:example.com:install:boot:compiled', revision: 3, content: 'compiled', approvalStatus: { state: 'NOT_APPROVED', approval: null }, lintWarnings: null } };
   function approvalClient() {
-    return vi.fn().mockResolvedValueOnce(worker).mockResolvedValueOnce(worker).mockResolvedValueOnce(install).mockResolvedValueOnce({ node: null }).mockResolvedValueOnce(install).mockResolvedValueOnce({ node: { id: 'c' } }).mockResolvedValueOnce(node);
+    return vi.fn().mockResolvedValueOnce(worker).mockResolvedValueOnce(worker).mockResolvedValueOnce(install).mockResolvedValueOnce({ node: null }).mockResolvedValueOnce({ node: { id: 'c' } }).mockResolvedValueOnce(node);
   }
   it.each(['UNKNOWN', 'INTERNAL_SERVER_ERROR', null])('approval %s after send remains unknown and never reads serving', async code => {
     const request = approvalClient().mockRejectedValueOnce(code ? error(code) : new Error('socket'));
-    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'approve', nodeId: 'c', revision: 3 }, false);
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'approve', nodeId: 'c', revision: 3 });
     expect(result.ok).toBe(false); expect(result.text).toContain('Couldn’t confirm the approval');
-    expect(request).toHaveBeenCalledTimes(8);
+    expect(request).toHaveBeenCalledTimes(7);
     expect(result.text).not.toContain('would get');
   });
   it('a forged approval for a different node cannot reach approveNode', async () => {
     const request = approvalClient();
-    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'approve', nodeId: 'foreign', revision: 3 }, false);
-    expect(result.ok).toBe(false); expect(request).toHaveBeenCalledTimes(7);
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'approve', nodeId: 'foreign', revision: 3 });
+    expect(result.ok).toBe(false); expect(request).toHaveBeenCalledTimes(6);
   });
   it('a stale approval revision cannot reach approveNode even when the node still matches', async () => {
     const request = approvalClient();
-    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'approve', nodeId: 'c', revision: 2 }, false);
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'approve', nodeId: 'c', revision: 2 });
     expect(result).toMatchObject({ ok: false, status: 409 });
     expect(result.text).toContain('This prompt changed');
-    expect(request).toHaveBeenCalledTimes(7);
+    expect(request).toHaveBeenCalledTimes(6);
     expect(request.mock.calls.some(([doc]) => String(doc).includes('approveNode'))).toBe(false);
   });
   it('approval sends the exact displayed revision and states open sessions keep theirs', async () => {
     const request = approvalClient().mockResolvedValueOnce({ approveNode: {} }).mockResolvedValueOnce({ worker: { bootPromptServe: { served: { compiledNodeId: 'c', servedRevSeq: 3, pointerLevel: 'WORKER' }, refusal: null } } });
-    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'approve', nodeId: 'c', revision: 3 }, false);
-    expect(result.ok).toBe(true); expect(request.mock.calls[7][1]).toEqual({ nodeRef: 'c', revision: 3 });
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'approve', nodeId: 'c', revision: 3 });
+    expect(result.ok).toBe(true); expect(request.mock.calls[6][1]).toEqual({ nodeRef: 'c', revision: 3 });
     expect(result.text).toContain('Sessions already open keep the revision');
     expect(result.text).not.toMatch(/sign(?!ed in| in)/i);
     expect(result.text).toContain('next bind would get revision 3');
@@ -151,28 +148,28 @@ describe('compile and approval outcomes', () => {
 describe('App scope and source reads', () => {
   it('App compile uses only the installed row identity; no setPointer option is sent', async () => {
     const request = vi.fn().mockResolvedValueOnce({ app: { id: 'a', appAgents: [{ agent: { id: 'g' }, bootPromptRef: null }] } }).mockResolvedValueOnce({ compileAppAgentBootPrompt: { node: { id: 'c', revision: 2, approvalStatus: { state: 'NOT_APPROVED' } }, revNo: 2 } }).mockResolvedValueOnce({ app: { appAgents: [{ agent: { id: 'g' }, bootPromptServe: { refusal: 'BOOT_PROMPT_NOT_APPROVED', served: null } }] } });
-    const result = await writeInstallPrompt({ request } as never, { level: 'app', app: 'a', agent: 'g' }, { intent: 'compile' }, false);
+    const result = await writeInstallPrompt({ request } as never, { level: 'app', app: 'a', agent: 'g' }, { intent: 'compile' });
     expect(request.mock.calls[1][1]).toEqual({ appRef: 'a', agentRef: 'g' });
     expect(result.text).toContain('Built revision 2. It isn’t approved yet.');
     expect(result.text).toContain('no approved revision is available');
   });
   it('a changed App identity refuses before compile', async () => {
     const request = vi.fn().mockResolvedValueOnce({ app: { id: 'other', appAgents: [{ agent: { id: 'g' }, bootPromptRef: null }] } });
-    const result = await writeInstallPrompt({ request } as never, { level: 'app', app: 'a', agent: 'g' }, { intent: 'compile' }, false);
+    const result = await writeInstallPrompt({ request } as never, { level: 'app', app: 'a', agent: 'g' }, { intent: 'compile' });
     expect(result).toMatchObject({ ok: false, status: 409 });
     expect(result.text).toContain('changed');
     expect(request).toHaveBeenCalledTimes(1);
   });
   it('an App response without the requested Agent membership refuses before compile', async () => {
     const request = vi.fn().mockResolvedValueOnce({ app: { id: 'a', appAgents: [{ agent: { id: 'other' }, bootPromptRef: null }] } });
-    const result = await writeInstallPrompt({ request } as never, { level: 'app', app: 'a', agent: 'g' }, { intent: 'compile' }, false);
+    const result = await writeInstallPrompt({ request } as never, { level: 'app', app: 'a', agent: 'g' }, { intent: 'compile' });
     expect(result).toMatchObject({ ok: false, status: 409 });
     expect(result.text).toContain('changed');
     expect(request).toHaveBeenCalledTimes(1);
   });
   it('start is refused for an App owner without creating a node', async () => {
     const request = vi.fn().mockResolvedValueOnce({ app: { id: 'a', appAgents: [{ agent: { id: 'g' }, bootPromptRef: null }] } });
-    const result = await writeInstallPrompt({ request } as never, { level: 'app', app: 'a', agent: 'g' }, { intent: 'start' }, false);
+    const result = await writeInstallPrompt({ request } as never, { level: 'app', app: 'a', agent: 'g' }, { intent: 'start' });
     expect(result).toMatchObject({ ok: false, status: 400, text: 'A worker is required.' });
     expect(request.mock.calls.some(([doc]) => String(doc).includes('createNode'))).toBe(false);
   });
@@ -202,7 +199,7 @@ describe('compiled read availability and approval preflight', () => {
     const request = vi.fn().mockResolvedValueOnce(identity);
     if (stage === 'identity') request.mockRejectedValueOnce(new Error('private'));
     else request.mockResolvedValueOnce(identity).mockRejectedValueOnce(new Error('private'));
-    const result = await writeInstallPrompt({ request } as never, app, { intent: 'approve', nodeId: 'c', revision: 3 }, false);
+    const result = await writeInstallPrompt({ request } as never, app, { intent: 'approve', nodeId: 'c', revision: 3 });
     expect(result).toMatchObject({ ok: false, status: 502 });
     expect(result.text).toContain('No approval request was sent.');
     expect(result.text).not.toContain('private');
@@ -218,7 +215,7 @@ describe('portal#1857 compile revision boundary', () => {
       const identity = level === 'worker' ? worker : { app: { id: 'a', appAgents: [{ agent: { id: 'g' }, bootPromptRef: null }] } };
       const payload = { node: { id: 'c', revision: revNo }, revNo };
       const request = vi.fn().mockResolvedValueOnce(identity).mockResolvedValueOnce(level === 'worker' ? { compileWorkerBootPrompt: payload } : { compileAppAgentBootPrompt: payload });
-      const result = await writeInstallPrompt({ request } as never, scope, { intent: 'compile' }, false);
+      const result = await writeInstallPrompt({ request } as never, scope, { intent: 'compile' });
       expect(result.ok).toBe(false);
       expect(result.text).toContain('Couldn’t confirm whether the prompt was built');
       expect(result.text).not.toContain('Built revision');
@@ -249,7 +246,7 @@ describe('portal#1754 not visible answers like missing', () => {
     const run = async (reads: unknown[]) => {
       const request = vi.fn().mockResolvedValueOnce(identity).mockResolvedValueOnce(identity);
       for (const r of reads) request.mockResolvedValueOnce(r);
-      return writeInstallPrompt({ request } as never, app, { intent: 'approve', nodeId: 'c', revision: 3 }, false);
+      return writeInstallPrompt({ request } as never, app, { intent: 'approve', nodeId: 'c', revision: 3 });
     };
     const missing = await run([{ installMemory: null }]);
     const hidden = await run([{ installMemory: { id: 'm' } }, { node: null }]);
@@ -260,6 +257,84 @@ describe('portal#1754 not visible answers like missing', () => {
     const get = vi.fn().mockResolvedValueOnce(identity).mockRejectedValueOnce(new Error('private'));
     expect(await readInstallPrompt({ request: get } as never, app)).toMatchObject({ compiledReadFailed: true });
     const approve = vi.fn().mockResolvedValueOnce(identity).mockResolvedValueOnce(identity).mockRejectedValueOnce(new Error('private'));
-    expect(await writeInstallPrompt({ request: approve } as never, app, { intent: 'approve', nodeId: 'c', revision: 3 }, false)).toMatchObject({ ok: false, status: 502 });
+    expect(await writeInstallPrompt({ request: approve } as never, app, { intent: 'approve', nodeId: 'c', revision: 3 })).toMatchObject({ ok: false, status: 502 });
+  });
+});
+
+describe('portal#2970 install compile pins and cleanups', () => {
+  const memory = { installMemory: { id: 'im', urn: 'hrn:mem:example.com:install' } };
+  it('a compile that built revision 1 is a success: the guard refuses only a revNo below 1', async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce(worker)
+      .mockResolvedValueOnce({ compileWorkerBootPrompt: { node: { id: 'c', revision: 1, approvalStatus: { state: 'NOT_APPROVED' } }, revNo: 1 } })
+      .mockResolvedValueOnce({ worker: { bootPromptServe: null } })
+      .mockResolvedValueOnce(worker);
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'compile' });
+    expect(result.ok).toBe(true);
+    expect(result.text).toContain('Built revision 1.');
+  });
+  it('a compile with revNo 0 is still an unknown outcome (the other side of the bound)', async () => {
+    const request = vi.fn().mockResolvedValueOnce(worker).mockResolvedValueOnce({ compileWorkerBootPrompt: { node: { id: 'c' }, revNo: 0 } });
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'compile' });
+    expect(result.ok).toBe(false);
+    expect(result.text).toContain('Couldn’t confirm whether the prompt was built');
+  });
+  it.each([
+    ['worker', owner],
+    ['App', { level: 'app' as const, app: 'a', agent: 'g' }],
+  ])('reading the %s install asks for the install memory once', async (_level, who) => {
+    const request = vi.fn(async (query: string) => {
+      if (query === INSTALL_MEMORY_QUERY) return memory;
+      if (query.includes('CompileWorkerIdentity')) return worker;
+      if (query.includes('CompileInstallIdentity')) return { app: { id: 'a', appAgents: [{ agent: { id: 'g' }, bootPromptRef: null }] } };
+      return { node: null };
+    });
+    await readInstallPrompt({ request } as never, who);
+    expect(request.mock.calls.filter(([query]) => query === INSTALL_MEMORY_QUERY)).toHaveLength(1);
+  });
+  it('the install read still names the source and the compiled node from that one memory', async () => {
+    const request = vi.fn(async (query: string, vars?: { ref?: string; memoryRef?: string }) => {
+      if (query === INSTALL_MEMORY_QUERY) return memory;
+      if (query.includes('CompileWorkerIdentity')) return worker;
+      if (query.includes('InstallBootNode')) return { node: vars?.ref === 'boot:workers:w:source' ? { id: 's', urn: 'hrn:node:example.com:install:s', name: 'Source' } : null };
+      return {};
+    });
+    const view = await readInstallPrompt({ request } as never, owner);
+    expect(view.source).toMatchObject({ id: 's', memoryId: 'im' });
+    expect(view.canStart).toBe(false);
+    const lookups = request.mock.calls.filter(([query]) => query.includes('InstallBootNode')).map(([, vars]) => vars);
+    expect(lookups).toEqual([{ ref: 'boot:workers:w:source', memoryRef: 'im' }, { ref: 'boot:workers:w:compiled', memoryRef: 'im' }]);
+  });
+  it('the provenance read asks for exactly one shared page of rows', async () => {
+    const request = vi.fn().mockResolvedValueOnce({ compiledPromptProvenance: { items: [], total: 0, hasMore: false, pruned: false } });
+    await readProvenance({ request } as never, 'c', 3, 40);
+    expect(PROVENANCE_PAGE_SIZE).toBeGreaterThan(0);
+    expect(request.mock.calls[0][0]).toBe(PROVENANCE);
+    expect(request.mock.calls[0][1]).toEqual({ nodeRef: 'c', revNo: 3, offset: 40, limit: PROVENANCE_PAGE_SIZE });
+  });
+  it('a rejected install-memory read offers no Start and marks the compiled read unavailable', async () => {
+    const request = vi.fn(async (query: string) => {
+      if (query === INSTALL_MEMORY_QUERY) throw new Error('private');
+      if (query.includes('CompileWorkerIdentity')) return worker;
+      return { node: null };
+    });
+    expect(await readInstallPrompt({ request } as never, owner)).toMatchObject({ source: null, canStart: false, compiled: null, compiledReadFailed: true });
+    expect(request.mock.calls.filter(([query]) => query === INSTALL_MEMORY_QUERY)).toHaveLength(1);
+  });
+  it('a rejected source read offers no Start but the compiled read still succeeds from the same memory', async () => {
+    const compiledNode = { node: { id: 'c', urn: 'hrn:node:example.com:install:boot:compiled', revision: 3, content: 'compiled', approvalStatus: { state: 'NOT_APPROVED', approval: null }, lintWarnings: null } };
+    const memory = { installMemory: { id: 'im', urn: 'hrn:mem:example.com:install' } };
+    const request = vi.fn(async (query: string, vars?: { ref?: string }) => {
+      if (query === INSTALL_MEMORY_QUERY) return memory;
+      if (query.includes('CompileWorkerIdentity')) return worker;
+      if (query.includes('InstallBootNode')) {
+        if (vars?.ref === 'boot:workers:w:source') throw new Error('private');
+        return { node: { id: 'c' } };
+      }
+      return compiledNode;
+    });
+    const view = await readInstallPrompt({ request } as never, owner);
+    expect(view).toMatchObject({ source: null, canStart: false, compiledReadFailed: false });
+    expect(view.compiled).toMatchObject({ id: 'c', revision: 3 });
   });
 });
