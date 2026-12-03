@@ -15,13 +15,10 @@ import { findSuperFormCallsWithoutOnError } from './superform-on-error-scan';
 
 const SRC = resolve(__dirname, '../..');
 const NOT_YET_CONVERTED: readonly string[] = [
-  'lib/components/ChatThread.svelte',
-  'lib/components/TeamChatThread.svelte',
   'routes/app/apps/[appId]/+page.svelte',
   'routes/app/apps/[appId]/AppChannelsBody.svelte',
   'routes/app/memories/[id]/nodes/[nodeId]/+page.svelte',
   'routes/app/memories/[id]/settings/+page.svelte',
-  'routes/app/orgs/[id]/agents/install/[aid]/+page.svelte',
 ];
 
 function sourceFiles(dir: string): string[] {

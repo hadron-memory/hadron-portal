@@ -9,6 +9,7 @@
   import Urn from '$lib/components/Urn.svelte';
   import { composeNodeUrn } from '$lib/urn/compose-node-urn';
   import { scopedActionError } from '$lib/forms/scoped-message';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
   import { failedSubmission } from '$lib/forms/submitted-form';
   import { sendChatMessageSchema } from '$lib/forms/chat-message-schema';
 
@@ -173,6 +174,7 @@
     invalidateAll: true,
     clearOnSubmit: 'none',
     resetForm: true,
+    onError: postFailureOnError((): MessageSink => sendMessage, postFailureText({ kind: 'send', what: t('form.chat-send.unconfirmed', 'your message was sent') })),
     onUpdated: ({ form: updated }) => {
       if (updated.valid && updated.message?.type !== 'error') {
         // #1567: a refused draft is a mount seed, not a successful reset
@@ -204,7 +206,7 @@
     warnings: { duplicateId: false },
   });
   const sendError = $derived(
-    scopedActionError<SendChatMessageForm>(form, 'sendChatMessage', $sendMessage, $sendErrors, ['content', '_kind']),
+    scopedActionError<SendChatMessageForm>(form, 'sendChatMessage', $sendMessage, $sendErrors, ['content', '_kind']) ?? unconfirmedPostText($sendMessage),
   );
 
   function renderMarkdown(text: string): string {
