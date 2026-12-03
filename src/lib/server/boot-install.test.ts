@@ -1,6 +1,8 @@
 import { INSTRUCTION_NODE_TYPE, ROLE_BOOT_PROMPT_SOURCE } from '$lib/definition-nodes';
 import { describe, it, expect, vi } from 'vitest';
 import { PROVENANCE, readInstallPrompt, readProvenance, writeInstallPrompt } from './boot-install';
+import { INSTALL_MEMORY_QUERY } from './queries';
+import { PROVENANCE_PAGE_SIZE } from '$lib/boot-install';
 const owner = { level: 'worker' as const, worker: 'w', app: 'a', agent: 'g' };
 const worker = { worker: { id: 'w', app: { id: 'a' }, agent: { id: 'g' }, bootPromptRef: null } };
 describe('portal#1666 install compile boundary', () => {
@@ -261,5 +263,55 @@ describe('portal#1754 not visible answers like missing', () => {
     expect(await readInstallPrompt({ request: get } as never, app)).toMatchObject({ compiledReadFailed: true });
     const approve = vi.fn().mockResolvedValueOnce(identity).mockResolvedValueOnce(identity).mockRejectedValueOnce(new Error('private'));
     expect(await writeInstallPrompt({ request: approve } as never, app, { intent: 'approve', nodeId: 'c', revision: 3 }, false)).toMatchObject({ ok: false, status: 502 });
+  });
+});
+
+describe('portal#2970 install compile pins and cleanups', () => {
+  const memory = { installMemory: { id: 'im', urn: 'hrn:mem:example.com:install' } };
+  it('a compile that built revision 1 is a success: the guard refuses only a revNo below 1', async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce(worker)
+      .mockResolvedValueOnce({ compileWorkerBootPrompt: { node: { id: 'c', revision: 1, approvalStatus: { state: 'NOT_APPROVED' } }, revNo: 1 } })
+      .mockResolvedValueOnce({ worker: { bootPromptServe: null } })
+      .mockResolvedValueOnce(worker);
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'compile' }, false);
+    expect(result.ok).toBe(true);
+    expect(result.text).toContain('Built revision 1.');
+  });
+  it('a compile with revNo 0 is still an unknown outcome (the other side of the bound)', async () => {
+    const request = vi.fn().mockResolvedValueOnce(worker).mockResolvedValueOnce({ compileWorkerBootPrompt: { node: { id: 'c' }, revNo: 0 } });
+    const result = await writeInstallPrompt({ request } as never, owner, { intent: 'compile' }, false);
+    expect(result.ok).toBe(false);
+    expect(result.text).toContain('Couldn’t confirm whether the prompt was built');
+  });
+  it.each([
+    ['worker', owner],
+    ['App', { level: 'app' as const, app: 'a', agent: 'g' }],
+  ])('reading the %s install asks for the install memory once', async (_level, who) => {
+    const request = vi.fn(async (query: string) => {
+      if (query === INSTALL_MEMORY_QUERY) return memory;
+      if (query.includes('CompileWorkerIdentity')) return worker;
+      if (query.includes('CompileInstallIdentity')) return { app: { id: 'a', appAgents: [{ agent: { id: 'g' }, bootPromptRef: null }] } };
+      return { node: null };
+    });
+    await readInstallPrompt({ request } as never, who);
+    expect(request.mock.calls.filter(([query]) => query === INSTALL_MEMORY_QUERY)).toHaveLength(1);
+  });
+  it('the install read still names the source and the compiled node from that one memory', async () => {
+    const request = vi.fn(async (query: string, vars?: { ref?: string; memoryRef?: string }) => {
+      if (query === INSTALL_MEMORY_QUERY) return memory;
+      if (query.includes('CompileWorkerIdentity')) return worker;
+      if (query.includes('InstallBootNode')) return { node: vars?.ref === 'boot:workers:w:source' ? { id: 's', urn: 'hrn:node:example.com:install:s', name: 'Source' } : null };
+      return {};
+    });
+    const view = await readInstallPrompt({ request } as never, owner);
+    expect(view.source).toMatchObject({ id: 's', memoryId: 'im' });
+    expect(view.canStart).toBe(false);
+    const lookups = request.mock.calls.filter(([query]) => query.includes('InstallBootNode')).map(([, vars]) => vars);
+    expect(lookups).toEqual([{ ref: 'boot:workers:w:source', memoryRef: 'im' }, { ref: 'boot:workers:w:compiled', memoryRef: 'im' }]);
+  });
+  it('the provenance query asks for exactly one shared page of rows', () => {
+    expect(PROVENANCE_PAGE_SIZE).toBeGreaterThan(0);
+    expect(PROVENANCE).toContain(`limit: ${PROVENANCE_PAGE_SIZE}`);
   });
 });

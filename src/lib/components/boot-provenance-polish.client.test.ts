@@ -7,6 +7,7 @@ import { flushSync } from 'svelte';
 import { mountComponent } from '$lib/test/mountComponent';
 import BootInstallCompile from './BootInstallCompile.svelte';
 import BootProvenance from './BootProvenance.svelte';
+import { PROVENANCE_PAGE_SIZE } from '$lib/boot-install';
 import DataTable from './table/DataTable.svelte';
 
 const mounted: { unmount: () => void }[] = [];
@@ -218,5 +219,25 @@ describe('portal#1991 phone layout markup', () => {
   it('adds no third "No longer kept" for a pruned row: the detail line already carries it', async () => {
     const m = await mountProvenance([row({ pruned: true })]);
     expect(text(m.target).match(/No longer kept/g)).toHaveLength(2);
+  });
+});
+
+describe('portal#2970 one page size for the query and both paging buttons', () => {
+  it('Next and Previous move the offset by exactly the page size the query asks for', async () => {
+    const fetcher = vi.fn(async (input: unknown) => {
+      const offset = Number(new URL(String(input), 'https://example.test').searchParams.get('offset'));
+      return response({ page: { items: [row()], total: PROVENANCE_PAGE_SIZE * 3, hasMore: offset < PROVENANCE_PAGE_SIZE * 2, pruned: false, offset } });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const m = mountComponent(BootProvenance, { nodeId: 'c', revision: 3 }); mounted.push(m); await settle();
+    const button = (name: string) => [...m.target.querySelectorAll<HTMLButtonElement>('nav button')].find(b => b.textContent === name)!;
+    button('Next').click(); await settle();
+    button('Next').click(); await settle();
+    button('Previous').click(); await settle();
+    const offsets = fetcher.mock.calls.map(([input]) => new URL(String(input), 'https://example.test').searchParams.get('offset'));
+    expect(offsets).toEqual(['0', ...[1, 2, 1].map(n => String(n * PROVENANCE_PAGE_SIZE))]);
+  });
+  it('the table paginates by the same page size', () => {
+    expect(read('BootProvenance.svelte')).toContain('pageSize: PROVENANCE_PAGE_SIZE');
   });
 });

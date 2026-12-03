@@ -66,4 +66,79 @@ describe('portal#1666 real worker page', () => {
     expect(root.textContent).toContain('Update the prompt');
     expect(root.textContent).toContain('Start an empty source for this worker');
   });
+
+  // portal#2970: the arms of the real page that the one case above does not reach.
+  const KEY = (id: string) => `workerCompile:${id}:app-1:agent-1`;
+  const view = (id: string) => ({ key: KEY(id), compiled: { id: `c-${id}`, urn: `hrn:node:a.com:install:boot:${id}`, revision: 3, content: `prompt ${id}`, pending: false, lint: null }, source: null, canStart: false, pointerMatches: true });
+  const servedRecord = (id: string) => ({
+    id: `rec-${id}`, kind: 'BIND', ordinal: 1, pointerLevel: 'WORKER', servedAt: '2026-11-04T10:00:00.000Z', servedRevSeq: 7, provenanceRevSeq: 7, pruned: false,
+    compiledContentHash: 'hash-abc', variables: {}, node: { urn: `hrn:node:a.com:install:served:${id}`, name: `Served ${id}` },
+    provenance: { items: [], total: 0, offset: 0 }, lint: { items: [], total: 0, nextCursor: null },
+  });
+  function stubEndpoints(writes: string[] = []) {
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = new URL(String(input), 'https://example.test');
+      if (url.pathname === '/api/served-prompts') return { ok: true, json: async () => ({ items: [servedRecord(url.searchParams.get('refId') ?? url.searchParams.get('ref') ?? 'w')], total: 1, offset: 0 }) };
+      if (url.pathname !== '/app/boot-prompt') return { ok: true, json: async () => ({}) };
+      if (init?.method === 'POST') { writes.push(String(init.body)); return { ok: true, json: async () => ({ ok: true, key: KEY(JSON.parse(String(init.body)).owner.worker), text: 'Built revision 3.' }) }; }
+      return { ok: true, json: async () => view(url.searchParams.get('worker') ?? 'w') };
+    }));
+  }
+  const buttons = (root: HTMLElement) => [...root.querySelectorAll<HTMLButtonElement>('[data-install-compile] button')].map(b => b.textContent?.trim());
+
+  it('shows no compile control to a viewer who does not manage the worker’s App', async () => {
+    stubEndpoints();
+    const root = await mountWorker({ data: await dataFor(worker('w-a', null), false), form: null });
+    await tick(8);
+    expect(root.querySelector('[data-install-compile]')).not.toBeNull();
+    expect(root.querySelector('[data-install-compile]')!.textContent).toContain('prompt w-a');
+    expect(buttons(root)).not.toContain('Update the prompt');
+    expect(buttons(root)).not.toContain('Start empty source');
+  });
+  it('shows no compile control while impersonating, even for a manager', async () => {
+    stubEndpoints();
+    const root = await mountWorker({ data: { ...(await dataFor(worker('w-a', null), true)), impersonation: { id: 'u9' } }, form: null });
+    await tick(8);
+    expect(root.querySelector('[data-install-compile]')!.textContent).toContain('prompt w-a');
+    expect(buttons(root)).not.toContain('Update the prompt');
+  });
+  it('offers the control to the manager who is not impersonating (the arm the two above refuse)', async () => {
+    stubEndpoints();
+    const root = await mountWorker({ data: await dataFor(worker('w-a', null), true), form: null });
+    await tick(8);
+    expect(buttons(root)).toContain('Update the prompt');
+  });
+  it('shows the served prompt record for this worker in the Boot briefing', async () => {
+    stubEndpoints();
+    const root = await mountWorker({ data: await dataFor(worker('w-a', null), true), form: null });
+    await tick(12);
+    const details = root.querySelector('[data-testid="served-prompt-details"]');
+    expect(details).not.toBeNull();
+    expect(details!.textContent).toContain('Served prompt');
+    expect(details!.textContent).toContain('Served w-a');
+  });
+  it('switching worker A to B drops A’s notice and shows B’s prompt and served record', async () => {
+    const writes: string[] = [];
+    stubEndpoints(writes);
+    const props = reactiveProps({ data: await dataFor(worker('w-a', null), true), form: null } as Record<string, unknown>);
+    const root = await mountWorker(props);
+    await tick(8);
+    [...root.querySelectorAll<HTMLButtonElement>('[data-install-compile] button')].find(b => b.textContent === 'Update the prompt')!.click();
+    await tick(12);
+    expect(writes).toHaveLength(1);
+    expect(root.querySelector('[data-install-compile] [role=status]')!.textContent).toBe('Built revision 3.');
+    setStubPage('https://example.test/app/workers/w-b?tab=briefing', { id: 'w-b' });
+    props.data = { ...(await dataFor(worker('w-b', null), true)), bootPointerKey: 'w-b' };
+    flushSync();
+    await tick(12);
+    const panel = root.querySelector('[data-install-compile]')!;
+    expect(panel.getAttribute('data-install-compile')).toBe(KEY('w-b'));
+    expect(panel.querySelector('[role=status]')!.textContent).toBe('');
+    expect(panel.textContent).toContain('prompt w-b');
+    expect(panel.textContent).not.toContain('prompt w-a');
+    expect(buttons(root)).toContain('Update the prompt');
+    expect(root.querySelector('[data-install-compile] button:disabled')).toBeNull();
+    expect(root.querySelector('[data-testid="served-prompt-details"]')!.textContent).toContain('Served w-b');
+    expect(root.querySelector('[data-testid="served-prompt-details"]')!.textContent).not.toContain('Served w-a');
+  });
 });
