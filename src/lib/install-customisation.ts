@@ -1,3 +1,4 @@
+import { FEDERATION_NOT_SUPPORTED, federationNotSupportedCopy } from '$lib/federation-refusal';
 import { t } from '$lib/i18n/t';
 export type Read<T> =
   | { state: 'loading' }
@@ -119,6 +120,8 @@ export function customisationRefusalLead(
         : t('customisation.start.forbidden', 'This change was refused.');
     case 'URN_NOT_QUALIFIED':
       return t('customisation.loc', 'Use a bare loc for this customisation.');
+    case FEDERATION_NOT_SUPPORTED:
+      return federationNotSupportedCopy();
     default:
       return null;
   }

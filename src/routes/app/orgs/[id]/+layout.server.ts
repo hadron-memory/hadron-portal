@@ -1,3 +1,4 @@
+import { federationNotSupportedCopy, isFederationRefusal } from '$lib/federation-refusal';
 import { error } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
 import { extractGqlErrorCode } from '$lib/server/gqlError';
@@ -30,6 +31,7 @@ export type OrgChrome = Pick<Organization, 'id' | 'name' | 'urn'>;
  *                           hadron-server#1175; before that it existed only
  *                           inside the message text).
  *   URN_NOT_QUALIFIED       a relative-form or malformed URN in the route param.
+ *   FEDERATION_NOT_SUPPORTED is NOT in the set: it answers its own 400 (portal#2967), never a miss.
  *   BAD_USER_INPUT          `resolveOrgRef` raises both BEFORE any DB lookup, so
  *                           they are facts about the ref, never about the
  *                           server's health.
@@ -98,6 +100,12 @@ export const load: LayoutServerLoad = async ({ params, locals }) => {
       // something a working server decided. This is the issue's headline case
       // and the one arm that needs no code to be sure of.
       if (code === null) throw e;
+
+      // portal#2967: a reference to another server is not in the 404 set. cor:urn:010:02 says such a URN is never
+      // read as a miss, and the refusal is judged on the reference's shape before any lookup, so it hides nothing.
+      if (isFederationRefusal(code)) {
+        throw error(400, federationNotSupportedCopy());
+      }
 
       if (REF_NAMES_NO_OPENABLE_ORG.has(code)) {
         throw error(404, 'Organization not found');

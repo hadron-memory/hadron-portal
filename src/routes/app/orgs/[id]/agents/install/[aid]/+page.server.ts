@@ -23,6 +23,7 @@ import { gqlClient } from '$lib/server/api';
 import { fetchAllItems } from '$lib/server/paginate';
 import { classifyGqlError, gqlErrorTextForBranching, extractGqlError, extractGqlErrorCode } from '$lib/server/gqlError';
 import { CREATE_APP_REFUSALS } from '$lib/server/create-app-refusals';
+import { federationNotSupportedCopy, isFederationRefusal } from '$lib/federation-refusal';
 import { requireNonConsumer } from '$lib/server/guards';
 import {
   ORGANIZATIONS_QUERY,
@@ -68,13 +69,16 @@ type InstallableAgent = Pick<Agent, 'id' | 'urn' | 'name' | 'description'>;
  *      auto-provisioned by createApp). A foreign NON-public agent is
  *      still rejected as cross-org.
  */
+/** Marks an agent read that the server refused as a reference to another server (portal#2967). */
+const FEDERATION = Symbol('federation-not-supported');
+
 async function resolveInstallTarget(
   client: ReturnType<typeof gqlClient>,
   orgIdParam: string,
   agentIdParam: string,
 ): Promise<
   | { ok: true; org: Organization; agent: InstallableAgent; otherApps: App[] }
-  | { ok: false; reason: 'org-not-found' | 'agent-not-found' | 'cross-org' }
+  | { ok: false; reason: 'org-not-found' | 'agent-not-found' | 'cross-org' | 'federation-not-supported' }
 > {
   const orgs = await fetchAllItems<Organization>(client, ORGANIZATIONS_QUERY, 'organizations');
 
@@ -98,12 +102,16 @@ async function resolveInstallTarget(
     )
     .then((r) => r.agent)
     .catch((err: unknown) => {
+      // portal#2967: an agent ref naming another server is its own refusal (cor:urn:010:02: never a miss), so it is
+      // not folded into the concealed list below. The caller answers it with a 400 and the shared copy.
+      if (isFederationRefusal(extractGqlErrorCode(err))) return FEDERATION as typeof FEDERATION;
       // Preserve the existing concealed-not-found response for typed Agent
       // refusals. An unavailable backend is not evidence of a missing Agent.
       const code = extractGqlErrorCode(err);
       if (code && ['FORBIDDEN', 'PERMISSION_DENIED', 'NOT_FOUND', 'AGENT_NOT_FOUND', 'BAD_USER_INPUT', 'URN_NOT_QUALIFIED'].includes(code)) return null;
       throw err;
     });
+  if (publicAgent === FEDERATION) return { ok: false, reason: 'federation-not-supported' };
   if (publicAgent && publicAgent.visibility === 'PUBLIC') {
     return { ok: true, org: targetOrg, agent: publicAgent, otherApps: targetOrg.apps ?? [] };
   }
@@ -124,6 +132,7 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
   const client = gqlClient(locals.token);
   const result = await resolveInstallTarget(client, params.id, params.aid);
   if (!result.ok) {
+    if (result.reason === 'federation-not-supported') throw error(400, federationNotSupportedCopy());
     if (result.reason === 'cross-org') throw error(404, installStrings.errorCrossOrg());
     if (result.reason === 'agent-not-found') throw error(404, installStrings.errorAgentNotFound());
     throw error(404, 'Organization not found');
@@ -171,6 +180,7 @@ export const actions: Actions = {
       // The POST must independently recheck both the agent admission and the
       // selected App's org. Page data is only a picker, never authorization.
       const target = await resolveInstallTarget(client, params.id, params.aid);
+      if (!target.ok && target.reason === 'federation-not-supported') return message(form, { type: 'error', text: federationNotSupportedCopy() }, { status: 400 });
       if (!target.ok) return message(form, { type: 'error', text: installStrings.errorAgentNotFound() }, { status: 404 });
       const apps = await fetchAllItems<AppChoice>(client, ORG_APPS_FOR_REGISTER_QUERY, 'apps', { orgRef: target.org.id });
       const app = apps.find((a) => a.id === form.data.appId);
@@ -201,6 +211,9 @@ export const actions: Actions = {
     // bypass the portal-only gate (per hadron-portal#191 review).
     const target = await resolveInstallTarget(client, params.id, params.aid);
     if (!target.ok) {
+      if (target.reason === 'federation-not-supported') {
+        return message(form, { type: 'error', text: federationNotSupportedCopy() }, { status: 400 });
+      }
       if (target.reason === 'cross-org') {
         return message(form, { type: 'error', text: installStrings.errorCrossOrg() }, { status: 403 });
       }
@@ -236,7 +249,7 @@ export const actions: Actions = {
     } catch (e) {
       const limit = limitRefusal(e);
       if (limit) return message(form, limitMessage(limit), { status: limit.status });
-      const msg = extractGqlError(e, 'Install failed.', CREATE_APP_REFUSALS);
+      const msg = isFederationRefusal(extractGqlErrorCode(e)) ? federationNotSupportedCopy() : extractGqlError(e, 'Install failed.', CREATE_APP_REFUSALS);
       if (/already exists/i.test(gqlErrorTextForBranching(e))) {
         return setError(form, 'urn', installStrings.errorUrnCollision(), { status: 409 });
       }

@@ -15,6 +15,7 @@ import { gqlClient } from '$lib/server/api';
 import { fetchAllItems } from '$lib/server/paginate';
 import { classifyGqlError, extractGqlErrorCode, gqlErrorTextForBranching, extractGqlError } from '$lib/server/gqlError';
 import { CREATE_APP_REFUSALS } from '$lib/server/create-app-refusals';
+import { federationNotSupportedCopy, isFederationRefusal } from '$lib/federation-refusal';
 import {
   MY_AGENTS_QUERY,
   PUBLIC_AGENTS_QUERY,
@@ -169,7 +170,7 @@ export const actions: Actions = {
     } catch (e) {
       const limit = limitRefusal(e);
       if (limit) return message(form, limitMessage(limit), { status: limit.status });
-      const msg = extractGqlError(e, 'Failed to create app.', CREATE_APP_REFUSALS);
+      const msg = isFederationRefusal(extractGqlErrorCode(e)) ? federationNotSupportedCopy() : extractGqlError(e, 'Failed to create app.', CREATE_APP_REFUSALS);
       if (/already exists/i.test(gqlErrorTextForBranching(e))) {
         return setError(form, 'urn', 'An app with that URN already exists.', { status: 409 });
       }

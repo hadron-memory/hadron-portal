@@ -14,4 +14,6 @@ export const CREATE_APP_REFUSALS = [
   'ORGANIZATION_MISMATCH',
   'INSTALL_MEMORIES_REMAIN',
   'URN_NOT_QUALIFIED',
+  // portal#2967: a reference to another server; the pages word it with the shared copy, not the server's prose.
+  'FEDERATION_NOT_SUPPORTED',
 ] as const;
