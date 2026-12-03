@@ -840,6 +840,7 @@ describe('#2043 separately labelled saved Test outcomes', () => {
     ['FAIL_OTHER_TOOL', 'Failed: the model called a different tool.'],
     ['FAIL_MULTIPLE_CALLS', 'Failed: the model called more than one tool.'],
     ['FAIL_MALFORMED', 'Failed: the model returned an invalid response.'],
+    ['FAIL_TRUNCATED', 'Failed: the model’s response was cut off at the test’s length limit. Check the max tokens setting, or try a different model.'],
     ['FAIL_PROVIDER_UNAVAILABLE', 'The chat test could not complete. Check the provider settings and try again.'],
     ['UNSUPPORTED_PROVIDER', 'Chat testing is not supported by this provider.'],
   ])('renders %s alongside a successful run result', async (status, copy) => {
