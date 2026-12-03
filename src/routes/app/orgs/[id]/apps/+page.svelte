@@ -83,6 +83,9 @@
 
   let globalFilter = $state('');
 
+  // The settings columns a plain member's App answers null for (hadron-server#5661).
+  const WITHHELD_COLUMNS = new Set(['identifyUserMethod', 'createUserPermission', 'sessionTimeoutSeconds', 'anonymousTtlDays']);
+
   const columns: PortalColumnDef<HadronApp>[] = [
     { accessorKey: 'name', header: t('org-apps.column.name', 'Name'), enableHiding: false, size: 180 }, // identity column
     { accessorKey: 'urn', header: t('org-apps.column.urn', 'URN'), size: 260 },
@@ -161,7 +164,10 @@
       bind:globalFilter
     >
       {#snippet cell(cell, app)}
-        {#if cell.column.id === 'name'}
+        {#if WITHHELD_COLUMNS.has(cell.column.id) && cell.getValue() === null}
+          <!-- portal#2859: the server withheld this value from the viewer, which is not an empty cell ("—"). -->
+          <div class="truncate text-zinc-500 dark:text-zinc-400" data-testid="withheld-cell">{t('org-apps.cell.not-shown', 'Not shown')}</div>
+        {:else if cell.column.id === 'name'}
           <div class="truncate" title={app.name}>
             <a href="/app/apps/{app.id}" class="font-semibold text-indigo-600 hover:underline dark:text-indigo-300">{app.name}</a>
           </div>

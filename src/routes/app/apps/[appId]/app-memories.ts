@@ -55,11 +55,14 @@ export const APP_ATTACHED_MEMORIES_QUERY = /* GraphQL */ `
     app(ref: $ref) { attachedMemories { active memory { id urn name class } } }
   }
 `;
-/** Null means unavailable, never "none linked". */
-export async function readAttachedMemories(client: ReturnType<typeof gqlClient>, appId: string): Promise<AppMemoryRow[] | null> {
+/** `'withheld'`: the server answered `null` (a plain member is not shown them), which is not "none linked" (portal#2859). */
+export type AttachedMemories = AppMemoryRow[] | null | 'withheld';
+/** Null means unavailable, never "none linked"; 'withheld' means the server does not show them to this caller. */
+export async function readAttachedMemories(client: ReturnType<typeof gqlClient>, appId: string): Promise<AttachedMemories> {
   try {
-    const data = await withTimeout(client.request<{ app: { attachedMemories: { active: boolean; memory: { id: string; urn: string; name: string; class: string } }[] } | null }>(APP_ATTACHED_MEMORIES_QUERY, { ref: appId }), OPTIONAL_LIST_TIMEOUT_MS, null);
+    const data = await withTimeout(client.request<{ app: { attachedMemories: { active: boolean; memory: { id: string; urn: string; name: string; class: string } }[] | null } | null }>(APP_ATTACHED_MEMORIES_QUERY, { ref: appId }), OPTIONAL_LIST_TIMEOUT_MS, null);
     if (!data?.app) return null;
+    if (data.app.attachedMemories === null) return 'withheld';
     return data.app.attachedMemories.map(({ active, memory: m }) => ({ id: m.id, urn: m.urn, name: m.name, class: m.class, appId: null, link: { active } }));
   } catch { return null; }
 }
@@ -67,8 +70,8 @@ export async function readAttachedMemories(client: ReturnType<typeof gqlClient>,
  * The scope's rows, then each linked memory the scope does not already hold. A scope row that is also a link is marked as
  * one, so it can be detached and an inactive link is never shown as a plain row. An unavailable link read leaves the scope as it is.
  */
-export function withLinkedMemories(rows: AppMemoryRow[] | null, linked: AppMemoryRow[] | null): AppMemoryRow[] | null {
-  if (rows === null || linked === null) return rows;
+export function withLinkedMemories(rows: AppMemoryRow[] | null, linked: AttachedMemories): AppMemoryRow[] | null {
+  if (rows === null || linked === null || linked === 'withheld') return rows;
   const links = new Map(linked.map(m => [m.id, m.link]));
   const held = new Set(rows.map(r => r.id));
   return [...rows.map(r => (links.get(r.id) ? { ...r, link: links.get(r.id) } : r)), ...linked.filter(m => !held.has(m.id))];

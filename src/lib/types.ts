@@ -337,9 +337,15 @@ export interface TeamWorkItem {
   model: string | null;
 }
 
+/**
+ * hadron-server#5661 / #5952 (hrn:node:hadronmemory.com:specs:cor:dmo:050:02): for a plain member the server answers `null` for every field outside
+ * the member projection, meaning WITHHELD, never a default. The nullable fields below (and `members`, `memberCount`,
+ * `organization`, `sharedMemory`, the AI fields, `chatbotAiConfigId`, `attachedMemories`) render "not shown", not a
+ * value. `role` is the constant READER, never the viewer's role. See lib/withheld.ts.
+ */
 export interface App {
   /** portal#2194: the host-sweep switch; only the App detail query selects it. */
-  sweepMode?: 'OFF' | 'OBSERVE' | 'APPLY';
+  sweepMode?: 'OFF' | 'OBSERVE' | 'APPLY' | null;
   id: string;
   name: string;
   urn: string;
@@ -347,13 +353,13 @@ export interface App {
   appType: AppType;
   role: AppMembershipRole;
   description: string | null;
-  agentTools: string[];
+  agentTools: string[] | null;
   expiresAt: string | null;
   // App-original fields
-  createUserPermission: 'DENY' | 'EXPLICIT' | 'IMPLICIT';
-  identifyUserMethod: 'USER_ID' | 'SECRET';
-  sessionTimeoutSeconds: number;
-  anonymousTtlDays: number;
+  createUserPermission: 'DENY' | 'EXPLICIT' | 'IMPLICIT' | null;
+  identifyUserMethod: 'USER_ID' | 'SECRET' | null;
+  sessionTimeoutSeconds: number | null;
+  anonymousTtlDays: number | null;
   // 008-agent-installation: direct FK to Agent (replaces the AppAgent join).
   agentId: string | null;
   agent: AppAgentSummary | null;
@@ -362,7 +368,7 @@ export interface App {
    * over its installed Agents, primary first. Optional because only the
    * AppFields fragment selects it.
    */
-  availableMemberRoles?: string[];
+  availableMemberRoles?: string[] | null;
   // Spec 021 US1: server-computed R2 canonical install URN
   // (hrn:agent:<installing-org>::<app-slug>::<author-org>:<agent-slug>).
   // Optional because not every query that returns App fetches this
@@ -371,13 +377,13 @@ export interface App {
   // that's only needed by the App detail page. Null when fetched but
   // the App has no agent attached.
   installedAgentUrn?: string | null;
-  surfaces: string[];
+  surfaces: string[] | null;
   /**
    * portal#1148: `null` = WITHHELD (an owner-role member of a user-owned App, hadron-server#2089),
    * never 0. Same for `members` and `agents` below. See lib/withheld.ts.
    */
   memberCount: number | null;
-  trainingMode: boolean;
+  trainingMode: boolean | null;
   members?: AppMember[] | null;
   /**
    * The App's install ROSTER — every Agent installed via the AppAgent join.

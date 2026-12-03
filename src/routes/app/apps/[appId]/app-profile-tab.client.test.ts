@@ -102,8 +102,8 @@ describe('App Profile tab (#2241)', () => {
 
   it('never renders a withheld count as 0', async () => {
     const p = panel(await mountProfile({ app: { memberCount: null, agents: null } }))!;
-    expect(p.querySelector('[data-testid="profile-member-count"]')?.textContent?.trim()).toBe('—');
-    expect(p.querySelector('[data-testid="profile-agent-count"]')?.textContent?.trim()).toBe('—');
+    expect(p.querySelector('[data-testid="profile-member-count"]')?.textContent?.trim()).toBe('Not shown to you');
+    expect(p.querySelector('[data-testid="profile-agent-count"]')?.textContent?.trim()).toBe('Not shown to you');
   });
 
   it('is read-only: no form, input or action on the panel', async () => {

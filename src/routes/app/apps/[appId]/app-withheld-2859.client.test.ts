@@ -1,5 +1,5 @@
 /**
- * portal#2859 (hadron-server#5661, #5952; cor:dmo:050:02) — a field the server WITHHOLDS from a plain member
+ * portal#2859 (hadron-server#5661, #5952; hrn:node:hadronmemory.com:specs:cor:dmo:050:02) — a field the server WITHHOLDS from a plain member
  * answers `null`, and `null` is never a default: not `false`, `0`, `[]`, "OFF", "DENY", "USER_ID", "no
  * memories" and not "—". The page mounted twice, as a plain member of a USER-owned App (the 12 fields null)
  * and as a plain OUTSIDE member of an ORGANIZATION's App (the 12 plus the AI, shared-memory, roster and
@@ -37,8 +37,8 @@ const OWNER_VALUES = {
   trainingMode: false, surfaces: ['chat'], sweepMode: 'OFF', memberCount: 4, organizationId: 'o1',
 };
 
-async function mountPage(tab: string, appOver: Record<string, unknown>, dataOver: Record<string, unknown> = {}) {
-  const url = `/app/apps/a1?tab=${tab}${tab === 'settings' ? '&section=app' : ''}`;
+async function mountPage(tab: string, appOver: Record<string, unknown>, dataOver: Record<string, unknown> = {}, section = 'app') {
+  const url = `/app/apps/a1?tab=${tab}${tab === 'settings' ? `&section=${section}` : ''}`;
   setStubPage(`https://example.test${url}`, { appId: 'a1' });
   window.history.replaceState({}, '', url);
   const base = await pageData();
@@ -120,5 +120,26 @@ describe('the owner’s view, with real values', () => {
     const target = await mountPage('profile', { ...OWNER_VALUES, role: 'OWNER', agents: [] }, { canManageApp: true, org: { id: 'o1', name: 'Acme', urn: 'hrn:org:acme.com' } });
     expect(target.querySelector('[data-testid="profile-member-count"]')?.textContent?.trim()).toBe('4');
     expect(target.querySelector('[data-testid="profile-agent-count"]')?.textContent?.trim()).toBe('0');
+  });
+});
+
+describe.each(kinds)('App settings sections, as %s', (_name, app, data) => {
+  it('says the sweep mode is not shown, never "OFF"', async () => {
+    const target = await mountPage('settings', app, data, 'sweep-mode');
+    expect(target.querySelector('[data-testid="sweep-mode-withheld"]')?.textContent?.trim()).toMatch(NOT_SHOWN);
+  });
+
+  it('says the chatbot AI config is not shown and offers no picker over it', async () => {
+    const target = await mountPage('settings', { ...app, agentId: 'ag1', agent: { id: 'ag1', urn: 'hrn:agent:acme.com:scribe', name: 'Scribe', personaRole: 'writer' } }, data, 'chatbot-ai-config');
+    expect(target.querySelector('[data-testid="chatbot-ai-config-withheld"]')?.textContent?.trim()).toMatch(NOT_SHOWN);
+    expect(target.querySelector('[data-section="chatbot-ai-config"] select')).toBeNull();
+  });
+});
+
+describe.each(kinds)('App client tab, as %s', (_name, app, data) => {
+  it('says the plugin list is not shown instead of an empty set of unchecked boxes', async () => {
+    const target = await mountPage('client', app, data);
+    expect(target.querySelector('[data-testid="agent-tools-withheld"]')?.textContent?.trim()).toMatch(NOT_SHOWN);
+    expect(target.querySelector('form[action="?/updateAgentTools"]')).toBeNull();
   });
 });
