@@ -4,6 +4,7 @@
   // #942: an App's Channels. A table of the Channels in this App's memories, with create / rename / delete through the
   // sanctioned Channel mutations, then the register (who attends which Channel) and the effective view.
   import { untrack } from 'svelte';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import DataTable from '$lib/components/table/DataTable.svelte';
@@ -58,9 +59,10 @@
     form: createData, errors: createErrors, message: createMessage, submitting: creating, enhance: createEnhance,
   } = superForm<CreateForm, App.Superforms.Message, CreateForm>(
     untrack(() => (submittedForm<CreateForm>(form, 'createChannel') as SuperValidated<CreateForm, App.Superforms.Message, CreateForm> | null) ?? data.createForm),
-    { validators: zod4Client(createChannelSchema), validationMethod: 'oninput', clearOnSubmit: 'none', resetForm: true, invalidateAll: false, onUpdated: written },
+    { validators: zod4Client(createChannelSchema), validationMethod: 'oninput', clearOnSubmit: 'none', resetForm: true, invalidateAll: false, onUpdated: written,
+      onError: postFailureOnError((): MessageSink => createMessage, postFailureText({ kind: 'create', what: t('form.channel-create.unconfirmed', 'the Channel'), checkIn: t('form.channel-create.unconfirmed.check', 'this App’s Channels') })) },
   );
-  const createError = $derived(scopedActionError<CreateForm>(form, 'createChannel', $createMessage, $createErrors, ['name', 'slug', 'description', '_kind']));
+  const createError = $derived(scopedActionError<CreateForm>(form, 'createChannel', $createMessage, $createErrors, ['name', 'slug', 'description', '_kind']) ?? unconfirmedPostText($createMessage));
   const createDone = $derived(scopedActionSuccess<CreateForm>(form, 'createChannel', $createMessage));
 
   // ── rename (one form, re-pointed at the row being edited) ──
@@ -74,12 +76,13 @@
       clearOnSubmit: 'none',
       invalidateAll: false,
       onUpdated: written,
+      onError: postFailureOnError((): MessageSink => renameMessage, postFailureText({ kind: 'change', what: t('form.channel-rename.unconfirmed', 'the Channel was renamed') })),
       onResult: ({ result }) => {
         if (result.type === 'success') editing = null;
       },
     },
   );
-  const renameError = $derived(scopedActionError<RenameForm>(form, 'renameChannel', $renameMessage, $renameErrors, ['name', 'description', 'ref', '_kind']));
+  const renameError = $derived(scopedActionError<RenameForm>(form, 'renameChannel', $renameMessage, $renameErrors, ['name', 'description', 'ref', '_kind']) ?? unconfirmedPostText($renameMessage));
   function startRename(c: Channel) {
     editing = c.id;
     // One form serves every row: a previous row's refusal must not show up in
@@ -99,12 +102,13 @@
       validators: zod4Client(deleteChannelSchema),
       invalidateAll: false,
       onUpdated: written,
+      onError: postFailureOnError((): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.channel-delete.unconfirmed', 'the Channel was deleted') })),
       onResult: ({ result }) => {
         if (result.type === 'success') confirmingDelete = null;
       },
     },
   );
-  const deleteError = $derived(scopedActionError<DeleteForm>(form, 'deleteChannel', $deleteMessage, null));
+  const deleteError = $derived(scopedActionError<DeleteForm>(form, 'deleteChannel', $deleteMessage, null) ?? unconfirmedPostText($deleteMessage));
   // Superforms validates its OWN state, not the DOM: the hidden ref input alone
   // leaves `ref` empty, and the client validator silently cancels the submit
   // (Chip, team chat #2186). So opening the confirm sets it, as rename does.

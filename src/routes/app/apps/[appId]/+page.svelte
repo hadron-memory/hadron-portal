@@ -30,7 +30,7 @@
   import { copyText } from '$lib/clipboard';
   import { ROSTER_FETCH_TIMEOUT_MS } from '$lib/roster-fetch';
   import { applyAction } from '$app/forms';
-  import { postFailureOnError, type MessageSink } from '$lib/forms/post-failure';
+  import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
   import { page } from '$app/stores';
   import { dropNamedActions } from './app-list-pages';
   import { beforeNavigate, goto, afterNavigate, invalidateAll, preloadData, replaceState } from '$app/navigation';
@@ -1689,6 +1689,7 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onError: postFailureOnError((): MessageSink => appSettingsMessage, postFailureText({ kind: 'change', what: t('form.app-settings.unconfirmed', 'the settings were saved') })),
     onUpdated: ({ form }) => {
       if (form.valid && form.message?.type !== 'error') editMode = false;
     },
@@ -1722,6 +1723,8 @@
       addAgentMessage.set(undefined);
       linkRequestGeneration.set(formElement, agentLinkGeneration);
     },
+    // Rotating the form id on an App change (below) already drops an answer meant for the App left behind.
+    onError: postFailureOnError((): MessageSink => addAgentMessage, postFailureText({ kind: 'create', what: t('form.agent-link.unconfirmed', 'the Agent was linked'), checkIn: t('form.agent-link.unconfirmed.check', 'this App’s Agents') })),
     // The form consumes success/refusal itself, so Kit cannot apply an old
     // page.form or reset B's focus after this hook. Only a current redirect
     // needs Kit; rotating the id also fences an App change during a reload.
@@ -1820,6 +1823,7 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onError: postFailureOnError((): MessageSink => createKeyMessage, postFailureText({ kind: 'create', what: t('form.key-create.unconfirmed', 'the key'), checkIn: t('form.key-create.unconfirmed.check', 'this App’s keys') })),
     onUpdated: ({ form }) => {
       if (form.valid && form.message?.type !== 'error') createKeyForm.update((current) => ({ ...current, label: '' }), { taint: false });
     },
@@ -1845,6 +1849,7 @@
       installAgentMessage.set(undefined);
       unlinkRequestGeneration.set(formElement, agentLinkGeneration);
     },
+    onError: postFailureOnError((): MessageSink => removeAgentMessage, postFailureText({ kind: 'change', what: t('form.agent-unlink.unconfirmed', 'the Agent was unlinked') })),
     applyAction: false,
     onResult: async ({ result, formElement, cancel }) => {
       if (unlinkRequestGeneration.get(formElement) !== agentLinkGeneration) cancel();
@@ -1884,6 +1889,7 @@
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
     resetForm: false,
+    onError: postFailureOnError((): MessageSink => updateAgentToolsMessage, postFailureText({ kind: 'change', what: t('form.agent-tools.unconfirmed', 'the plugins were saved') })),
   });
 
   const initialRevokeKeyForm = untrack(() => submittedForm<RevokeAppKeyForm>(form, 'revokeKey') as RevokeAppKeySuperform | null ?? data.revokeKeyForm);
@@ -2247,6 +2253,7 @@
     onSubmit: ({ cancel }) => {
       if (!confirm(`Delete app "${app.name}"? The API key will stop working immediately. This cannot be undone.`)) cancel();
     },
+    onError: postFailureOnError((): MessageSink => deleteAppMessage, postFailureText({ kind: 'change', what: t('form.app-delete.unconfirmed', 'the App was deleted') })),
   });
 
   // ── Casting (#974) ───────────────────────────────────────────────────
@@ -2409,6 +2416,7 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onError: postFailureOnError((): MessageSink => retireWorkerMessage, postFailureText({ kind: 'change', what: t('form.worker-retire.unconfirmed', 'the worker was retired') })),
   });
 
   const initialReleaseWorkerForm = untrack(() => submittedForm<ReleaseWorkerForm>(form, 'releaseWorker') as ReleaseWorkerSuperform | null ?? data.releaseWorkerForm);
@@ -2423,6 +2431,7 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
+    onError: postFailureOnError((): MessageSink => releaseWorkerMessage, postFailureText({ kind: 'change', what: t('form.worker-release.unconfirmed', 'the hold was released') })),
     // #825 — a stale-hold refusal means this ROSTER is known to be wrong: the
     // hold it drew is not the hold the server found. Superforms only
     // invalidates on success, so without this the user re-reads the same stale
