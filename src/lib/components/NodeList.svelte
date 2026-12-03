@@ -616,9 +616,9 @@
                   <!-- portal#2838: blank while loading and when the node has no value (acceptance 3). -->
                   <td data-property-column={field} class="border-r last:border-r-0 border-zinc-200 px-4 py-2.5 text-xs text-zinc-700 dark:border-zinc-800 dark:text-zinc-300"><div class="truncate" title={text || undefined}>{text}</div></td>
                 {:else if cell.column.id === 'nodeType'}
-                  <td class="border-r last:border-r-0 border-zinc-200 px-4 py-2.5 dark:border-zinc-800">
-                    <!-- portal#2695: the class in words, then the type. -->
-                    <span class="flex flex-wrap items-center gap-1">
+                  <td class="whitespace-nowrap border-r last:border-r-0 border-zinc-200 px-4 py-2.5 dark:border-zinc-800">
+                    <!-- portal#2695: the class in words, then the type. portal#2943: no wrap, so the cell sizes to its content and scrolls whole. -->
+                    <span class="flex items-center gap-1">
                       <NodeClassBadge nodeType={n.nodeType} />
                       <span class="rounded bg-zinc-100 px-1.5 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">{n.nodeType}</span>
                     </span>
