@@ -8,6 +8,7 @@
   cells, so neither wraps the other.
 -->
 <script lang="ts">
+  import DoorGrantReport from '$lib/components/DoorGrantReport.svelte';
   import { cellText, cellTitle } from '$lib/empty-cell';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import TabRow from '$lib/components/TabRow.svelte';
@@ -386,6 +387,7 @@
     {/if}
   </LiveRegion>
 
+  <DoorGrantReport outcome={subscribeActionSuccess ? $subscribeMessage?.grantOutcome : null} />
   {#if unsubscribeActionError}
     <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
       {unsubscribeActionError}

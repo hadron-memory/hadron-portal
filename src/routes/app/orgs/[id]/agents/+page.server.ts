@@ -1,4 +1,6 @@
 import { fail } from '@sveltejs/kit';
+import { runWithGrantReport } from '$lib/server/door-grant-report';
+import { subscribeDoor } from '$lib/server/door-mutations';
 import type { Infer } from 'sveltekit-superforms';
 import { message, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
@@ -12,7 +14,6 @@ import {
   ORG_APP_INSTALLS_QUERY,
   ORG_AGENT_GRANTS_QUERY,
   PUBLIC_AGENTS_QUERY,
-  CREATE_AGENT_ORG_GRANT_MUTATION,
   REVOKE_AGENT_ORG_GRANT_MUTATION,
   ORG_AGENTS_TAB_QUERY,
 } from '$lib/server/queries';
@@ -163,13 +164,14 @@ export const actions: Actions = {
     if (!form.valid) return fail(400, { form });
 
     try {
-      await gqlClient(locals.token).request(CREATE_AGENT_ORG_GRANT_MUTATION, {
+      const { grantOutcome } = await runWithGrantReport(gqlClient(locals.token), subscribeDoor(), {
         agentRef: form.data.agentId,
         orgRef: params.id,
       });
       return message(form, {
         type: 'success',
         text: t('org-agents.subscribed.added', 'Subscribed to agent.'),
+        grantOutcome,
       });
     } catch (e: unknown) {
       return message(

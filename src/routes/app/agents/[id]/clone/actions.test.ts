@@ -25,13 +25,13 @@ const formOf = (r: any) => (r?.data?.form ?? r?.form);
 
 describe('clone action', () => {
   it('redirects 303 to the new agent and sends blank name/slug as absent', async () => {
-    mockRequest.mockResolvedValue({ cloneAgent: { id: 'new-9' } });
+    mockRequest.mockResolvedValue({ cloneAgentWithGrantReport: { agent: { id: 'new-9' }, grantRequests: { written: [], alreadyPending: [], skipped: [] } } });
     const a = await actions();
     await expect(a.default(ev({ target: 'org-2', name: '', slug: '' }))).rejects.toMatchObject({ status: 303, location: '/app/agents/new-9' });
     expect(mockRequest.mock.calls[0][1]).toEqual({ source: 'agent-1', target: 'org-2' });
   });
   it('forwards a provided name and slug', async () => {
-    mockRequest.mockResolvedValue({ cloneAgent: { id: 'n' } });
+    mockRequest.mockResolvedValue({ cloneAgentWithGrantReport: { agent: { id: 'n' }, grantRequests: { written: [], alreadyPending: [], skipped: [] } } });
     const a = await actions();
     await Promise.resolve(a.default(ev({ target: 'org-2', name: 'My copy', slug: 'my-copy' }))).catch(() => {});
     expect(mockRequest.mock.calls[0][1]).toEqual({ source: 'agent-1', target: 'org-2', name: 'My copy', slug: 'my-copy' });

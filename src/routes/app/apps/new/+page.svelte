@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CreatedWithReport from '$lib/components/CreatedWithReport.svelte';
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   // #648 part 2: create a personal (org-less) app by installing a PUBLIC or your
   // own personal agent. Modeled on the org install form, plus an agent picker
@@ -57,6 +58,8 @@
   const urnError = $derived($errors.urn?.[0] ?? null);
   const appTypeError = $derived($errors.appType?.[0] ?? null);
   const actionError = $derived($formMessage?.type === 'error' ? $formMessage.text : null);
+  // portal#2979: the App exists and its grant-requests report is on screen.
+  const created = $derived($formMessage?.createdHref ? $formMessage : null);
 
   // When the picked agent changes, seed the name + a COLLISION-FREE URN slug from
   // it — the same existing-URN suffixing the loader applied, so the default
@@ -90,7 +93,11 @@
     </p>
   </div>
 
-  {#if !handle}
+  <CreatedWithReport outcome={created?.grantOutcome} done={created?.text} href={created?.createdHref} openLabel={t('my-apps.new.open', 'Open App')} />
+
+  {#if created}
+    <!-- The report above replaces the form. -->
+  {:else if !handle}
     <div role="alert" class="rounded-xl border border-amber-300 bg-amber-50 p-6 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
       {t('my-apps.new.no-handle', 'Your account needs a handle before you can create a personal app. Set one in your profile, then come back.')}
     </div>

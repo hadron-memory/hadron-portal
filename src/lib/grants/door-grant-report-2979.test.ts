@@ -11,8 +11,7 @@ const mockRequest = vi.fn();
 vi.mock('$lib/server/api', () => ({ gqlClient: () => ({ request: mockRequest }) }));
 vi.mock('$lib/server/guards', () => ({ requireNonConsumer: vi.fn().mockResolvedValue(undefined) }));
 const org = { id: 'org-1', urn: 'hrn:org:x', name: 'Org', agents: [{ id: 'agent-1', urn: 'hrn:agent:x:helper', name: 'Helper', organizationId: null }], apps: [] };
-vi.mock('$lib/server/paginate', () => ({ fetchAllItems: vi.fn().mockResolvedValue([org]), PAGE_LIMIT: 200 }));
-vi.mock('$lib/server/installable-agents', async (original) => ({ ...(await original<object>()), fetchInstallableAgents: vi.fn().mockResolvedValue({ ok: true, agents: [{ id: 'agent-1' }] }) }));
+vi.mock('$lib/server/paginate', () => ({ fetchAllItems: vi.fn().mockResolvedValue([org, { id: 'agent-1', urn: 'hrn:agent:x:helper', name: 'Helper' }]), PAGE_LIMIT: 200 }));
 
 const report = {
   written: [{ requestNodeId: 'node-w', grantId: 'grant-w', appId: 'app-a' }],
@@ -53,7 +52,10 @@ function answer(door: Door, grantRequests: unknown) {
   });
 }
 
-beforeEach(() => mockRequest.mockReset());
+// Braces matter: a function returned from beforeEach runs as a teardown.
+beforeEach(() => {
+  mockRequest.mockReset();
+});
 
 describe.each(doors)('$name', (door) => {
   it('uses the successor, once, and hands the report to the page', async () => {
@@ -93,6 +95,12 @@ describe.each(doors)('$name', (door) => {
     const { value } = await settle(door.run());
     expect(outcomeOf(value)).toEqual({ kind: 'unavailable' });
     expect(mutations()).toHaveLength(1);
+  });
+
+  it('an entry without its App makes the report unreadable', async () => {
+    answer(door, { ...empty, skipped: [{ requestNodeId: 'n', reason: 'NO_ACTION' }] });
+    const { value } = await settle(door.run());
+    expect(outcomeOf(value)).toEqual({ kind: 'unavailable' });
   });
 
   it('an empty report', async () => {

@@ -1,4 +1,6 @@
 import { installMarksOf, type AppAgentInstall } from '$lib/app-install-marks';
+import { runWithGrantReport } from '$lib/server/door-grant-report';
+import { bundleDoor } from '$lib/server/door-mutations';
 import { INSTRUCTION_NODE_TYPE, ROLE_BOOT_PROMPT_SOURCE, ROLE_CHATBOT_CONVERSATION, ROLE_CHATBOT_PROMPT, ROLE_CHATBOT_STAGE } from '$lib/definition-nodes';
 import { testerLinkEligibility } from '$lib/server/agent-tester/link-eligibility';
 import { loadTesterOrgs } from '$lib/server/agent-tester/resolve-agent';
@@ -58,7 +60,6 @@ import {
   UPDATE_AGENT_REGISTER_DEFAULTS_MUTATION,
   UPDATE_AGENT_MEMBER_ROLES_MUTATION,
   APP_ORG_AGENT_GRANTS_QUERY,
-  PUBLISH_AGENT_IMPORT_MUTATION,
 } from '$lib/server/queries';
 import type { Agent, Organization, Memory, MemoryNode, AiServiceConfig } from '$lib/types';
 import type { Actions, PageServerLoad } from './$types';
@@ -956,13 +957,13 @@ export const actions: Actions = {
       return fail(400, { bundleError: 'Could not work out where to add it. Reload and try again.' });
     }
     try {
-      await gqlClient(locals.token).request(PUBLISH_AGENT_IMPORT_MUTATION, {
+      const { grantOutcome } = await runWithGrantReport(gqlClient(locals.token), bundleDoor(), {
         importedAgentRef: agentId,
         parentAgentRef: params.id,
         position,
         required: fd.get('required') === 'on',
       });
-      return { bundleAdded: true };
+      return { bundleAdded: true, grantOutcome };
     } catch (e: unknown) {
       return fail(500, { bundleError: extractGqlError(e, 'Failed to bundle the agent', ['SelfImportError', 'MultiLevelImportError', 'MissingGrantError', 'PositionConflictError']) });
     }
