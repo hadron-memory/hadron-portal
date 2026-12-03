@@ -145,6 +145,10 @@ jobs:
       - name: Check NodeList search
         run: pnpm test:node-list-search
 
+      # portal#2961 (from #2943): the NodeList Type cell at 390px, scrolled into view, in real Chromium.
+      - name: Check NodeList Type cell layout
+        run: pnpm test:node-list-type-cell-layout
+
       # portal#1675/#1745: the ApplyAgentTickers result region paints a focus ring after a
       # real keyboard apply (Enter on the submit button, the real enhance round trip to a
       # faked /__apply POST — keyboard modality survives the async round trip; a pointer-driven
