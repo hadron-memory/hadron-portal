@@ -64,7 +64,7 @@ export async function loadOrgDetail<T = Organization>(
 ): Promise<T>;
 /**
  * portal#2975: `forbiddenAsWithheld` is for the App page only. A plain member of an organization's App who is not in
- * the organization is refused the organization (cor:acl:080:02) but may read the App, which names its id (cor:dmo:050:02):
+ * the organization is refused the organization (hrn:node:hadronmemory.com:specs:cor:acl:080:02) but may read the App, which names its id (hrn:node:hadronmemory.com:specs:cor:dmo:050:02):
  * there FORBIDDEN means "withheld" and answers null. ORGANIZATION_NOT_FOUND is still a 404. Org-detail tabs never pass it.
  */
 export async function loadOrgDetail<T = Organization>(
