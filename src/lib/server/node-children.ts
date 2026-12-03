@@ -81,14 +81,15 @@ export async function readSegmentsPage(
   const page = d.memoryLocSegments;
   const locOf = (segment: string) => (parentLoc === '' ? segment : `${parentLoc}:${segment}`);
   const key = (memory: string, loc: string) => `${memory}\u0000${loc}`;
-  const pairs = page.items.filter((i) => i.hasNode).map((i) => ({ key: key(i.memoryId, locOf(i.segment)), loc: locOf(i.segment) }));
+  const nodeBacked = page.items.filter((i) => i.hasNode);
+  const pairs = nodeBacked.map((i) => ({ key: key(i.memoryId, locOf(i.segment)), loc: locOf(i.segment) }));
   const wanted = new Set(pairs.map((p) => p.key));
   // portal#2924: the real segment read drops an overridden inherited node from `has_node`, so a shadowed inherited
   // segment arrives as a node-less branch (it exists only while that memory has nodes below the loc). To tell it
   // from a plain branch the locs read also names the locs of the page's INHERITED branches, and only those: an own
   // branch is never shadowed, so a page of own branches still reads no nodes.
   const branchLocs = page.items.filter((i) => !i.hasNode && i.memoryId !== memoryId).map((i) => locOf(i.segment));
-  const locs = [...new Set([...page.items.filter((i) => i.hasNode).map((i) => locOf(i.segment)), ...branchLocs])];
+  const locs = [...new Set([...nodeBacked.map((i) => locOf(i.segment)), ...branchLocs])];
   const nodes = new Map<string, ChildRow>();
   // The node the locs read returned for each loc: the one that wins there. The read is for the viewed memory, so every
   // node it returns is in that memory's readable chain; a winner need not have a segment on this page (its memory's
@@ -129,7 +130,8 @@ export async function readSegmentsPage(
       // no node at its loc, from any memory, and no instruction there either, is one.
       const missing = pairs.filter((p) => !nodes.has(p.key) && !winnerAt.has(p.loc) && !instructionPairs.has(p.key)).length;
       if (missing > 0) {
-        console.warn(`[node-children] memoryLocSegments/locs mismatch under "${parentLoc}": ${missing} of ${wanted.size} node-backed segments had no node in the locs read`);
+        // portal#2920: the memory id and the counts name the read; no loc from the page goes into the log.
+        console.warn(`[node-children] memoryLocSegments/locs mismatch in memory ${memoryId} under "${parentLoc}": ${missing} of ${wanted.size} node-backed segments had no node in the locs read`);
       }
     }
   }
