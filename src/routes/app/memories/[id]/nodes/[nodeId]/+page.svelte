@@ -1831,6 +1831,12 @@
   // by the object, so a fresh page load (a new object) supersedes them.
   let staleNode = $state.raw<typeof node | null>(null);
   let edgeRead = $state.raw<{ of: typeof node; edges: typeof node.outgoingEdges } | null>(null);
+  // portal#2936: a successful save is followed by a reload of the page data, and a page load that began before the
+  // save can publish (before or after an edge read) a node object with the pre-save edges. So the page's edges are
+  // never trusted again for a node that was saved: every open of its editor reads them first, as after a failed
+  // save, and a read does not end the requirement. A set, not one slot, so a save on another node does not replace
+  // it. Only read in handlers, so it is not reactive. Unlike `staleNode` it is no doubt about the save: no notice.
+  const nodeIdsRequiringEdgeRead = new Set<string>();
   const outgoingEdges = $derived(edgeRead?.of === node ? edgeRead.edges : node.outgoingEdges);
 
   const hasReferences = $derived(outgoingEdges.length > 0 || node.incomingEdges.length > 0);
@@ -1950,16 +1956,29 @@
   let reloadNoteBox = $state<HTMLElement | null>(null);
 
   async function startEditEdges() {
-    // Never open on edges a failed save left in doubt.
-    if (staleNode === node) {
+    // Never open on edges a failed save left in doubt, or that a save just changed and the page has not reloaded.
+    if (staleNode === node || nodeIdsRequiringEdgeRead.has(node.id)) {
       openingEdges = true;
       const openedOn = node.id;
-      await readEdges();
-      // The person moved to another node meanwhile: its own Edit edges opens its own editor.
-      if (node.id !== openedOn) return;
-      // Still in doubt: the read failed, or a later one took its place and owns the label. A page load that arrived
-      // meanwhile is fresh data, so the editor opens on that.
-      if (staleNode === node) {
+      let edges: Awaited<ReturnType<typeof readEdges>> = null;
+      // A page load of this node during the read refuses the answer (it would be older than the page), and the click
+      // must not be lost to it: ask again, a few times. readEdges claims its sequence number synchronously, before its
+      // first await, so the number read right after the call is that read's own.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const of = node;
+        const read = readEdges();
+        const seq = edgeReadSeq;
+        edges = await read;
+        // The person moved to another node meanwhile: its own Edit edges opens its own editor. A node change (and a
+        // newer read) bumps the sequence, so this holds when they came back to this node too: an editor opened since
+        // is theirs, and rebuilding it here would drop what they added.
+        if (node.id !== openedOn || seq !== edgeReadSeq) return;
+        // After a failed save (and no save of this node) a page load that arrived is fresh data: no need to ask again.
+        if (edges || node === of || !nodeIdsRequiringEdgeRead.has(openedOn)) break;
+      }
+      // Still in doubt: the read failed, or a later one took its place and owns the label. After a failed save a page
+      // load that arrived meanwhile is fresh data, so the editor opens on that; after a save it is not (see above).
+      if (!edges && (staleNode === node || nodeIdsRequiringEdgeRead.has(node.id))) {
         openingEdges = false;
         return;
       }
@@ -2123,6 +2142,7 @@
       }
       if (result.type === 'success' || result.type === 'redirect') {
         editingEdges = false;
+        nodeIdsRequiringEdgeRead.add(node.id);
         return;
       }
       // The save failed, or got no answer. The action reads the node back and says where it stands; the editor

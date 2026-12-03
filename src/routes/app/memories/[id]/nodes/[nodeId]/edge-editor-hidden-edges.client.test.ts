@@ -347,8 +347,12 @@ describe('the editor after a successful save', () => {
     );
     await settle();
     expect(target.querySelector('#newEdgeTarget')).toBeNull();
+    // portal#2936: the page data has not reloaded, so the reopen reads the node's edges as they are now.
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) =>
+      new Response(String(url).startsWith('/api/nodes/edges') ? JSON.stringify({ edges: WITH_EDGES.outgoingEdges.slice(1) }) : '{}', { status: 200 }));
     editButton(target).click();
     await settle();
+    expect(target.querySelector('#newEdgeTarget')).not.toBeNull();
     expect(payload(target)).toEqual({ add: [], remove: [] });
   });
 });
@@ -871,6 +875,210 @@ describe('the editor after an unconfirmed save (portal#2909)', () => {
     await click(byText(mt.target, 'button', 'Cancel')!);
     await click(editButton(mt.target));
     expect(edgeReads()).toHaveLength(0);
+  });
+});
+
+// portal#2936: a successful save closes the editor and is followed by a reload of the page data. A reopen that lands
+// before that reload would list the page's pre-save edges, and the baseline built from them would lack the saved edge
+// (a later save would then offer it again, or not know it was there). The editor reads the node's edges first, as
+// it does after a failed save, and opens on those.
+describe('the editor reopened before the page data reloads after a successful save (portal#2936)', () => {
+  const fetchMock = () => globalThis.fetch as ReturnType<typeof vi.fn>;
+  const edgeReads = () => fetchMock().mock.calls.filter((c) => String(c[0]).startsWith('/api/nodes/edges'));
+  const held = (id: string, node: { id: string; loc: string; name: string }) =>
+    ({ id, name: null, loc: `foo:${id}`, isRunnable: false, target: { ...node, memory: LIVE.memory } });
+  const E_LIVE = WITH_EDGES.outgoingEdges[0];
+  const HIDDEN = WITH_EDGES.outgoingEdges.slice(1);
+  const E_A = held('e-A', A);
+  let edgeAnswers: Array<Response | Promise<Response>> = [];
+  const nodeHolds = (edges: unknown[]) => edgeAnswers.push(new Response(JSON.stringify({ edges }), { status: 200 }));
+  beforeEach(() => {
+    edgeAnswers = [];
+    fetchMock().mockImplementation(async (url: string) =>
+      String(url).startsWith('/api/nodes/edges') ? (edgeAnswers.shift() ?? new Response('{"error":"unexpected"}', { status: 500 })) : new Response('{}', { status: 200 }),
+    );
+  });
+  const success = { type: 'success' as const, status: 200, data: { form: { id: 'edges', valid: true, posted: true, errors: {}, data: { _kind: 'updateEdges', edges: '{"add":[],"remove":[]}' }, message: { type: 'success', text: 'Edges saved.' } } } };
+  const rows = (t: HTMLElement) => removeButtons(t).map((b) => b.parentElement!.textContent!.replace(/\s+/g, ' ').trim());
+  const click = async (b: HTMLElement) => {
+    b.click();
+    await settle();
+  };
+  /** Opens, adds A, saves with a success answer, and leaves the page data as it was (the reload is still out). */
+  async function savedAddedA() {
+    const mt = await mountPage('?tab=references');
+    await click(editButton(mt.target));
+    await addRow(mt.target, A);
+    await submitEnhancedWithResult(mt.target.querySelector<HTMLFormElement>(FORM_ACTION)!, success);
+    await settle();
+    return mt;
+  }
+
+  it('lists the saved edge, and its baseline holds it', async () => {
+    const mt = await savedAddedA();
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    await click(editButton(mt.target));
+    expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
+    // Nothing was touched: an empty delta, so the saved edge is neither deleted nor created again.
+    expect(JSON.parse(String(new FormData(mt.target.querySelector<HTMLFormElement>(FORM_ACTION)!).get('edges')))).toEqual({ add: [], remove: [] });
+  });
+
+  it('the page data that lands after the reopen changes neither the rows nor the baseline', async () => {
+    const mt = await savedAddedA();
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    await click(editButton(mt.target));
+    currentNode = { ...WITH_EDGES, revision: 5, outgoingEdges: [E_LIVE, E_A, ...HIDDEN] } as never;
+    mt.props.data = await loadNode('leaf-pk');
+    await settle();
+    expect(rows(mt.target)).toHaveLength(2);
+    expect(payload(mt.target)).toEqual({ add: [], remove: [] });
+    // A genuine removal still deletes the saved edge by its id.
+    await click(removeButtons(mt.target)[1]);
+    expect(payload(mt.target)).toEqual({ add: [], remove: ['e-A'] });
+  });
+
+  it('the first save from the reopened editor posts its delta', async () => {
+    const mt = await savedAddedA();
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    await click(editButton(mt.target));
+    await addRow(mt.target, B);
+    const sent = await submitEnhanced(mt.target.querySelector<HTMLFormElement>(FORM_ACTION)!, true);
+    expect(sent.cancelled).toBe(false);
+    expect(JSON.parse(String(sent.formData.get('edges')))).toEqual({ add: [{ targetId: 'b-pk', name: null }], remove: [] });
+  });
+
+  it('does not say the save failed', async () => {
+    const mt = await savedAddedA();
+    expect(mt.target.textContent).not.toMatch(/may be out of date/);
+  });
+
+  it('when the node cannot be read, the editor does not open on the pre-save list, and says why', async () => {
+    const mt = await savedAddedA();
+    edgeAnswers.push(new Response('{"error":"x"}', { status: 502 }));
+    await click(editButton(mt.target));
+    expect(mt.target.querySelector('#newEdgeTarget')).toBeNull();
+    expect(mt.target.textContent).toMatch(/couldn.t read this node.s current edges/i);
+  });
+
+  // A reopen whose read is still out when the person goes A, B, A and opens A's editor there must not rebuild that
+  // editor when the old answer lands: the pending addition would be dropped.
+  it('a held reopen does not reset the editor opened after leaving and returning to the node', async () => {
+    const mt = await savedAddedA();
+    let release!: (r: Response) => void;
+    edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+    await click(editButton(mt.target));
+    const go = async (nodeId: string, edges: unknown[]) => {
+      currentNode = { ...WITH_EDGES, id: nodeId, outgoingEdges: edges } as never;
+      setStubPage(`http://localhost/app/memories/mem-A/nodes/${nodeId}`, { id: 'mem-A', nodeId });
+      mt.props.data = await loadNode(nodeId);
+      await settle();
+    };
+    await go('other-pk', [held('e-B', B)]);
+    await go('leaf-pk', [E_LIVE, E_A, ...HIDDEN]);
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    await click(editButton(mt.target));
+    await addRow(mt.target, B);
+    expect(payload(mt.target)).toEqual({ add: [{ targetId: 'b-pk', name: null }], remove: [] });
+    release(new Response(JSON.stringify({ edges: [E_LIVE, E_A, ...HIDDEN] }), { status: 200 }));
+    await settle();
+    expect(payload(mt.target)).toEqual({ add: [{ targetId: 'b-pk', name: null }], remove: [] });
+    expect(mt.target.querySelector('#newEdgeTarget')).not.toBeNull();
+  });
+
+  // A page load that began before the save can publish after it, carrying the pre-save edges; a new object is no proof
+  // the page holds the save, so the reopen still reads.
+  it('a page load carrying the pre-save edges does not stand in for the read', async () => {
+    const mt = await savedAddedA();
+    currentNode = { ...WITH_EDGES, revision: 5 } as never;
+    mt.props.data = await loadNode('leaf-pk');
+    await settle();
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    await click(editButton(mt.target));
+    expect(edgeReads()).toHaveLength(1);
+    expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
+  });
+
+  // A page load that began before the save can land after the successful read and replace the node with the
+  // pre-save edges: the open editor is right, but closing and reopening it must not fall back to them.
+  it('stale page data after a successful reopen does not stand in for the next reopen\'s read', async () => {
+    const mt = await savedAddedA();
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    await click(editButton(mt.target));
+    // An unsaved edge and the removal of the saved one are pending when the old page list lands: both stay.
+    await addRow(mt.target, B);
+    await click(removeButtons(mt.target)[1]);
+    currentNode = { ...WITH_EDGES, revision: 5 } as never;
+    mt.props.data = await loadNode('leaf-pk');
+    await settle();
+    expect(payload(mt.target)).toEqual({ add: [{ targetId: 'b-pk', name: null }], remove: ['e-A'] });
+    await click(byText(mt.target, 'button', 'Cancel')!);
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    await click(editButton(mt.target));
+    expect(edgeReads()).toHaveLength(2);
+    expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
+    expect(payload(mt.target)).toEqual({ add: [], remove: [] });
+  });
+
+  // One pending marker would be replaced by a save on another node.
+  it('a save on another node does not end the requirement for this one', async () => {
+    const mt = await savedAddedA();
+    const go = async (nodeId: string, edges: unknown[]) => {
+      currentNode = { ...WITH_EDGES, id: nodeId, outgoingEdges: edges } as never;
+      setStubPage(`http://localhost/app/memories/mem-A/nodes/${nodeId}`, { id: 'mem-A', nodeId });
+      mt.props.data = await loadNode(nodeId);
+      await settle();
+    };
+    await go('other-pk', [held('e-B', B)]);
+    await click(editButton(mt.target));
+    await submitEnhancedWithResult(mt.target.querySelector<HTMLFormElement>(FORM_ACTION)!, success);
+    await settle();
+    // Back on the first node, the page data is the pre-save list; the reopen still reads.
+    await go('leaf-pk', [E_LIVE, ...HIDDEN]);
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    nodeHolds([held('e-B', B)]);
+    await click(editButton(mt.target));
+    expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
+  });
+
+  // A reload after a save is the normal timing: the click that was waiting for the read is not lost to it.
+  it('a page load during the read does not lose the click: the read is asked again and the editor opens', async () => {
+    const mt = await savedAddedA();
+    let release!: (r: Response) => void;
+    edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    await click(editButton(mt.target));
+    currentNode = { ...WITH_EDGES, revision: 5 } as never;
+    mt.props.data = await loadNode('leaf-pk');
+    await settle();
+    release(new Response(JSON.stringify({ edges: [E_LIVE, E_A, ...HIDDEN] }), { status: 200 }));
+    await settle();
+    await settle();
+    expect(edgeReads()).toHaveLength(2);
+    expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
+    expect(mt.target.textContent).not.toMatch(/couldn.t read this node.s current edges/i);
+  });
+
+  // The retries are bounded: a page that keeps reloading ends in the failure message, and the next click reads again.
+  it('a page that reloads on every attempt ends closed with the failure message after three reads', async () => {
+    const mt = await savedAddedA();
+    const held3 = [0, 1, 2].map(() => {
+      let release!: (r: Response) => void;
+      const p = new Promise<Response>((r) => (release = r));
+      edgeAnswers.push(p);
+      return release;
+    });
+    const click1 = click(editButton(mt.target));
+    for (let i = 0; i < 3; i++) {
+      currentNode = { ...WITH_EDGES, revision: 6 + i } as never;
+      mt.props.data = await loadNode('leaf-pk');
+      await settle();
+      held3[i](new Response(JSON.stringify({ edges: [E_LIVE, E_A, ...HIDDEN] }), { status: 200 }));
+      await settle();
+    }
+    await click1;
+    expect(edgeReads()).toHaveLength(3);
+    expect(mt.target.querySelector('#newEdgeTarget')).toBeNull();
+    expect(mt.target.textContent).toMatch(/couldn.t read this node.s current edges/i);
   });
 });
 
