@@ -22,7 +22,7 @@ import { APP_TAB_IDS } from './tab-intent';
 const h = vi.hoisted(() => {
   const ops: string[] = [];
   const docs: Record<string, string> = {};
-  const opts = { orgApp: false, liveWorkerStop: false, membersFail: false };
+  const opts = { orgApp: false, liveWorkerStop: false, membersFail: false, orgRefusal: null as string | null };
   const operationOf = (document: string) => /\b(?:query|mutation)\s+([A-Za-z]\w*)/.exec(document)?.[1] ?? '(anonymous)';
   const emptyPage = { items: [], total: 0, hasMore: false };
   const appRow = () => ({
@@ -45,7 +45,10 @@ const h = vi.hoisted(() => {
       if (opts.membersFail) throw Object.assign(new Error('boom'), { response: { errors: [{ message: 'boom', extensions: { code: 'INTERNAL_SERVER_ERROR' } }] } });
       return { organization: { id: 'o1', members: [{ id: 'm1', role: 'ADMIN', user: { id: 'u1' } }] } };
     },
-    AppDetailOrg: () => ({ organization: { id: 'o1', name: 'Acme', urn: 'hrn:org:acme.com' } }),
+    AppDetailOrg: () => {
+      if (opts.orgRefusal) throw Object.assign(new Error('refused'), { response: { data: { organization: null }, errors: [{ message: 'refused', extensions: { code: opts.orgRefusal } }] } });
+      return { organization: { id: 'o1', name: 'Acme', urn: 'hrn:org:acme.com' } };
+    },
     AiServiceConfigs: () => ({ aiServiceConfigs: emptyPage }),
     AppMembers: () => ({ app: { members: [] } }),
     MyAgents: () => ({ agents: emptyPage }),
@@ -125,6 +128,7 @@ beforeEach(() => {
   h.opts.orgApp = false;
   h.opts.liveWorkerStop = false;
   h.opts.membersFail = false;
+  h.opts.orgRefusal = null;
 });
 
 async function loadPage(search: string) {
@@ -281,5 +285,73 @@ describe('App page loader: the first screen only (portal#2240)', () => {
     h.opts.liveWorkerStop = true;
     await loadPage('?tab=worklog');
     expect(opSet()).toEqual([...FRAME, 'Workers', 'TeamWorkItems'].sort());
+  });
+});
+
+async function loadTab(tab: string) {
+  const { _loadAppPage } = await import('./+page.server');
+  return (await _loadAppPage({
+    params: { appId: 'a1' }, locals: { token: 'tok', user: { id: 'u1' } },
+    url: new URL(`http://localhost/app/apps/a1?tab=${tab}`), cookies: { get: () => undefined }, setHeaders: () => {},
+  } as never, { frame: false, tab })) as Record<string, unknown>;
+}
+
+describe('portal#2975: an outside member of an organization’s App', () => {
+  const ORG_READS = ['AppOrgMembers', 'AppOrgAgents', 'AppOrgAgentGrants'];
+  const outside = () => { h.opts.orgApp = true; h.opts.orgRefusal = 'FORBIDDEN'; };
+
+  it.each(['profile', 'settings', 'client', 'memory', 'members', 'agents', 'ai-configs'])('?tab=%s loads with the organization withheld and reads nothing else through it', async (tab) => {
+    outside();
+    const payload = await loadPage(`?tab=${tab}`);
+    expect(payload.org).toBeNull();
+    for (const op of ORG_READS) expect(opSet()).not.toContain(op);
+    expect(payload.orgMembers ?? null).toBeNull();
+  });
+
+  it('offers no agent pool and no memory create, and says why the pool is empty', async () => {
+    outside();
+    const agents = await loadPage('?tab=agents');
+    expect(agents.availableAgents).toEqual([]);
+    expect(agents.availableAgentsError).toBe(false);
+    expect(agents.availableAgentsOrgWithheld).toBe(true);
+    expect((await loadPage('?tab=memory')).canCreateMemory).toBe(false);
+  });
+
+  it.each(['agents', 'memory', 'ai-configs'])('the tab endpoint for %s reads nothing through the refused organization either', async (tab) => {
+    outside();
+    const payload = await loadTab(tab);
+    for (const op of ORG_READS) expect(opSet()).not.toContain(op);
+    expect(payload.orgMembers ?? null).toBeNull();
+  });
+
+  it('an organization that does not exist is still a 404', async () => {
+    h.opts.orgApp = true; h.opts.orgRefusal = 'ORGANIZATION_NOT_FOUND';
+    await expect(loadPage('?tab=profile')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it.each(['INTERNAL_SERVER_ERROR', 'UNAUTHENTICATED'])('%s on the organization read still fails the load', async (code) => {
+    h.opts.orgApp = true; h.opts.orgRefusal = code;
+    await expect(loadPage('?tab=profile')).rejects.toThrow('refused');
+  });
+
+  it('a member of the organization is unchanged', async () => {
+    h.opts.orgApp = true;
+    const payload = await loadPage('?tab=agents');
+    expect(payload.org).toMatchObject({ name: 'Acme' });
+    expect(payload.availableAgentsOrgWithheld).toBe(false);
+    expect(opSet()).toContain('AppOrgAgents');
+  });
+
+  it('a user-owned App is unaffected', async () => {
+    h.opts.orgRefusal = 'FORBIDDEN';
+    const payload = await loadPage('?tab=agents');
+    expect(opSet()).not.toContain('AppDetailOrg');
+    expect(payload.availableAgentsOrgWithheld).toBe(false);
+  });
+
+  it('an org-detail tab (no option) still answers FORBIDDEN with a 404', async () => {
+    h.opts.orgRefusal = 'FORBIDDEN';
+    const { loadOrgDetail } = await import('$lib/server/org-detail');
+    await expect(loadOrgDetail('tok', 'o1', 'query AppDetailOrg { organization { id } }')).rejects.toMatchObject({ status: 404 });
   });
 });
