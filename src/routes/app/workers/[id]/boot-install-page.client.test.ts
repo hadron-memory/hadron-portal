@@ -141,4 +141,29 @@ describe('portal#1666 real worker page', () => {
     expect(root.querySelector('[data-testid="served-prompt-details"]')!.textContent).toContain('Served w-b');
     expect(root.querySelector('[data-testid="served-prompt-details"]')!.textContent).not.toContain('Served w-a');
   });
+  it('a write still pending for worker A answers after the switch to B and never lands on B’s panel', async () => {
+    let answerA: (v: unknown) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = new URL(String(input), 'https://example.test');
+      if (url.pathname === '/api/served-prompts') return { ok: true, json: async () => ({ items: [], total: 0, offset: 0 }) };
+      if (init?.method === 'POST') return new Promise(resolve => { answerA = () => resolve({ ok: true, json: async () => ({ ok: true, key: KEY('w-a'), text: 'Built revision 3.' }) }); });
+      return { ok: true, json: async () => view(url.searchParams.get('worker') ?? 'w') };
+    }));
+    const props = reactiveProps({ data: await dataFor(worker('w-a', null), true), form: null } as Record<string, unknown>);
+    const root = await mountWorker(props);
+    await tick(8);
+    [...root.querySelectorAll<HTMLButtonElement>('[data-install-compile] button')].find(b => b.textContent === 'Update the prompt')!.click();
+    await tick(4);
+    setStubPage('https://example.test/app/workers/w-b?tab=briefing', { id: 'w-b' });
+    props.data = { ...(await dataFor(worker('w-b', null), true)), bootPointerKey: 'w-b' };
+    flushSync();
+    await tick(10);
+    answerA(null);
+    await tick(10);
+    const panel = root.querySelector('[data-install-compile]')!;
+    expect(panel.getAttribute('data-install-compile')).toBe(KEY('w-b'));
+    expect(panel.querySelector('[role=status]')!.textContent).toBe('');
+    expect(buttons(root)).toContain('Update the prompt');
+    expect(root.querySelector('[data-install-compile] button:disabled')).toBeNull();
+  });
 });
