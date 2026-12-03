@@ -1,3 +1,4 @@
+import { federationNotSupportedCopy, isFederationRefusal } from '$lib/federation-refusal';
 import { fail } from '@sveltejs/kit';
 import type { Infer } from 'sveltekit-superforms';
 import { message, superValidate } from 'sveltekit-superforms/server';
@@ -126,6 +127,10 @@ export const actions: Actions = {
           type: 'error',
           text: t('commands.merge-memory.error.encrypted', 'Encrypted memories can’t be merged yet.'),
         }, { status: 400 });
+      }
+      if (isFederationRefusal(code)) {
+        // portal#2967: a reference to another server is neither malformed nor unknown: say what it is.
+        return message(form, { type: 'error', text: federationNotSupportedCopy() }, { status: 400 });
       }
       if (code === 'URN_NOT_QUALIFIED') {
         return message(form, {

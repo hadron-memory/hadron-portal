@@ -1,3 +1,4 @@
+import { FEDERATION_NOT_SUPPORTED, federationNotSupportedCopy } from '$lib/federation-refusal';
 import { t } from '$lib/i18n/t';
 import { validRequestId } from '$lib/error-request-id';
 import type { ApplyPreview } from './types';
@@ -102,6 +103,7 @@ export function rowErrorCopy(error: BulkError): string {
   switch (error.code) {
     case 'MEMORY_NOT_FOUND': return t('config.bulk.not-found', 'Not found, or you can’t manage it.');
     case 'DUPLICATE_TARGET': return t('config.bulk.duplicate', 'Already in the list. The earlier row took this memory.');
+    case FEDERATION_NOT_SUPPORTED: return federationNotSupportedCopy();
     case 'URN_NOT_QUALIFIED':
     case 'BAD_USER_INPUT': return t('config.bulk.malformed', 'This reference is malformed.');
     case 'CONFLICT': return error.currentRevision === null

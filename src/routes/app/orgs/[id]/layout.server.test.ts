@@ -103,6 +103,14 @@ describe('org-detail layout load()', () => {
       );
     });
 
+    // portal#2967 site 8: hrn:node:hadronmemory.com:specs:cor:urn:010:02 says a federated reference is never read as a miss, so it is not in the 404 set.
+    it('FEDERATION_NOT_SUPPORTED → 400 with the shared copy, never the 404', async () => {
+      mockRequest.mockRejectedValue(gqlError('FEDERATION_NOT_SUPPORTED'));
+      const thrown = await loadAndCatch();
+      expect((thrown as { status: number }).status).toBe(400);
+      expect((thrown as { body?: { message?: string } }).body?.message).toBe('References to another Hadron server are not supported yet.');
+    });
+
     it('FORBIDDEN → 404, so a refusal does not disclose that the org exists', async () => {
       // No longer forward-compatible: hadron-server#1188 types this refusal, so
       // this case is now the one a non-member actually lands on. The temporary

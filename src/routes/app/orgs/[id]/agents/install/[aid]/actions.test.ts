@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CREATE_APP_MUTATION } from '$lib/server/queries';
+import { CREATE_APP_MUTATION, AGENT_PUBLIC_QUERY } from '$lib/server/queries';
 import { installStrings } from '$lib/i18n/install-strings';
 
 const mockRequest = vi.fn();
@@ -188,3 +188,18 @@ it.each(['BAD_USER_INPUT', 'UNAUTHENTICATED', 'FORBIDDEN', 'ORGANIZATION_MISMATC
     expect(JSON.stringify(result)).toContain('Intentional install refusal.');
   },
 );
+
+describe('an agent ref naming another server (portal#2967 site 9)', () => {
+  it('the install action answers 400 with the shared copy, not the not-found 404', async () => {
+    // Only the agent read refuses; the org list is the separate fetchAllItems mock, so the handler under test is reached.
+    mockRequest.mockImplementation(async (query: string) => {
+      if (query === AGENT_PUBLIC_QUERY) throw { response: { errors: [{ message: 'server prose about @instance', extensions: { code: 'FEDERATION_NOT_SUPPORTED' } }] } };
+      return { createApp: { id: 'app-1' } };
+    });
+    const actions = await importActions();
+    let result: unknown;
+    try { result = await actions.install!(actionEv(baseFields, { agentId: 'hrn:agent:acme.com:helper@other.example' })); } catch (e) { result = e; }
+    expect(result).toMatchObject({ status: 400 });
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'References to another Hadron server are not supported yet.' });
+  });
+});

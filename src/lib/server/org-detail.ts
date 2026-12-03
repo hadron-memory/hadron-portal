@@ -13,7 +13,9 @@ import type { Organization } from '$lib/types';
  *   - **an org-detail TAB**, whose `ref` is `params.id` — a user-supplied route
  *     param. A malformed one is caller error, but the tab never sees it:
  *     `/app/orgs/[id]/+layout.server.ts` runs first and answers the ref-shape
- *     codes (`URN_NOT_QUALIFIED`, `BAD_USER_INPUT`) with its own 404.
+ *     codes (`URN_NOT_QUALIFIED`, `BAD_USER_INPUT`) with its own 404, and a
+ *     reference to another server (`FEDERATION_NOT_SUPPORTED`, portal#2967)
+ *     with its own 400, never the 404: that set is unchanged.
  *   - **an App detail page** (#851), whose `ref` is `app.organizationId` — an id
  *     the SERVER handed us. There is no layout in front of it, and a ref-shape
  *     refusal on a server-supplied id is a server fault, not caller error.
