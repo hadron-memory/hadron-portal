@@ -1160,6 +1160,18 @@ describe('the editor reopened before the page data reloads after a successful sa
       expect(rows(mt.target)).toEqual([expect.stringContaining('Live One')]);
     });
 
+    // portal#2969 blind review F2: only a result that says the form was invalid proves nothing was written.
+    it('a late 400 that does not say the form was invalid may have been applied, so it marks the node', async () => {
+      const { mt, pending } = await sentOnLeaf();
+      await go(mt, 'other-pk', [edgeFixture('e-B', B)]);
+      await pending.finish({ type: 'failure', status: 400, data: { form: { id: 'edges', valid: true, posted: true, errors: {}, data: { _kind: 'updateEdges', edges: '{}' } } } });
+      await settle();
+      await go(mt, 'leaf-pk', [E_LIVE, ...HIDDEN]);
+      queueEdgeRead([E_LIVE, E_A, ...HIDDEN]);
+      await click(editButton(mt.target));
+      expect(edgeReads()).toHaveLength(1);
+    });
+
     it('a save from an editor that was cancelled marks its node, so a later page load does not stand in for a read', async () => {
       const { mt, pending } = await sentOnLeaf();
       await click(byText(mt.target, 'button', 'Cancel')!);
@@ -1212,6 +1224,24 @@ describe('the editor reopened before the page data reloads after a successful sa
       expect(edgeReads()).toHaveLength(1);
       expect(mt.target.textContent).toMatch(/couldn.t read this node.s current edges/i);
       expect(mt.target.querySelector('#newEdgeTarget')).toBeNull();
+    });
+
+    // portal#2969 blind review F1: the Reload was sent from an editor that has since been closed.
+    it('a replaced Reload does not put its failure on the page once its editor is closed', async () => {
+      const mt = await mountPage('?tab=references');
+      await click(editButton(mt.target));
+      await addRow(mt.target, A);
+      await save(mt, failure('Something went wrong on our side.', { removed: [], added: [], incomplete: true }));
+      let release!: (r: Response) => void;
+      edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+      await click(reloadButton(mt.target)!);
+      currentNode = { ...WITH_EDGES, revision: 5 } as never;
+      mt.props.data = await loadNode('leaf-pk');
+      await settle();
+      await click(byText(mt.target, 'button', 'Cancel')!);
+      release(new Response(JSON.stringify({ edges: [E_LIVE, ...HIDDEN] }), { status: 200 }));
+      await settle();
+      expect(mt.target.textContent).not.toMatch(/the editor didn.t open/i);
     });
 
     it('a failure alone is one request, the message, and a closed editor', async () => {
