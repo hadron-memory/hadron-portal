@@ -102,7 +102,7 @@ async function resolveInstallTarget(
     )
     .then((r) => r.agent)
     .catch((err: unknown) => {
-      // portal#2967: an agent ref naming another server is its own refusal (cor:urn:010:02: never a miss), so it is
+      // portal#2967: an agent ref naming another server is its own refusal (hrn:node:hadronmemory.com:specs:cor:urn:010:02: never a miss), so it is
       // not folded into the concealed list below. The caller answers it with a 400 and the shared copy.
       if (isFederationRefusal(extractGqlErrorCode(err))) return FEDERATION as typeof FEDERATION;
       // Preserve the existing concealed-not-found response for typed Agent

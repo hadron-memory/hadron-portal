@@ -132,7 +132,7 @@ describe('install target resolution — PUBLIC marketplace path (#486)', () => {
 });
 
 // portal#2967 site 9: the agent ref names another server. It is its own 400 with the shared copy, not the concealed
-// not-found (the refusal is judged on the ref's shape alone, cor:urn:010:02) and not a 500.
+// not-found (the refusal is judged on the ref's shape alone, hrn:node:hadronmemory.com:specs:cor:urn:010:02) and not a 500.
 describe('an agent ref naming another server (portal#2967)', () => {
   const federated = { response: { errors: [{ message: 'server prose about @instance', extensions: { code: 'FEDERATION_NOT_SUPPORTED' } }] } };
   const routeFederated = () => mockRequest.mockImplementation(async (query: string) => {

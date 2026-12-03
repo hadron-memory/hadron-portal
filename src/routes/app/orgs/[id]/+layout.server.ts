@@ -101,7 +101,7 @@ export const load: LayoutServerLoad = async ({ params, locals }) => {
       // and the one arm that needs no code to be sure of.
       if (code === null) throw e;
 
-      // portal#2967: a reference to another server is not in the 404 set. cor:urn:010:02 says such a URN is never
+      // portal#2967: a reference to another server is not in the 404 set. hrn:node:hadronmemory.com:specs:cor:urn:010:02 says such a URN is never
       // read as a miss, and the refusal is judged on the reference's shape before any lookup, so it hides nothing.
       if (isFederationRefusal(code)) {
         throw error(400, federationNotSupportedCopy());
