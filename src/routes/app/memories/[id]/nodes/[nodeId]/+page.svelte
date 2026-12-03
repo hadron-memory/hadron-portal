@@ -2021,7 +2021,6 @@
       // must not be lost to it: ask again, a few times. A failed read is not asked again: it is reported. readEdges claims its sequence number synchronously, before its
       // first await, so the number read right after the call is that read's own.
       for (let attempt = 0; attempt < 3; attempt++) {
-        const of = node;
         const read = readEdges();
         const seq = edgeReadSeq;
         outcome = await read;
@@ -2085,7 +2084,8 @@
     const outcome = await read;
     // A Reload the page's own load of this node replaced (no newer read, no node change) did nothing the person asked
     // for, and unlike an Edit it is not asked again: say so, so Reload edges is not taken for having worked.
-    if (outcome.kind === 'superseded' && seq === edgeReadSeq) edgeReadFailed = true;
+    // Only while its own editor is still the one open: a Reload whose editor was closed or reopened since has no one to tell.
+    if (outcome.kind === 'superseded' && seq === edgeReadSeq && session === edgeEditorSession && editingEdges) edgeReadFailed = true;
     // Cancel supersedes a read only while the page's edges are marked stale; after a page load of the same node it does
     // not, so a reload sent from a closed or reopened editor must not land in the one open now.
     if (outcome.kind !== 'read') return;
@@ -2197,11 +2197,12 @@
       // trusted again, so its next open reads them. For a node the person has left, a failure or no answer marks it
       // too: it cannot be proven that nothing was applied (portal#2909), and nothing here will fold the outcome in.
       // On the node itself a failure is `staleNode`'s business, below. A submit that sent nothing (the form's own
-      // validation, or the server refusing the form before it wrote anything: a 400 without a message) marks nothing.
-      const sentNothing = result.type === 'failure' && result.status === 400
-        && !(result.data as { form?: { message?: unknown } } | undefined)?.form?.message;
+      // validation, or the server refusing the form before it wrote anything) marks nothing: only a 400 whose form says
+      // it was invalid, with no message, proves that. A result that says less may have been applied, so it marks.
+      const resultForm = result.type === 'failure' ? (result.data as { form?: { valid?: boolean; message?: unknown } } | undefined)?.form : undefined;
+      const confirmedNoWrites = result.type === 'failure' && result.status === 400 && resultForm?.valid === false && !resultForm.message;
       const saved = result.type === 'success' || result.type === 'redirect';
-      if (!sentNothing && (saved || edgesSubmitted.nodeId !== node.id)) nodeIdsRequiringEdgeRead.add(edgesSubmitted.nodeId);
+      if (!confirmedNoWrites && (saved || edgesSubmitted.nodeId !== node.id)) nodeIdsRequiringEdgeRead.add(edgesSubmitted.nodeId);
       // A late answer for a node the person has left says nothing else about the one on screen.
       if (edgesSubmitted.nodeId !== node.id) return;
       if (edgesSubmitted.session !== edgeEditorSession) {
