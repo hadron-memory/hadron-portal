@@ -225,7 +225,7 @@ describe('task page', () => {
     it('states each condition as the server judges it, never as reviewed or approved', () => {
       const html = box(taskPage({ task: detail({ endConditions: ['PR_FROZEN', 'SEATS_STARTED'] }) }));
       expect(html).toContain('The task’s PR has a frozen head.');
-      expect(html).toContain('a review schedule, and every scheduled review seat is started at the latest frozen head.');
+      expect(html).toContain('a review schedule, and every scheduled review seat has a current task started or finished at the latest frozen head.');
       expect(html).not.toMatch(/reviewed|approved/i);
     });
     it('shows one condition alone', () => {

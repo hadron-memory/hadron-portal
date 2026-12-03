@@ -121,8 +121,8 @@
     switch (c) {
       case 'PR_FROZEN': return t('app.tasks.end-condition.pr-frozen-help', 'The task’s PR has a frozen head.');
       case 'SEATS_STARTED':
-        return t('app.tasks.end-condition.seats-started-help', 'The task’s PR has a frozen head and a review schedule, and every scheduled review seat is started at the latest frozen head.');
-      default: return '';
+        return t('app.tasks.end-condition.seats-started-help', 'The task’s PR has a frozen head and a review schedule, and every scheduled review seat has a current task started or finished at the latest frozen head.');
+      default: { c satisfies never; return ''; }
     }
   };
 
