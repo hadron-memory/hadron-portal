@@ -1835,7 +1835,8 @@
   // save can publish (before or after an edge read) a node object with the pre-save edges. So the page's edges are
   // never trusted again for a node that was saved: every open of its editor reads them first, as after a failed
   // save, and a read does not end the requirement. A set, not one slot, so a save on another node does not replace
-  // it. Only read in handlers, so it is not reactive. Unlike `staleNode` it is no doubt about the save: no notice.
+  // it. The requirement survives page reloads (a new `node` object does not end it) and lasts until the page is left.
+  // Only read in handlers, so it is not reactive. Unlike `staleNode` it is no doubt about the save: no notice.
   const nodeIdsRequiringEdgeRead = new Set<string>();
   const outgoingEdges = $derived(edgeRead?.of === node ? edgeRead.edges : node.outgoingEdges);
 
@@ -1962,7 +1963,8 @@
   let reloadNoteBox = $state<HTMLElement | null>(null);
 
   async function startEditEdges() {
-    // Never open on edges a failed save left in doubt, or that a save just changed and the page has not reloaded.
+    // Never open on edges a failed save left in doubt, or on the page's edges for a node that was saved: the requirement
+    // survives page reloads, because a reload that began before the save can still carry the pre-save edges.
     if (staleNode === node || nodeIdsRequiringEdgeRead.has(node.id)) {
       openingEdges = true;
       const openedOn = node.id;
