@@ -800,13 +800,9 @@
 
   // portal#2751: this component is reused across node navigation, so a POST sent from node A that gets no answer
   // after the reader moved to B must not put A's unknown-outcome copy on B. Each form records the node it was sent
-  // from, and its handler speaks only while that node is still the one shown.
-  // Superforms frees a form for a second submit once its request passes `timeoutMs` (8 s by default), so a POST the
-  // reader left behind could overlap one sent from the next node and the marker below would name the wrong node. A
-  // timeout this long keeps a form's earlier request its only request until it settles (the stock `prevent` holds
-  // for it), so the marker is exact. The request is not aborted: its outcome may already be committed, and it is
-  // reported against the node that sent it.
-  const POST_TIMEOUT_MS = 10 * 60 * 1000;
+  // from, and its handler speaks only while that node is still the one shown. The marker is not per-request: one
+  // superForm instance serves every node and its hooks carry no request identity, so overlapping requests across
+  // nodes are a known limit (follow-up issue linked from #2954).
   const postSentFor: Record<string, string> = {};
   const sentFrom = (key: string) => () => { postSentFor[key] = node.id; };
   function nodeFencedOnError(key: string, message: () => MessageSink, text: string) {
@@ -828,7 +824,6 @@
     enhance: flowEnhance,
   } = superForm<NodeUpdateFlowForm, App.Superforms.Message, NodeUpdateFlowForm>(initialFlowForm, {
     onSubmit: sentFrom('flow'),
-    timeoutMs: POST_TIMEOUT_MS,
     onError: nodeFencedOnError('flow', (): MessageSink => flowMessage, postFailureText({ kind: 'change', what: t('form.node-flow.unconfirmed', 'the flow was saved') })),
     validators: zod4Client(nodeUpdateFlowSchema),
     validationMethod: 'oninput',
@@ -883,7 +878,6 @@
     enhance: testFlowEnhance,
   } = superForm<NodeTestFlowForm, App.Superforms.Message, NodeTestFlowForm>(initialTestFlowForm, {
     onSubmit: sentFrom('testFlow'),
-    timeoutMs: POST_TIMEOUT_MS,
     onError: nodeFencedOnError('testFlow', (): MessageSink => testFlowMessage, postFailureText({ kind: 'create', what: t('form.node-test-flow.unconfirmed', 'the test run'), checkIn: t('form.node-test-flow.unconfirmed.check', 'this node’s runs') })),
     validators: zod4Client(nodeTestFlowSchema),
     validationMethod: 'oninput',
@@ -901,7 +895,6 @@
     enhance: moveEnhance,
   } = superForm<NodeMoveForm, App.Superforms.Message, NodeMoveForm>(initialMoveForm, {
     onSubmit: sentFrom('move'),
-    timeoutMs: POST_TIMEOUT_MS,
     onError: nodeFencedOnError('move', (): MessageSink => moveMessage, postFailureText({ kind: 'change', what: t('form.node-move.unconfirmed', 'the node was moved') })),
     validators: zod4Client(nodeMoveSchema),
     validationMethod: 'oninput',
@@ -924,7 +917,6 @@
     enhance: deleteEnhance,
   } = superForm<NodeDeleteForm, App.Superforms.Message, NodeDeleteForm>(initialDeleteForm, {
     onSubmit: sentFrom('delete'),
-    timeoutMs: POST_TIMEOUT_MS,
     onError: nodeFencedOnError('delete', (): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.node-delete.unconfirmed', 'the node was deleted') })),
     validators: zod4Client(nodeDeleteSchema),
     validationMethod: 'oninput',
@@ -940,7 +932,6 @@
     enhance: createParentEnhance,
   } = superForm<NodeCreateParentForm, App.Superforms.Message, NodeCreateParentForm>(initialCreateParentForm, {
     onSubmit: sentFrom('createParent'),
-    timeoutMs: POST_TIMEOUT_MS,
     onError: nodeFencedOnError('createParent', (): MessageSink => createParentMessage, postFailureText({ kind: 'create', what: t('form.node-create-parent.unconfirmed', 'the parent node'), checkIn: t('form.node-create-parent.unconfirmed.check', 'this memory’s nodes') })),
     validators: zod4Client(nodeCreateParentSchema),
     validationMethod: 'oninput',
@@ -1082,7 +1073,6 @@
     enhance: duplicateEnhance,
   } = superForm<NodeDuplicateForm, App.Superforms.Message, NodeDuplicateForm>(initialDuplicateForm, {
     onSubmit: sentFrom('duplicate'),
-    timeoutMs: POST_TIMEOUT_MS,
     onError: nodeFencedOnError('duplicate', (): MessageSink => duplicateMessage, postFailureText({ kind: 'create', what: t('form.node-duplicate.unconfirmed', 'the copy'), checkIn: t('form.node-duplicate.unconfirmed.check', 'this memory’s nodes') })),
     validators: zod4Client(nodeDuplicateSchema),
     validationMethod: 'oninput',
@@ -1098,7 +1088,6 @@
     enhance: convertToTaskEnhance,
   } = superForm<NodeConvertToTaskForm, App.Superforms.Message, NodeConvertToTaskForm>(initialConvertToTaskForm, {
     onSubmit: sentFrom('convert'),
-    timeoutMs: POST_TIMEOUT_MS,
     onError: nodeFencedOnError('convert', (): MessageSink => convertToTaskMessage, postFailureText({ kind: 'change', what: t('form.node-convert.unconfirmed', 'the node was converted to a task') })),
     validators: zod4Client(nodeConvertToTaskSchema),
     validationMethod: 'oninput',
@@ -1119,7 +1108,6 @@
     enhance: approveEnhance,
   } = superForm<NodeApproveForm, App.Superforms.Message, NodeApproveForm>(initialApproveForm, {
     onSubmit: sentFrom('approve'),
-    timeoutMs: POST_TIMEOUT_MS,
     onError: nodeFencedOnError('approve', (): MessageSink => approveMessage, postFailureText({ kind: 'change', what: t('form.node-approve.unconfirmed', 'the approval was recorded') })),
     validators: zod4Client(nodeApproveSchema),
     clearOnSubmit: 'none',
@@ -1143,7 +1131,6 @@
     enhance: verifyEnhance,
   } = superForm<NodeVerifyForm, App.Superforms.Message, NodeVerifyForm>(initialVerifyForm, {
     onSubmit: sentFrom('verify'),
-    timeoutMs: POST_TIMEOUT_MS,
     onError: nodeFencedOnError('verify', (): MessageSink => verifyMessage, postFailureText({ kind: 'change', what: t('form.node-verify.unconfirmed', 'the verification was recorded') })),
     validators: zod4Client(nodeVerifySchema),
     clearOnSubmit: 'none',

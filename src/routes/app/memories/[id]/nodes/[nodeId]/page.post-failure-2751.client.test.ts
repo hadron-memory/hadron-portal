@@ -9,7 +9,7 @@ import { flushSync } from 'svelte';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { setStubPage } from '$lib/test/stubs/app-stores';
-import { beginEnhanced, lastRequestSignal, submitEnhanced, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
+import { beginEnhanced, submitEnhanced, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
 import { MOVE_NODE_MUTATION, NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_APPROVAL_QUERY } from '$lib/server/queries';
 import { COMMENT_THREADS_QUERY, NODE_COMMENT_SUMMARY_QUERY, SELF_MEMORY_ACCESS_QUERY } from '$lib/server/comments';
 // Static imports: the page is large (see form-ids.client.test.ts).
@@ -229,25 +229,6 @@ describe('the real move action answers a refusal', () => {
     await settle();
     expect(target.textContent).toContain(refusalText);
     expect(target.textContent).not.toMatch(/couldn.t confirm/i);
-  });
-});
-
-describe('a request still in flight when the reader moves to another node', () => {
-  it('is not aborted (its outcome may be committed), and a second submit waits for it even past superforms\' 8 s timeout', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      const target = await mountNodePage();
-      const form = target.querySelector<HTMLFormElement>('form[action="?/duplicate"]')!;
-      await beginEnhanced(form);
-      const data = target.props.data as Record<string, unknown>;
-      target.props.data = { ...data, node: { ...(data.node as object), id: 'other-pk' } };
-      await settle();
-      expect(lastRequestSignal(form).aborted).toBe(false);
-      await vi.advanceTimersByTimeAsync(9000);
-      expect((await submitEnhanced(form)).cancelled).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 
