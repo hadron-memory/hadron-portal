@@ -1892,8 +1892,14 @@
   let edgeReadFailed = $state(false);
   let edgeReadSeq = 0;
 
-  /** The node's outgoing edges as they are now; null when the read failed or a later one took its place. */
-  async function readEdges() {
+  /**
+   * What a read of the node's edges came to (portal#2952). `read`: the edges as they are now. `superseded`: a newer
+   * read, a node change or a page load of this node took its place, so the answer is not this read's to report.
+   * `failed`: the request itself did not give a list, and the failure message is showing.
+   */
+  type EdgeReadOutcome = { kind: 'read'; edges: typeof node.outgoingEdges } | { kind: 'superseded' } | { kind: 'failed' };
+
+  async function readEdges(): Promise<EdgeReadOutcome> {
     const of = node;
     const seq = ++edgeReadSeq;
     readingEdges = true;
@@ -1906,19 +1912,19 @@
       if (!Array.isArray(body.edges)) throw new Error('no edges in the answer');
       // Superseded by a newer read, or the person moved to another node (which bumps the sequence, see the node-change
       // reset): this answer is not theirs to report, as a result or as a failure.
-      if (seq !== edgeReadSeq) return null;
+      if (seq !== edgeReadSeq) return { kind: 'superseded' };
       // The page loaded this node again while the read was out: that is newer than this answer, and a Reload that
-      // lands this one would install an older baseline and offer Save on it.
-      if (node !== of) throw new Error('the page loaded this node again during the read');
+      // lands this one would install an older baseline and offer Save on it. Not a failure: nothing went wrong with
+      // the request, and the caller may ask again.
+      if (node !== of) return { kind: 'superseded' };
       edgeRead = { of, edges: body.edges };
       staleNode = null;
-      return body.edges;
+      return { kind: 'read', edges: body.edges };
     } catch (e) {
-      if (seq === edgeReadSeq) {
-        console.warn('[node-edges] re-read failed:', e);
-        edgeReadFailed = true;
-      }
-      return null;
+      if (seq !== edgeReadSeq) return { kind: 'superseded' };
+      console.warn('[node-edges] re-read failed:', e);
+      edgeReadFailed = true;
+      return { kind: 'failed' };
     } finally {
       if (seq === edgeReadSeq) readingEdges = false;
     }
@@ -1960,25 +1966,27 @@
     if (staleNode === node || nodeIdsRequiringEdgeRead.has(node.id)) {
       openingEdges = true;
       const openedOn = node.id;
-      let edges: Awaited<ReturnType<typeof readEdges>> = null;
+      let outcome: EdgeReadOutcome = { kind: 'superseded' };
       // A page load of this node during the read refuses the answer (it would be older than the page), and the click
-      // must not be lost to it: ask again, a few times. readEdges claims its sequence number synchronously, before its
+      // must not be lost to it: ask again, a few times. A failed read is not asked again: it is reported. readEdges claims its sequence number synchronously, before its
       // first await, so the number read right after the call is that read's own.
       for (let attempt = 0; attempt < 3; attempt++) {
         const of = node;
         const read = readEdges();
         const seq = edgeReadSeq;
-        edges = await read;
+        outcome = await read;
         // The person moved to another node meanwhile: its own Edit edges opens its own editor. A node change (and a
         // newer read) bumps the sequence, so this holds when they came back to this node too: an editor opened since
         // is theirs, and rebuilding it here would drop what they added.
         if (node.id !== openedOn || seq !== edgeReadSeq) return;
-        // After a failed save (and no save of this node) a page load that arrived is fresh data: no need to ask again.
-        if (edges || node === of || !nodeIdsRequiringEdgeRead.has(openedOn)) break;
+        // Only a replacement by a page load is asked again, and only where the page's edges are not to be trusted: after
+        // a failed save (and no save of this node) a page load that arrived is fresh data, so no need to.
+        if (outcome.kind !== 'superseded' || !nodeIdsRequiringEdgeRead.has(openedOn)) break;
       }
-      // Still in doubt: the read failed, or a later one took its place and owns the label. After a failed save a page
-      // load that arrived meanwhile is fresh data, so the editor opens on that; after a save it is not (see above).
-      if (!edges && (staleNode === node || nodeIdsRequiringEdgeRead.has(node.id))) {
+      // Still in doubt: the read failed (its message is showing), or the replacements ran out (nothing failed, so no
+      // message is claimed), or a later read took its place and owns the label. After a failed save a page load that
+      // arrived meanwhile is fresh data, so the editor opens on that; after a save it is not (see above).
+      if (outcome.kind !== 'read' && (staleNode === node || nodeIdsRequiringEdgeRead.has(node.id))) {
         openingEdges = false;
         return;
       }
@@ -2022,10 +2030,17 @@
   async function reloadEdges() {
     const hadFocus = document.activeElement === reloadButton;
     const session = edgeEditorSession;
-    const edges = await readEdges();
+    const read = readEdges();
+    const seq = edgeReadSeq;
+    const outcome = await read;
+    // A Reload the page's own load of this node replaced (no newer read, no node change) did nothing the person asked
+    // for, and unlike an Edit it is not asked again: say so, so Reload edges is not taken for having worked.
+    if (outcome.kind === 'superseded' && seq === edgeReadSeq) edgeReadFailed = true;
     // Cancel supersedes a read only while the page's edges are marked stale; after a page load of the same node it does
     // not, so a reload sent from a closed or reopened editor must not land in the one open now.
-    if (!edges || session !== edgeEditorSession || !editingEdges) return;
+    if (outcome.kind !== 'read') return;
+    const edges = outcome.edges;
+    if (session !== edgeEditorSession || !editingEdges) return;
     // Rows as they are NOW: the person may have changed them while the read was out.
     const next = reconcileEdges(editedBaseline, editableEdges, editableFrom(edges), new Set(edges.map((e) => e.id)));
     const label = (e: EditableEdge) => (e.name ? `${e.targetName} (${e.name})` : e.targetName);
@@ -2128,7 +2143,16 @@
       // Every submit ends here, a client-side validation failure included (superforms answers it as a failure
       // result), so the flag cannot outlive its save.
       edgesInFlight = false;
-      // A late answer for a node the person has left says nothing about the one on screen.
+      // portal#2952: whichever node the answer is for, a save that succeeded means that node's page edges are never
+      // trusted again, so its next open reads them. For a node the person has left, a failure or no answer marks it
+      // too: it cannot be proven that nothing was applied (portal#2909), and nothing here will fold the outcome in.
+      // On the node itself a failure is `staleNode`'s business, below. A submit that sent nothing (the form's own
+      // validation, or the server refusing the form before it wrote anything: a 400 without a message) marks nothing.
+      const sentNothing = result.type === 'failure' && result.status === 400
+        && !(result.data as { form?: { message?: unknown } } | undefined)?.form?.message;
+      const saved = result.type === 'success' || result.type === 'redirect';
+      if (!sentNothing && (saved || edgesSubmitted.nodeId !== node.id)) nodeIdsRequiringEdgeRead.add(edgesSubmitted.nodeId);
+      // A late answer for a node the person has left says nothing else about the one on screen.
       if (edgesSubmitted.nodeId !== node.id) return;
       if (edgesSubmitted.session !== edgeEditorSession) {
         // Sent from an editor that was cancelled. It must not close, or fold into, the one open now: that editor
@@ -2142,7 +2166,6 @@
       }
       if (result.type === 'success' || result.type === 'redirect') {
         editingEdges = false;
-        nodeIdsRequiringEdgeRead.add(node.id);
         return;
       }
       // The save failed, or got no answer. The action reads the node back and says where it stands; the editor
