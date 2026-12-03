@@ -197,6 +197,9 @@ export const actions: Actions = {
         { tickerRef: guard.tickerId, workerRef: worker },
       );
       // The subscription must have ended; anything else, a null included (portal#2963), is uncertain, never "failed".
+      // The server answers null (with a live opt-out) only when the WORKER ends its own subscription
+      // (hadron-server 09b0839a02, resolvers.ticker.ts `selfEnd`: actor.kind === 'worker' and the target itself). This
+      // action sends a person's token, so a null is not that documented success and nothing here expects it.
       const sub = r.unsubscribeWorker?.subscription;
       if (!sub?.id || sub.endedAt === null) return writeFailure('unsubscribe', { kind: 'uncertain' }, values);
       const out: { action: 'unsubscribe'; ok: true; target: string; announcementFailed?: true } = { action: 'unsubscribe', ok: true, target: worker };
