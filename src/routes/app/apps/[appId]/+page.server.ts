@@ -758,7 +758,8 @@ export async function _loadAppPage(
     orgWithheld = org === null;
   } else if (app.organizationId) {
     // portal#2975: the tab endpoint does not read the frame's org (portal#1718), so the page, which did, says it was
-    // withheld. The hint can only stop reads; it grants nothing.
+    // withheld. The hint can only stop reads; it grants nothing. It is not a visibility decision: the dependent roster
+    // read below answers a refusal itself, so a missing hint does not fail the tab.
     orgWithheld = url.searchParams.get('orgWithheld') === '1';
   }
   // portal#1718: the viewer's org role, for the tabs that read it (Memory's create offer, AI Config's canManage).
@@ -766,7 +767,12 @@ export async function _loadAppPage(
   // members rode on the frame's org read (never an empty list, which would silently hide the controls from an admin).
   let orgMembers: AppOrgMembers | null = null;
   if (app.organizationId && !orgWithheld && wants('orgMembers')) {
-    orgMembers = (await loadOrgDetail<{ members: AppOrgMembers }>(locals.token, app.organizationId, APP_ORG_MEMBERS_QUERY)).members;
+    // portal#2975: on the tab endpoint only, where no frame read ran, a refusal here means withheld.
+    const roster = mode.frame
+      ? await loadOrgDetail<{ members: AppOrgMembers }>(locals.token, app.organizationId, APP_ORG_MEMBERS_QUERY)
+      : await loadOrgDetail<{ members: AppOrgMembers }>(locals.token, app.organizationId, APP_ORG_MEMBERS_QUERY, { forbiddenAsWithheld: true });
+    orgMembers = roster?.members ?? null;
+    if (roster === null) orgWithheld = true;
   }
   if (app.organizationId && !orgWithheld && wants('availableAgents')) {
     // #1006: the Agents tab's install picker, asked for on its own so a refusal

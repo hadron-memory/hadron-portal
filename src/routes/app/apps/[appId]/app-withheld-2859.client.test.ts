@@ -180,6 +180,7 @@ describe('an open editor does not survive a switch to a withheld App (Jane F1, G
 });
 
 describe('portal#2975: the page for an outside member of an organization’s App', () => {
+  afterEach(() => vi.unstubAllGlobals());
   const member = { ...WITHHELD_12, ...MEMBER_VIEW, organizationId: 'o1', memberCount: null, agents: [] };
   const outside = { canManageApp: false, org: null, viewerManages: { kind: 'known', manages: false } };
 
@@ -199,6 +200,17 @@ describe('portal#2975: the page for an outside member of an organization’s App
     expect(target.querySelector('select[name="agentId"]')).toBeNull();
   });
 
+  it('drops a stale hint once the page can read the organization', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (u: unknown) => { urls.push(String(u)); return new Response('{}', { status: 200 }); }));
+    const target = await mountPage('profile', member, { ...outside, org: { id: 'o1', name: 'Acme', urn: 'hrn:org:acme.com' } }, 'app', ['appMemories', 'appNodes', 'appMemoryScope', 'orgMembers', 'canCreateMemory']);
+    window.history.replaceState({}, '', '/app/apps/a1?orgWithheld=1');
+    target.querySelector<HTMLElement>('#tab-memory')!.click();
+    await tick(5);
+    expect(urls.some((u) => u.includes('tab=memory'))).toBe(true);
+    expect(urls.some((u) => u.includes('orgWithheld'))).toBe(false);
+  });
+
   it('tells the tab endpoint the organization is withheld', async () => {
     const urls: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (u: unknown) => { urls.push(String(u)); return new Response('{}', { status: 200 }); }));
@@ -207,6 +219,5 @@ describe('portal#2975: the page for an outside member of an organization’s App
     target.querySelector<HTMLElement>('#tab-memory')!.click();
     await tick(5);
     expect(urls.some((u) => u.includes('tab=memory') && u.includes('orgWithheld=1'))).toBe(true);
-    vi.unstubAllGlobals();
   });
 });

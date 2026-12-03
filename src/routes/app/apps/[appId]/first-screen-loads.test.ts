@@ -22,7 +22,7 @@ import { APP_TAB_IDS } from './tab-intent';
 const h = vi.hoisted(() => {
   const ops: string[] = [];
   const docs: Record<string, string> = {};
-  const opts = { orgApp: false, liveWorkerStop: false, membersFail: false, orgRefusal: null as string | null };
+  const opts = { orgApp: false, liveWorkerStop: false, membersFail: false, membersRefusal: null as string | null, agentsRefused: false, orgRefusal: null as string | null };
   const operationOf = (document: string) => /\b(?:query|mutation)\s+([A-Za-z]\w*)/.exec(document)?.[1] ?? '(anonymous)';
   const emptyPage = { items: [], total: 0, hasMore: false };
   const appRow = () => ({
@@ -42,6 +42,7 @@ const h = vi.hoisted(() => {
   const rows: Record<string, () => unknown> = {
     App: () => ({ app: appRow() }),
     AppOrgMembers: () => {
+      if (opts.membersRefusal) throw Object.assign(new Error('refused'), { response: { data: { organization: null }, errors: [{ message: 'refused', extensions: { code: opts.membersRefusal } }] } });
       if (opts.membersFail) throw Object.assign(new Error('boom'), { response: { errors: [{ message: 'boom', extensions: { code: 'INTERNAL_SERVER_ERROR' } }] } });
       return { organization: { id: 'o1', members: [{ id: 'm1', role: 'ADMIN', user: { id: 'u1' } }] } };
     },
@@ -54,7 +55,10 @@ const h = vi.hoisted(() => {
     MyAgents: () => ({ agents: emptyPage }),
     PublicAgents: () => ({ publicAgents: emptyPage }),
     MemberOrgIds: () => ({ organizations: { items: [], total: 0 } }),
-    AppOrgAgents: () => ({ organization: { agents: [] } }),
+    AppOrgAgents: () => {
+      if (opts.agentsRefused) throw Object.assign(new Error('refused'), { response: { errors: [{ message: 'refused', extensions: { code: 'FORBIDDEN' } }] } });
+      return { organization: { agents: [] } };
+    },
     AppOrgAgentGrants: () => ({ organization: { agentOrgGrants: [] } }),
     ChatAiConfigChoices: () => ({ chatAiConfigChoices: [] }),
     ResolveAiServiceConfigs: () => ({ resolveAiServiceConfigs: [] }),
@@ -114,7 +118,7 @@ const h = vi.hoisted(() => {
       docs[op] = document;
       const row = rows[op];
       if (!row) throw new Error(`stub client: no dispatch row for operation "${op}" — the App page load grew a query; add a row and place it in the tab table`);
-      return Promise.resolve(row());
+      return Promise.resolve().then(row);
     },
   };
 });
@@ -129,6 +133,8 @@ beforeEach(() => {
   h.opts.liveWorkerStop = false;
   h.opts.membersFail = false;
   h.opts.orgRefusal = null;
+  h.opts.membersRefusal = null;
+  h.opts.agentsRefused = false;
 });
 
 async function loadPage(search: string) {
@@ -329,6 +335,22 @@ describe('portal#2975: an outside member of an organization’s App', () => {
     await loadTab('memory', '');
     expect(opSet()).toContain('AppOrgMembers');
     expect(opSet()).not.toContain('AppDetailOrg');
+  });
+
+  it.each(['memory', 'ai-configs'])('?tab=%s without the hint: a refused roster read answers withheld, not a failed tab', async (tab) => {
+    h.opts.orgApp = true; h.opts.membersRefusal = 'FORBIDDEN';
+    const payload = await loadTab(tab, '');
+    expect(payload.orgMembers ?? null).toBeNull();
+  });
+
+  it('without the hint a refused agent pool reads as not loaded, not as none to add', async () => {
+    h.opts.orgApp = true; h.opts.agentsRefused = true;
+    expect((await loadTab('agents', '')).availableAgentsError).toBe(true);
+  });
+
+  it('on the page load a refused roster read after a readable organization still fails, as before', async () => {
+    h.opts.orgApp = true; h.opts.membersRefusal = 'FORBIDDEN';
+    await expect(loadPage('?tab=memory')).rejects.toMatchObject({ status: 404 });
   });
 
   it('an organization that does not exist is still a 404', async () => {
