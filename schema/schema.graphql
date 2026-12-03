@@ -1,4 +1,4 @@
-# Exported from hadron-server fa4f8d2f198a47ac3f43e5cf5db0077dc05b2791 (origin/main, 2026-12-02T12:52:52Z) by pnpm gql:schema — do not edit.
+# Exported from hadron-server 83861eb5808395a749f7b1e6e67d76e097e19f12 (83861eb5808395a749f7b1e6e67d76e097e19f12, 2026-12-03T06:36:26Z) by pnpm gql:schema — do not edit.
 """
 issue #323: one reason a subject has (or would have) access to a resource.
 """
@@ -1081,6 +1081,16 @@ type AgentTask {
   description: String
 
   """
+  #4856 (Holger's ruling (a), 2026-11-30; refines hrn:node:hadronmemory.com:specs:cor:agt:050:08 and
+  hrn:node:hadronmemory.com:specs:cor:agt:050:02): the end conditions the task's owner states for it, in the order of
+  TaskEndCondition. While one does not hold, finishing the task is refused TASK_END_CONDITION_UNMET (judged after the
+  assignee, ended and started checks, before any write; extensions.conditions lists the unmet stated conditions and
+  nothing else), and the platform's finishWithChild finish leaves it started for its owner. Cancel and hand-back are
+  not affected. Set by whoever may edit the task, never by its assignee alone. Empty states none.
+  """
+  endConditions: [TaskEndCondition!]!
+
+  """
   #3125 S2 (hrn:node:hadronmemory.com:specs:cor:agt:120:02): the outside item this task claims (an issue's canonical URL), set once at creation and never edited. Unique within the App, whatever the task's state. Null when none.
   """
   externalId: String
@@ -1982,6 +1992,16 @@ type AgentTeamHost {
   """
   pollIntervalSeconds: Int
   updatedAt: DateTime!
+}
+
+type AgentTickerSubscription {
+  id: ID!
+  name: String!
+}
+
+type AgentTickerSubscriptionChange {
+  announcementFailed: Boolean!
+  changed: Boolean!
 }
 
 """
@@ -4823,6 +4843,11 @@ input CloneAgentTaskInput {
   assignee: AgentTaskPartyInput
   closeSessionWhenDone: Boolean
   description: String
+
+  """
+  #4856: left out or null, the clone keeps the source's end conditions; a list (an empty one included) sets them, and only the source's owner, a worker the owner reports to, or whoever manages the App may name one (anyone else is refused TASK_NOT_OWNER). See AgentTask.endConditions.
+  """
+  endConditions: [TaskEndCondition!]
   finishBy: DateTime
 
   """
@@ -5439,6 +5464,11 @@ input CreateAgentTaskInput {
   """
   closeSessionWhenDone: Boolean
   description: String
+
+  """
+  #4856 (hrn:node:hadronmemory.com:specs:cor:agt:050:08): defaults to none. Whoever creates the task states them; a repeated condition is refused BAD_USER_INPUT. See AgentTask.endConditions.
+  """
+  endConditions: [TaskEndCondition!]
 
   """
   #3125 S2 (hrn:node:hadronmemory.com:specs:cor:agt:120:02): the outside item this task claims, for example an issue's
@@ -6764,7 +6794,10 @@ type FindNodesResult {
   degraded: String
 
   """
-  #5198: the URNs of the encrypted memories (all ones you can read) a `where`/`sortProperty` on `data` left out; set with the degraded code encrypted_data_left_out, null otherwise.
+  #5198: the URNs of the encrypted memories (all ones you can read) a `where`/`sortProperty` on `data` left out;
+  set with the degraded code encrypted_data_left_out, null otherwise. Each entry is the memory's canonical URN
+  (`hrn:mem:…`, the same value as `Memory.urn`); a memory whose stored identifier cannot be composed into that form
+  is named as stored, never left out of the list.
   """
   encryptedLeftOut: [String!]
   hits: [NodeHit!]!
@@ -6799,6 +6832,10 @@ type GlobalSearchHit {
   name: String
   organizationId: ID
   score: Float!
+
+  """
+  #3950: for an agentTask, the URN AgentTask.urn serves (hrn:agenttask:<root>:<app-slug>:<handle>, handle in lower case), null only when its App's urn cannot compose one; matched as a case-insensitive, separator-agnostic substring (hrn:node:hadronmemory.com:specs:cor:api:050:01).
+  """
   urn: String
 }
 
@@ -7471,12 +7508,12 @@ type HostDesiredState {
 """
 type HostKeyUse {
   """
-  register, collect, report, availability, read, (#1969) session: a refused session write (updateSession, endSession), or (#4292) an endAgentlessSession, accepted or refused, or (#1981) issue: a refused issueHostOperation; checkpoint: registerContextResetRecovery with checkpoint input (including replay/refusal).
+  register, collect, report, availability, read (also, #5810, a read of the App's tasks, events, roster, usage or grants, or a search), (#1969) session: a refused session write (updateSession, endSession), or (#4292) an endAgentlessSession, accepted or refused, or (#1981) issue: a refused issueHostOperation; checkpoint: registerContextResetRecovery with checkpoint input (including replay/refusal); (#5810) task_write: a task write the key was refused (createAgentTask, a task mutation, linkDefectToPullRequest), always with a refusedCode.
   """
   action: String!
 
   """
-  How many operations a collection returned, or workers a registration listed.
+  How many operations a collection returned, or workers a registration listed; (#5810) for a read, the rows it returned (a list or page its length, a single object 1, an empty or absent answer 0). Null for a refused task_write.
   """
   count: Int
   hostId: String!
@@ -9381,6 +9418,11 @@ type Mutation {
   addAgentTaskBlocker(blockerTaskRef: ID!, instruction: ActInstructionInput, taskRef: ID!): AgentTask!
 
   """
+  Add a ticker name to an Agent’s configuration. Reports whether the list changed and whether an announcement failed.
+  """
+  addAgentTickerSubscription(agentRef: String!, name: String!): AgentTickerSubscriptionChange!
+
+  """
   DEPRECATED: use installAgentIntoApp. Carried for source-compat with
   pre-023 portal callers.
   
@@ -9710,14 +9752,18 @@ type Mutation {
   The kill switch manual handle: PENDING/RUNNING to CANCELLED (hrn:node:hadronmemory.com:specs:cor:agt:010:02).
   'ref' is the run's id or its hrn:apprun URN (renamed from 'id', #4141).
   A ref that cannot name a run is BAD_USER_INPUT; an unknown run answers
-  NOT_FOUND "Run not found."; a non-admin keeps FORBIDDEN.
+  NOT_FOUND "Run not found.".
+  A run of an App an organization owns is cancelled by an ADMIN of that
+  organization or a platform admin: a caller who may read the run but is
+  neither gets FORBIDDEN, and anyone who may not read it gets NOT_FOUND,
+  as for a missing run.
   A run of an App a person owns (#5077,
   hrn:node:hadronmemory.com:specs:cor:dmo:050:12) is cancelled by
   whoever manages that App as themself (its owner or an owner-role member),
   with the full run returned, and by a platform admin, who gets the run with
   its content withheld: identity, owner, status, timestamps, budgets and
-  spend are kept, every other field is null and entryNodeUrn is the empty
-  string. Anyone who may read the run but not cancel it (the App's own key,
+  spend are kept; every other field is null, except entryNodeUrn, which is
+  the empty string, and register, which is an empty list. Anyone who may read the run but not cancel it (the App's own key,
   a member for their own run) gets FORBIDDEN; anyone who may not read it
   gets NOT_FOUND, as for a missing run.
   """
@@ -12345,6 +12391,9 @@ type Mutation {
   """
   removeAgentTeamHost(input: RemoveAgentTeamHostInput!): Boolean!
 
+  """Remove an Agent’s own ticker name; inherited names remain in effect."""
+  removeAgentTickerSubscription(agentRef: String!, name: String!): AgentTickerSubscriptionChange!
+
   """
   Delete an AppMember row. Idempotent (no-op when the row doesn't exist).
   Personal-class memory at (appId, userId) is retained as an orphan per
@@ -12821,7 +12870,7 @@ type Mutation {
   extending someone else's needs its owner's active AgentSubscription.
   Refused, changing nothing, with AGENT_BASE_CYCLE when the base is this
   Agent or extends it, and AGENT_BASE_CHAIN_TOO_LONG when a chain through
-  this Agent, its own or any Agent's that extends it, would hold more than 4.
+  this Agent, its own or any Agent's that extends it, would hold more than 10.
   
   Accepts each Agent's ID or URN.
   """
@@ -14893,7 +14942,7 @@ input NodeFilter {
   includeDeleted: Boolean
 
   """
-  #2999 — runnability is tri-state. true returns only runnable rows; false returns only rows explicitly marked not runnable. A row never marked (NULL) matches neither, and only an omitted filter returns it. (hrn:node:hadronmemory.com:specs:cor:api:060:04)
+  #2999 — runnability is tri-state. true returns only runnable rows; false returns only rows explicitly marked not runnable. A row never marked (NULL) matches neither, and only an omitted filter returns it. (hrn:node:hadronmemory.com:specs:cor:api:060:04; true is also an explicit ask for instructions and lifts the system node-type default, #5485; chat-message nodes and the memory-class default stay)
   """
   isRunnable: Boolean
   locPrefix: String
@@ -14928,7 +14977,7 @@ input NodeFilter {
   minted: Boolean
 
   """
-  Without it, system and chat-message nodes are left out (hrn:node:hadronmemory.com:specs:cor:api:090:02); naming one of them returns it. record nodes are never left out. An explicit 'comment' with no contentScope searches comments (as COMMENTS).
+  Without it, system and chat-message nodes are left out (hrn:node:hadronmemory.com:specs:cor:api:090:02); naming one of them returns it. Two classes of content: knowledge (the default) and instructions for an LLM (type system: tasks, processes, boot prompts, chatbot scripts); asking for instructions (isRunnable true, or a role in an instruction family) lifts system as naming a type does (#5485), and allNodeTypes asks for every type. record nodes are never left out. An explicit 'comment' with no contentScope searches comments (as COMMENTS).
   """
   nodeType: String
 
@@ -14951,7 +15000,7 @@ input NodeFilter {
   objectType: String
 
   """
-  #1322 — role-family filter. 'spec' matches 'spec' and 'spec.*' on a dot boundary, never 'special' / 'specification'.
+  #1322 — role-family filter. 'spec' matches 'spec' and 'spec.*' on a dot boundary, never 'special' / 'specification'. #5485: a role in an instruction family (task, process, prompt, chatbot) is an explicit ask for instructions and lifts the system node-type default; chat-message nodes and the memory-class default stay.
   """
   role: String
   tags: [String!]
@@ -15683,7 +15732,10 @@ type ObjectList {
   degraded: String
 
   """
-  #5650: the URNs of the encrypted memories (here at most the one named) a `where` on `data` left out (a memory you can read); set with the degraded code, null otherwise.
+  #5650: the URNs of the encrypted memories (here at most the one named) a `where` on `data` left out (a memory you can read);
+  set with the degraded code encrypted_data_left_out, null otherwise. Each entry is the memory's canonical URN
+  (`hrn:mem:…`, the same value as `Memory.urn`); a memory whose stored identifier cannot be composed into that form
+  is named as stored, never left out of the list.
   """
   encryptedLeftOut: [String!]
   objects: [JSON!]!
@@ -16614,6 +16666,11 @@ type Query {
   (hrn:node:hadronmemory.com:specs:cor:agt:070:07).
   """
   agentTeamHosts(appRef: String!): [AgentTeamHost!]!
+
+  """
+  Ticker names configured by an Agent; names resolve separately in each installed App.
+  """
+  agentTickerSubscriptions(agentRef: String!): [AgentTickerSubscription!]!
 
   """
   #2024 — the live ticker templates of an Agent, by name. Anyone who can read the Agent. An Agent the caller cannot read answers
@@ -17942,6 +17999,10 @@ type Query {
   Aggregated usage counts per node and type for a memory.
   
   Accepts the entity's ID or URN.
+  
+  #5607 (hrn:node:hadronmemory.com:specs:cor:dmo:080:02): a node's read count includes its reads older than 90
+  days, which are kept as daily per-node counts after their events are deleted. The totals do not change when
+  reads are folded.
   """
   memoryUsageSummary(memoryRef: ID!): [UsageSummaryEntry!]!
 
@@ -18221,6 +18282,11 @@ type Query {
   
   Access control is identical and unchanged (#802) — see usageEvents below.
   Deprecated for redundancy, NOT because this field is unsafe.
+  
+  #5607 (hrn:node:hadronmemory.com:specs:cor:dmo:080:02): read events older than 90 days are folded into daily
+  per-node counts and their rows deleted, so they are not listed here, also not in the caller's own activity:
+  the per-node daily counts carry no user. A person's own usageActivity keeps counting their folded
+  reads, as 15-minute counts.
   """
   nodeUsage(limit: Int, loc: String!): [UsageEvent!]! @deprecated(reason: "Use usageEvents(loc: <loc>) — identical exact-match loc semantics and access scoping, plus PK/URN refs via nodeRef, type filtering, memoryRef scoping and paging (#802).")
 
@@ -19084,6 +19150,13 @@ type Query {
   strings: from is INCLUSIVE, to is EXCLUSIVE, so adjacent windows tile
   without double-counting. Defaults to the 7 days ending now; a span longer
   than 366 days is clamped by moving from forward.
+  
+  #5607 (hrn:node:hadronmemory.com:specs:cor:dmo:080:02): reads older than 90 days are folded and kept as
+  15-minute counts with no time inside the cell. Writes, and reads that are still kept, are always counted
+  exactly. A window edge that falls inside a 15-minute cell lying wholly before the fold boundary counts that
+  cell's folded reads whole (on from and on to alike, at most 15 minutes each side), so two adjacent windows
+  split inside such a cell both count its folded reads: for folded reads the tiling above holds only for
+  windows split on 15-minute edges. A window inside the last 90 days is exact as before.
   """
   usageActivity(
     bucket: UsageActivityBucketSize = DAY
@@ -19155,6 +19228,11 @@ type Query {
   it can read now, plus its events attributed to no memory (ruling 0254); naming a node, loc or memory, it sees
   only its own events there, in memories it can read. It composes with the window, type and resource filters.
   Rows stay volume-only as above.
+  
+  #5607 (hrn:node:hadronmemory.com:specs:cor:dmo:080:02): read events older than 90 days are folded into daily
+  per-node counts and their rows deleted, so they are not listed here, also not in the caller's own activity:
+  the per-node daily counts carry no user. A person's own usageActivity keeps counting their folded
+  reads, as 15-minute counts.
   """
   usageEvents(appKey: ID, limit: Int, loc: String, memoryRef: ID, nodeRef: ID, offset: Int, since: DateTime, type: String, until: DateTime): [UsageEvent!]!
 
@@ -20825,7 +20903,7 @@ enum SearchEntityType {
   agent
 
   """
-  GraphQL only (hrn:node:hadronmemory.com:specs:cor:api:050): MCP hadron_search stays at seven types. Hits only for a person or worker session the task read gate admits.
+  GraphQL only (hrn:node:hadronmemory.com:specs:cor:api:050): MCP hadron_search stays at seven types. Hits only for a person or worker session the task read gate admits. Matched on the title and handle (name) and on the served task URN (urn, #3950).
   """
   agentTask
   aiServiceConfig
@@ -21397,6 +21475,12 @@ type Session {
   only: userId, organizationId and actionArgs are null, appId is kept only when
   it is the calling App's own, and sessionId is this session's id. Admins get the
   same, and an impersonated read is not the target's own session.
+  
+  #5607 (hrn:node:hadronmemory.com:specs:cor:dmo:080:02): read events older than 90 days are folded into daily
+  per-node counts and their rows deleted, so they are not listed here, also not in the caller's own activity:
+  the per-node daily counts carry no user. A person's own usageActivity keeps counting their folded
+  reads, as 15-minute counts.
+  The newest activity event of a session that is still open is kept, so its last activity is unchanged.
   """
   events: [UsageEvent!]!
   expiresAt: DateTime
@@ -22557,7 +22641,7 @@ type SpecOpenQuestionGroup {
 }
 
 """
-#1449 — one reference to a spec in a draft corpus. For kind URN, field is
+#1449 — one reference to a spec in a memory's specs (draft rights are per node, hrn:node:hadronmemory.com:specs:cor:dmo:120:08). For kind URN, field is
 the text field it was found in and text the URN as written; for kind EDGE,
 field is 'edge' and text the edge's relationship name.
 """
@@ -22856,6 +22940,18 @@ enum SyncStatus {
   OK
   PENDING
   SYNCING
+}
+
+"""
+#4856 (Holger's ruling (a), 2026-11-30): an end condition a task's owner states, which must hold before the task
+finishes (AgentTask.endConditions). PR_FROZEN: the task has a frozen PR head (pr.frozen), judged at its latest
+freeze. SEATS_STARTED: the task has a frozen head and a review schedule, and every scheduled slot has a current, not
+superseded seat bound at the latest frozen head whose task is STARTED or FINISHED. A closed set; a new condition is a
+later change.
+"""
+enum TaskEndCondition {
+  PR_FROZEN
+  SEATS_STARTED
 }
 
 """
@@ -23993,6 +24089,11 @@ input UpdateAgentTaskInput {
   """Null clears to false; omission preserves the stored choice."""
   closeSessionWhenDone: Boolean
   description: String
+
+  """
+  #4856 (hrn:node:hadronmemory.com:specs:cor:agt:050:09): set by whoever may edit the task, never by an assignee's properties-only write (TASK_NOT_OWNER). A list replaces the stated conditions; null or an empty list clears them; omission preserves them. A repeated condition is refused BAD_USER_INPUT. See AgentTask.endConditions.
+  """
+  endConditions: [TaskEndCondition!]
 
   """
   #2648 (hrn:node:hadronmemory.com:specs:cor:agt:050:14): set or change the finish-by deadline (refused BAD_USER_INPUT if in the past or earlier than startBy), or null to clear it, which brings the ordinary stall windows back from this edit. Either change ends the current finish-by episode. Setting only startBy is refused if it is later than the finish-by time.
