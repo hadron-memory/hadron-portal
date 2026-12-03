@@ -70,7 +70,7 @@ type InstallableAgent = Pick<Agent, 'id' | 'urn' | 'name' | 'description'>;
  *      still rejected as cross-org.
  */
 /** Marks an agent read that the server refused as a reference to another server (portal#2967). */
-const FEDERATION = Symbol('federation-not-supported');
+const AGENT_FEDERATION_REFUSED = Symbol('agent-federation-refused');
 
 async function resolveInstallTarget(
   client: ReturnType<typeof gqlClient>,
@@ -104,14 +104,14 @@ async function resolveInstallTarget(
     .catch((err: unknown) => {
       // portal#2967: an agent ref naming another server is its own refusal (hrn:node:hadronmemory.com:specs:cor:urn:010:02: never a miss), so it is
       // not folded into the concealed list below. The caller answers it with a 400 and the shared copy.
-      if (isFederationRefusal(extractGqlErrorCode(err))) return FEDERATION as typeof FEDERATION;
+      const code = extractGqlErrorCode(err);
+      if (isFederationRefusal(code)) return AGENT_FEDERATION_REFUSED;
       // Preserve the existing concealed-not-found response for typed Agent
       // refusals. An unavailable backend is not evidence of a missing Agent.
-      const code = extractGqlErrorCode(err);
       if (code && ['FORBIDDEN', 'PERMISSION_DENIED', 'NOT_FOUND', 'AGENT_NOT_FOUND', 'BAD_USER_INPUT', 'URN_NOT_QUALIFIED'].includes(code)) return null;
       throw err;
     });
-  if (publicAgent === FEDERATION) return { ok: false, reason: 'federation-not-supported' };
+  if (publicAgent === AGENT_FEDERATION_REFUSED) return { ok: false, reason: 'federation-not-supported' };
   if (publicAgent && publicAgent.visibility === 'PUBLIC') {
     return { ok: true, org: targetOrg, agent: publicAgent, otherApps: targetOrg.apps ?? [] };
   }
@@ -249,7 +249,9 @@ export const actions: Actions = {
     } catch (e) {
       const limit = limitRefusal(e);
       if (limit) return message(form, limitMessage(limit), { status: limit.status });
-      const msg = isFederationRefusal(extractGqlErrorCode(e)) ? federationNotSupportedCopy() : extractGqlError(e, 'Install failed.', CREATE_APP_REFUSALS);
+      // portal#2967: judged on the typed code alone, before any error text is read (a collision phrase in the prose must not win).
+      if (isFederationRefusal(extractGqlErrorCode(e))) return message(form, { type: 'error', text: federationNotSupportedCopy() }, { status: 400 });
+      const msg = extractGqlError(e, 'Install failed.', CREATE_APP_REFUSALS);
       if (/already exists/i.test(gqlErrorTextForBranching(e))) {
         return setError(form, 'urn', installStrings.errorUrnCollision(), { status: 409 });
       }

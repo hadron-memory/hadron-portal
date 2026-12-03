@@ -170,7 +170,9 @@ export const actions: Actions = {
     } catch (e) {
       const limit = limitRefusal(e);
       if (limit) return message(form, limitMessage(limit), { status: limit.status });
-      const msg = isFederationRefusal(extractGqlErrorCode(e)) ? federationNotSupportedCopy() : extractGqlError(e, 'Failed to create app.', CREATE_APP_REFUSALS);
+      // portal#2967: judged on the typed code alone, before any error text is read (a collision phrase in the prose must not win).
+      if (isFederationRefusal(extractGqlErrorCode(e))) return message(form, { type: 'error', text: federationNotSupportedCopy() }, { status: 400 });
+      const msg = extractGqlError(e, 'Failed to create app.', CREATE_APP_REFUSALS);
       if (/already exists/i.test(gqlErrorTextForBranching(e))) {
         return setError(form, 'urn', 'An app with that URN already exists.', { status: 409 });
       }

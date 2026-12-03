@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { INSTALL_AGENT_INTO_APP_MUTATION, ORGANIZATIONS_QUERY, ORG_APPS_FOR_REGISTER_QUERY } from '$lib/server/queries';
+import { AGENT_PUBLIC_QUERY, INSTALL_AGENT_INTO_APP_MUTATION, ORGANIZATIONS_QUERY, ORG_APPS_FOR_REGISTER_QUERY } from '$lib/server/queries';
 const request = vi.fn();
 const list = vi.fn();
 vi.mock('$lib/server/api', () => ({ gqlClient: () => ({ request }) }));
@@ -69,11 +69,16 @@ describe('#1003 install into an existing App', () => {
 
 describe('an agent ref naming another server (portal#2967 site 9)', () => {
   it('install into an existing App answers 400 with the shared copy, not the not-found 404', async () => {
-    request.mockReset(); request.mockRejectedValue({ response: { errors: [{ message: 'server prose about @instance', extensions: { code: 'FEDERATION_NOT_SUPPORTED' } }] } });
+    request.mockReset();
+    // Only the agent read refuses; the org list is the separate `list` mock, so the handler under test is reached.
+    request.mockImplementation(async (query: string) => {
+      if (query === AGENT_PUBLIC_QUERY) throw { response: { errors: [{ message: 'server prose about @instance', extensions: { code: 'FEDERATION_NOT_SUPPORTED' } }] } };
+      return {};
+    });
     const { actions } = await import('./+page.server');
     const fd = new FormData(); fd.set('_kind', 'installExistingApp'); fd.set('appId', 'app-1');
     let result: unknown;
-    try { result = await actions.installExisting!({ params: { id: 'org-1', aid: 'agent@other.example' }, locals: { token: 'tok' }, request: { formData: async () => fd } } as never); } catch (e) { result = e; }
+    try { result = await actions.installExisting!({ params: { id: 'org-1', aid: 'hrn:agent:acme.com:helper@other.example' }, locals: { token: 'tok' }, request: { formData: async () => fd } } as never); } catch (e) { result = e; }
     expect(result).toMatchObject({ status: 400 });
     expect(JSON.stringify(result)).toContain('References to another Hadron server are not supported yet.');
   });

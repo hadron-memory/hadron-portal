@@ -12,7 +12,7 @@
 // catch-all `→ 400` tail. That turned a resolver crash and a dead gateway into
 // "your request was bad", which is both wrong and unactionable.
 
-import { federationNotSupportedCopy, isFederationRefusal } from '$lib/federation-refusal';
+import { FEDERATION_NOT_SUPPORTED, federationNotSupportedCopy, isFederationRefusal } from '$lib/federation-refusal';
 import { ClientError } from 'graphql-request';
 import { LOC_CONFLICT_CODE } from '$lib/assets/error-codes';
 import { lookupOwn } from '$lib/lookup';
@@ -73,7 +73,7 @@ const KNOWN: Record<string, number> = {
   MEMORY_NOT_ACCEPTING_UPLOADS: 400,
   URN_NOT_QUALIFIED: 400,
   // portal#2967: a reference to another server is a client fault too; its copy is the shared one (below).
-  FEDERATION_NOT_SUPPORTED: 400,
+  [FEDERATION_NOT_SUPPORTED]: 400,
   // Reference-node writes go through writeNodeCore in 'create' mode, which
   // reports collisions and bad locs by throwing typed errors whose
   // `extensions.code` is the CLASS NAME, not a SCREAMING_CASE constant. An

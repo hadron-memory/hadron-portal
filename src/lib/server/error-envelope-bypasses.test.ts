@@ -235,7 +235,7 @@ it.each([
 it.each([
   ['personal app creation', async () => {
     request.mockImplementation(async (doc: unknown) => {
-      if (typeof doc === 'string' && doc.includes('mutation CreatePersonalApp')) throw refusal('FEDERATION_NOT_SUPPORTED', 'server prose about @instance');
+      if (typeof doc === 'string' && doc.includes('mutation CreatePersonalApp')) throw refusal('FEDERATION_NOT_SUPPORTED', 'server prose about @instance: An app with this URN already exists');
       return {};
     });
     const { actions } = await import('../../routes/app/apps/new/+page.server');
@@ -243,7 +243,7 @@ it.each([
   }],
   ['organization agent install', async () => {
     request.mockImplementation(async (doc: unknown) => {
-      if (typeof doc === 'string' && doc.includes('mutation CreateApp')) throw refusal('FEDERATION_NOT_SUPPORTED', 'server prose about @instance');
+      if (typeof doc === 'string' && doc.includes('mutation CreateApp')) throw refusal('FEDERATION_NOT_SUPPORTED', 'server prose about @instance: An app with this URN already exists');
       return { organizations: { items: [{ id: 'fixture-org', agents: [{ id: 'fixture-agent' }], apps: [] }] } };
     });
     const { actions } = await import('../../routes/app/orgs/[id]/agents/install/[aid]/+page.server');
@@ -253,6 +253,9 @@ it.each([
   const result = await run();
   expect(result).toMatchObject({ status: 400, data: { form: { message: { type: 'error', text: 'References to another Hadron server are not supported yet.' } } } });
   expect(JSON.stringify(result)).not.toContain('server prose');
+  // Blind P2: collision-like prose in the typed refusal must not turn it into the 409 URN collision. Not a kill pin:
+  // gqlErrorTextForBranching reads no text for a typed code outside its known list, so the order is hardening only.
+  expect(JSON.stringify(result)).not.toContain('already exists');
 });
 
 // These paths intentionally preserve genuine transport and known-refusal

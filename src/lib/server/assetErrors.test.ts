@@ -10,6 +10,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { ClientError } from 'graphql-request';
 import { mapAssetError } from './assetErrors';
+import { FEDERATION_NOT_SUPPORTED } from '$lib/federation-refusal';
+import { CREATE_APP_REFUSALS } from './create-app-refusals';
 import { LOC_CONFLICT_CODE } from '$lib/assets/error-codes';
 
 beforeEach(() => {
@@ -28,11 +30,14 @@ function gqlError(code: string | undefined, message = 'nope') {
 }
 
 describe('mapAssetError', () => {
+  // The wire name is Proposed in hrn:node:hadronmemory.com:specs:cor:urn:010:02, so the tables take it from the one constant (a rename is one edit).
+  it('portal#2967: the create-app allowlist is built from the same constant', () => expect(CREATE_APP_REFUSALS).toContain(FEDERATION_NOT_SUPPORTED));
+  it('portal#2967: the wire name is the one the server sends today', () => expect(FEDERATION_NOT_SUPPORTED).toBe('FEDERATION_NOT_SUPPORTED'));
   // portal#2967 site 2: a federated reference is a client fault (400) worded by the shared string, not the server's prose.
   it('maps FEDERATION_NOT_SUPPORTED to 400 with the shared copy', () => {
-    const [body, init] = mapAssetError(gqlError('FEDERATION_NOT_SUPPORTED', 'server prose'), 'x');
+    const [body, init] = mapAssetError(gqlError(FEDERATION_NOT_SUPPORTED, 'server prose'), 'x');
     expect(init.status).toBe(400);
-    expect(body).toMatchObject({ code: 'FEDERATION_NOT_SUPPORTED', message: 'References to another Hadron server are not supported yet.' });
+    expect(body).toMatchObject({ code: FEDERATION_NOT_SUPPORTED, message: 'References to another Hadron server are not supported yet.' });
   });
 
   it('maps a known auth code to 401', () => {
