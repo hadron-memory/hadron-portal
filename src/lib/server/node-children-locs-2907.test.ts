@@ -61,7 +61,8 @@ function server(nodes: Fx[], opts: { failLocs?: boolean; locsRows?: (vars: Recor
   return { request } as unknown as Parameters<typeof readSegmentsPage>[0] & { request: typeof request };
 }
 
-const nodeReads = (c: { request: ReturnType<typeof vi.fn> }) => c.request.mock.calls.filter(([, v]) => !(v && 'parentLoc' in v));
+// The node-data reads: not the segment read, and not the by-prefix probe that asks what lies below a branch (portal#2956).
+const nodeReads = (c: { request: ReturnType<typeof vi.fn> }) => c.request.mock.calls.filter(([, v]) => !(v && ('parentLoc' in v || 'locPrefix' in v)));
 
 beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
