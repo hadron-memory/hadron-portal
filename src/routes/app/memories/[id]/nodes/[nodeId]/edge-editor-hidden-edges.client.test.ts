@@ -998,6 +998,44 @@ describe('the editor reopened before the page data reloads after a successful sa
     expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
   });
 
+  // A page load that began before the save can land after the successful read and replace the node with the
+  // pre-save edges: the open editor is right, but closing and reopening it must not fall back to them.
+  it('stale page data after a successful reopen does not stand in for the next reopen\'s read', async () => {
+    const mt = await savedAddedA();
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    await click(editButton(mt.target));
+    currentNode = { ...WITH_EDGES, revision: 5 } as never;
+    mt.props.data = await loadNode('leaf-pk');
+    await settle();
+    await click(byText(mt.target, 'button', 'Cancel')!);
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    await click(editButton(mt.target));
+    expect(edgeReads()).toHaveLength(2);
+    expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
+    expect(payload(mt.target)).toEqual({ add: [], remove: [] });
+  });
+
+  // One pending marker would be replaced by a save on another node.
+  it('a save on another node does not end the requirement for this one', async () => {
+    const mt = await savedAddedA();
+    const go = async (nodeId: string, edges: unknown[]) => {
+      currentNode = { ...WITH_EDGES, id: nodeId, outgoingEdges: edges } as never;
+      setStubPage(`http://localhost/app/memories/mem-A/nodes/${nodeId}`, { id: 'mem-A', nodeId });
+      mt.props.data = await loadNode(nodeId);
+      await settle();
+    };
+    await go('other-pk', [held('e-B', B)]);
+    await click(editButton(mt.target));
+    await submitEnhancedWithResult(mt.target.querySelector<HTMLFormElement>(FORM_ACTION)!, success);
+    await settle();
+    // Back on the first node, the page data is the pre-save list; the reopen still reads.
+    await go('leaf-pk', [E_LIVE, ...HIDDEN]);
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
+    nodeHolds([held('e-B', B)]);
+    await click(editButton(mt.target));
+    expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
+  });
+
   it('a read that ends in the page loading the node again leaves the editor closed, and the next open reads', async () => {
     const mt = await savedAddedA();
     let release!: (r: Response) => void;
