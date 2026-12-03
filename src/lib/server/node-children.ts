@@ -146,16 +146,34 @@ export async function readSegmentsPage(
   // prefix, whether this view has anything below: if so it stays as a folder with no node of its own.
   const hiddenItems = page.items.filter(hidden);
   const folderKeys = new Set<string>();
-  await Promise.all(hiddenItems.map(async (i) => {
-    const loc = locOf(i.segment);
-    const c = await client.request<{ findNodes: { hits: Array<{ node: { id: string } }> } }>(NODE_BELOW_QUERY, {
+  // portal#2956: the segment read says only `hasNode` for a branch with no node of its own, not what class lies below
+  // it, so such a branch is asked the same question and dropped when nothing of this view is below. A failed probe
+  // shows the branch: the probe sorts a branch into a view, it never decides access.
+  // Known limit: Knowledge names no type, and the unqualified read also leaves out chat-message nodes
+  // (UNQUALIFIED_SEARCH_EXCLUDED_NODE_TYPES, #2836), so a branch holding only chat messages is hidden there as well.
+  const bareItems = page.items.filter((i) => !i.hasNode);
+  const emptyBareKeys = new Set<string>();
+  const below = (loc: string) =>
+    client.request<{ findNodes: { hits: Array<{ node: { id: string } }> } }>(NODE_BELOW_QUERY, {
       memoryId,
       locPrefix: `${loc}:`,
       ...(classViewNodeTypes(view) ? { nodeTypes: classViewNodeTypes(view) } : {}),
     });
-    if (c.findNodes.hits.length > 0) folderKeys.add(key(i.memoryId, loc));
-  }));
-  const shown = page.items.filter((i) => !hidden(i) || folderKeys.has(key(i.memoryId, locOf(i.segment))));
+  await Promise.all([
+    ...hiddenItems.map(async (i) => {
+      const loc = locOf(i.segment);
+      if ((await below(loc)).findNodes.hits.length > 0) folderKeys.add(key(i.memoryId, loc));
+    }),
+    ...bareItems.map(async (i) => {
+      const loc = locOf(i.segment);
+      try {
+        if ((await below(loc)).findNodes.hits.length === 0) emptyBareKeys.add(key(i.memoryId, loc));
+      } catch {
+        // shown
+      }
+    }),
+  ]);
+  const shown = page.items.filter((i) => (i.hasNode ? !hidden(i) || folderKeys.has(key(i.memoryId, locOf(i.segment))) : !emptyBareKeys.has(key(i.memoryId, locOf(i.segment)))));
   const rows: TreeRow[] = shown.map((i) => {
     const loc = locOf(i.segment);
     const node = i.hasNode && !folderKeys.has(key(i.memoryId, loc)) ? nodes.get(key(i.memoryId, loc)) : undefined;
