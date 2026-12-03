@@ -22,7 +22,7 @@
   import { signinRedirectLocation } from '$lib/forms/signin-redirect';
   import { submitTextDraft, syncTextDraftWith, TextDraft } from '$lib/text-draft.svelte';
   import { abstractPlaceholder, abstractSearchHint } from '$lib/abstract-search-hint';
-  import { onMount, tick, untrack } from 'svelte';
+  import { getContext, onDestroy, onMount, tick, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import type { PortalColumnDef } from '$lib/table/features';
@@ -82,6 +82,7 @@
   import AttachAssetDialog from '$lib/components/assets/AttachAssetDialog.svelte';
   import { scopedActionError, scopedActionSuccess } from '$lib/forms/scoped-message';
   import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
+  import { LATE_NODE_OUTCOME, trackNodeRequests, type ReportLateOutcome } from '$lib/forms/late-node-outcome';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { createNodeStrings } from '$lib/i18n/create-node-strings';
   import { createNodeMarkdownRenderer, renderNodeMarkdown } from '$lib/markdown/node-renderer';
@@ -798,20 +799,19 @@
   );
   const outputTargetOptions = $derived(targetUrnOptions(outputTargetHits, data.graph.urn, composeNodeUrn));
 
-  // portal#2751: this component is reused across node navigation, so a POST sent from node A that gets no answer
-  // after the reader moved to B must not put A's unknown-outcome copy on B. Each form records the node it was sent
-  // from, and its handler speaks only while that node is still the one shown. The marker is not per-request: one
-  // superForm instance serves every node and its hooks carry no request identity, so overlapping requests across
-  // nodes are a known limit (follow-up issue linked from #2954).
-  const postSentFor: Record<string, string> = {};
-  const sentFrom = (key: string) => () => { postSentFor[key] = node.id; };
-  function nodeFencedOnError(key: string, message: () => MessageSink, text: string) {
+  // portal#2966: the route's layout remounts this page per node, so every form below belongs to the one node this
+  // instance was made for. When the reader leaves that node this instance ends its in-flight requests (see
+  // `$lib/forms/late-node-outcome`) and tells the next node's reader, through the layout, that they may have gone
+  // through. Each form hands its submit and its answer to the tracker.
+  const requests = trackNodeRequests({ name: () => node.name, urn: () => fullUrn }, getContext<ReportLateOutcome | undefined>(LATE_NODE_OUTCOME));
+  onDestroy(() => { requests.abandonAll(); });
+  function ownedOnError(message: () => MessageSink, text: string) {
     const own = postFailureOnError(message, text);
     return (event?: unknown): void => {
       // Kit also applies the transport error to page.form, which the page would show raw ("TypeError: Failed to fetch")
-      // under the title. This form owns the feedback, so that instance is not shown, whichever node it came from.
+      // under the title. This form owns the feedback, so that instance is not shown.
       handledMetaError = (event as { result?: { error?: unknown } } | undefined)?.result?.error ?? handledMetaError;
-      if (postSentFor[key] === node.id) own(event);
+      own(event);
     };
   }
 
@@ -823,8 +823,9 @@
     submitting: flowSubmitting,
     enhance: flowEnhance,
   } = superForm<NodeUpdateFlowForm, App.Superforms.Message, NodeUpdateFlowForm>(initialFlowForm, {
-    onSubmit: sentFrom('flow'),
-    onError: nodeFencedOnError('flow', (): MessageSink => flowMessage, postFailureText({ kind: 'change', what: t('form.node-flow.unconfirmed', 'the flow was saved') })),
+    onSubmit: requests.submit('flow'),
+    onError: ownedOnError((): MessageSink => flowMessage, postFailureText({ kind: 'change', what: t('form.node-flow.unconfirmed', 'the flow was saved') })),
+    onResult: requests.settled('flow'),
     validators: zod4Client(nodeUpdateFlowSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -877,8 +878,9 @@
     submitting: testFlowSubmitting,
     enhance: testFlowEnhance,
   } = superForm<NodeTestFlowForm, App.Superforms.Message, NodeTestFlowForm>(initialTestFlowForm, {
-    onSubmit: sentFrom('testFlow'),
-    onError: nodeFencedOnError('testFlow', (): MessageSink => testFlowMessage, postFailureText({ kind: 'create', what: t('form.node-test-flow.unconfirmed', 'the test run'), checkIn: t('form.node-test-flow.unconfirmed.check', 'this node’s runs') })),
+    onSubmit: requests.submit('testFlow'),
+    onError: ownedOnError((): MessageSink => testFlowMessage, postFailureText({ kind: 'create', what: t('form.node-test-flow.unconfirmed', 'the test run'), checkIn: t('form.node-test-flow.unconfirmed.check', 'this node’s runs') })),
+    onResult: requests.settled('testFlow'),
     validators: zod4Client(nodeTestFlowSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -894,14 +896,16 @@
     submitting: moveSubmitting,
     enhance: moveEnhance,
   } = superForm<NodeMoveForm, App.Superforms.Message, NodeMoveForm>(initialMoveForm, {
-    onSubmit: sentFrom('move'),
-    onError: nodeFencedOnError('move', (): MessageSink => moveMessage, postFailureText({ kind: 'change', what: t('form.node-move.unconfirmed', 'the node was moved') })),
+    onSubmit: requests.submit('move'),
+    onError: ownedOnError((): MessageSink => moveMessage, postFailureText({ kind: 'change', what: t('form.node-move.unconfirmed', 'the node was moved') })),
     validators: zod4Client(nodeMoveSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
-    onResult: ({ result }) => {
+    onResult: (event) => {
+      requests.settled('move')();
+      const { result } = event;
       // Close only on an answer that moved the node. An `error` result (no answer arrived) closed the dialog too,
       // taking the unknown-outcome copy with it and leaving the typed location to be retyped (portal#2751).
       if (result.type === 'success' || result.type === 'redirect') moveOpen = false;
@@ -916,8 +920,9 @@
     submitting: deleteSubmitting,
     enhance: deleteEnhance,
   } = superForm<NodeDeleteForm, App.Superforms.Message, NodeDeleteForm>(initialDeleteForm, {
-    onSubmit: sentFrom('delete'),
-    onError: nodeFencedOnError('delete', (): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.node-delete.unconfirmed', 'the node was deleted') })),
+    onSubmit: requests.submit('delete'),
+    onError: ownedOnError((): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.node-delete.unconfirmed', 'the node was deleted') })),
+    onResult: requests.settled('delete'),
     validators: zod4Client(nodeDeleteSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -931,8 +936,9 @@
     message: createParentMessage,
     enhance: createParentEnhance,
   } = superForm<NodeCreateParentForm, App.Superforms.Message, NodeCreateParentForm>(initialCreateParentForm, {
-    onSubmit: sentFrom('createParent'),
-    onError: nodeFencedOnError('createParent', (): MessageSink => createParentMessage, postFailureText({ kind: 'create', what: t('form.node-create-parent.unconfirmed', 'the parent node'), checkIn: t('form.node-create-parent.unconfirmed.check', 'this memory’s nodes') })),
+    onSubmit: requests.submit('createParent'),
+    onError: ownedOnError((): MessageSink => createParentMessage, postFailureText({ kind: 'create', what: t('form.node-create-parent.unconfirmed', 'the parent node'), checkIn: t('form.node-create-parent.unconfirmed.check', 'this memory’s nodes') })),
+    onResult: requests.settled('createParent'),
     validators: zod4Client(nodeCreateParentSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -961,7 +967,7 @@
     // effect, Cancel. See
     // hrn:node:hadronmemory.com:hadron-portal:findings:stable-form-id-opts-into-invalidate-rebind
     applyAction: 'never',
-    onSubmit: () => { moveRefusal = null; savedCompletely = false; metaUnconfirmed = false; },
+    onSubmit: (event) => { requests.submit('meta')(event); moveRefusal = null; savedCompletely = false; metaUnconfirmed = false; },
     // portal#2014: superforms' default onError RETHROWS before it clears
     // `submitting`, which left Save disabled on "Saving..." for good, so the
     // retry the open editor exists for was impossible. Not rethrowing lets
@@ -976,7 +982,9 @@
       savedCompletely = false;
       reseedFromSavedNode();
     },
-    onResult: async ({ result }) => {
+    onResult: async (event) => {
+      requests.settled('meta')();
+      const { result } = event;
       // Only a CONFIRMED success closes the editor (portal#2014). A failure keeps
       // it open to fix the location; an `error` result (no action response
       // arrived, so the save wasn't confirmed) keeps it open too, or a dropped
@@ -1072,8 +1080,9 @@
     message: duplicateMessage,
     enhance: duplicateEnhance,
   } = superForm<NodeDuplicateForm, App.Superforms.Message, NodeDuplicateForm>(initialDuplicateForm, {
-    onSubmit: sentFrom('duplicate'),
-    onError: nodeFencedOnError('duplicate', (): MessageSink => duplicateMessage, postFailureText({ kind: 'create', what: t('form.node-duplicate.unconfirmed', 'the copy'), checkIn: t('form.node-duplicate.unconfirmed.check', 'this memory’s nodes') })),
+    onSubmit: requests.submit('duplicate'),
+    onError: ownedOnError((): MessageSink => duplicateMessage, postFailureText({ kind: 'create', what: t('form.node-duplicate.unconfirmed', 'the copy'), checkIn: t('form.node-duplicate.unconfirmed.check', 'this memory’s nodes') })),
+    onResult: requests.settled('duplicate'),
     validators: zod4Client(nodeDuplicateSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -1087,8 +1096,9 @@
     message: convertToTaskMessage,
     enhance: convertToTaskEnhance,
   } = superForm<NodeConvertToTaskForm, App.Superforms.Message, NodeConvertToTaskForm>(initialConvertToTaskForm, {
-    onSubmit: sentFrom('convert'),
-    onError: nodeFencedOnError('convert', (): MessageSink => convertToTaskMessage, postFailureText({ kind: 'change', what: t('form.node-convert.unconfirmed', 'the node was converted to a task') })),
+    onSubmit: requests.submit('convert'),
+    onError: ownedOnError((): MessageSink => convertToTaskMessage, postFailureText({ kind: 'change', what: t('form.node-convert.unconfirmed', 'the node was converted to a task') })),
+    onResult: requests.settled('convert'),
     validators: zod4Client(nodeConvertToTaskSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -1107,13 +1117,15 @@
     submitting: approveSubmitting,
     enhance: approveEnhance,
   } = superForm<NodeApproveForm, App.Superforms.Message, NodeApproveForm>(initialApproveForm, {
-    onSubmit: sentFrom('approve'),
-    onError: nodeFencedOnError('approve', (): MessageSink => approveMessage, postFailureText({ kind: 'change', what: t('form.node-approve.unconfirmed', 'the approval was recorded') })),
+    onSubmit: requests.submit('approve'),
+    onError: ownedOnError((): MessageSink => approveMessage, postFailureText({ kind: 'change', what: t('form.node-approve.unconfirmed', 'the approval was recorded') })),
     validators: zod4Client(nodeApproveSchema),
     clearOnSubmit: 'none',
     // portal#2236: a refused approval (403 or 409) means what the card offered is out of date (the node moved, or the
     // viewer's standing changed); reload so it offers what is true now.
-    onResult: ({ result }) => {
+    onResult: (event) => {
+      requests.settled('approve')();
+      const { result } = event;
       if (result.type === 'failure' && (result.status === 409 || result.status === 403)) void invalidateAll();
     },
   });
@@ -1130,20 +1142,11 @@
     submitting: verifySubmitting,
     enhance: verifyEnhance,
   } = superForm<NodeVerifyForm, App.Superforms.Message, NodeVerifyForm>(initialVerifyForm, {
-    onSubmit: sentFrom('verify'),
-    onError: nodeFencedOnError('verify', (): MessageSink => verifyMessage, postFailureText({ kind: 'change', what: t('form.node-verify.unconfirmed', 'the verification was recorded') })),
+    onSubmit: requests.submit('verify'),
+    onError: ownedOnError((): MessageSink => verifyMessage, postFailureText({ kind: 'change', what: t('form.node-verify.unconfirmed', 'the verification was recorded') })),
+    onResult: requests.settled('verify'),
     validators: zod4Client(nodeVerifySchema),
     clearOnSubmit: 'none',
-  });
-
-  // An unknown-outcome copy belongs to the node it was sent from: drop it when the reader moves to another node.
-  $effect(() => {
-    void node.id;
-    untrack(() => {
-      for (const store of [flowMessage, testFlowMessage, moveMessage, deleteMessage, createParentMessage, duplicateMessage, convertToTaskMessage, approveMessage, verifyMessage]) {
-        if (unconfirmedPostText(get(store))) store.set(undefined);
-      }
-    });
   });
 
   const testFlowPayloadValid = $derived.by(() => {
@@ -2177,7 +2180,8 @@
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
-    onSubmit: ({ cancel }) => {
+    onSubmit: (event) => {
+      const { cancel } = event;
       // The button is disabled too; this holds for any other way of submitting. One save at a time: a second, sent
       // from a reopened editor while the first is unanswered, would share `edgesSubmitted` with it and the first
       // answer would then be taken for the second's. The first answer ends the wait, then the reopened editor is
@@ -2185,11 +2189,13 @@
       if (outcomeUnknown || edgesInFlight) cancel();
       else {
         edgesInFlight = true;
+        requests.submit('edges')(event);
         reloadNote = null;
         edgesSubmitted = { nodeId: node.id, session: edgeEditorSession };
       }
     },
     onResult: ({ result }) => {
+      requests.settled('edges')();
       // Every submit ends here, a client-side validation failure included (superforms answers it as a failure
       // result), so the flag cannot outlive its save.
       edgesInFlight = false;

@@ -5,10 +5,13 @@
   is the route as it stood before that change.
 -->
 <script lang="ts">
-  import Page from './+page.svelte';
+  import type { Component, Snippet } from 'svelte';
+  import RoutePage from './+page.svelte';
 
-  const layouts = import.meta.glob('./+layout.svelte', { eager: true }) as Record<string, { default: typeof Page }>;
-  const Layout = layouts['./+layout.svelte']?.default as unknown as typeof Page | undefined;
+  // The route's own types are the page's; a harness feeds it test data, so it is typed loosely here.
+  const Page = RoutePage as unknown as Component<{ data: Record<string, unknown>; form: unknown }>;
+  const layouts = import.meta.glob('./+layout.svelte', { eager: true }) as Record<string, { default: unknown }>;
+  const Layout = layouts['./+layout.svelte']?.default as Component<{ children: Snippet }> | undefined;
 
   let { data, form }: { data: Record<string, unknown>; form: unknown } = $props();
 </script>
