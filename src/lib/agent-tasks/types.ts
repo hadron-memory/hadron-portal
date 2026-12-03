@@ -9,6 +9,9 @@ import type { RoleTaskRef } from './role-task-refs';
 export type AgentTaskStatus = 'BACKLOG' | 'PENDING' | 'STARTED' | 'FINISHED' | 'CANCELLED';
 
 /** A worker or a person. A worker carries its URN; a person has none in this shape. */
+/** The server's closed `TaskEndCondition` enum, in its declaration order. */
+export type TaskEndCondition = 'PR_FROZEN' | 'SEATS_STARTED';
+
 export interface AgentTaskParty {
   id: string;
   kind: 'WORKER' | 'USER';
@@ -103,6 +106,8 @@ export interface AgentTaskDetail extends AgentTaskRow {
   closeSessionWhenDone: boolean;
   /** portal#2944 (hadron-server#5910): the platform finishes the task when every child task is finished. */
   finishWithChild: boolean;
+  /** portal#2962 (hadron-server#5971): what must hold before the task may finish; an empty list is none, never null. */
+  endConditions: TaskEndCondition[];
   result: AgentTaskResult | null;
   sessionEndRequest: AgentTaskSessionEndRequest | null;
   /** portal#1571: the latest hand-back (hadron-server#2651); null when the task was never handed back. */

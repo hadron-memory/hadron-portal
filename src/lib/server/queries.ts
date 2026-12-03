@@ -5834,6 +5834,8 @@ export const AGENT_TASK_DETAIL_QUERY = /* GraphQL */ `
       closeSessionWhenDone
       # portal#2944 (hadron-server#5910): a server without the field rejects this whole read, so the portal deploys after it.
       finishWithChild
+      # portal#2962 (hadron-server#5971): a server without the field rejects this whole read, so the portal deploys after it.
+      endConditions
       # portal#2245 (hadron-server#4414): the role-task refs on result need a server serving
       # 46865d36a or later — a server without the field rejects this whole read, so the
       # portal must deploy after it, like the references below.

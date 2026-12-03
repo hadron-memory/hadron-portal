@@ -104,6 +104,20 @@
     return parts.join(', ');
   });
 
+  /** portal#2962: the enum name is never shown as the wording; an unknown value (a server ahead of this build) still shows, raw, so no condition is hidden. */
+  const endConditionLabel = (c: string) =>
+    c === 'PR_FROZEN'
+      ? t('app.tasks.end-condition.pr-frozen', 'PR head frozen')
+      : c === 'SEATS_STARTED'
+        ? t('app.tasks.end-condition.seats-started', 'Review seats started')
+        : c;
+  const endConditionHelp = (c: string) =>
+    c === 'PR_FROZEN'
+      ? t('app.tasks.end-condition.pr-frozen-help', 'The task’s PR has a frozen head.')
+      : c === 'SEATS_STARTED'
+        ? t('app.tasks.end-condition.seats-started-help', 'Every scheduled review seat is started at the latest frozen head.')
+        : '';
+
   const resolutionLabel = (r: string | null) =>
     r === 'ENDED'
       ? t('app.tasks.session-end.ended', 'Ended')
@@ -305,6 +319,20 @@
           ? t('app.tasks.fact.finish-with-child-on', 'Finishes by itself once every child task is finished')
           : t('app.tasks.fact.finish-with-child-off', 'Stays open until finished by hand')}
       </dd>
+
+      {#if task.endConditions?.length}
+        <dt class="text-zinc-500 dark:text-zinc-400">{t('app.tasks.fact.end-conditions', 'Finishes only when')}</dt>
+        <dd class="min-w-0" data-testid="task-end-conditions">
+          <ul class="space-y-1">
+            {#each task.endConditions as c (c)}
+              <li>
+                {endConditionLabel(c)}
+                <span class="block text-xs text-zinc-500 dark:text-zinc-400">{endConditionHelp(c)}</span>
+              </li>
+            {/each}
+          </ul>
+        </dd>
+      {/if}
 
       {#if task.tags.length}
         <dt class="text-zinc-500 dark:text-zinc-400">{t('app.tasks.fact.tags', 'Tags')}</dt>
