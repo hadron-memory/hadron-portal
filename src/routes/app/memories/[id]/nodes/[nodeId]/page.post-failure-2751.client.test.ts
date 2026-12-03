@@ -205,6 +205,29 @@ describe('an answer that arrives after the reader moved to another node', () => 
 });
 
 describe('the real move action answers a refusal', () => {
+  it('on a fresh page, its own occupied-location refusal shows and the unknown-outcome copy never does', async () => {
+    const target = await mountNodePage();
+    openMenuItem(target, 'Move');
+    typeMoveLoc(target);
+    const form = target.querySelector<HTMLFormElement>('form[action="?/move"]')!;
+    const fd = new FormData();
+    fd.set('_kind', 'moveNode');
+    fd.set('target', 'hrn:node:acme.com:mem-a:taken');
+    const r = (await (actions as Record<string, (e: never) => Promise<unknown>>).move({
+      request: { formData: async () => fd },
+      params: { id: 'mem-A', nodeId: 'leaf-pk' },
+      locals: { token: 'tok' },
+    } as never)) as { status: number; data: { form: { errors?: { target?: string[] }; message?: { text?: string } } } };
+    expect(mockRequest.mock.calls.some(([q]) => q === MOVE_NODE_MUTATION), 'the move mutation was reached').toBe(true);
+    const refusalText = r.data.form.errors?.target?.[0] ?? r.data.form.message?.text;
+    expect(refusalText).toMatch(/already occupies/i);
+    await submitEnhancedWithResult(form, { type: 'failure', status: r.status, data: r.data as never });
+    target.answer(r.data as never);
+    await settle();
+    expect(target.textContent).toContain(refusalText);
+    expect(target.textContent).not.toMatch(/couldn.t confirm/i);
+  });
+
   it('its own refusal shows after a POST that got no answer, and the unknown-outcome copy is gone', async () => {
     const target = await mountNodePage();
     openMenuItem(target, 'Move');
