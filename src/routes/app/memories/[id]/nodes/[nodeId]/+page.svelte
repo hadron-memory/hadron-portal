@@ -81,6 +81,7 @@
   import { canUploadToMemory } from '$lib/assets/can-upload';
   import AttachAssetDialog from '$lib/components/assets/AttachAssetDialog.svelte';
   import { scopedActionError, scopedActionSuccess } from '$lib/forms/scoped-message';
+  import { postFailureOnError, postFailureText, unconfirmedPostText, type MessageSink } from '$lib/forms/post-failure';
   import { submittedForm } from '$lib/forms/submitted-form';
   import { createNodeStrings } from '$lib/i18n/create-node-strings';
   import { createNodeMarkdownRenderer, renderNodeMarkdown } from '$lib/markdown/node-renderer';
@@ -805,6 +806,7 @@
     submitting: flowSubmitting,
     enhance: flowEnhance,
   } = superForm<NodeUpdateFlowForm, App.Superforms.Message, NodeUpdateFlowForm>(initialFlowForm, {
+    onError: postFailureOnError((): MessageSink => flowMessage, postFailureText({ kind: 'change', what: t('form.node-flow.unconfirmed', 'the flow was saved') })),
     validators: zod4Client(nodeUpdateFlowSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -857,6 +859,7 @@
     submitting: testFlowSubmitting,
     enhance: testFlowEnhance,
   } = superForm<NodeTestFlowForm, App.Superforms.Message, NodeTestFlowForm>(initialTestFlowForm, {
+    onError: postFailureOnError((): MessageSink => testFlowMessage, postFailureText({ kind: 'create', what: t('form.node-test-flow.unconfirmed', 'the test run started'), checkIn: t('form.node-test-flow.unconfirmed.check', 'this node’s runs') })),
     validators: zod4Client(nodeTestFlowSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -872,6 +875,7 @@
     submitting: moveSubmitting,
     enhance: moveEnhance,
   } = superForm<NodeMoveForm, App.Superforms.Message, NodeMoveForm>(initialMoveForm, {
+    onError: postFailureOnError((): MessageSink => moveMessage, postFailureText({ kind: 'change', what: t('form.node-move.unconfirmed', 'the node was moved') })),
     validators: zod4Client(nodeMoveSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -890,6 +894,7 @@
     submitting: deleteSubmitting,
     enhance: deleteEnhance,
   } = superForm<NodeDeleteForm, App.Superforms.Message, NodeDeleteForm>(initialDeleteForm, {
+    onError: postFailureOnError((): MessageSink => deleteMessage, postFailureText({ kind: 'change', what: t('form.node-delete.unconfirmed', 'the node was deleted') })),
     validators: zod4Client(nodeDeleteSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -903,6 +908,7 @@
     message: createParentMessage,
     enhance: createParentEnhance,
   } = superForm<NodeCreateParentForm, App.Superforms.Message, NodeCreateParentForm>(initialCreateParentForm, {
+    onError: postFailureOnError((): MessageSink => createParentMessage, postFailureText({ kind: 'create', what: t('form.node-create-parent.unconfirmed', 'the parent node'), checkIn: t('form.node-create-parent.unconfirmed.check', 'this memory’s nodes') })),
     validators: zod4Client(nodeCreateParentSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -1042,6 +1048,7 @@
     message: duplicateMessage,
     enhance: duplicateEnhance,
   } = superForm<NodeDuplicateForm, App.Superforms.Message, NodeDuplicateForm>(initialDuplicateForm, {
+    onError: postFailureOnError((): MessageSink => duplicateMessage, postFailureText({ kind: 'create', what: t('form.node-duplicate.unconfirmed', 'the copy'), checkIn: t('form.node-duplicate.unconfirmed.check', 'this memory’s nodes') })),
     validators: zod4Client(nodeDuplicateSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -1055,6 +1062,7 @@
     message: convertToTaskMessage,
     enhance: convertToTaskEnhance,
   } = superForm<NodeConvertToTaskForm, App.Superforms.Message, NodeConvertToTaskForm>(initialConvertToTaskForm, {
+    onError: postFailureOnError((): MessageSink => convertToTaskMessage, postFailureText({ kind: 'change', what: t('form.node-convert.unconfirmed', 'the node was converted to a task') })),
     validators: zod4Client(nodeConvertToTaskSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
@@ -1073,6 +1081,7 @@
     submitting: approveSubmitting,
     enhance: approveEnhance,
   } = superForm<NodeApproveForm, App.Superforms.Message, NodeApproveForm>(initialApproveForm, {
+    onError: postFailureOnError((): MessageSink => approveMessage, postFailureText({ kind: 'change', what: t('form.node-approve.unconfirmed', 'the approval was recorded') })),
     validators: zod4Client(nodeApproveSchema),
     clearOnSubmit: 'none',
     // portal#2236: a refused approval (403 or 409) means what the card offered is out of date (the node moved, or the
@@ -1094,6 +1103,7 @@
     submitting: verifySubmitting,
     enhance: verifyEnhance,
   } = superForm<NodeVerifyForm, App.Superforms.Message, NodeVerifyForm>(initialVerifyForm, {
+    onError: postFailureOnError((): MessageSink => verifyMessage, postFailureText({ kind: 'change', what: t('form.node-verify.unconfirmed', 'the verification was recorded') })),
     validators: zod4Client(nodeVerifySchema),
     clearOnSubmit: 'none',
   });
@@ -1114,7 +1124,7 @@
     $testFlowMessage,
     $testFlowErrors,
     ['_kind', 'appId', 'orgId', 'agentRef', 'payload'],
-  ));
+  ) ?? unconfirmedPostText($testFlowMessage));
   // The Agent picker shows only for an App with several installed Agents (#1444).
   const testFlowAgents = $derived(testFlowApps.find((a) => a.id === $testFlowFormData.appId)?.agents ?? null);
   const flowActionError = $derived(scopedActionError<NodeUpdateFlowForm>(
@@ -1123,7 +1133,7 @@
     $flowMessage,
     $flowErrors,
     ['_kind', 'extractionRows', 'outputWriteTo', 'outputMode'],
-  ));
+  ) ?? unconfirmedPostText($flowMessage));
   const flowActionSuccess = $derived(scopedActionSuccess<NodeUpdateFlowForm>(
     form,
     'updateFlow',
@@ -1171,13 +1181,13 @@
     $moveMessage,
     $moveErrors,
     ['_kind'],
-  ));
+  ) ?? unconfirmedPostText($moveMessage));
   const deleteActionError = $derived(scopedActionError<NodeDeleteForm>(
     form,
     'deleteNode',
     $deleteMessage,
     $deleteErrors,
-  ));
+  ) ?? unconfirmedPostText($deleteMessage));
   // #621: a NODE_HAS_DESCENDANTS refusal carries the server's descendant
   // count on the action result. It gates the "also delete descendants"
   // checkbox in both delete surfaces — server-authoritative, so a stale or
@@ -1191,7 +1201,7 @@
     $createParentMessage,
     $createParentErrors,
     ['_kind', 'loc', 'name'],
-  ));
+  ) ?? unconfirmedPostText($createParentMessage));
   const updateMetaActionError = $derived(scopedActionError<NodeUpdateMetaForm>(
     form,
     'updateMeta',
@@ -1209,16 +1219,16 @@
     'duplicateNode',
     $duplicateMessage,
     $duplicateErrors,
-  ));
+  ) ?? unconfirmedPostText($duplicateMessage));
   const convertToTaskActionError = $derived(scopedActionError<NodeConvertToTaskForm>(
     form,
     'convertToTask',
     $convertToTaskMessage,
     $convertToTaskErrors,
-  ));
-  const approveActionError = $derived(scopedActionError<NodeApproveForm>(form, 'approveNode', $approveMessage, $approveErrors, ['_kind', 'revision']));
+  ) ?? unconfirmedPostText($convertToTaskMessage));
+  const approveActionError = $derived(scopedActionError<NodeApproveForm>(form, 'approveNode', $approveMessage, $approveErrors, ['_kind', 'revision']) ?? unconfirmedPostText($approveMessage));
   const approveActionSuccess = $derived(scopedActionSuccess<NodeApproveForm>(form, 'approveNode', $approveMessage));
-  const verifyActionError = $derived(scopedActionError<NodeVerifyForm>(form, 'verifyNode', $verifyMessage, $verifyErrors));
+  const verifyActionError = $derived(scopedActionError<NodeVerifyForm>(form, 'verifyNode', $verifyMessage, $verifyErrors) ?? unconfirmedPostText($verifyMessage));
   const verifyActionSuccess = $derived(scopedActionSuccess<NodeVerifyForm>(form, 'verifyNode', $verifyMessage));
   // The verdict's hashes, only for the verify submit this page is showing.
   const verifyHashes = $derived.by(() => {
