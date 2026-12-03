@@ -11,7 +11,7 @@ const hint = (value: 'knowledge' | 'instructions') => {
 };
 
 // portal#2943: ground rule 3, one title. The hint does not open with its own button's label, and it
-// does not name tasks as knowledge (cor:dmo:020:04 moves tasks to the instruction class).
+// does not name tasks as knowledge (hrn:node:hadronmemory.com:specs:cor:dmo:020:04 moves tasks to the instruction class).
 it('says the Instructions hint without repeating its label', () => {
   const text = hint('instructions');
   expect(text).toBe('Conversations, stages, prompts and boot prompts that tell an LLM what to do.');
