@@ -312,4 +312,29 @@ describe('portal#2970 install compile pins and cleanups', () => {
     expect(request.mock.calls[0][0]).toBe(PROVENANCE);
     expect(request.mock.calls[0][1]).toEqual({ nodeRef: 'c', revNo: 3, offset: 40, limit: PROVENANCE_PAGE_SIZE });
   });
+  it('a rejected install-memory read offers no Start and marks the compiled read unavailable', async () => {
+    const request = vi.fn(async (query: string) => {
+      if (query === INSTALL_MEMORY_QUERY) throw new Error('private');
+      if (query.includes('CompileWorkerIdentity')) return worker;
+      return { node: null };
+    });
+    expect(await readInstallPrompt({ request } as never, owner)).toMatchObject({ source: null, canStart: false, compiled: null, compiledReadFailed: true });
+    expect(request.mock.calls.filter(([query]) => query === INSTALL_MEMORY_QUERY)).toHaveLength(1);
+  });
+  it('a rejected source read offers no Start but the compiled read still succeeds from the same memory', async () => {
+    const compiledNode = { node: { id: 'c', urn: 'hrn:node:example.com:install:boot:compiled', revision: 3, content: 'compiled', approvalStatus: { state: 'NOT_APPROVED', approval: null }, lintWarnings: null } };
+    const memory = { installMemory: { id: 'im', urn: 'hrn:mem:example.com:install' } };
+    const request = vi.fn(async (query: string, vars?: { ref?: string }) => {
+      if (query === INSTALL_MEMORY_QUERY) return memory;
+      if (query.includes('CompileWorkerIdentity')) return worker;
+      if (query.includes('InstallBootNode')) {
+        if (vars?.ref === 'boot:workers:w:source') throw new Error('private');
+        return { node: { id: 'c' } };
+      }
+      return compiledNode;
+    });
+    const view = await readInstallPrompt({ request } as never, owner);
+    expect(view).toMatchObject({ source: null, canStart: false, compiledReadFailed: false });
+    expect(view.compiled).toMatchObject({ id: 'c', revision: 3 });
+  });
 });

@@ -237,7 +237,9 @@ describe('portal#2970 one page size for the query and both paging buttons', () =
     const offsets = fetcher.mock.calls.map(([input]) => new URL(String(input), 'https://example.test').searchParams.get('offset'));
     expect(offsets).toEqual(['0', ...[1, 2, 1].map(n => String(n * PROVENANCE_PAGE_SIZE))]);
   });
-  it('the table paginates by the same page size', () => {
-    expect(read('BootProvenance.svelte')).toContain('pageSize: PROVENANCE_PAGE_SIZE');
+  it('the table shows one full page of rows, the same size the query asks for', async () => {
+    const items = Array.from({ length: PROVENANCE_PAGE_SIZE + 5 }, (_, i) => row({ name: `Source ${i}`, urn: `${URN}:${i}` }));
+    const m = await mountProvenance(items);
+    expect(m.target.querySelectorAll('tbody tr')).toHaveLength(PROVENANCE_PAGE_SIZE);
   });
 });
