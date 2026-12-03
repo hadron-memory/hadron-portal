@@ -1677,6 +1677,8 @@
 
   // ── Settings edit state ──────────────────────────────────────────────
   let editMode = $state(false);
+  // portal#2859 (Jane F1, George F1): an open editor does not survive a switch to an App whose settings the server withholds.
+  $effect(() => { if (memberProjection) editMode = false; });
 
   const initialAppSettingsForm = untrack(() => submittedForm<AppSettingsForm>(form, 'updateApp') as AppSettingsSuperform | null ?? data.appSettingsForm);
   const {
@@ -4829,7 +4831,7 @@
           </div>
         {/if}
 
-        {#if editMode}
+        {#if editMode && !memberProjection}
           <form method="POST" action="?/update" use:appSettingsEnhance class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900 space-y-4" novalidate>
             <input type="hidden" name="_kind" value={$appSettingsForm._kind} />
             {#if settingsActionError}

@@ -57,7 +57,7 @@ async function mountPage(tab: string, appOver: Record<string, unknown>, dataOver
 const NOT_SHOWN = /not shown to you/i;
 const MEMBER_VIEW = { role: 'READER', agentId: null };
 const kinds: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
-  ['a plain member of a user-owned App', { ...WITHHELD_12, ...MEMBER_VIEW, organizationId: null, memberCount: null, agents: null }, { canManageApp: false, org: null, viewerManages: { kind: 'known', manages: false } }],
+  ['a plain member of a user-owned App', { ...WITHHELD_12, ...MEMBER_VIEW, organizationId: null, memberCount: null, agents: null, chatbotAiConfigId: null }, { canManageApp: false, org: null, viewerManages: { kind: 'known', manages: false } }],
   ['a plain outside member of an organization’s App', { ...WITHHELD_12, ...OUTSIDE_MEMBER_EXTRA, ...MEMBER_VIEW }, { canManageApp: false, org: null, viewerManages: { kind: 'known', manages: false } }],
 ];
 const rowOf = (target: HTMLElement, label: string) =>
@@ -141,5 +141,29 @@ describe.each(kinds)('App client tab, as %s', (_name, app, data) => {
     const target = await mountPage('client', app, data);
     expect(target.querySelector('[data-testid="agent-tools-withheld"]')?.textContent?.trim()).toMatch(NOT_SHOWN);
     expect(target.querySelector('form[action="?/updateAgentTools"]')).toBeNull();
+  });
+});
+
+describe('an open editor does not survive a switch to a withheld App (Jane F1, George F1)', () => {
+  it('closes the settings form when the page receives an App whose settings are withheld', async () => {
+    const url = '/app/apps/a1?tab=settings&section=app';
+    setStubPage(`https://example.test${url}`, { appId: 'a1' });
+    window.history.replaceState({}, '', url);
+    const base = await pageData();
+    const dataFor = (appOver: Record<string, unknown>, dataOver: Record<string, unknown>) => ({
+      ...base, app: { ...base.app, organizationId: 'o1', description: null, createdAt: '2026-01-02T03:04:05.000Z', updatedAt: '2026-02-03T04:05:06.000Z', expiresAt: null, ...appOver },
+      initialTab: 'settings', ...dataOver,
+    });
+    const props = reactiveProps<Record<string, unknown>>({ data: dataFor({ ...OWNER_VALUES, role: 'OWNER' }, { canManageApp: true }), form: null });
+    const m = mountComponent(Page as never, props as never) as Mounted<Record<string, unknown>>;
+    mounted.push(m);
+    await tick(3);
+    [...m.target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit')?.click();
+    await tick(3);
+    expect(m.target.querySelector('form[action="?/update"]'), 'the owner opens the editor').not.toBeNull();
+    props.data = dataFor({ ...kinds[0][1], id: 'a2' }, kinds[0][2]);
+    await tick(3);
+    expect(m.target.querySelector('form[action="?/update"]')).toBeNull();
+    expect(m.target.querySelector('button[type="submit"]')?.textContent ?? '').not.toMatch(/Save/);
   });
 });

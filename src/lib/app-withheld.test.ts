@@ -6,7 +6,10 @@ import { chooseAppChatTabRender } from './components/app-chat-tab';
 
 describe('hasMemberProjection', () => {
   it('is true when any of the 12 fields is an explicit null, for each field', () => {
-    for (const field of MEMBER_PROJECTION_FIELDS) expect(hasMemberProjection({ [field]: null }), field).toBe(true);
+    // An independent list, so a field dropped from the production list is caught (George F4).
+    const twelve = ['availableMemberRoles', 'agentTools', 'createUserPermission', 'identifyUserMethod', 'sessionTimeoutSeconds', 'sessionDormancyDays', 'agentSessionsExpire', 'anonymousTtlDays', 'trainingMode', 'surfaces', 'sweepMode', 'attachedMemories'];
+    expect([...MEMBER_PROJECTION_FIELDS].sort()).toEqual([...twelve].sort());
+    for (const field of twelve) expect(hasMemberProjection({ [field]: null }), field).toBe(true);
   });
   it('is false for real values, a real false/0/[] and a field the query never selected', () => {
     expect(hasMemberProjection({ trainingMode: false, anonymousTtlDays: 0, agentTools: [], surfaces: [], sweepMode: 'OFF' })).toBe(false);
