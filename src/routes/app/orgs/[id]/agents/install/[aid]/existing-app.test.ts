@@ -66,3 +66,15 @@ describe('#1003 install into an existing App', () => {
   });
 
 });
+
+describe('an agent ref naming another server (portal#2967 site 9)', () => {
+  it('install into an existing App answers 400 with the shared copy, not the not-found 404', async () => {
+    request.mockReset(); request.mockRejectedValue({ response: { errors: [{ message: 'server prose about @instance', extensions: { code: 'FEDERATION_NOT_SUPPORTED' } }] } });
+    const { actions } = await import('./+page.server');
+    const fd = new FormData(); fd.set('_kind', 'installExistingApp'); fd.set('appId', 'app-1');
+    let result: unknown;
+    try { result = await actions.installExisting!({ params: { id: 'org-1', aid: 'agent@other.example' }, locals: { token: 'tok' }, request: { formData: async () => fd } } as never); } catch (e) { result = e; }
+    expect(result).toMatchObject({ status: 400 });
+    expect(JSON.stringify(result)).toContain('References to another Hadron server are not supported yet.');
+  });
+});

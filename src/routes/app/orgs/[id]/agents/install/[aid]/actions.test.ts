@@ -188,3 +188,14 @@ it.each(['BAD_USER_INPUT', 'UNAUTHENTICATED', 'FORBIDDEN', 'ORGANIZATION_MISMATC
     expect(JSON.stringify(result)).toContain('Intentional install refusal.');
   },
 );
+
+describe('an agent ref naming another server (portal#2967 site 9)', () => {
+  it('the install action answers 400 with the shared copy, not the not-found 404', async () => {
+    mockRequest.mockRejectedValue({ response: { errors: [{ message: 'server prose about @instance', extensions: { code: 'FEDERATION_NOT_SUPPORTED' } }] } });
+    const actions = await importActions();
+    let result: unknown;
+    try { result = await actions.install!(actionEv(baseFields, { agentId: 'agent@other.example' })); } catch (e) { result = e; }
+    expect(result).toMatchObject({ status: 400 });
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'References to another Hadron server are not supported yet.' });
+  });
+});

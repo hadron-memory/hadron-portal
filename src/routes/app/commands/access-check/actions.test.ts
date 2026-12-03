@@ -113,3 +113,12 @@ describe('access check command action', () => {
     });
   });
 });
+
+describe('a reference to another server (portal#2967 site 5)', () => {
+  it('answers 400 with the shared copy, never the server prose or the unqualified copy', async () => {
+    mockRequest.mockRejectedValueOnce({ response: { errors: [{ message: 'server prose about @instance', extensions: { code: 'FEDERATION_NOT_SUPPORTED' } }] } });
+    const result = await run({ _kind: 'accessCheck', user: '@holger', resource: 'hrn:memory:hadronmemory.com:demo@other.example' });
+    expect(result).toMatchObject({ status: 400 });
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'References to another Hadron server are not supported yet.' });
+  });
+});
