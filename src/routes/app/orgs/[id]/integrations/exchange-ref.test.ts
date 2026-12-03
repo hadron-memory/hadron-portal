@@ -1,16 +1,24 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { exchangeReference } from './exchange-ref';
 
 const q = (s: string) => new URLSearchParams(s);
 
 describe('exchangeReference', () => {
+  // A skip on a null expectation is dead in the success table (no row expects null), so no behaviour test can catch it
+  // coming back. This pins the source instead (#2939 item 2).
+  it('the success table has no skip on a null expectation', () => {
+    const source = readFileSync(new URL(import.meta.url), 'utf8');
+    const skip = new RegExp(['expected', '===', 'null\\)\\s*return'].join('\\s*'));
+    expect(source).not.toMatch(skip);
+  });
+
   it.each([
     ['exchangeError=server_error&ref=abc-123', 'abc-123'],
     ['exchangeError=server_error&ref=3f2b8c1e-9d4a-4c7e-8b1a-0f6e5d4c3b2a', '3f2b8c1e-9d4a-4c7e-8b1a-0f6e5d4c3b2a'],
     ['exchangeError=x&ref=' + 'a'.repeat(64), 'a'.repeat(64)],
     ['exchangeError=x&ref=NotAUuid42', 'NotAUuid42'],
   ])('%s', (query, expected) => {
-    if (expected === null) return;
     expect(exchangeReference(q(query))).toBe(expected);
   });
 

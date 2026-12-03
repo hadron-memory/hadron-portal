@@ -43,16 +43,16 @@ it('shows a 64-character token and a non-UUID token, not 65', async () => {
 });
 
 it.each([
-  ['absent', '?exchangeError=x', ''],
-  ['empty', '?exchangeError=x&ref=', ''],
-  ['repeated', '?exchangeError=x&ref=aaa111&ref=bbb222', 'aaa111'],
-  ['wrong characters', '?exchangeError=x&ref=ab_cd', 'ab_cd'],
-  ['markup', '?exchangeError=x&ref=%3Cb%3Ezzz%3C%2Fb%3E', 'zzz'],
-])('adds nothing and echoes nothing: %s', async (_n, search, leak) => {
+  ['absent', '?exchangeError=x', []],
+  ['empty', '?exchangeError=x&ref=', []],
+  ['repeated', '?exchangeError=x&ref=aaa111&ref=bbb222', ['aaa111', 'bbb222']],
+  ['wrong characters', '?exchangeError=x&ref=ab_cd', ['ab_cd']],
+  ['markup', '?exchangeError=x&ref=%3Cb%3Ezzz%3C%2Fb%3E', ['zzz']],
+])('adds nothing and echoes nothing: %s', async (_n, search, leaks: string[]) => {
   const [alert] = await open(search);
   expect(alert.textContent?.trim()).toBe('Exchange error: x');
   expect(alert.querySelector('[data-testid=exchange-reference]')).toBeNull();
-  if (leak) expect(mounted!.target.textContent).not.toContain(leak);
+  for (const value of leaks) expect(mounted!.target.textContent).not.toContain(value);
 });
 
 it('shows nothing for a plausible ref without exchangeError', async () => {

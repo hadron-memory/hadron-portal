@@ -269,8 +269,8 @@
       {/if}
     </LiveRegion>
     {#if $page.url.searchParams.get('exchangeError')}
-      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">Exchange error: {$page.url.searchParams.get('exchangeError')}
-        {#if exchangeRef}<div data-testid="exchange-reference" class="mt-1">Reference: {exchangeRef}</div>{/if}
+      <div role="alert" class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{t('form.org-exchange.error-label', 'Exchange error:')} {$page.url.searchParams.get('exchangeError')}
+        {#if exchangeRef}<div data-testid="exchange-reference" class="mt-1">{t('form.org-exchange.reference-label', 'Reference:')} {exchangeRef}</div>{/if}
       </div>
     {/if}
     {#if deleteExchangeConnectionActionError}
