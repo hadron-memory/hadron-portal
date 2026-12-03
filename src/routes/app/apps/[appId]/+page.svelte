@@ -1341,6 +1341,9 @@
       // this tab, so URL-driven reads see what a page load of the URL would.
       const search = new URLSearchParams(window.location.search);
       search.set('tab', id);
+      // portal#2975: the page's load was refused this App's organization, so the tab reads nothing through it.
+      if (app.organizationId && !data.org) search.set('orgWithheld', '1');
+      else search.delete('orgWithheld');
       const res = await fetch(`/app/apps/${encodeURIComponent(app.id)}/tab?${search}`);
       if (!res.ok) throw new Error(`tab ${id}: ${res.status}`);
       const payload = (await res.json()) as Record<string, unknown>;
@@ -4416,6 +4419,9 @@
         </LiveRegion>
         {#if agentsWithheld}
           <!-- announced by the region above -->
+        {:else if tabData.availableAgentsOrgWithheld}
+          <!-- portal#2975: no pool is read through an organization the server withholds; an empty one would read as "none to add". -->
+          <p data-testid="add-agent-org-withheld" class="text-sm text-zinc-500 dark:text-zinc-400">{t('app.agents.add.org-withheld', 'No agents can be added here, because this App’s organization is not shown to you.')}</p>
         {:else if tabData.availableAgentsError}
           <p role="alert" class="text-sm text-red-600 dark:text-red-400">
             {t('app.agents.add.unavailable', 'The list of agents you can add could not be loaded. Reload to try again.')}

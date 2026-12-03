@@ -2428,12 +2428,18 @@ describe('#851 — the App-detail org lookup classifies its failures', () => {
   describe('a code meaning the org is not openable → the pre-existing 404', () => {
     it.each([
       ['ORGANIZATION_NOT_FOUND', 'the App references an org that resolved to nothing'],
-      ['FORBIDDEN', 'the caller can see the App but not its org'],
     ])('%s → 404 (%s)', async (code) => {
       stubOrg({ reject: orgRefusal(code) });
       const { thrown } = await loadAndCatch();
       expect((thrown as { status: number }).status).toBe(404);
       expect((thrown as { body?: { message?: string } }).body?.message).toBe('Organization not found');
+    });
+
+    it('FORBIDDEN renders the App with the organization withheld (portal#2975)', async () => {
+      stubOrg({ reject: orgRefusal('FORBIDDEN') });
+      const { thrown, result } = await loadAndCatch();
+      expect(thrown).toBeUndefined();
+      expect((result as { org: unknown }).org).toBeNull();
     });
 
     it('a cleanly null org is still this page\'s 404', async () => {

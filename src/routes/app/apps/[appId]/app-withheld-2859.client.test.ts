@@ -37,7 +37,7 @@ const OWNER_VALUES = {
   trainingMode: false, surfaces: ['chat'], sweepMode: 'OFF', memberCount: 4, organizationId: 'o1',
 };
 
-async function mountPage(tab: string, appOver: Record<string, unknown>, dataOver: Record<string, unknown> = {}, section = 'app') {
+async function mountPage(tab: string, appOver: Record<string, unknown>, dataOver: Record<string, unknown> = {}, section = 'app', omit: string[] = []) {
   const url = `/app/apps/a1?tab=${tab}${tab === 'settings' ? `&section=${section}` : ''}`;
   setStubPage(`https://example.test${url}`, { appId: 'a1' });
   window.history.replaceState({}, '', url);
@@ -47,6 +47,7 @@ async function mountPage(tab: string, appOver: Record<string, unknown>, dataOver
     app: { ...base.app, organizationId: 'o1', description: null, createdAt: '2026-01-02T03:04:05.000Z', updatedAt: '2026-02-03T04:05:06.000Z', expiresAt: null, ...appOver },
     initialTab: tab, ...dataOver,
   };
+  for (const key of omit) delete (data as Record<string, unknown>)[key];
   const props = reactiveProps<Record<string, unknown>>({ data, form: null });
   const m = mountComponent(Page as never, props as never) as Mounted<Record<string, unknown>>;
   mounted.push(m);
@@ -175,5 +176,48 @@ describe('an open editor does not survive a switch to a withheld App (Jane F1, G
     await tick(3);
     expect(m.target.querySelector('form[action="?/update"]')).toBeNull();
     expect(m.target.querySelector('button[type="submit"]')?.textContent ?? '').not.toMatch(/Save/);
+  });
+});
+
+describe('portal#2975: the page for an outside member of an organization’s App', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const member = { ...WITHHELD_12, ...MEMBER_VIEW, organizationId: 'o1', memberCount: null, agents: [] };
+  const outside = { canManageApp: false, org: null, viewerManages: { kind: 'known', manages: false } };
+
+  it('shows the organization id and the withheld line, and no organization name', async () => {
+    const target = await mountPage('profile', member, outside);
+    const text = target.textContent ?? '';
+    expect(text).toContain('An organization (not shown to you)');
+    expect(text).toContain('o1');
+    expect(text).not.toContain('Acme');
+    expect(document.title).not.toContain('Acme');
+    expect(target.querySelector('a[href^="/app/orgs/"]')).toBeNull();
+  });
+
+  it('says why no agent can be added, with no picker', async () => {
+    const target = await mountPage('agents', member, { ...outside, availableAgents: [], availableAgentsOrgWithheld: true });
+    expect(target.querySelector('[data-testid="add-agent-org-withheld"]')?.textContent).toMatch(/organization is not shown to you/);
+    expect(target.querySelector('select[name="agentId"]')).toBeNull();
+  });
+
+  it('drops a stale hint once the page can read the organization', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (u: unknown) => { urls.push(String(u)); return new Response('{}', { status: 200 }); }));
+    const target = await mountPage('profile', member, { ...outside, org: { id: 'o1', name: 'Acme', urn: 'hrn:org:acme.com' } }, 'app', ['appMemories', 'appNodes', 'appMemoryScope', 'orgMembers', 'canCreateMemory']);
+    window.history.replaceState({}, '', '/app/apps/a1?orgWithheld=1');
+    target.querySelector<HTMLElement>('#tab-memory')!.click();
+    await tick(5);
+    expect(urls.some((u) => u.includes('tab=memory'))).toBe(true);
+    expect(urls.some((u) => u.includes('orgWithheld'))).toBe(false);
+  });
+
+  it('tells the tab endpoint the organization is withheld', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (u: unknown) => { urls.push(String(u)); return new Response('{}', { status: 200 }); }));
+    // Without the memory tab's keys the page has to ask the tab endpoint for them, as after a first load of another tab.
+    const target = await mountPage('profile', member, outside, 'app', ['appMemories', 'appNodes', 'appMemoryScope', 'orgMembers', 'canCreateMemory']);
+    target.querySelector<HTMLElement>('#tab-memory')!.click();
+    await tick(5);
+    expect(urls.some((u) => u.includes('tab=memory') && u.includes('orgWithheld=1'))).toBe(true);
   });
 });
