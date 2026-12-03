@@ -243,3 +243,29 @@ describe('a request still in flight when the reader moves to another node', () =
     expect(lastRequestSignal(form).aborted).toBe(true);
   });
 });
+
+describe('the transport error kit also applies to the page', () => {
+  it.each([
+    ['duplicate', 'form[action="?/duplicate"]', () => {}],
+    ['convert to task', 'form[action="?/convertToTask"]', () => {}],
+    ['delete', 'form[action="?/delete"]', (t: HTMLElement) => openMenuItem(t, 'Delete')],
+    ['move', 'form[action="?/move"]', (t: HTMLElement) => { openMenuItem(t, 'Move'); typeMoveLoc(t); }],
+  ])('%s: is not shown raw beside the form\'s own copy', async (_n, selector, open) => {
+    const target = await mountNodePage();
+    open(target);
+    const error = new TypeError('Failed to fetch');
+    await submitEnhancedWithResult(target.querySelector<HTMLFormElement>(selector)!, { type: 'error', status: 500, error } as never);
+    // What kit does with the same result: the error lands on the page's `form`.
+    target.answer({ error } as never);
+    await settle();
+    expect(target.textContent).toMatch(/couldn.t confirm/i);
+    expect(target.textContent).not.toContain('Failed to fetch');
+  });
+
+  it('another action\'s own page error is still shown', async () => {
+    const target = await mountNodePage();
+    target.answer({ error: 'Some other action failed' } as never);
+    await settle();
+    expect(target.textContent).toContain('Some other action failed');
+  });
+});

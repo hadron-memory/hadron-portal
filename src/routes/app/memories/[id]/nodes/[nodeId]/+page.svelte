@@ -201,7 +201,7 @@
   // portal#2014: a Save whose request died (an `error` result) was not confirmed.
   // The page holds its own text: a custom superforms onError sets no message.
   let metaUnconfirmed = $state(false);
-  // #2048: custom onError already owns this request's feedback. Superforms
+  // #2048: custom onError already owns this request's feedback (the converted forms record theirs here too). Superforms
   // also applies the error to page.form; retain its identity after Cancel so
   // that duplicate raw banner cannot outlive the form's helpful notice.
   // Compare the error instance, never its text: other actions still own theirs.
@@ -812,7 +812,12 @@
   };
   function nodeFencedOnError(key: string, message: () => MessageSink, text: string) {
     const own = postFailureOnError(message, text);
-    return (event?: unknown): void => { if (postSentFor[key] === node.id) own(event); };
+    return (event?: unknown): void => {
+      // Kit also applies the transport error to page.form, which the page would show raw ("TypeError: Failed to fetch")
+      // under the title. This form owns the feedback, so that instance is not shown, whichever node it came from.
+      handledMetaError = (event as { result?: { error?: unknown } } | undefined)?.result?.error ?? handledMetaError;
+      if (postSentFor[key] === node.id) own(event);
+    };
   }
 
   const initialFlowForm = untrack(() => submittedForm<NodeUpdateFlowForm>(form, 'updateFlow') as NodeUpdateFlowSuperform | null ?? data.flowForm);
