@@ -305,8 +305,11 @@ describe('portal#2970 install compile pins and cleanups', () => {
     const lookups = request.mock.calls.filter(([query]) => query.includes('InstallBootNode')).map(([, vars]) => vars);
     expect(lookups).toEqual([{ ref: 'boot:workers:w:source', memoryRef: 'im' }, { ref: 'boot:workers:w:compiled', memoryRef: 'im' }]);
   });
-  it('the provenance query asks for exactly one shared page of rows', () => {
+  it('the provenance read asks for exactly one shared page of rows', async () => {
+    const request = vi.fn().mockResolvedValueOnce({ compiledPromptProvenance: { items: [], total: 0, hasMore: false, pruned: false } });
+    await readProvenance({ request } as never, 'c', 3, 40);
     expect(PROVENANCE_PAGE_SIZE).toBeGreaterThan(0);
-    expect(PROVENANCE).toContain(`limit: ${PROVENANCE_PAGE_SIZE}`);
+    expect(request.mock.calls[0][0]).toBe(PROVENANCE);
+    expect(request.mock.calls[0][1]).toEqual({ nodeRef: 'c', revNo: 3, offset: 40, limit: PROVENANCE_PAGE_SIZE });
   });
 });
