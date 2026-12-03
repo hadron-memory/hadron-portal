@@ -1960,13 +1960,22 @@
     if (staleNode === node || nodeIdsRequiringEdgeRead.has(node.id)) {
       openingEdges = true;
       const openedOn = node.id;
-      const read = readEdges();
-      const seq = edgeReadSeq;
-      const edges = await read;
-      // The person moved to another node meanwhile: its own Edit edges opens its own editor. A node change (and a newer
-      // read) bumps the sequence, so this holds when they came back to this node too: an editor opened since is theirs,
-      // and rebuilding it here would drop what they added.
-      if (node.id !== openedOn || seq !== edgeReadSeq) return;
+      let edges: Awaited<ReturnType<typeof readEdges>> = null;
+      // A page load of this node during the read refuses the answer (it would be older than the page), and the click
+      // must not be lost to it: ask again, a few times. readEdges claims its sequence number synchronously, before its
+      // first await, so the number read right after the call is that read's own.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const of = node;
+        const read = readEdges();
+        const seq = edgeReadSeq;
+        edges = await read;
+        // The person moved to another node meanwhile: its own Edit edges opens its own editor. A node change (and a
+        // newer read) bumps the sequence, so this holds when they came back to this node too: an editor opened since
+        // is theirs, and rebuilding it here would drop what they added.
+        if (node.id !== openedOn || seq !== edgeReadSeq) return;
+        // After a failed save (and no save of this node) a page load that arrived is fresh data: no need to ask again.
+        if (edges || node === of || !nodeIdsRequiringEdgeRead.has(openedOn)) break;
+      }
       // Still in doubt: the read failed, or a later one took its place and owns the label. After a failed save a page
       // load that arrived meanwhile is fresh data, so the editor opens on that; after a save it is not (see above).
       if (!edges && (staleNode === node || nodeIdsRequiringEdgeRead.has(node.id))) {

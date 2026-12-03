@@ -1004,9 +1004,13 @@ describe('the editor reopened before the page data reloads after a successful sa
     const mt = await savedAddedA();
     nodeHolds([E_LIVE, E_A, ...HIDDEN]);
     await click(editButton(mt.target));
+    // An unsaved edge and the removal of the saved one are pending when the old page list lands: both stay.
+    await addRow(mt.target, B);
+    await click(removeButtons(mt.target)[1]);
     currentNode = { ...WITH_EDGES, revision: 5 } as never;
     mt.props.data = await loadNode('leaf-pk');
     await settle();
+    expect(payload(mt.target)).toEqual({ add: [{ targetId: 'b-pk', name: null }], remove: ['e-A'] });
     await click(byText(mt.target, 'button', 'Cancel')!);
     nodeHolds([E_LIVE, E_A, ...HIDDEN]);
     await click(editButton(mt.target));
@@ -1036,20 +1040,45 @@ describe('the editor reopened before the page data reloads after a successful sa
     expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
   });
 
-  it('a read that ends in the page loading the node again leaves the editor closed, and the next open reads', async () => {
+  // A reload after a save is the normal timing: the click that was waiting for the read is not lost to it.
+  it('a page load during the read does not lose the click: the read is asked again and the editor opens', async () => {
     const mt = await savedAddedA();
     let release!: (r: Response) => void;
     edgeAnswers.push(new Promise<Response>((r) => (release = r)));
+    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
     await click(editButton(mt.target));
     currentNode = { ...WITH_EDGES, revision: 5 } as never;
     mt.props.data = await loadNode('leaf-pk');
     await settle();
     release(new Response(JSON.stringify({ edges: [E_LIVE, E_A, ...HIDDEN] }), { status: 200 }));
     await settle();
+    await settle();
+    expect(edgeReads()).toHaveLength(2);
+    expect(rows(mt.target)).toEqual([expect.stringContaining('Live One'), expect.stringContaining('A')]);
+    expect(mt.target.textContent).not.toMatch(/couldn.t read this node.s current edges/i);
+  });
+
+  // The retries are bounded: a page that keeps reloading ends in the failure message, and the next click reads again.
+  it('a page that reloads on every attempt ends closed with the failure message after three reads', async () => {
+    const mt = await savedAddedA();
+    const held3 = [0, 1, 2].map(() => {
+      let release!: (r: Response) => void;
+      const p = new Promise<Response>((r) => (release = r));
+      edgeAnswers.push(p);
+      return release;
+    });
+    const click1 = click(editButton(mt.target));
+    for (let i = 0; i < 3; i++) {
+      currentNode = { ...WITH_EDGES, revision: 6 + i } as never;
+      mt.props.data = await loadNode('leaf-pk');
+      await settle();
+      held3[i](new Response(JSON.stringify({ edges: [E_LIVE, E_A, ...HIDDEN] }), { status: 200 }));
+      await settle();
+    }
+    await click1;
+    expect(edgeReads()).toHaveLength(3);
     expect(mt.target.querySelector('#newEdgeTarget')).toBeNull();
-    nodeHolds([E_LIVE, E_A, ...HIDDEN]);
-    await click(editButton(mt.target));
-    expect(rows(mt.target)).toHaveLength(2);
+    expect(mt.target.textContent).toMatch(/couldn.t read this node.s current edges/i);
   });
 });
 
