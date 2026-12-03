@@ -38,7 +38,7 @@ export const READ_GROUP_KEYS = {
   wakeRoles: ['saturationWakeRoles'],
   worklog: ['worklog', 'worklogTotal', 'worklogPage', 'worklogError', 'worklogFilters'],
   members: ['members', 'membersError', 'membersWithheld'],
-  availableAgents: ['availableAgents', 'availableAgentsError', 'subscribedAgentsError'],
+  availableAgents: ['availableAgents', 'availableAgentsError', 'subscribedAgentsError', 'availableAgentsOrgWithheld'],
   bootPointers: ['bootPointers'],
   installMarks: ['installMarks'],
   canManage: ['canManageApp'],

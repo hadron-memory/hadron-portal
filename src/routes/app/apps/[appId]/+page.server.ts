@@ -727,6 +727,11 @@ export async function _loadAppPage(
   // sent whether or not the App already has an agent: an App holds MANY (#802),
   // and the picker must not vanish once the first is in (#1006).
 
+  // portal#2975: true when the server refuses the caller this App's organization (an outside member). Nothing is then
+  // read through it: no roster, no org role, no org agent list.
+  let orgWithheld = false;
+  const readFrameOrg = (ref: string) =>
+    loadOrgDetail<AppOrg>(locals.token, ref, APP_DETAIL_ORG_QUERY, { forbiddenAsWithheld: true });
   let org: AppOrg | null = null;
   let availableAgents: InstallableAgent[] = [];
   let availableAgentsError = false;
@@ -751,20 +756,20 @@ export async function _loadAppPage(
     // role, and they ask for it below as the `orgMembers` group. `agents` is NOT in
     // this document: the install picker draws it, and it is asked for below as
     // a request of its own.
-    org = await loadOrgDetail<AppOrg>(
-      locals.token,
-      app.organizationId,
-      APP_DETAIL_ORG_QUERY,
-    );
+    org = await readFrameOrg(app.organizationId);
+    orgWithheld = org === null;
+  } else if (app.organizationId && (wants('orgMembers') || wants('availableAgents'))) {
+    // portal#2975: the tab endpoint does not read the frame's org, so it asks the same question before reading through it.
+    orgWithheld = (await readFrameOrg(app.organizationId)) === null;
   }
   // portal#1718: the viewer's org role, for the tabs that read it (Memory's create offer, AI Config's canManage).
   // loadOrgDetail classifies as the frame's org read did, and a failure is NOT caught here: the page load fails as it did when the
   // members rode on the frame's org read (never an empty list, which would silently hide the controls from an admin).
   let orgMembers: AppOrgMembers | null = null;
-  if (app.organizationId && wants('orgMembers')) {
+  if (app.organizationId && !orgWithheld && wants('orgMembers')) {
     orgMembers = (await loadOrgDetail<{ members: AppOrgMembers }>(locals.token, app.organizationId, APP_ORG_MEMBERS_QUERY)).members;
   }
-  if (app.organizationId && wants('availableAgents')) {
+  if (app.organizationId && !orgWithheld && wants('availableAgents')) {
     // #1006: the Agents tab's install picker, asked for on its own so a refusal
     // cannot null the org (see APP_ORG_AGENTS_QUERY).
     // #1172: the subscribed agents are a request of their own, so a failure of
@@ -1232,6 +1237,7 @@ export async function _loadAppPage(
     orgMembers,
     availableAgents,
     availableAgentsError,
+    availableAgentsOrgWithheld: orgWithheld,
     subscribedAgentsError,
     appNodes: nodesData.items,
     appNodesPage: appListNavigation(url, 'appNodesOffset', 'memory', appNodesOffset, nodesData.items.length, nodesData.total, { hasMore: nodesData.hasMore }),

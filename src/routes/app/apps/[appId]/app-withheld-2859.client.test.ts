@@ -177,3 +177,24 @@ describe('an open editor does not survive a switch to a withheld App (Jane F1, G
     expect(m.target.querySelector('button[type="submit"]')?.textContent ?? '').not.toMatch(/Save/);
   });
 });
+
+describe('portal#2975: the page for an outside member of an organization’s App', () => {
+  const member = { ...WITHHELD_12, ...MEMBER_VIEW, organizationId: 'o1', memberCount: null, agents: [] };
+  const outside = { canManageApp: false, org: null, viewerManages: { kind: 'known', manages: false } };
+
+  it('shows the organization id and the withheld line, and no organization name', async () => {
+    const target = await mountPage('profile', member, outside);
+    const text = target.textContent ?? '';
+    expect(text).toContain('An organization (not shown to you)');
+    expect(text).toContain('o1');
+    expect(text).not.toContain('Acme');
+    expect(document.title).not.toContain('Acme');
+    expect(target.querySelector('a[href^="/app/orgs/"]')).toBeNull();
+  });
+
+  it('says why no agent can be added, with no picker', async () => {
+    const target = await mountPage('agents', member, { ...outside, availableAgents: [], availableAgentsOrgWithheld: true });
+    expect(target.querySelector('[data-testid="add-agent-org-withheld"]')?.textContent).toMatch(/organization is not shown to you/);
+    expect(target.querySelector('select[name="agentId"]')).toBeNull();
+  });
+});

@@ -61,7 +61,24 @@ export async function loadOrgDetail<T = Organization>(
   token: string | null | undefined,
   ref: string,
   document: string,
-): Promise<T> {
+): Promise<T>;
+/**
+ * portal#2975: `forbiddenAsWithheld` is for the App page only. A plain member of an organization's App who is not in
+ * the organization is refused the organization (cor:acl:080:02) but may read the App, which names its id (cor:dmo:050:02):
+ * there FORBIDDEN means "withheld" and answers null. ORGANIZATION_NOT_FOUND is still a 404. Org-detail tabs never pass it.
+ */
+export async function loadOrgDetail<T = Organization>(
+  token: string | null | undefined,
+  ref: string,
+  document: string,
+  options: { forbiddenAsWithheld: true },
+): Promise<T | null>;
+export async function loadOrgDetail<T = Organization>(
+  token: string | null | undefined,
+  ref: string,
+  document: string,
+  options: { forbiddenAsWithheld?: boolean } = {},
+): Promise<T | null> {
   // try/catch rather than a chained `.catch()`: one promise, awaited where it
   // is created. The chained form left a rejected promise briefly unattached,
   // which Node reports as an unhandled rejection and a test runner then blames
@@ -87,6 +104,7 @@ export async function loadOrgDetail<T = Organization>(
     // from the layout, reintroduced one level down.
     const code = extractGqlErrorCode(e);
     if (code !== 'ORGANIZATION_NOT_FOUND' && code !== 'FORBIDDEN') throw e;
+    if (code === 'FORBIDDEN' && options.forbiddenAsWithheld) return null;
     data = { organization: null };
   }
 
