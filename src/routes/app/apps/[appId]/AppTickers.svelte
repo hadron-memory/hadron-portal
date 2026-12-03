@@ -237,6 +237,7 @@
                     ? 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'
                     : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'}" title={reasonHelp(reason) ?? undefined}>{reasonLabel(reason)}{#if !isKnownReason(reason)} <span class="text-zinc-600 dark:text-zinc-400">{unrecognisedReasonText()}</span>{/if}</span>
                 {/each}
+                {#if alarmReasonList(row.ticker.alarmReasons).length > 0}<span class="text-xs text-zinc-500 dark:text-zinc-400">{t('app.tickers.alarms-caption', 'Alarms')}</span>{/if}
                 {#each alarmReasonList(row.ticker.alarmReasons) as kind (kind)}
                   <span class="break-all rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">{kind}</span>
                 {/each}

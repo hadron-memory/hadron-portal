@@ -11,6 +11,7 @@
   - The parent owns the draft (`value`); this component renders it and reports changes.
 -->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import { t } from '$lib/i18n/t';
 
@@ -30,8 +31,32 @@
 
   let typed = $state('');
   let status = $state('');
+  let blocked = $state('');
+  let fieldsetEl = $state<HTMLFieldSetElement | null>(null);
+  let inputEl = $state<HTMLInputElement | null>(null);
+
+  // UX P2 on #2948: an entry typed but not added is not a form value, so a Save would drop it without a word.
+  // A capture listener on the form refuses the submit and says why; the entry is the reader's to add or clear.
+  onMount(() => {
+    const form = fieldsetEl?.closest('form');
+    if (!form) return;
+    const guard = (e: Event) => {
+      const entry = typed.trim();
+      if (!entry) {
+        blocked = '';
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      blocked = t('app.tickers.write.alarm-reasons.pending', 'Add {entry} to the list or clear the field before saving.', { entry });
+      inputEl?.focus();
+    };
+    form.addEventListener('submit', guard, true);
+    return () => form.removeEventListener('submit', guard, true);
+  });
 
   function add() {
+    blocked = '';
     const entry = typed.trim();
     if (!entry) return;
     if (value.includes(entry)) {
@@ -49,7 +74,7 @@
   }
 </script>
 
-<fieldset class="min-w-0" aria-describedby="{formId}-alarm-reasons-help">
+<fieldset bind:this={fieldsetEl} class="min-w-0" aria-describedby="{formId}-alarm-reasons-help">
   <legend class="font-medium text-zinc-900 dark:text-white">{t('app.tickers.write.alarm-reasons', 'Wake on alarms')}</legend>
   <input type="hidden" name="alarmReasonsShown" value="1" />
   <input type="hidden" name="alarmReasonsWas" value={JSON.stringify(stored)} />
@@ -67,7 +92,7 @@
             type="button"
             onclick={() => remove(entry)}
             aria-label={t('app.tickers.write.alarm-reasons.remove', 'Remove {entry}', { entry })}
-            class="rounded px-1 text-zinc-600 hover:text-zinc-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-400 dark:hover:text-white"
+            class="rounded px-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-zinc-600 hover:text-zinc-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-zinc-400 dark:hover:text-white"
           >×</button>
         </li>
       {/each}
@@ -82,11 +107,14 @@
       <input
         id="{formId}-alarm-reason-add"
         data-alarm-reason-add
+        bind:this={inputEl}
+        aria-invalid={blocked ? 'true' : undefined}
         type="text"
         autocomplete="off"
         spellcheck="false"
         placeholder="alarm:stall.not-started"
         bind:value={typed}
+        oninput={() => (blocked = '')}
         onkeydown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
@@ -102,7 +130,8 @@
     </div>
   </div>
   <p id="{formId}-alarm-reasons-help" class="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-    {t('app.tickers.write.alarm-reasons.help', 'Written alarm:<event-type>. A subscriber is woken once for each raised alarm of a kind listed here. The server refuses a kind it does not accept.')}
+    {t('app.tickers.write.alarm-reasons.help', 'A subscriber is woken once for each raised alarm of a kind listed here.')}
   </p>
+  {#if blocked}<p role="alert" class="mt-1 text-xs font-medium text-red-700 dark:text-red-300">{blocked}</p>{/if}
   <LiveRegion>{#if status}<p class="sr-only">{status}</p>{/if}</LiveRegion>
 </fieldset>

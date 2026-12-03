@@ -541,4 +541,25 @@ describe('portal#2941 — alarm reasons on the ticker form', () => {
     expect(text).toMatch(/alarm/i);
     expect(text).not.toMatch(/already raised|existing alarms|since the subscription/i);
   });
+
+  it('a kind typed but not added blocks the save and says so, instead of being dropped (UX P2 at 978924a7)', async () => {
+    const root = await mountIt(TickerForm, { appId: 'app-1', ticker: withAlarms });
+    type(addInput(root), 'alarm:stall.no-progress');
+    const submit = new Event('submit', { bubbles: true, cancelable: true });
+    formOf(root).dispatchEvent(submit);
+    await tick(2);
+    expect(submit.defaultPrevented).toBe(true);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('alarm:stall.no-progress');
+    expect(document.activeElement).toBe(addInput(root));
+    expect(alarmValues(root)).toEqual(['alarm:stall.not-started']);
+  });
+
+  it('an empty field does not block the save', async () => {
+    const root = await mountIt(TickerForm, { appId: 'app-1', ticker: withAlarms });
+    const submit = new Event('submit', { bubbles: true, cancelable: true });
+    formOf(root).addEventListener('submit', (e) => e.preventDefault());
+    formOf(root).dispatchEvent(submit);
+    await tick(2);
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+  });
 });
