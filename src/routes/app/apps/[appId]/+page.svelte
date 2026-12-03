@@ -1341,6 +1341,9 @@
       // this tab, so URL-driven reads see what a page load of the URL would.
       const search = new URLSearchParams(window.location.search);
       search.set('tab', id);
+      // portal#2975: the page's load was refused this App's organization, so the tab reads nothing through it.
+      if (app.organizationId && !data.org) search.set('orgWithheld', '1');
+      else search.delete('orgWithheld');
       const res = await fetch(`/app/apps/${encodeURIComponent(app.id)}/tab?${search}`);
       if (!res.ok) throw new Error(`tab ${id}: ${res.status}`);
       const payload = (await res.json()) as Record<string, unknown>;

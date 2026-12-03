@@ -730,8 +730,6 @@ export async function _loadAppPage(
   // portal#2975: true when the server refuses the caller this App's organization (an outside member). Nothing is then
   // read through it: no roster, no org role, no org agent list.
   let orgWithheld = false;
-  const readFrameOrg = (ref: string) =>
-    loadOrgDetail<AppOrg>(locals.token, ref, APP_DETAIL_ORG_QUERY, { forbiddenAsWithheld: true });
   let org: AppOrg | null = null;
   let availableAgents: InstallableAgent[] = [];
   let availableAgentsError = false;
@@ -756,11 +754,12 @@ export async function _loadAppPage(
     // role, and they ask for it below as the `orgMembers` group. `agents` is NOT in
     // this document: the install picker draws it, and it is asked for below as
     // a request of its own.
-    org = await readFrameOrg(app.organizationId);
+    org = await loadOrgDetail<AppOrg>(locals.token, app.organizationId, APP_DETAIL_ORG_QUERY, { forbiddenAsWithheld: true });
     orgWithheld = org === null;
-  } else if (app.organizationId && (wants('orgMembers') || wants('availableAgents'))) {
-    // portal#2975: the tab endpoint does not read the frame's org, so it asks the same question before reading through it.
-    orgWithheld = (await readFrameOrg(app.organizationId)) === null;
+  } else if (app.organizationId) {
+    // portal#2975: the tab endpoint does not read the frame's org (portal#1718), so the page, which did, says it was
+    // withheld. The hint can only stop reads; it grants nothing.
+    orgWithheld = url.searchParams.get('orgWithheld') === '1';
   }
   // portal#1718: the viewer's org role, for the tabs that read it (Memory's create offer, AI Config's canManage).
   // loadOrgDetail classifies as the frame's org read did, and a failure is NOT caught here: the page load fails as it did when the

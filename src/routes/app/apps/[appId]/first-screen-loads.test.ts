@@ -288,11 +288,11 @@ describe('App page loader: the first screen only (portal#2240)', () => {
   });
 });
 
-async function loadTab(tab: string) {
+async function loadTab(tab: string, hint = '&orgWithheld=1') {
   const { _loadAppPage } = await import('./+page.server');
   return (await _loadAppPage({
     params: { appId: 'a1' }, locals: { token: 'tok', user: { id: 'u1' } },
-    url: new URL(`http://localhost/app/apps/a1?tab=${tab}`), cookies: { get: () => undefined }, setHeaders: () => {},
+    url: new URL(`http://localhost/app/apps/a1?tab=${tab}${hint}`), cookies: { get: () => undefined }, setHeaders: () => {},
   } as never, { frame: false, tab })) as Record<string, unknown>;
 }
 
@@ -322,6 +322,13 @@ describe('portal#2975: an outside member of an organization’s App', () => {
     const payload = await loadTab(tab);
     for (const op of ORG_READS) expect(opSet()).not.toContain(op);
     expect(payload.orgMembers ?? null).toBeNull();
+  });
+
+  it('without the page’s hint the tab endpoint reads the role as before, and not the frame’s org', async () => {
+    h.opts.orgApp = true;
+    await loadTab('memory', '');
+    expect(opSet()).toContain('AppOrgMembers');
+    expect(opSet()).not.toContain('AppDetailOrg');
   });
 
   it('an organization that does not exist is still a 404', async () => {
