@@ -21,8 +21,11 @@
   type AttachFields = Infer<typeof attachAppMemorySchema, 'zod4'>;
   type OwnFields = Infer<typeof createOwnAppMemorySchema, 'zod4'>;
   type DetachFields = Infer<typeof detachAppMemorySchema, 'zod4'>;
-  let { memories, appId, agentId, hasAgent, canCreate, attachForm, detachForm, ownForm, ownClasses = null, result, createOpen = $bindable(false), create }: {
+  let { memories, attachedWithheld = false, attachedFailed = false, appId, agentId, hasAgent, canCreate, attachForm, detachForm, ownForm, ownClasses = null, result, createOpen = $bindable(false), create }: {
     memories: AppMemoryRow[] | null;
+    /** portal#2859: the server withholds the App's attached memories from this caller; the scope's own rows still show. */
+    attachedWithheld?: boolean;
+    attachedFailed?: boolean;
     appId: string;
     // The installed Agent a memory is added through: the App's primary one.
     agentId: string | null;
@@ -166,6 +169,12 @@
     class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">{t('app.memory.add-button', 'Add memory')}</button>
 {/snippet}
 <section class="mb-6 space-y-4">
+  {#if attachedWithheld}
+    <p data-testid="app-memory-attached-withheld" class="text-sm text-zinc-500 dark:text-zinc-400">{t('app.memory.attached-withheld', 'Attached memories are not shown to you.')}</p>
+  {/if}
+  {#if attachedFailed}
+    <p role="alert" data-testid="app-memory-attached-failed" class="text-sm text-red-600 dark:text-red-400">{t('app.memory.attached-failed', 'Could not load the memories attached to this App, so the list may be incomplete. Reload to try again.')}</p>
+  {/if}
   {#if memories === null}
     <div class="flex flex-wrap items-center gap-3">
       <p role="alert" class="text-sm text-red-600 dark:text-red-400">{t('app.memory.load-failed', 'Could not load this App’s memories. Reload to try again.')}</p>

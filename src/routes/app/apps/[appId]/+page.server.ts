@@ -19,6 +19,7 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { OPTIONAL_LIST_TIMEOUT_MS, withTimeout } from '$lib/server/with-timeout';
 import { appKeyRefusal } from '$lib/server/app-key-refusal';
 import { agentToolsRefusal } from './agent-tools-refusal';
+import { hasMemberProjection } from '$lib/app-withheld';
 import { gqlClient } from '$lib/server/api';
 import { logAppActionTransportFailure } from '$lib/server/app-action-transport-diagnostic';
 import { readAppInstallMarks } from '$lib/server/app-install-marks';
@@ -1013,13 +1014,15 @@ export async function _loadAppPage(
         name: appData.app.name,
         urn: slugOfUrn(appData.app.urn),
         appType: appData.app.appType,
-        role: appData.app.role,
+        // portal#2859: a member's App answers null for what it withholds, and App.role is the constant READER: none of
+        // those seeds the form ("null" strings and schema defaults would read as the App's own settings).
+        ...(hasMemberProjection(appData.app) ? {} : { role: appData.app.role }),
         description: appData.app.description ?? '',
 
-        createUserPermission: appData.app.createUserPermission,
-        identifyUserMethod: appData.app.identifyUserMethod,
-        sessionTimeoutSeconds: String(appData.app.sessionTimeoutSeconds),
-        anonymousTtlDays: String(appData.app.anonymousTtlDays),
+        ...(appData.app.createUserPermission != null ? { createUserPermission: appData.app.createUserPermission } : {}),
+        ...(appData.app.identifyUserMethod != null ? { identifyUserMethod: appData.app.identifyUserMethod } : {}),
+        ...(appData.app.sessionTimeoutSeconds != null ? { sessionTimeoutSeconds: String(appData.app.sessionTimeoutSeconds) } : {}),
+        ...(appData.app.anonymousTtlDays != null ? { anonymousTtlDays: String(appData.app.anonymousTtlDays) } : {}),
       },
       appSettingsFormAdapter,
       { errors: false },
@@ -1214,6 +1217,10 @@ export async function _loadAppPage(
     } : null,
     appMemoryScope,
     appMemories: withLinkedMemories(appMemoriesFromScope(appMemoryScope, app.id), attachedMemories),
+    // portal#2859: the server answered null (a member is not shown the App's attached memories): not "none attached".
+    attachedMemoriesWithheld: attachedMemories === 'withheld',
+    // portal#2859 review: a failed linked-memory read leaves the scope rows alone; say the list may be incomplete.
+    attachedMemoriesFailed: attachedMemories === null,
     createMemoryForm,
     attachMemoryForm,
     detachMemoryForm,

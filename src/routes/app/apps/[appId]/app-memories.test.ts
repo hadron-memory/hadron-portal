@@ -285,3 +285,18 @@ describe('readAttachableMemoriesPage', () => {
     expect(await readAttachableMemoriesPage({ request: vi.fn().mockResolvedValue({}) } as never, 'app-1', { query: '', offset: 0 })).toEqual({ ok: false, code: 'FAILED' });
   });
 });
+
+// portal#2859: attachedMemories answers null to a plain member: withheld, which is neither "none linked" nor a failed read.
+describe('readAttachedMemories, withheld (#2859)', () => {
+  it('names a null answer withheld, not unavailable and not an empty list', async () => {
+    expect(await readAttachedMemories({ request: vi.fn().mockResolvedValue({ app: { attachedMemories: null } }) } as never, 'a')).toBe('withheld');
+  });
+  it('still reads a real empty list as none, and a failed read as unavailable', async () => {
+    expect(await readAttachedMemories({ request: vi.fn().mockResolvedValue({ app: { attachedMemories: [] } }) } as never, 'a')).toEqual([]);
+    expect(await readAttachedMemories({ request: vi.fn().mockRejectedValue(new Error('x')) } as never, 'a')).toBeNull();
+  });
+  it('leaves the scope rows as they are when the links are withheld', () => {
+    const rows = [{ id: 'm1', urn: 'u', name: 'n', class: 'c', appId: 'a', link: null }] as never;
+    expect(withLinkedMemories(rows, 'withheld')).toEqual(rows);
+  });
+});

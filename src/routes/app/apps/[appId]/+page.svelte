@@ -20,7 +20,8 @@
   // lives in $lib/components rather than this route's directory.
   import WorkerDeleteDialog from '$lib/components/WorkerDeleteDialog.svelte';
   import StopBanner from '$lib/components/stops/StopBanner.svelte';
-  import { rosterOf } from '$lib/withheld';
+  import { rosterOf, countOf } from '$lib/withheld';
+  import { hasMemberProjection, notShown, orNotShown } from '$lib/app-withheld';
   import SelectHost, { type HostsState } from '$lib/components/SelectHost.svelte';
   import { publicServerBaseUrl } from '$lib/public-server-base-url';
   // portal#2249: one source for the App type's labels — Profile row, Settings
@@ -396,6 +397,8 @@
   // portal#1148 (hadron-server#2089): a null roster is WITHHELD (an owner-role member of a
   // user-owned App), not "no agents installed" — it gets its own copy and offers no cast/add.
   const agentsWithheld = $derived(rosterOf(app.agents).kind === 'withheld');
+  // portal#2859: the caller holds the member projection (the server withheld fields), so the settings are shown, never edited.
+  const memberProjection = $derived(hasMemberProjection(app));
   const installedAgents = $derived(app.agents ?? []);
   const castableAgents = $derived(castableAgentOptions(installedAgents));
   // #1684: how the App installs each agent, as the server states it (see app-install-marks.ts).
@@ -1674,6 +1677,8 @@
 
   // ── Settings edit state ──────────────────────────────────────────────
   let editMode = $state(false);
+  // portal#2859 (Jane F1, George F1): an open editor does not survive a switch to an App whose settings the server withholds.
+  $effect(() => { if (memberProjection) editMode = false; });
 
   const initialAppSettingsForm = untrack(() => submittedForm<AppSettingsForm>(form, 'updateApp') as AppSettingsSuperform | null ?? data.appSettingsForm);
   const {
@@ -2656,13 +2661,15 @@
         name: app.name,
         urn: slugOfUrn(app.urn),
         appType: app.appType,
-        role: app.role,
+        // portal#2859: App.role is the constant READER, so a member's form is never seeded from it.
+        ...(memberProjection ? {} : { role: app.role }),
         description: app.description ?? '',
 
-        createUserPermission: app.createUserPermission,
-        identifyUserMethod: app.identifyUserMethod,
-        sessionTimeoutSeconds: String(app.sessionTimeoutSeconds),
-        anonymousTtlDays: String(app.anonymousTtlDays),
+        // portal#2859: a withheld value seeds nothing (the editor is not offered over one), never "null" or a default.
+        ...(app.createUserPermission != null ? { createUserPermission: app.createUserPermission } : {}),
+        ...(app.identifyUserMethod != null ? { identifyUserMethod: app.identifyUserMethod } : {}),
+        ...(app.sessionTimeoutSeconds != null ? { sessionTimeoutSeconds: String(app.sessionTimeoutSeconds) } : {}),
+        ...(app.anonymousTtlDays != null ? { anonymousTtlDays: String(app.anonymousTtlDays) } : {}),
       }),
       { taint: false },
     );
@@ -3143,6 +3150,12 @@
                 <a class="break-words text-sm text-indigo-600 hover:underline dark:text-indigo-400" href="/app/orgs/{encodeURIComponent(org.id)}">{org.name}</a>
                 {#if org.urn}<div class="mt-1"><Urn value={org.urn} type="org" /></div>{/if}
               </div>
+            {:else if app.organizationId}
+              <!-- portal#2859: an outside member of an organization's App sees its id, not the organization (the server withholds it). -->
+              <div data-testid="profile-owner-withheld" class="min-w-0 text-right">
+                <span class="text-sm text-zinc-900 dark:text-white">{t('app.profile.owner.withheld', 'An organization (not shown to you)')}</span>
+                <div class="mt-1 break-all font-mono text-xs text-zinc-500 dark:text-zinc-400">{app.organizationId}</div>
+              </div>
             {:else}
               <span class="text-sm text-zinc-900 dark:text-white">—</span>
             {/if}
@@ -3172,11 +3185,11 @@
           </div>
           <div class="flex items-center justify-between gap-4 px-5 py-3">
             <span class="text-sm text-zinc-500">{t('app.profile.agent-count', 'Linked agents')}</span>
-            <span data-testid="profile-agent-count" class="text-sm font-medium text-zinc-900 dark:text-white">{app.agents == null ? '—' : app.agents.length}</span>
+            <span data-testid="profile-agent-count" class="text-sm font-medium text-zinc-900 dark:text-white">{app.agents == null ? notShown() : app.agents.length}</span>
           </div>
           <div class="flex items-center justify-between gap-4 px-5 py-3">
             <span class="text-sm text-zinc-500">{t('app.profile.member-count', 'Members')}</span>
-            <span data-testid="profile-member-count" class="text-sm font-medium text-zinc-900 dark:text-white">{app.memberCount == null ? '—' : app.memberCount}</span>
+            <span data-testid="profile-member-count" class="text-sm font-medium text-zinc-900 dark:text-white">{countOf(app.memberCount) ?? notShown()}</span>
           </div>
         </div>
         {#if tabData.canManageApp === true}
@@ -4471,7 +4484,7 @@
     <h2 class="sr-only">{t('app.tabs.memory', 'Memories')}</h2>
     {#if data.createMemoryForm && data.attachMemoryForm && data.createOwnMemoryForm}
       {#key app.id}
-        <AppMemories memories={tabData.appMemories ?? null} appId={app.id} agentId={app.agentId ?? installedAgents[0]?.id ?? null}
+        <AppMemories memories={tabData.appMemories ?? null} attachedWithheld={tabData.attachedMemoriesWithheld === true} attachedFailed={tabData.attachedMemoriesFailed === true} appId={app.id} agentId={app.agentId ?? installedAgents[0]?.id ?? null}
           hasAgent={installedAgents.length > 0} canCreate={tabData.canCreateMemory ?? null}
           attachForm={data.attachMemoryForm} detachForm={data.detachMemoryForm} ownForm={data.createOwnMemoryForm} ownClasses={tabData.viewerMemoryClasses ?? null} result={form} bind:createOpen={createMemoryOpen}>
           {#snippet create()}
@@ -4809,7 +4822,7 @@
       <!-- App settings (form-driven; mirrors the legacy fields, including the org-original ones) -->
       <CollapsibleSection id="app" title={t('app.settings.section.app', 'App')} bind:open={openSections['app']}>
       <div class="max-w-lg">
-        {#if !editMode}
+        {#if !editMode && !memberProjection}
           <div class="mb-4 flex justify-end">
             <button type="button" onclick={() => { syncEditFields(); editMode = true; }}
               class="rounded-md border border-zinc-300 px-3 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800">
@@ -4818,7 +4831,7 @@
           </div>
         {/if}
 
-        {#if editMode}
+        {#if editMode && !memberProjection}
           <form method="POST" action="?/update" use:appSettingsEnhance class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900 space-y-4" novalidate>
             <input type="hidden" name="_kind" value={$appSettingsForm._kind} />
             {#if settingsActionError}
@@ -4955,10 +4968,6 @@
               <span data-testid="settings-type" class="text-sm font-medium text-zinc-900 dark:text-white">{appTypeLabel(app.appType)}</span>
             </div>
             <div class="flex items-center justify-between px-5 py-3">
-              <span class="text-sm text-zinc-500">Role</span>
-              <span class="text-sm font-medium text-zinc-900 dark:text-white">{app.role}</span>
-            </div>
-            <div class="flex items-center justify-between px-5 py-3">
               <span class="text-sm text-zinc-500">URN</span>
               <span class="text-sm font-mono text-zinc-900 dark:text-white">{app.urn}</span>
             </div>
@@ -4970,19 +4979,19 @@
             {/if}
             <div class="flex items-center justify-between px-5 py-3">
               <span class="text-sm text-zinc-500">User creation</span>
-              <span class="text-sm font-medium text-zinc-900 dark:text-white">{app.createUserPermission}</span>
+              <span class="text-sm font-medium text-zinc-900 dark:text-white">{orNotShown(app.createUserPermission, (v) => v)}</span>
             </div>
             <div class="flex items-center justify-between px-5 py-3">
               <span class="text-sm text-zinc-500">Identify user by</span>
-              <span class="text-sm font-medium text-zinc-900 dark:text-white">{app.identifyUserMethod}</span>
+              <span class="text-sm font-medium text-zinc-900 dark:text-white">{orNotShown(app.identifyUserMethod, (v) => v)}</span>
             </div>
             <div class="flex items-center justify-between px-5 py-3">
               <span class="text-sm text-zinc-500">Session timeout</span>
-              <span class="text-sm font-medium text-zinc-900 dark:text-white">{app.sessionTimeoutSeconds} seconds</span>
+              <span class="text-sm font-medium text-zinc-900 dark:text-white">{orNotShown(app.sessionTimeoutSeconds, (v) => `${v} seconds`)}</span>
             </div>
             <div class="flex items-center justify-between px-5 py-3">
               <span class="text-sm text-zinc-500">Anonymous TTL</span>
-              <span class="text-sm font-medium text-zinc-900 dark:text-white">{app.anonymousTtlDays} days</span>
+              <span class="text-sm font-medium text-zinc-900 dark:text-white">{orNotShown(app.anonymousTtlDays, (v) => `${v} days`)}</span>
             </div>
             <div class="flex items-center justify-between px-5 py-3">
               <span class="text-sm text-zinc-500">Created</span>
@@ -5033,12 +5042,17 @@
       {#if app.agentId}
         <CollapsibleSection id="chatbot-ai-config" title={t('app.chatbot-ai-config.title', 'Chatbot AI config')} bind:open={openSections['chatbot-ai-config']}>
         {#key app.id}
+          {#if memberProjection}
+            <!-- portal#2859: the server withholds chatbotAiConfigId from a member; no pin, no picker. -->
+            <p data-testid="chatbot-ai-config-withheld" class="text-sm text-zinc-500 dark:text-zinc-400">{notShown()}</p>
+          {:else}
           <ChatbotAiConfigSetting
             embedded
             choices={tabData.aiChoices ?? null}
             current={tabData.chatbotAiConfig ?? { ok: false }}
             manages={data.viewerManages?.kind === 'known' ? data.viewerManages.manages : null}
           />
+          {/if}
         {/key}
         </CollapsibleSection>
       {/if}
@@ -5090,6 +5104,11 @@
       {#if data.app.sweepMode}
         <CollapsibleSection id="sweep-mode" title={t('app.sweep-mode.heading', 'Sweep mode')} bind:open={openSections['sweep-mode']}>
           <AppSweepMode embedded ownerId={app.id} mode={data.app.sweepMode} canManage={tabData.canManageApp === true && !impersonating} />
+        </CollapsibleSection>
+      {:else if data.app.sweepMode === null}
+        <!-- portal#2859: withheld from this caller, which is not "OFF". -->
+        <CollapsibleSection id="sweep-mode" title={t('app.sweep-mode.heading', 'Sweep mode')} bind:open={openSections['sweep-mode']}>
+          <p data-testid="sweep-mode-withheld" class="text-sm text-zinc-500 dark:text-zinc-400">{notShown()}</p>
         </CollapsibleSection>
       {/if}
 
@@ -5213,6 +5232,10 @@
 
             <div>
               <span class="mb-2 block text-sm font-medium text-zinc-700 dark:text-zinc-300">Include plugins</span>
+              {#if app.agentTools === null}
+                <!-- portal#2859: a withheld plugin list is not "no plugins" (and an empty selection would be submitted over it). -->
+                <p data-testid="agent-tools-withheld" class="text-sm text-zinc-500 dark:text-zinc-400">{notShown()}</p>
+              {:else}
               <form method="POST" action="?/updateAgentTools" use:updateAgentToolsEnhance
                 novalidate
                 bind:this={agentToolsForm}>
@@ -5234,6 +5257,7 @@
                   {/each}
                 </div>
               </form>
+              {/if}
               {#if pluginsReadOnly}
                 <p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
                   {t('app.agent-tools.read-only', 'Only people who manage this App can change its plugins: the App’s owner or, for an organization’s App, that organization’s owners and admins.')}

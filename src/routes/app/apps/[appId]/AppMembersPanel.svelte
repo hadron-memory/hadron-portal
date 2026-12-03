@@ -58,6 +58,9 @@
   // deprecated single `app.agent` policy: on a multi-Agent App that list is
   // incomplete (#1405). `maxMembers` below keeps its existing read.
   const memberRoles = $derived<string[]>(app.availableMemberRoles ?? []);
+  // portal#2859: `null` = the server withholds the roles from this caller. A member who can't read the roles can't add
+  // members, so the control is not offered; an empty role list would be a false fact about the App.
+  const rolesWithheld = $derived(app.availableMemberRoles === null);
   const maxMembers = $derived<string>(app.agent?.installationPolicy?.maxMembers ?? 'unlimited');
   const memberLimit = $derived<number | null>(
     maxMembers === 'unlimited' ? null : Number.parseInt(maxMembers, 10),
@@ -288,7 +291,7 @@
   <!-- Add member — on-demand user search (#653): no longer gated on a
        bulk-loaded user list, so a personal-app owner / non-admin can add the
        first member. -->
-  {#if app.agent && !membersWithheld}
+  {#if app.agent && !membersWithheld && !rolesWithheld}
     <FloatingAddButton
       label={t('app-members.add.open', 'Add member')}
       bind:element={addButton}
@@ -298,14 +301,14 @@
       onclick={() => (addOpen = !addOpen)}
     />
   {/if}
-  {#if app.agent && !membersWithheld && atLimit}
+  {#if app.agent && !membersWithheld && !rolesWithheld && atLimit}
     <!-- Outside the add form: the round "+" is inert at the limit and the form never opens, so this is the only
          place a sighted touch or keyboard user is told why. Focus lands here after the add that reached the limit. -->
     <p bind:this={limitNotice} id="add-member-limit" tabindex="-1" class="text-sm text-amber-600 dark:text-amber-400">
       This App is at the member limit set by the Agent ({memberLimit}). Remove a member or ask the Agent author to raise the cap.
     </p>
   {/if}
-  {#if app.agent && !membersWithheld && addOpen && !atLimit}
+  {#if app.agent && !membersWithheld && !rolesWithheld && addOpen && !atLimit}
     <section>
       <h2 class="mb-3 font-semibold text-zinc-900 dark:text-white">Add member</h2>
         <form method="POST" action="?/addMember" use:addEnhance class="flex flex-wrap items-start gap-3" novalidate>
