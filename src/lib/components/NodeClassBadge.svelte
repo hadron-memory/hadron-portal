@@ -14,7 +14,7 @@
 <span
   data-testid="node-class-badge"
   data-node-class={cls}
-  class="rounded px-1.5 py-0.5 text-xs font-medium {cls === 'instruction'
+  class="whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium {cls === 'instruction'
     ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200'
     : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'} {className}"
 >{cls === 'instruction' ? t('node-class.badge-instruction', 'Instruction') : t('node-class.badge-knowledge', 'Knowledge')}</span>

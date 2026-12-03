@@ -20,7 +20,7 @@
   <ViewToggle label={t('node-class.label', 'Show')} {options} {value} {onselect} />
   <p class="text-xs text-zinc-500 dark:text-zinc-400" data-testid="node-class-hint">
     {value === 'instructions'
-      ? t('node-class.hint-instructions', 'Instructions for an LLM: conversations, stages, prompts and boot prompts.')
-      : t('node-class.hint-knowledge', 'Knowledge: everything that is not an instruction.')}
+      ? t('node-class.hint-instructions', 'Conversations, stages, prompts and boot prompts that tell an LLM what to do.')
+      : t('node-class.hint-knowledge', 'Notes, references, records and every other node that is not an instruction.')}
   </p>
 </div>

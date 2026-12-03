@@ -16,3 +16,8 @@ it('says Instruction for system and Knowledge for every other type', () => {
   expect(badge('system').getAttribute('data-node-class')).toBe('instruction');
   for (const type of ['info', 'task', 'record', '', null, undefined]) expect(badge(type).textContent).toBe('Knowledge');
 });
+
+// portal#2943: at 390px the badge was cut at the table's scroll edge; its word stays on one line.
+it('keeps its word on one line so a narrow Type cell cannot clip it', () => {
+  for (const type of ['system', 'info']) expect(badge(type).classList.contains('whitespace-nowrap')).toBe(true);
+});
