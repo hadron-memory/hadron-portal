@@ -823,7 +823,14 @@ export const actions: Actions = {
   // carries it. The server's updateAgent gate decides who may (the page shows the control to managers and derives no rule of
   // its own); a refusal, including BAD_USER_INPUT, is shown as it comes back.
   updateOpenTaskLimit: async ({ request, params, locals }) => {
-    const parsed = parseOpenTaskLimit((await request.formData()).get('openTaskLimit'));
+    // A body that cannot be parsed (an unsupported content type, a malformed multipart) is refused here, not left to a route error.
+    let raw: FormDataEntryValue | null;
+    try {
+      raw = (await request.formData()).get('openTaskLimit');
+    } catch {
+      raw = null;
+    }
+    const parsed = parseOpenTaskLimit(raw);
     if (!parsed.ok) return fail(400, { openTaskLimitError: parsed.reason });
     try {
       await gqlClient(locals.token).request(UPDATE_AGENT_OPEN_TASK_LIMIT_MUTATION, { ref: params.id, openTaskLimit: parsed.value });

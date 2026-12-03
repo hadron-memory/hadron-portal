@@ -1919,7 +1919,7 @@
         <!-- portal#2925: how many open tasks one of its workers may hold. Managers only; the server still decides. A missing
              value shows no control rather than a made-up number. -->
         {#if typeof agent.openTaskLimit === 'number'}
-          <AgentOpenTaskLimit ownerId={agent.id} limit={agent.openTaskLimit} />
+          <AgentOpenTaskLimit agentId={agent.id} limit={agent.openTaskLimit} />
         {/if}
       {/if}
 

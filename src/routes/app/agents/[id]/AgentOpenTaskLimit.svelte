@@ -10,47 +10,48 @@
   import { t } from '$lib/i18n/t';
   import { parseOpenTaskLimit } from './open-task-limit';
 
-  let { limit, ownerId }: { limit: number; ownerId: string } = $props();
+  let { limit, agentId }: { limit: number; agentId: string } = $props();
 
   // The typed text is kept only while it differs from the saved value, so a reused component follows the loader again after
   // a save or a navigation.
   let draft = $state<string | null>(null);
   // See AgentLifecycle: a committed write with an unconfirmed reload is kept per Agent, outside this control's lifetime.
-  const recovery = $derived(recoveryOf(`open-task-limit:${ownerId}`));
+  const recovery = $derived(recoveryOf(`open-task-limit:${agentId}`));
   const locked = $derived(recovery !== undefined);
   const text = $derived(recovery?.value ?? draft ?? String(limit));
   const parsed = $derived(parseOpenTaskLimit(text));
-  const changed = $derived(text.trim() !== String(limit));
+  // The mutation sends a number, so "003" over a saved 3 is no change; text that is not a number counts as one, to show its reason.
+  const changed = $derived(parsed.ok ? parsed.value !== limit : text.trim() !== String(limit));
   let saving = $state(false);
   let feedback = $state<{ kind: 'ok' | 'error'; text: string } | null>(null);
   // The reason a typed value is refused shows as soon as it is a change; the server's text shows after a save.
   const reason = $derived(changed && !parsed.ok ? parsed.reason : feedback?.kind === 'error' ? feedback.text : null);
-  let seenOwner: string | undefined;
+  let seenAgent: string | undefined;
   let seeded = false;
   let gen = 0;
   $effect.pre(() => {
-    const id = ownerId;
-    if (!seeded) { seeded = true; seenOwner = id; return; }
-    if (id === seenOwner) return;
-    seenOwner = id;
+    const id = agentId;
+    if (!seeded) { seeded = true; seenAgent = id; return; }
+    if (id === seenAgent) return;
+    seenAgent = id;
     gen++;
     draft = null;
     saving = false;
     feedback = null;
   });
   $effect(() => {
-    if (recovery?.phase === 'stale' && String(limit) === recovery.value) clearRecovery(`open-task-limit:${ownerId}`);
+    if (recovery?.phase === 'stale' && String(limit) === recovery.value) clearRecovery(`open-task-limit:${agentId}`);
   });
 
   const failed = t('agent.open-task-limit.error.failed', 'Not saved. Try again.');
   const submit: SubmitFunction = ({ formData, cancel }) => {
     const mine = gen;
-    const owner = ownerId;
+    const agent = agentId;
     const check = parseOpenTaskLimit(formData.get('openTaskLimit'));
     // A value the server would refuse is not sent: the reason is already shown beside the field.
     if (!check.ok) { cancel(); return; }
     const written = String(check.value);
-    const token = beginWrite(`open-task-limit:${owner}`, written);
+    const token = beginWrite(`open-task-limit:${agent}`, written);
     saving = true;
     feedback = null;
     return async ({ result }) => {
@@ -62,10 +63,10 @@
           draft = null;
           feedback = uncertain ? null : { kind: 'ok', text: t('agent.open-task-limit.saved', 'Saved.') };
         }
-        await settleWriteOutcome(`open-task-limit:${owner}`, token, written, mine === gen, () => (ownerId === owner ? String(limit) : undefined), uncertain);
+        await settleWriteOutcome(`open-task-limit:${agent}`, token, written, mine === gen, () => (agentId === agent ? String(limit) : undefined), uncertain);
         return;
       }
-      failWrite(`open-task-limit:${owner}`, token);
+      failWrite(`open-task-limit:${agent}`, token);
       if (mine !== gen) return;
       saving = false;
       feedback = { kind: 'error', text: result.type === 'failure' ? String((result.data as { openTaskLimitError?: string } | undefined)?.openTaskLimitError ?? failed) : failed };
