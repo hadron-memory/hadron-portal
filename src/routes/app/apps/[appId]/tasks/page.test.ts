@@ -177,7 +177,7 @@ describe('board', () => {
 
 const detail = (over: Record<string, unknown> = {}) => ({
   ...task(), appId: 'app-1', description: null, requirements: null, createdBy: holger, createdByRunId: null,
-  assignedAt: null, assignedBy: null, startedAt: null, finishedAt: null, cancelledAt: null, closeSessionWhenDone: true, finishWithChild: false,
+  assignedAt: null, assignedBy: null, startedAt: null, finishedAt: null, cancelledAt: null, closeSessionWhenDone: true, finishWithChild: false, endConditions: [] as string[],
   result: null, sessionEndRequest: null, clonedFrom: null, ...over,
 });
 
@@ -200,6 +200,39 @@ describe('task page', () => {
     });
     it('says it stays open until finished by hand when it is not', () => {
       expect(taskPage({ task: detail({ finishWithChild: false }) })).toContain('Stays open until finished by hand');
+    });
+  });
+
+  describe('Finishes only when (portal#2962)', () => {
+    it('lists both conditions, in enum order, by their plain wording and never the enum names', () => {
+      const html = taskPage({ task: detail({ endConditions: ['PR_FROZEN', 'SEATS_STARTED'] }) });
+      expect(html).toContain('Finishes only when');
+      const a = html.indexOf('PR head frozen');
+      const b = html.indexOf('Review seats started');
+      expect(a).toBeGreaterThan(-1);
+      expect(b).toBeGreaterThan(a);
+      expect(html).not.toContain('PR_FROZEN');
+      expect(html).not.toContain('SEATS_STARTED');
+    });
+    it('states each condition as the server judges it, never as reviewed or approved', () => {
+      const html = taskPage({ task: detail({ endConditions: ['PR_FROZEN', 'SEATS_STARTED'] }) });
+      expect(html).toContain('The task’s PR has a frozen head.');
+      expect(html).toContain('Every scheduled review seat is started at the latest frozen head.');
+      expect(html).not.toMatch(/reviewed|approved/i);
+    });
+    it('shows one condition alone', () => {
+      const html = taskPage({ task: detail({ endConditions: ['SEATS_STARTED'] }) });
+      expect(html).toContain('Review seats started');
+      expect(html).not.toContain('PR head frozen');
+    });
+    it('shows no section for an empty list', () => {
+      const html = taskPage({ task: detail({ endConditions: [] }) });
+      expect(html).not.toContain('Finishes only when');
+    });
+    it('the empty list is the contract: a row with no field does not throw', () => {
+      const t = detail() as Record<string, unknown>;
+      delete t.endConditions;
+      expect(() => taskPage({ task: t })).not.toThrow();
     });
   });
 
