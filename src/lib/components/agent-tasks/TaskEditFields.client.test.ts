@@ -85,3 +85,29 @@ describe('TaskEditFields finish-with-children switch (portal#2944)', () => {
     expect(text).toContain('the platform finishes this task once every child task is finished');
   });
 });
+
+describe('TaskEditFields end conditions (portal#2964)', () => {
+  async function mountWith(endConditions: string[]) {
+    const m = mountComponent(TaskEditFields as never, {
+      task: { ...task(null), endConditions }, workers: [], roles: [], families: [], invalid: null,
+    } as never) as Mounted<Record<string, unknown>>;
+    mounted.push(m);
+    await tick(2);
+    const root = m.target as HTMLElement;
+    return {
+      base: () => root.querySelector<HTMLInputElement>('input[name="endConditionsBase"]')?.value,
+      boxes: () => [...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"][name="endConditions"]')].map((b) => [b.value, b.checked]),
+    };
+  }
+
+  it('ticks what the task holds and posts it as the base', async () => {
+    const f = await mountWith(['SEATS_STARTED']);
+    expect(f.base()).toBe('SEATS_STARTED');
+    expect(f.boxes()).toEqual([['PR_FROZEN', false], ['SEATS_STARTED', true]]);
+  });
+
+  it('keeps a condition this build does not know as a ticked box, so saving never drops it silently', async () => {
+    const f = await mountWith(['LATER_CONDITION']);
+    expect(f.boxes()).toEqual([['PR_FROZEN', false], ['SEATS_STARTED', false], ['LATER_CONDITION', true]]);
+  });
+});

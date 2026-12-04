@@ -159,3 +159,25 @@ describe('taskEditPatch: the minimum model tier (portal#1523)', () => {
     expect(input(form({ requirementsBase: JSON.stringify(base), role: '', minTier: 'mid' }))).toEqual({ requirements: { minTier: 'mid' } });
   });
 });
+
+// portal#2964 (hadron-server#5971): end conditions are sent only when the reader changed them; a changed
+// list replaces, `[]` clears, omission preserves (hrn:node:hadronmemory.com:specs:cor:agt:050:09).
+describe('taskEditPatch: end conditions', () => {
+  it('unchanged boxes send no endConditions, whatever order the base lists them in', () => {
+    expect(input(form({ endConditionsBase: '' }))).toEqual({});
+    expect(input(form({ endConditionsBase: 'SEATS_STARTED,PR_FROZEN', endConditions: ['PR_FROZEN', 'SEATS_STARTED'] }))).toEqual({});
+  });
+
+  it('checking one sends that list; unchecking all sends []', () => {
+    expect(input(form({ endConditionsBase: '', endConditions: ['PR_FROZEN'] }))).toEqual({ endConditions: ['PR_FROZEN'] });
+    expect(input(form({ endConditionsBase: 'PR_FROZEN,SEATS_STARTED' }))).toEqual({ endConditions: [] });
+  });
+
+  it('a change sends the full new list', () => {
+    expect(input(form({ endConditionsBase: 'PR_FROZEN', endConditions: ['PR_FROZEN', 'SEATS_STARTED'] }))).toEqual({ endConditions: ['PR_FROZEN', 'SEATS_STARTED'] });
+  });
+
+  it('a post with no base sends nothing for them', () => {
+    expect(input(form({ endConditions: ['PR_FROZEN'] }))).toEqual({});
+  });
+});

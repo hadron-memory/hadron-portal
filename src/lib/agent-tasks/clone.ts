@@ -1,12 +1,13 @@
 import { t } from '$lib/i18n/t';
 import { readTaskPriority } from './planning';
 import { readReferences, referenceInput, sameReferences } from './references';
+import { changedEndConditions } from './end-conditions';
 import { readBaseRequirements, requirementsOverride, sameList, str, tagList } from './form-bases';
 
 /**
  * portal#2161 (hadron-server#3244, hrn:node:hadronmemory.com:specs:cor:agt:050:02 "What a clone
  * does"): what the Clone form sends. `cloneAgentTask` copies the source's title, description,
- * source, tags, requirements, references, close-session-when-done, priority, properties and
+ * source, tags, requirements, references, close-session-when-done, end conditions, priority, properties and
  * parent — an omitted input field keeps the source's value, a NAMED one (empty included)
  * overrides it. So the form works exactly like the Edit details form (portal#1357): every copied
  * field posts beside its BASE, the value the form pre-filled, and goes into the input only when
@@ -69,6 +70,10 @@ export function taskClonePatch(fd: FormData): TaskClonePatch {
     const now = fd.get('finishWithChild') === 'on';
     if ((was === 'true' || was === 'false') && now !== (was === 'true')) input.finishWithChild = now;
   }
+
+  // portal#2964 (hadron-server#5971): the end conditions, sent only when the reader changed them.
+  const endConditions = changedEndConditions(fd);
+  if (endConditions) input.endConditions = endConditions;
 
   if (fd.has('referencesBase')) {
     const was = readReferences(fd.get('referencesBase'));
