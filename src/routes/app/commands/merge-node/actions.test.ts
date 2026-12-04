@@ -188,3 +188,34 @@ describe('a reference to another server (portal#2967 site 6)', () => {
     expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'References to another Hadron server are not supported yet.' });
   });
 });
+
+// portal#2978: the server words a missing node ("Source node not found" /
+// "Target node not found", hadron-server mergeNodes) under NODE_NOT_FOUND.
+describe('a node that is not found (portal#2978)', () => {
+  const fields = {
+    _kind: 'mergeNode',
+    source: 'hrn:node:hadronmemory.com:demo:source',
+    target: 'hrn:node:hadronmemory.com:demo:target',
+    include: ['CONTENT'],
+  };
+  const notFound = (message: string) => ({
+    response: { errors: [{ message, extensions: { code: 'NODE_NOT_FOUND' } }] },
+  });
+
+  it.each([
+    ['Source node not found', 'Source node not found.'],
+    ['Target node not found', 'Target node not found.'],
+    ['Source node not found.', 'Source node not found.'],
+    ['', 'Node not found.'],
+  ])('answers 404 for the server text %j with one full stop', async (said, shown) => {
+    mockRequest.mockRejectedValueOnce(notFound(said));
+    const result = await run(fields);
+    expect(result).toMatchObject({ status: 404 });
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: shown });
+  });
+
+  it('falls back to the not-found copy, never the fault copy, with no message at all', async () => {
+    mockRequest.mockRejectedValueOnce({ response: { errors: [{ extensions: { code: 'NODE_NOT_FOUND' } }] } });
+    expect(superFormFrom(await run(fields))?.message).toEqual({ type: 'error', text: 'Node not found.' });
+  });
+});

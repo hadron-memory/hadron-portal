@@ -5,7 +5,7 @@ import { message, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { gqlClient } from '$lib/server/api';
 import { MERGE_NODES_MUTATION } from '$lib/server/queries';
-import { extractGqlError, extractGqlErrorCode, extractGqlErrorExtensions } from '$lib/server/gqlError';
+import { extractGqlError, extractGqlErrorCode, extractGqlErrorExtensions, internalErrorText } from '$lib/server/gqlError';
 import { includeRefusalOf, includeRefusalText } from '$lib/server/include-refusal';
 import { commentMergeRefusal } from '$lib/comments';
 import { t } from '$lib/i18n/t';
@@ -133,15 +133,12 @@ export const actions: Actions = {
         }, { status: 400 });
       }
       if (code === 'NODE_NOT_FOUND') {
-        // The server says which one ("Source node not found" / "Target node not found").
-        return message(
-          form,
-          {
-            type: 'error',
-            text: `${extractGqlError(e, t('commands.merge-node.error.not-found', 'Node not found'))}.`,
-          },
-          { status: 404 },
-        );
+        // The server says which one ("Source node not found" / "Target node not found"). The code is
+        // opted in so its words survive; without any, the fallback does, never the fault copy (#2978).
+        const fallback = t('commands.merge-node.error.not-found', 'Node not found');
+        const said = extractGqlError(e, fallback, ['NODE_NOT_FOUND']).trim();
+        const reason = said && said !== internalErrorText() ? said : fallback;
+        return message(form, { type: 'error', text: reason.endsWith('.') ? reason : `${reason}.` }, { status: 404 });
       }
       return message(
         form,
