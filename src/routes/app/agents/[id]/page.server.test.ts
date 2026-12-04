@@ -30,7 +30,7 @@ import {
   UPDATE_AGENT_MUTATION,
   UPDATE_AGENT_REGISTER_DEFAULTS_MUTATION,
   APP_ORG_AGENT_GRANTS_QUERY,
-  PUBLISH_AGENT_IMPORT_MUTATION,
+  PUBLISH_AGENT_IMPORT_WITH_REPORT_MUTATION,
 } from '$lib/server/queries';
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
@@ -1213,12 +1213,12 @@ describe('/app/agents/[id] — add a bundled agent (#1173)', () => {
   });
 
   it('publishes the import with the chosen agent, position and required flag', async () => {
-    mockRequest.mockResolvedValue({ publishAgentImport: { importedAgentId: 'agent-helper' } });
+    mockRequest.mockResolvedValue({ publishAgentImportWithGrantReport: { agentImport: { importedAgentId: 'agent-helper' }, grantRequests: { written: [], alreadyPending: [], skipped: [] } } });
     const { actions } = await importMod();
     const result = await actions.addBundledAgent(
       actionEv({ agentId: 'agent-helper', position: '3', required: 'on' }) as never,
     );
-    expect(mockRequest).toHaveBeenCalledWith(PUBLISH_AGENT_IMPORT_MUTATION, {
+    expect(mockRequest).toHaveBeenCalledWith(PUBLISH_AGENT_IMPORT_WITH_REPORT_MUTATION, {
       importedAgentRef: 'agent-helper',
       parentAgentRef: 'agent-id-123',
       position: 3,
@@ -1228,7 +1228,7 @@ describe('/app/agents/[id] — add a bundled agent (#1173)', () => {
   });
 
   it('an unticked required box publishes an optional import', async () => {
-    mockRequest.mockResolvedValue({ publishAgentImport: { importedAgentId: 'agent-helper' } });
+    mockRequest.mockResolvedValue({ publishAgentImportWithGrantReport: { agentImport: { importedAgentId: 'agent-helper' }, grantRequests: { written: [], alreadyPending: [], skipped: [] } } });
     const { actions } = await importMod();
     await actions.addBundledAgent(actionEv({ agentId: 'agent-helper', position: '1' }) as never);
     expect(mockRequest.mock.calls[0][1]).toMatchObject({ required: false });

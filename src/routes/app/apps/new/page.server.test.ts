@@ -9,7 +9,7 @@ import {
   MY_AGENTS_QUERY,
   PUBLIC_AGENTS_QUERY,
   MY_APPS_QUERY,
-  CREATE_PERSONAL_APP_MUTATION,
+  CREATE_PERSONAL_APP_WITH_REPORT_MUTATION,
 } from '$lib/server/queries';
 
 const mockRequest = vi.fn();
@@ -107,14 +107,14 @@ describe('/app/apps/new loader', () => {
 describe('/app/apps/new default action', () => {
   it('installs via createApp (no orgId) and redirects to the canonical detail', async () => {
     routeFetch({ mine: [OWN], pub: [PUB] });
-    mockRequest.mockResolvedValueOnce({ createApp: { id: 'app-new' } });
+    mockRequest.mockResolvedValueOnce({ createAppWithGrantReport: { app: { id: 'app-new' }, grantRequests: { written: [], alreadyPending: [], skipped: [] } } });
     const { actions } = await importMod();
     await expect(
       actions.default(actionEv({ agentId: 'a-own', name: 'My App', urn: 'my-app', appType: 'WORKSTATION' })),
     ).rejects.toMatchObject({ status: 303, location: '/app/apps/app-new' });
     // createApp called WITHOUT orgId (personal create).
     const [doc, vars] = mockRequest.mock.calls[0];
-    expect(doc).toBe(CREATE_PERSONAL_APP_MUTATION);
+    expect(doc).toBe(CREATE_PERSONAL_APP_WITH_REPORT_MUTATION);
     expect(vars).toMatchObject({ agentRef: 'a-own', name: 'My App', urn: 'my-app', appType: 'WORKSTATION', surfaces: ['mcp'] });
     expect(vars).not.toHaveProperty('orgRef');
   });
@@ -137,7 +137,7 @@ describe('/app/apps/new default action', () => {
       if (doc === MY_AGENTS_QUERY || doc === PUBLIC_AGENTS_QUERY) throw new Error('boom');
       return [];
     });
-    mockRequest.mockResolvedValueOnce({ createApp: { id: 'app-x' } });
+    mockRequest.mockResolvedValueOnce({ createAppWithGrantReport: { app: { id: 'app-x' }, grantRequests: { written: [], alreadyPending: [], skipped: [] } } });
     const { actions } = await importMod();
     await expect(
       actions.default(actionEv({ agentId: 'a-own', name: 'X', urn: 'x', appType: 'WORKSTATION' })),
@@ -226,7 +226,7 @@ describe('#1786 organization Agents on /app/apps/new', () => {
 
   it('a member’s POST naming the org Agent passes the pre-check and reaches createApp', async () => {
     routeOrgFetch({ mine: [OWN], orgs: ['org-1'], orgAgents: { 'org-1': [ORG] } });
-    mockRequest.mockResolvedValueOnce({ createApp: { id: 'app-org' } });
+    mockRequest.mockResolvedValueOnce({ createAppWithGrantReport: { app: { id: 'app-org' }, grantRequests: { written: [], alreadyPending: [], skipped: [] } } });
     const { actions } = await importMod();
     await expect(
       actions.default(actionEv({ agentId: 'a-org', name: 'Org App', urn: 'org-app', appType: 'WORKSTATION' })),
@@ -279,7 +279,7 @@ describe('#1786 organization Agents on /app/apps/new', () => {
     const res = (await load(loadEv())) as { loadFailed: boolean; agents: Agent[] };
     expect(res.loadFailed).toBe(true);
     expect(res.agents.map((a) => a.id)).toEqual(['a-own', 'a-pub']);
-    mockRequest.mockResolvedValueOnce({ createApp: { id: 'app-z' } });
+    mockRequest.mockResolvedValueOnce({ createAppWithGrantReport: { app: { id: 'app-z' }, grantRequests: { written: [], alreadyPending: [], skipped: [] } } });
     await expect(
       actions.default(actionEv({ agentId: 'a-org', name: 'Z', urn: 'z', appType: 'WORKSTATION' })),
     ).rejects.toMatchObject({ status: 303, location: '/app/apps/app-z' });

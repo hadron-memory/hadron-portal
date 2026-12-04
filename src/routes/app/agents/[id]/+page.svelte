@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DoorGrantReport from '$lib/components/DoorGrantReport.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import AgentLifecycle from './AgentLifecycle.svelte';
   import AgentOpenTaskLimit from './AgentOpenTaskLimit.svelte';
@@ -114,7 +115,7 @@
     (data as { bundleCandidatesError?: boolean }).bundleCandidatesError ?? false,
   );
   const nextImportPosition = $derived((data as { nextImportPosition?: number }).nextImportPosition ?? 1);
-  const bundleResult = $derived(form as { bundleError?: string; bundleAdded?: boolean } | null);
+  const bundleResult = $derived(form as { bundleError?: string; bundleAdded?: boolean; grantOutcome?: import('$lib/grants/door-report').DoorGrantOutcome } | null);
   let bundling = $state(false);
   const bundledMayBeIncomplete = $derived((data as { bundledMayBeIncomplete?: boolean }).bundledMayBeIncomplete ?? false);
   const bundledAgents = $derived(
@@ -1438,6 +1439,7 @@
           <p class="mb-3 text-sm text-green-700 dark:text-green-400">{t('agent.bundled.add.done', 'Agent bundled.')}</p>
         {/if}
       </LiveRegion>
+      <DoorGrantReport outcome={bundleResult?.bundleAdded ? bundleResult.grantOutcome : null} />
       <LiveRegion>
         {#if bundledMayBeIncomplete}
           <p class="mb-3 text-xs text-zinc-500 dark:text-zinc-400">

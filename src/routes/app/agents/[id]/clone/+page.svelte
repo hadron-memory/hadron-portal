@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CreatedWithReport from '$lib/components/CreatedWithReport.svelte';
   import { untrack } from 'svelte';
   import LimitActionLink from '$lib/components/LimitActionLink.svelte';
   import { superForm } from 'sveltekit-superforms';
@@ -58,6 +59,8 @@
   const nameError = $derived($errors.name?.[0] ?? null);
   const slugError = $derived($errors.slug?.[0] ?? null);
   const actionError = $derived($message?.type === 'error' ? $message.text : null);
+  // portal#2979: the clone exists and its grant-requests report is on screen.
+  const created = $derived($message?.createdHref ? $message : null);
 
   const inputClass =
     'w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500';
@@ -87,7 +90,9 @@
     <div class="mt-1"><Urn value={agent.urn} type="agent" /></div>
   </div>
 
-  <div class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+  <CreatedWithReport outcome={created?.grantOutcome} done={created?.text} href={created?.createdHref} openLabel={t('agent.clone.open', 'Open Agent')} />
+
+  <div class="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900" hidden={!!created}>
     <p class="text-sm text-zinc-600 dark:text-zinc-400">
       {t('agent.clone.help', 'Cloning creates a new private Agent in the organization you choose, with its own copy of this Agent’s system memory. Linked memories stay links; they are not copied.')}
     </p>

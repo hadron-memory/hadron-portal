@@ -5,7 +5,8 @@
   import { makeGlobalFilterFn } from '$lib/table/global-filter';
   import type { PortalColumnDef } from '$lib/table/features';
   import { t } from '$lib/i18n/t';
-  let { report, appId }: { report: InstallGrantReport; appId: string } = $props();
+  // portal#2979: `rowsOnly` is for a caller that draws one heading over several Apps' tables.
+  let { report, appId = '', rowsOnly = false }: { report: InstallGrantReport; appId?: string; rowsOnly?: boolean } = $props();
   type Row = { status: string; requestNodeId: string; grantId?: string; reason?: string };
   const rows = $derived<Row[]>([
     ...report.written.map((r) => ({ ...r, status: t('install.report.written', 'Written — pending signature') })),
@@ -24,10 +25,7 @@
     initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
   });
 </script>
-<section class="space-y-3 rounded-lg border border-zinc-300 p-4 dark:border-zinc-700" aria-label={t('install.report.title', 'Grant requests')}>
-  <h2 class="font-semibold">{t('install.report.title', 'Grant requests')}</h2>
-  <p class="text-sm">{t('install.report.pending-help', 'Requests allow nothing until a person signs the pending grants. Skipped requests remain in the agent’s memory.')}</p>
-  <a class="text-indigo-700 underline dark:text-indigo-300" href={`/app/apps/${encodeURIComponent(appId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a>
+{#snippet rowTable()}
   <!-- An empty report is stated once, by the install summary; this section only lists rows. -->
   {#if rows.length > 0}
     <DataTable {table} bind:globalFilter listKey="install-grant-report" searchPlaceholder={t('install.report.search', 'Search grant requests')} searchAriaLabel={t('install.report.search-label', 'Search grant requests')} contentHeight>
@@ -36,4 +34,14 @@
       {/snippet}
     </DataTable>
   {/if}
+{/snippet}
+{#if rowsOnly}
+  {@render rowTable()}
+{:else}
+<section class="space-y-3 rounded-lg border border-zinc-300 p-4 dark:border-zinc-700" aria-label={t('install.report.title', 'Grant requests')}>
+  <h2 class="font-semibold">{t('install.report.title', 'Grant requests')}</h2>
+  <p class="text-sm">{t('install.report.pending-help', 'Requests allow nothing until a person signs the pending grants. Skipped requests remain in the agent’s memory.')}</p>
+  <a class="text-indigo-700 underline dark:text-indigo-300" href={`/app/apps/${encodeURIComponent(appId)}/grants`}>{t('install.report.grants-link', 'View grants')}</a>
+  {@render rowTable()}
 </section>
+{/if}

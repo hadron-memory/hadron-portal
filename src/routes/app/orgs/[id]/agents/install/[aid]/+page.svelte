@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CreatedWithReport from '$lib/components/CreatedWithReport.svelte';
   import InstallGrantReport from '$lib/components/InstallGrantReport.svelte';
   import { installReportSummary } from '$lib/grants/install-report';
   import { applyAction } from '$app/forms';
@@ -59,6 +60,8 @@
   const urnError = $derived($installErrors.urn?.[0] ?? null);
   const appTypeError = $derived($installErrors.appType?.[0] ?? null);
   const installActionError = $derived($installMessage?.type === 'error' ? $installMessage.text : null);
+  // portal#2979: the App exists and its grant-requests report is on screen.
+  const created = $derived($installMessage?.createdHref ? $installMessage : null);
 
   let existingGeneration = $state(0);
   type InstallDestination = { requestId: number; appId: string; appName: string; appUrn: string | null; agentName: string; agentUrn: string };
@@ -231,6 +234,10 @@
     <InstallGrantReport report={$existingMessage.grantRequests} appId={$existingMessage.grantAppId} />
   {/if}
 
+  <CreatedWithReport outcome={created?.grantOutcome} done={created?.text} href={created?.createdHref} openLabel={t('install.open-app', 'Open App')} />
+
+  <!-- portal#2979: once created, the report above stands in for both forms. -->
+  <div class="space-y-6" hidden={!!created}>
   <div role="group" class="flex gap-2" aria-label={t('install.destination', 'Install destination')}>
     <button type="button" bind:this={newAppToggle} aria-pressed={!existing} onclick={() => { if (existing) retireReport(); existing = false; }} class="rounded-md border px-3 py-2 text-sm {!existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.new-app', 'New app')}</button>
     <button type="button" bind:this={existingToggle} aria-pressed={existing} onclick={() => { if (!existing) retireReport(); existing = true; }} class="rounded-md border px-3 py-2 text-sm {existing ? 'border-indigo-500 text-indigo-600 dark:text-indigo-300' : 'border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400'}">{t('install.existing-app', 'Existing app')}</button>
@@ -365,6 +372,7 @@
         </a>
       </div>
     </form>
+  </div>
   </div>
   </div>
 </div>

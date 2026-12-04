@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CREATE_APP_MUTATION, AGENT_PUBLIC_QUERY } from '$lib/server/queries';
+import { CREATE_APP_WITH_REPORT_MUTATION, AGENT_PUBLIC_QUERY } from '$lib/server/queries';
 import { installStrings } from '$lib/i18n/install-strings';
 
 const mockRequest = vi.fn();
@@ -20,7 +20,7 @@ vi.mock('$lib/server/guards', () => ({
 beforeEach(() => {
   mockRequest.mockReset();
   mockFetchAllItems.mockReset();
-  mockRequest.mockResolvedValue({ createApp: { id: 'app-1' } });
+  mockRequest.mockResolvedValue({ createAppWithGrantReport: { app: { id: 'app-1' }, grantRequests: { written: [], alreadyPending: [], skipped: [] } } });
   mockFetchAllItems.mockResolvedValue([
     {
       id: 'org-1',
@@ -103,7 +103,7 @@ describe('install agent action', () => {
 
     expect(result).toMatchObject({ status: 303, location: '/app/apps/app-1' });
     expect(mockFetchAllItems).toHaveBeenCalled();
-    expect(mockRequest).toHaveBeenCalledWith(CREATE_APP_MUTATION, {
+    expect(mockRequest).toHaveBeenCalledWith(CREATE_APP_WITH_REPORT_MUTATION, {
       orgRef: 'org-1',
       agentRef: 'agent-1',
       name: 'Helper',
@@ -116,7 +116,7 @@ describe('install agent action', () => {
   it('uses chat surfaces for chatbot installs', async () => {
     await runInstall({ ...baseFields, appType: 'CHATBOT' });
 
-    expect(mockRequest).toHaveBeenCalledWith(CREATE_APP_MUTATION, expect.objectContaining({
+    expect(mockRequest).toHaveBeenCalledWith(CREATE_APP_WITH_REPORT_MUTATION, expect.objectContaining({
       appType: 'CHATBOT',
       surfaces: ['chat'],
     }));
@@ -194,7 +194,7 @@ describe('an agent ref naming another server (portal#2967 site 9)', () => {
     // Only the agent read refuses; the org list is the separate fetchAllItems mock, so the handler under test is reached.
     mockRequest.mockImplementation(async (query: string) => {
       if (query === AGENT_PUBLIC_QUERY) throw { response: { errors: [{ message: 'server prose about @instance', extensions: { code: 'FEDERATION_NOT_SUPPORTED' } }] } };
-      return { createApp: { id: 'app-1' } };
+      return { createAppWithGrantReport: { app: { id: 'app-1' }, grantRequests: { written: [], alreadyPending: [], skipped: [] } } };
     });
     const actions = await importActions();
     let result: unknown;
