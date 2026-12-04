@@ -138,9 +138,11 @@ export async function submitTextDraft(opts: {
   text: string;
   expectedRevision: number | null;
   fetchImpl?: typeof fetch;
+  /** Ends the request, for a page that is going away (portal#2966). */
+  signal?: AbortSignal;
 }): Promise<SubmitResult> {
   const fd = new FormData();
   fd.set(opts.field, opts.text);
   if (opts.expectedRevision != null) fd.set('expectedRevision', String(opts.expectedRevision));
-  return postSourceSave({ url: opts.url, body: fd, field: opts.field, fetchImpl: opts.fetchImpl });
+  return postSourceSave({ url: opts.url, body: fd, field: opts.field, fetchImpl: opts.fetchImpl, signal: opts.signal });
 }
