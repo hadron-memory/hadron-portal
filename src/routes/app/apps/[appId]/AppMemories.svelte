@@ -172,7 +172,7 @@
   {#if attachedWithheld}
     <p data-testid="app-memory-attached-withheld" class="text-sm text-zinc-500 dark:text-zinc-400">{t('app.memory.attached-withheld', 'Attached memories are not shown to you.')}</p>
   {/if}
-  {#if attachedFailed}
+  {#if attachedFailed && !attachedWithheld}
     <p role="alert" data-testid="app-memory-attached-failed" class="text-sm text-red-600 dark:text-red-400">{t('app.memory.attached-failed', 'Could not load the memories attached to this App, so the list may be incomplete. Reload to try again.')}</p>
   {/if}
   {#if memories === null}

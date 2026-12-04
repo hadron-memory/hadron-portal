@@ -76,4 +76,10 @@ describe('the memories list (attachedMemories)', () => {
     expect(target.querySelector('[data-testid="app-memory-attached-failed"]')?.textContent).toMatch(/may be incomplete/);
     expect(target.querySelector('[data-testid="app-memory-attached-withheld"]')).toBeNull();
   });
+  // portal#2973 (portal#2977 QA F2): a withheld answer is not a failed read, whatever the two flags say together.
+  it('shows only the withheld line when both flags arrive together', async () => {
+    const target = await mountMemories({ attachedWithheld: true, attachedFailed: true });
+    expect(target.querySelector('[data-testid="app-memory-attached-withheld"]')).not.toBeNull();
+    expect(target.querySelector('[data-testid="app-memory-attached-failed"]')).toBeNull();
+  });
 });
