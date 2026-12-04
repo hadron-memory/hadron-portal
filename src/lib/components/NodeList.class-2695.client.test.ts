@@ -18,9 +18,9 @@ it('the Type cell says Instruction or Knowledge in words, beside the type', () =
   expect(cell('note').querySelector('[data-testid="node-class-badge"]')?.textContent).toBe('Knowledge');
 });
 
-// portal#2943: at 390px the badge was cut at the scroll edge. The Type cell sizes to its content, so the whole
-// cell moves with the horizontal scroll and no glyph is clipped.
-it('the Type cell does not wrap its badges, so a narrow viewport scrolls the whole cell', () => {
+// portal#2943: at 390px the badge was cut at the scroll edge. The badge and the type do not wrap. Whether the badge
+// really comes into view when the table scrolls is a browser question: pnpm test:node-list-type-cell-layout (portal#2961).
+it('the Type cell and its badge row do not wrap', () => {
   const m = mountComponent(NodeList as never, { nodes: [node('conv', 'system')], memoryUrn: 'hrn:mem:acme.com:m' } as never) as Mounted<Record<string, unknown>>;
   mounted.push(m);
   flushSync();

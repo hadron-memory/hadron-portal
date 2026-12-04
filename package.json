@@ -38,6 +38,7 @@
     "test:select-node-layout": "node scripts/test-select-node-layout.mjs",
     "test:stacked-memory-layout": "node scripts/test-stacked-memory-layout.mjs",
     "test:node-list-search": "node scripts/test-node-list-search.mjs",
+    "test:node-list-type-cell-layout": "node scripts/test-node-list-type-cell-layout.mjs",
     "test:watch": "vitest",
     "gql:validate": "node scripts/validate-graphql.mjs",
     "gql:schema": "node scripts/refresh-schema.mjs",
