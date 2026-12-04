@@ -1,8 +1,8 @@
 <!--
-  hadron-portal#2837: checks this node against the memory's schema, on click
-  (validateMemory, kind SCHEMA). Not NodeValidationBadge, which is advisory content
-  validation. "No violation" is said only when the check ran and listed everything
-  that could be this node's (hrn:node:hadronmemory.com:specs:cor:api:280:01).
+  hadron-portal#2837, #2891: checks this node against the memory's schema, on click
+  (checkNodeSchema). Not NodeValidationBadge, which is advisory content validation.
+  "No violation" is said only for a CONFORMS verdict
+  (hrn:node:hadronmemory.com:specs:cor:api:280:01).
   The result is held here, not in the page's `form`, which the page's other actions use.
 -->
 <script lang="ts">
@@ -62,21 +62,16 @@
   <LiveRegion class="mt-1">
     {#if error}
       <p data-testid="node-schema-unchecked" class="break-words text-red-700 dark:text-red-300">{error}</p>
-    {:else if result}
-      {#each result.violations as detail, i (i)}
-        <div class="flex min-w-0">
-          <span data-testid="node-schema-violation" class="min-w-0 max-w-full break-words rounded-lg bg-red-50 px-2 py-0.5 text-red-700 dark:bg-red-950 dark:text-red-300">
-            <span class="font-medium">{validationCheckLabel('SCHEMA')}:</span> {detail}
-          </span>
-        </div>
-      {/each}
-      {#if result.skipped}
-        <p data-testid="node-schema-unchecked" class={note}>{t('node.schema.skipped', 'The schema check did not run: {reason}', { reason: result.skipped })}</p>
-      {:else if result.capped}
-        <p data-testid="node-schema-unchecked" class={note}>{t('node.schema.capped', 'Schema check incomplete: only {shown} of {total} problems were listed, so this node may have a violation not shown.', { shown: result.capped.shown, total: result.capped.total })}</p>
-      {:else if result.violations.length === 0}
-        <p data-testid="node-schema-clean" class={note}>{t('node.schema.clean', 'No schema violation found.')}</p>
-      {/if}
+    {:else if result?.status === 'violates'}
+      <div class="flex min-w-0">
+        <span data-testid="node-schema-violation" class="min-w-0 max-w-full break-words rounded-lg bg-red-50 px-2 py-0.5 text-red-700 dark:bg-red-950 dark:text-red-300">
+          <span class="font-medium">{validationCheckLabel('SCHEMA')}:</span> {result.violation}
+        </span>
+      </div>
+    {:else if result?.status === 'not-run'}
+      <p data-testid="node-schema-unchecked" class={note}>{result.said}</p>
+    {:else if result?.status === 'conforms'}
+      <p data-testid="node-schema-clean" class={note}>{t('node.schema.clean', 'No schema violation found.')}</p>
     {/if}
   </LiveRegion>
 </div>
