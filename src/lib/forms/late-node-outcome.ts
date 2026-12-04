@@ -30,8 +30,10 @@ export const LATE_NODE_OUTCOME = Symbol('late-node-outcome');
  * included, so an entry never outlives its request). At most one request per form is in flight: superforms'
  * default `multipleSubmits: 'prevent'` refuses a second, and a second submit's controller is not recorded.
  */
-export function trackNodeRequests(origin: { name: () => string; urn: () => string }, report: ReportLateOutcome | undefined) {
-  const inflight = new Map<string, AbortController>();
+export function trackNodeRequests(origin: () => LateNodeOutcome, report: ReportLateOutcome | undefined) {
+  // Each request keeps the node it was sent from, read when it is sent: by the time the page is destroyed its own
+  // data already holds the next node's (QA F1 on portal#2982: the notice named the node the reader had moved to).
+  const inflight = new Map<string, { controller: AbortController; from: LateNodeOutcome }>();
   let destroyed = false;
   return {
     /** True once the instance has been destroyed: nothing it started may touch the page now shown. */
@@ -41,14 +43,14 @@ export function trackNodeRequests(origin: { name: () => string; urn: () => strin
     /** Starts tracking a request the page makes itself (not through superforms); pass the signal to its `fetch`. */
     begin: (key: string): AbortSignal => {
       const controller = new AbortController();
-      inflight.set(key, controller);
+      inflight.set(key, { controller, from: origin() });
       return controller.signal;
     },
     end: (key: string): void => {
       inflight.delete(key);
     },
     submit: (key: string) => (event: { controller: AbortController }): void => {
-      if (!inflight.has(key)) inflight.set(key, event.controller);
+      if (!inflight.has(key)) inflight.set(key, { controller: event.controller, from: origin() });
     },
     settled: (key: string) => (): void => {
       inflight.delete(key);
@@ -57,9 +59,10 @@ export function trackNodeRequests(origin: { name: () => string; urn: () => strin
     abandonAll(): boolean {
       destroyed = true;
       if (inflight.size === 0) return false;
-      for (const controller of inflight.values()) controller.abort();
+      const sent = [...inflight.values()];
       inflight.clear();
-      report?.({ name: origin.name(), urn: origin.urn() });
+      for (const { controller } of sent) controller.abort();
+      for (const { from } of sent) report?.(from);
       return true;
     },
   };

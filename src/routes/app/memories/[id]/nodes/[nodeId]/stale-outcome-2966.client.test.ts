@@ -108,8 +108,10 @@ async function navigateTo(target: Route, n: typeof A, search = '') {
   const url = new URL(`http://localhost/app/memories/mem-A/nodes/${n.id}${search}`);
   // Loaded first, then applied together: kit swaps the page store and the page's data in one step.
   const data = await dataFor(n, search);
-  page.update((p) => ({ ...p, url, params: { id: 'mem-A', nodeId: n.id }, data: { node: { id: n.id } }, form: null }));
+  // The page's data changes first, as it does in the browser: the instance being left already holds the next node's
+  // data when it is destroyed, so what it reports must have been read when its request was sent (QA F1).
   target.props.data = data;
+  page.update((p) => ({ ...p, url, params: { id: 'mem-A', nodeId: n.id }, data: { node: { id: n.id } }, form: null }));
   await settle();
 }
 

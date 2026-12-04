@@ -803,7 +803,7 @@
   // instance was made for. When the reader leaves that node this instance ends its in-flight requests (see
   // `$lib/forms/late-node-outcome`) and tells the next node's reader, through the layout, that they may have gone
   // through. Each form hands its submit and its answer to the tracker.
-  const requests = trackNodeRequests({ name: () => node.name, urn: () => fullUrn }, getContext<ReportLateOutcome | undefined>(LATE_NODE_OUTCOME));
+  const requests = trackNodeRequests(() => ({ name: node.name, urn: fullUrn }), getContext<ReportLateOutcome | undefined>(LATE_NODE_OUTCOME));
   onDestroy(() => { requests.abandonAll(); });
   function ownedOnError(message: () => MessageSink, text: string) {
     const own = postFailureOnError(message, text);
