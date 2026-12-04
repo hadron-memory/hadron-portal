@@ -2815,12 +2815,14 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         signal: requests.begin('revision'),
-      }).finally(() => requests.end('revision'));
+      });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) {
         historyError = d.error ?? 'Revision action failed';
         return false;
       }
+      // portal#2966: tracked until the reload is over too, so a reader who left meanwhile is told and B is not reloaded.
+      if (requests.destroyed) return false;
       await invalidateAll(); // refresh the node + the streamed revision list
       return true;
     } catch (e) {
@@ -2828,6 +2830,7 @@
       return false;
     } finally {
       historyBusy = false;
+      requests.end('revision');
     }
   }
 
@@ -2850,6 +2853,14 @@
     if (await postRevisionAction({ action: 'restore', revisionId: restoreTarget.id })) restoreTarget = null;
   }
   async function confirmLabel(text: string) {
+    // portal#2966: tracked until the label is written and the list refreshed.
+    try {
+      await saveLabel(text);
+    } finally {
+      requests.end('label');
+    }
+  }
+  async function saveLabel(text: string) {
     const target = labelTarget;
     if (!target || labelWritesPending.includes(target.id)) return;
     const generation = labelDialogGeneration;
@@ -2864,7 +2875,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'label', revisionId: target.id, revLabel: text }),
         signal: requests.begin('label'),
-      }).finally(() => requests.end('label'));
+      });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (current()) labelError = d.error ?? 'Revision action failed';
@@ -2885,6 +2896,7 @@
     // a write that already happened), so it reports on the History view.
     if (written) {
       if (current()) closeLabel();
+      if (requests.destroyed) return;
       try {
         await invalidateAll();
       } catch {
@@ -4677,7 +4689,7 @@
                     body: fd,
                     headers: { 'x-sveltekit-action': 'true' },
                     signal: requests.begin('reorder'),
-                  }).finally(() => requests.end('reorder'));
+                  });
                   if (!res.ok) throw new Error('Reorder failed');
                   // #974: an expired session answers with a sign-in redirect.
                   // Nothing typed is lost by following it: the order is a drag.
@@ -4686,12 +4698,14 @@
                     await goto(signin);
                     return;
                   }
+                  if (requests.destroyed) return;
                   await invalidateAll();
                 } catch (err) {
                   childDragError = err instanceof Error ? err.message : 'Reorder failed';
                   setTimeout(() => { childDragError = null; }, 3000);
                 } finally {
                   reordering = false;
+                  requests.end('reorder');
                 }
               }
             : undefined}

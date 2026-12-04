@@ -24,6 +24,8 @@ import Harness from './NodeRoute.harness.svelte';
 import { load } from './+page.server';
 
 const mockRequest = vi.fn();
+// A node with one saved revision, so the History tab offers its actions.
+let withRevisions = false;
 vi.mock('$lib/server/api', () => ({ gqlClient: () => ({ request: mockRequest }) }));
 vi.mock('$lib/server/guards', () => ({ requireNonConsumer: vi.fn().mockResolvedValue(undefined) }));
 
@@ -48,6 +50,7 @@ const PARENT = {
 };
 
 beforeEach(() => {
+  withRevisions = false;
   mockRequest.mockReset();
   resetNavigationCalls();
   resetKitAppliedResults();
@@ -55,7 +58,10 @@ beforeEach(() => {
   page.update((p) => ({ ...p, route: { id: NODE_ROUTE_ID }, data: { node: { id: A.id } } }));
   mockRequest.mockImplementation(async (doc: string, vars?: { ref?: string }) => {
     if (doc === NODE_BY_ID_QUERY || doc === NODE_QUERY) return { node: nodeOf(vars?.ref === B.id ? B : A) };
-    if (doc === NODE_REVISIONS_PAGE_QUERY) return { nodeRevisionsPage: { items: [], total: 0, hasMore: false } };
+    if (doc === NODE_REVISIONS_PAGE_QUERY) {
+      const items = withRevisions ? [{ id: 'r0', revNo: 0, nodeId: A.id, loc: 'foo', name: 'Foo', alias: null, description: null, tags: [], editedBy: null, revLabel: null, changedFields: [], createdAt: '2026-10-01T00:00:00Z' }] : [];
+      return { nodeRevisionsPage: { items, total: items.length, hasMore: false } };
+    }
     if (doc === COMMENT_THREADS_QUERY) return { commentThreads: { total: 0, items: [] } };
     if (doc === NODE_COMMENT_SUMMARY_QUERY) {
       return { node: { id: A.id, revision: 4, memory: { id: 'mem-A', urn: PARENT.graph.urn }, commentSummary: { openThreads: 0, resolvedThreads: 0, comments: 0, viewerOpenThreadId: null } } };
@@ -322,6 +328,37 @@ describe('the page\'s own fetch saves (the Source editor)', () => {
     await settle();
     expect(signal?.aborted, 'A\'s save is ended when the reader leaves A').toBe(true);
     expect(navigationCalls.filter((c) => c.fn === 'invalidateAll'), 'B is not reloaded by A\'s save').toEqual([]);
+    toldAboutA(target);
+  });
+
+  it('a revision action whose body is still arriving when the reader moves is ended and reported, and never reloads B', async () => {
+    withRevisions = true;
+    let signal: AbortSignal | undefined;
+    let release!: () => void;
+    const fetchMock = vi.fn((_url: unknown, init?: { signal?: AbortSignal }) => {
+      signal = init?.signal;
+      // The headers arrive at once; the body does not, and an abort ends it, as in the browser.
+      return Promise.resolve({
+        ok: true,
+        json: () => new Promise((resolve, reject) => {
+          release = () => resolve({});
+          signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+        }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const target = await mountNodeRoute('?tab=history');
+    buttonNamed(target, 'Clear')!.click();
+    flushSync();
+    buttonNamed(target, 'Clear all')!.click();
+    await settle();
+    expect(String(fetchMock.mock.calls.at(-1)![0])).toContain('/revisions');
+    await navigateTo(target, B, '?tab=history');
+    resetNavigationCalls();
+    release();
+    await settle();
+    expect(signal?.aborted, 'A\'s revision action is ended when the reader leaves A').toBe(true);
+    expect(navigationCalls.filter((c) => c.fn === 'invalidateAll'), 'B is not reloaded by A\'s action').toEqual([]);
     toldAboutA(target);
   });
 });
