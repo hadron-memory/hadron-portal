@@ -20,14 +20,16 @@ const app = (id: string, name: string) => ({
   agent: null, agents: [], memberCount: 1, surfaces: [],
 });
 
-async function mountApps(canDelete?: boolean | null) {
+async function mountApps(canDelete?: boolean | null, over: Array<boolean | null | undefined> | null = null) {
   setStubPage('https://example.test/app/orgs/org-1/apps', { id: 'org-1' });
   const m = mountComponent(Page as never, {
     data: {
       org: { id: 'org-1', name: 'Acme' },
-      apps: [app('a1', 'Alpha'), app('a2', 'Bravo')],
+      apps: [app('a1', 'Alpha'), app('a2', 'Bravo')].map((a, i) => {
+        const v = over ? over[i] : canDelete;
+        return v === undefined ? a : { ...a, canDelete: v };
+      }),
       deleteForm: await superValidate(zod4(deleteOrgAppSchema), { errors: false }),
-      ...(canDelete === undefined ? {} : { canDelete }),
     },
     form: null,
   } as never) as Mounted<Record<string, unknown>>;
@@ -72,13 +74,26 @@ describe('org apps row ⋯ menu (#1020)', () => {
   });
 });
 
-describe('org apps row ⋯ menu: Delete follows the viewer (portal#2842)', () => {
+describe('org apps row ⋯ menu: Delete follows the server per row (portal#2854)', () => {
   const itemsFor = async (canDelete: boolean | null) => {
     const target = await mountApps(canDelete);
     target.querySelector<HTMLButtonElement>('button[aria-label="Actions for Bravo"]')!.click();
     flushSync();
     return [...target.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].map((i) => i.textContent?.trim());
   };
+  it('each row follows its own answer', async () => {
+    const target = await mountApps(undefined, [true, false]);
+    const menu = async (name: string) => {
+      target.querySelector<HTMLButtonElement>(`button[aria-label="Actions for ${name}"]`)!.click();
+      flushSync();
+      const labels = [...target.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].map((i) => i.textContent?.trim());
+      target.querySelector<HTMLButtonElement>(`button[aria-label="Actions for ${name}"]`)!.click();
+      flushSync();
+      return labels;
+    };
+    expect(await menu('Alpha')).toEqual(['Manage', 'Delete']);
+    expect(await menu('Bravo')).toEqual(['Manage']);
+  });
   it('a viewer who cannot delete is offered Manage only', async () => {
     expect(await itemsFor(false)).toEqual(['Manage']);
   });
