@@ -232,6 +232,23 @@ describe('clone form: a same-route App change re-seeds the family pre-fill (port
     expect(fd.getAll('familyIn')).toEqual(['glm']);
     expect(String(fd.get('requirementsBase'))).toContain('glm');
   });
+
+  // portal#2964: the end-condition boxes are bound too, so they re-seed beside their new base.
+  it('portal#2964: re-seeds the end conditions beside the new base', async () => {
+    const withConditions = (appId: string, endConditions: string[]) => {
+      const c = cloneOf(appId, []);
+      return { ...c, values: { ...c.values, endConditions } };
+    };
+    const props = reactiveProps<Record<string, unknown>>({ data: dataWith('app-1', withConditions('app-1', ['PR_FROZEN'])), form: null });
+    const m = mountComponent(Page as never, props as never) as Mounted<Record<string, unknown>>;
+    mounted.push(m);
+    await tick(2);
+    props.data = dataWith('app-2', withConditions('app-2', ['SEATS_STARTED']));
+    await tick(3);
+    const fd = new FormData(m.target.querySelector<HTMLFormElement>('form')!);
+    expect(fd.getAll('endConditions')).toEqual(['SEATS_STARTED']);
+    expect(fd.get('endConditionsBase')).toBe('SEATS_STARTED');
+  });
 });
 
 // George's residual F2 on portal#2161: the requirements-visibility predicate must follow the

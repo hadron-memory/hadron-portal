@@ -1,8 +1,9 @@
 <script lang="ts">
   import SelectTask from '$lib/components/agent-tasks/SelectTask.svelte';
   import TaskReferencesEditor from '$lib/components/agent-tasks/TaskReferencesEditor.svelte';
+  import TaskEndConditionFields from '$lib/components/agent-tasks/TaskEndConditionFields.svelte';
   import { readReferences } from '$lib/agent-tasks/references';
-  import type { TaskChoice } from '$lib/agent-tasks/types';
+  import type { TaskChoice, TaskEndCondition } from '$lib/agent-tasks/types';
   import { onMount, tick, untrack } from 'svelte';
   import { enhance } from '$app/forms';
   import Breadcrumb from '$lib/components/Breadcrumb.svelte';
@@ -141,6 +142,7 @@
         // and excludeWorkers are one-way selected/seedList reads of cloneReq and follow alone.)
         familyIn = [...(cloneReq?.familyIn ?? [])];
         familyNotIn = [...(cloneReq?.familyNotIn ?? [])];
+        endConditions = [...(data.clone?.values.endConditions ?? [])];
       }
       planningApp = key;
     });
@@ -149,6 +151,11 @@
   let assignee = $state(v('assignee') || 'nobody');
   let familyIn = $state<string[]>(seedList('familyIn', cloneReqSeed?.familyIn ?? []));
   let familyNotIn = $state<string[]>(seedList('familyNotIn', cloneReqSeed?.familyNotIn ?? []));
+  // portal#2964: boxes post nothing when unticked, and they are always visible, so once a submit's values exist an
+  // absent key means "none ticked".
+  let endConditions = $state<TaskEndCondition[]>(
+    untrack(() => (result?.values ? (vs('endConditions') as TaskEndCondition[]) : [...(cloneSeed?.values.endConditions ?? [])])),
+  );
   let submitting = $state(false);
 
   const backlog = $derived(start === 'backlog');
@@ -292,6 +299,7 @@
         <input type="hidden" name="tagsBase" value={data.clone.values.tags} />
         <input type="hidden" name="closeSessionWhenDoneBase" value={data.clone.values.closeSessionWhenDone ? 'true' : 'false'} />
         <input type="hidden" name="finishWithChildBase" value={data.clone.values.finishWithChild ? 'true' : 'false'} />
+        <input type="hidden" name="endConditionsBase" value={(data.clone.values.endConditions ?? []).join(',')} />
         <input type="hidden" name="referencesBase" value={data.clone.values.references} />
         <input type="hidden" name="requirementsBase" value={data.clone.values.requirements} />
         <input type="hidden" name="cloneParentBase" value={data.clone.parent.choice} />
@@ -521,6 +529,8 @@
           {t('app.tasks.write.finish-with-child.help', 'On: the platform finishes this task once every child task is finished. A child that is cancelled, pending or in the backlog keeps it open. Off: it is finished by hand.')}
         </p>
       </div>
+
+      <TaskEndConditionFields bind:value={endConditions} held={data.clone?.values.endConditions ?? []} idPrefix="new" />
 
       {#if shownRefusal && shownRefusal.kind !== 'invalid'}
         <div bind:this={alertBox} tabindex="-1"><WriteRefusalAlert refusal={shownRefusal} /></div>

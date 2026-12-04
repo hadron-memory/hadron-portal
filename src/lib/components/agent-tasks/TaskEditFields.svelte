@@ -23,6 +23,7 @@
   import type { AgentTaskDetail } from '$lib/agent-tasks/types';
   import type { MemoriesRead } from '$lib/node-choices';
   import TaskReferencesEditor from './TaskReferencesEditor.svelte';
+  import TaskEndConditionFields from './TaskEndConditionFields.svelte';
 
   let {
     task,
@@ -63,6 +64,8 @@
   let startByLocal = $state(isoToLocalInput(seed.startBy));
   let closeSession = $state(seed.closeSessionWhenDone);
   let finishWithChild = $state(seed.finishWithChild);
+  const baseEndConditions = seed.endConditions ?? [];
+  let endConditions = $state([...baseEndConditions]);
   let role = $state(baseReq.role ?? '');
   let familyIn = $state<string[]>([...baseReq.familyIn]);
   let familyNotIn = $state<string[]>([...baseReq.familyNotIn]);
@@ -116,6 +119,7 @@
 <input type="hidden" name="startByBase" value={seed.startBy ?? ''} />
 <input type="hidden" name="closeSessionWhenDoneBase" value={String(seed.closeSessionWhenDone)} />
 <input type="hidden" name="finishWithChildBase" value={String(seed.finishWithChild)} />
+<input type="hidden" name="endConditionsBase" value={baseEndConditions.join(',')} />
 <input type="hidden" name="requirementsBase" value={JSON.stringify(baseReq)} />
 <input type="hidden" name="referencesBase" value={JSON.stringify(baseRefs)} />
 <input type="hidden" name="startByUtc" value={startByUtc} />
@@ -212,3 +216,5 @@
     {t('app.tasks.write.finish-with-child.help', 'On: the platform finishes this task once every child task is finished. A child that is cancelled, pending or in the backlog keeps it open. Off: it is finished by hand.')}
   </p>
 </div>
+
+<TaskEndConditionFields bind:value={endConditions} held={baseEndConditions} idPrefix="edit" />

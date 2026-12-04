@@ -1,6 +1,7 @@
 import { t } from '$lib/i18n/t';
 import { startByIso } from './start-by';
 import { readReferences, referenceInput, sameReferences } from './references';
+import { changedEndConditions } from './end-conditions';
 import { readBaseRequirements, requirementsOverride, sameList, str, tagList } from './form-bases';
 
 /**
@@ -72,6 +73,10 @@ export function taskEditPatch(fd: FormData): TaskEditPatch {
     const now = fd.get('finishWithChild') === 'on';
     if ((was === 'true' || was === 'false') && now !== (was === 'true')) input.finishWithChild = now;
   }
+
+  // portal#2964 (hadron-server#5971): the end conditions, sent only when the reader changed them.
+  const endConditions = changedEndConditions(fd);
+  if (endConditions) input.endConditions = endConditions;
 
   if (fd.has('referencesBase')) {
     const was = readReferences(fd.get('referencesBase'));

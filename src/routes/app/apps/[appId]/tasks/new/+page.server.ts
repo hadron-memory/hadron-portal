@@ -25,8 +25,9 @@ import { isProjectZero, parseHandle, resolveSegment, taskHref } from '$lib/agent
 import { startByIso } from '$lib/agent-tasks/start-by';
 import { readReferences, referenceInput } from '$lib/agent-tasks/references';
 import { taskClonePatch } from '$lib/agent-tasks/clone';
+import { postedEndConditions } from '$lib/agent-tasks/end-conditions';
 import type { WriteRefusal } from '$lib/agent-tasks/actions';
-import type { AgentTaskDetail } from '$lib/agent-tasks/types';
+import type { AgentTaskDetail, TaskEndCondition } from '$lib/agent-tasks/types';
 import type { MemoriesRead } from '$lib/node-choices';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -125,6 +126,7 @@ type ClonePrefill = {
     tags: string;
     closeSessionWhenDone: boolean;
     finishWithChild: boolean;
+    endConditions: TaskEndCondition[];
     priority: number | null;
     references: string;
     requirements: string;
@@ -166,6 +168,7 @@ async function clonePrefill(client: GraphQLClient, src: AgentTaskDetail): Promis
       tags: src.tags.join(', '),
       closeSessionWhenDone: src.closeSessionWhenDone,
       finishWithChild: src.finishWithChild,
+      endConditions: src.endConditions ?? [],
       priority: src.priority ?? null,
       references: JSON.stringify((src.references ?? []).map((r) => ({ kind: r.kind, target: r.target, label: r.label ?? null }))),
       requirements: JSON.stringify({
@@ -180,12 +183,25 @@ async function clonePrefill(client: GraphQLClient, src: AgentTaskDetail): Promis
 }
 
 /**
+ * portal#2964: the server answers TASK_NOT_OWNER both for a priority the caller may not set and for any named end
+ * conditions on a clone outside the owner chain, so the sentence follows what this save sent.
+ */
+function notOwnerMessage(sent: Record<string, unknown>): string {
+  if (!('endConditions' in sent)) {
+    return t('app.tasks.clone.refusal.priority', 'You can’t set that priority. Leave it copied, or choose one you may set.');
+  }
+  return 'priority' in sent
+    ? t('app.tasks.clone.refusal.priority-and-end-conditions', 'You can’t set that priority or change the end conditions of this task’s clone. Leave both copied, or change only what you may set.')
+    : t('app.tasks.clone.refusal.end-conditions', 'You can’t change the end conditions of this task’s clone. Leave them copied.');
+}
+
+/**
  * portal#2161 Ask 3: the clone refusals in plain words, each naming the remedy the form offers.
  * TASK_NOT_FOUND is exactly "Task not found" — unknown, unreadable and cross-App sources and
  * parents alike (no existence oracle), so no reason is given. Every other code (a clone runs
  * every create gate) renders the server's own message, verbatim.
  */
-function cloneRefusal(r: WriteRefusal): WriteRefusal {
+function cloneRefusal(r: WriteRefusal, sent: Record<string, unknown> = {}): WriteRefusal {
   if (r.kind !== 'refused') return r;
   switch (r.code) {
     case 'TASK_NOT_ASSIGNEE':
@@ -193,7 +209,7 @@ function cloneRefusal(r: WriteRefusal): WriteRefusal {
     case 'TASK_ENDED':
       return { ...r, message: t('app.tasks.clone.refusal.parent-ended', 'The parent you chose has ended. Choose another parent, or none.') };
     case 'TASK_NOT_OWNER':
-      return { ...r, message: t('app.tasks.clone.refusal.priority', 'You can’t set that priority. Leave it copied, or choose one you may set.') };
+      return { ...r, message: notOwnerMessage(sent) };
     case 'TASK_NOT_FOUND':
       return { ...r, message: t('app.tasks.clone.refusal.not-found', 'Task not found') };
     default:
@@ -251,7 +267,7 @@ async function cloneTask(fd: FormData, values: Record<string, string | string[]>
     { taskRef: sourceId, input },
     'cloneAgentTask',
   );
-  return createdResult('clone', out, (d) => d?.cloneAgentTask, `/app/apps/${appId}`, values, cloneRefusal, { cloned: true });
+  return createdResult('clone', out, (d) => d?.cloneAgentTask, `/app/apps/${appId}`, values, (r) => cloneRefusal(r, input), { cloned: true });
 }
 
 /**
@@ -402,6 +418,9 @@ export const actions: Actions = {
     input.closeSessionWhenDone = fd.get('closeSessionWhenDone') === 'on';
     // portal#2944: the server's default is false, so only a ticked switch is sent.
     if (fd.get('finishWithChild') === 'on') input.finishWithChild = true;
+    // portal#2964: the server's default is none, so only ticked conditions are sent.
+    const endConditions = postedEndConditions(fd);
+    if (endConditions.length) input.endConditions = endConditions;
     // portal#2606 (hadron-server#4997): a project is a top-level task with the marker; `project: true`
     // makes both, and the server refuses a contradiction in its own words. Unticked sends nothing.
     if (fd.get('project') === 'on') input.project = true;
