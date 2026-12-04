@@ -305,13 +305,13 @@
     const url = `${basePath}/nodes/${originId}?/updateContent`;
     const text = contentDraft.text;
     const expectedRevision = contentDraft.baseRevision;
-    const stillOurs = () => seq === contentSaveSeq && node.id === originId;
+    const stillOurs = () => seq === contentSaveSeq && node.id === originId && !requests.destroyed;
 
     saving = true;
     contentSaveError = null;
     contentConflict = false;
     try {
-      const result = await submitTextDraft({ url, field: 'content', text, expectedRevision });
+      const result = await submitTextDraft({ url, field: 'content', text, expectedRevision, signal: requests.begin('content') }).finally(() => requests.end('content'));
       if (!stillOurs()) return;
       if (result.ok) {
         if (!(await refreshAfterSave())) {
@@ -431,13 +431,13 @@
     const url = `${basePath}/nodes/${originId}?/updateAbstract`;
     const text = abstractDraft.text;
     const expectedRevision = abstractDraft.baseRevision;
-    const stillOurs = () => seq === abstractSaveSeq && node.id === originId;
+    const stillOurs = () => seq === abstractSaveSeq && node.id === originId && !requests.destroyed;
 
     savingAbstract = true;
     abstractSaveError = null;
     abstractConflict = false;
     try {
-      const result = await submitTextDraft({ url, field: 'abstract', text, expectedRevision });
+      const result = await submitTextDraft({ url, field: 'abstract', text, expectedRevision, signal: requests.begin('abstract') }).finally(() => requests.end('abstract'));
       if (!stillOurs()) return;
       if (result.ok) {
         if (!(await refreshAfterSave())) {
@@ -677,12 +677,12 @@
     const url = `${basePath}/nodes/${originId}?/updateData`;
     const text = dataDraft.text;
     const baseline = dataDraft.baseline;
-    const stillOurs = () => seq === dataSaveSeq && node.id === originId;
+    const stillOurs = () => seq === dataSaveSeq && node.id === originId && !requests.destroyed;
 
     savingData = true;
     dataSaveError = null;
     try {
-      const result = await submitJsonDraft({ url, field: 'data', text, baseline });
+      const result = await submitJsonDraft({ url, field: 'data', text, baseline, signal: requests.begin('data') }).finally(() => requests.end('data'));
       if (!stillOurs()) return;
       if (result.ok) {
         await invalidateAll();
@@ -1836,12 +1836,12 @@
     const url = `${basePath}/nodes/${originId}?/updateProperties`;
     const text = propertiesDraft.text;
     const baseline = propertiesDraft.baseline;
-    const stillOurs = () => seq === propertiesSaveSeq && node.id === originId;
+    const stillOurs = () => seq === propertiesSaveSeq && node.id === originId && !requests.destroyed;
 
     savingProperties = true;
     propertiesSaveError = null;
     try {
-      const result = await submitJsonDraft({ url, field: 'properties', text, baseline });
+      const result = await submitJsonDraft({ url, field: 'properties', text, baseline, signal: requests.begin('properties') }).finally(() => requests.end('properties'));
       if (!stillOurs()) return;
       if (result.ok) {
         await invalidateAll();
@@ -2814,7 +2814,8 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-      });
+        signal: requests.begin('revision'),
+      }).finally(() => requests.end('revision'));
       const d = await res.json().catch(() => ({}));
       if (!res.ok) {
         historyError = d.error ?? 'Revision action failed';
@@ -2862,7 +2863,8 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'label', revisionId: target.id, revLabel: text }),
-      });
+        signal: requests.begin('label'),
+      }).finally(() => requests.end('label'));
       const d = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (current()) labelError = d.error ?? 'Revision action failed';
@@ -4669,7 +4671,8 @@
                     method: 'POST',
                     body: fd,
                     headers: { 'x-sveltekit-action': 'true' },
-                  });
+                    signal: requests.begin('reorder'),
+                  }).finally(() => requests.end('reorder'));
                   if (!res.ok) throw new Error('Reorder failed');
                   // #974: an expired session answers with a sign-in redirect.
                   // Nothing typed is lost by following it: the order is a drag.

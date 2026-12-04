@@ -11,6 +11,10 @@
  * instance, which is going away, has no pending state left to get stuck. What the abort cannot tell is whether the
  * server had committed the request, so the reader of the next node is told exactly that: it may or may not have.
  * An abort ends the browser's wait only; the server carries on.
+ *
+ * The page's own `fetch` saves (the Source editors, revision actions, reorder) are tracked the same way through
+ * `begin`/`end`: they pass the signal to their fetch, and a save that outlives the instance never reaches the
+ * `invalidateAll()` that would reload the next node.
  */
 
 /** What the next node's reader is told: a request sent from this node, left in flight, outcome unknown. */
@@ -28,7 +32,21 @@ export const LATE_NODE_OUTCOME = Symbol('late-node-outcome');
  */
 export function trackNodeRequests(origin: { name: () => string; urn: () => string }, report: ReportLateOutcome | undefined) {
   const inflight = new Map<string, AbortController>();
+  let destroyed = false;
   return {
+    /** True once the instance has been destroyed: nothing it started may touch the page now shown. */
+    get destroyed(): boolean {
+      return destroyed;
+    },
+    /** Starts tracking a request the page makes itself (not through superforms); pass the signal to its `fetch`. */
+    begin: (key: string): AbortSignal => {
+      const controller = new AbortController();
+      inflight.set(key, controller);
+      return controller.signal;
+    },
+    end: (key: string): void => {
+      inflight.delete(key);
+    },
     submit: (key: string) => (event: { controller: AbortController }): void => {
       if (!inflight.has(key)) inflight.set(key, event.controller);
     },
@@ -37,6 +55,7 @@ export function trackNodeRequests(origin: { name: () => string; urn: () => strin
     },
     /** Ends every request still in flight and reports it once. Call when the page instance is destroyed. */
     abandonAll(): boolean {
+      destroyed = true;
       if (inflight.size === 0) return false;
       for (const controller of inflight.values()) controller.abort();
       inflight.clear();

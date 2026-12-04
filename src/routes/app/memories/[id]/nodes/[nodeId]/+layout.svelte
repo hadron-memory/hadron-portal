@@ -29,8 +29,8 @@
 <LiveRegion data-testid="late-node-outcome-region">
   {#each late as outcome (outcome.urn)}
     <div data-testid="late-node-outcome" class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
-      <p>{t('node.late-outcome', 'A request sent from {name} was still waiting when you left it. It may or may not have gone through. Check it there before you repeat it.', { name: outcome.name })}</p>
-      <Urn value={outcome.urn} type="node" />
+      <p class="break-words">{t('node.late-outcome', 'A request sent from {name} was still waiting when you left it. It may or may not have gone through. Check it there before you repeat it.', { name: outcome.name })}</p>
+      <Urn value={outcome.urn} type="node" linked />
       <button
         type="button"
         class="mt-2 min-h-11 min-w-11 text-sm underline"

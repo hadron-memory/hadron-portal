@@ -19,6 +19,7 @@ import { beginEnhanced, kitAppliedResults, lastRequestSignal, resetKitAppliedRes
 import { navigationCalls, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import { NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_APPROVAL_QUERY } from '$lib/server/queries';
 import { COMMENT_THREADS_QUERY, NODE_COMMENT_SUMMARY_QUERY, SELF_MEMORY_ACCESS_QUERY } from '$lib/server/comments';
+import { createNodeStrings } from '$lib/i18n/create-node-strings';
 import Harness from './NodeRoute.harness.svelte';
 import { load } from './+page.server';
 
@@ -66,6 +67,7 @@ beforeEach(() => {
 });
 const mounted: Array<Mounted<Record<string, unknown>>> = [];
 afterEach(() => {
+  vi.unstubAllGlobals();
   while (mounted.length) mounted.pop()!.unmount();
   document.body.innerHTML = '';
 });
@@ -282,5 +284,42 @@ describe('case 3: a stalled request from node A does not hold up node B', () => 
     const sent = await beginEnhanced(formB);
     expect(typeof sent).toBe('function');
     expect(lastRequestSignal(formB).aborted).toBe(false);
+  });
+});
+
+describe('the page\'s own fetch saves (the Source editor)', () => {
+  const buttonNamed = (t: HTMLElement, label: string) => Array.from(t.querySelectorAll('button')).find((b) => b.textContent?.trim() === label);
+
+  it('a content save in flight when the reader moves is ended and reported, and never reloads B', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    let release!: () => void;
+    let signal: AbortSignal | undefined;
+    const fetchMock = vi.fn((_url: unknown, init?: { signal?: AbortSignal }) => {
+      signal = init?.signal;
+      return new Promise((resolve, reject) => {
+        release = () => resolve({ text: async () => JSON.stringify({ type: 'success', status: 200, data: '[]' }) });
+        // What the browser does with an aborted request.
+        signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const target = await mountNodeRoute();
+    buttonNamed(target, 'Source')!.click();
+    flushSync();
+    const area = Array.from(target.querySelectorAll<HTMLTextAreaElement>('textarea')).find((a) => a.placeholder === createNodeStrings.contentSourcePlaceholder())!;
+    area.value = 'edited draft';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    const save = Array.from(buttonNamed(target, 'Preview')!.parentElement!.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save')!;
+    save.click();
+    await settle();
+    expect(String(fetchMock.mock.calls.at(-1)![0])).toContain('?/updateContent');
+    await navigateTo(target, B);
+    resetNavigationCalls();
+    release();
+    await settle();
+    expect(signal?.aborted, 'A\'s save is ended when the reader leaves A').toBe(true);
+    expect(navigationCalls.filter((c) => c.fn === 'invalidateAll'), 'B is not reloaded by A\'s save').toEqual([]);
+    toldAboutA(target);
   });
 });

@@ -192,13 +192,15 @@ export async function submitJsonDraft(opts: {
   text: string;
   baseline: unknown;
   fetchImpl?: typeof fetch;
+  /** Ends the request, for a page that is going away (portal#2966). */
+  signal?: AbortSignal;
 }): Promise<SubmitResult> {
   const fd = new FormData();
   fd.set(opts.field, opts.text);
   // The field's null rule, matching the action's: properties treat absent and
   // `{}` as one state, data does not (@codex on #896).
   fd.set('baseline', await jsonFingerprint(opts.baseline, { nullIsEmpty: opts.field === 'properties' }));
-  return postSourceSave({ url: opts.url, body: fd, field: opts.field, fetchImpl: opts.fetchImpl });
+  return postSourceSave({ url: opts.url, body: fd, field: opts.field, fetchImpl: opts.fetchImpl, signal: opts.signal });
 }
 
 /**
@@ -211,11 +213,14 @@ export async function postSourceSave(opts: {
   body: FormData;
   field: string;
   fetchImpl?: typeof fetch;
+  /** Ends the request, for a page that is going away (portal#2966). */
+  signal?: AbortSignal;
 }): Promise<SubmitResult> {
   const res = await (opts.fetchImpl ?? fetch)(opts.url, {
     method: 'POST',
     body: opts.body,
     headers: { 'x-sveltekit-action': 'true' },
+    signal: opts.signal,
   });
   const result = deserialize(await res.text());
   if (result.type === 'success') return { ok: true };
