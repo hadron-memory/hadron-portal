@@ -90,3 +90,17 @@ describe('#1262 clone page', () => {
     expect(root.querySelector<HTMLInputElement>('#clone-name')!.value).toBe('');
   });
 });
+
+describe('portal#2979: a clone that stays to show its grant requests', () => {
+  it('shows the report and the way to the clone, and no form to submit again', async () => {
+    const sv = await superValidate({ target: 'org-2', name: '', slug: '' }, zod4(cloneAgentSchema), { errors: false });
+    (sv as any).message = {
+      type: 'success', text: 'Agent cloned.', createdHref: '/app/agents/new-9',
+      grantOutcome: { kind: 'report', apps: {}, report: { written: [], alreadyPending: [], skipped: [{ requestNodeId: 'node-s', reason: 'NO_ACTION', appId: 'app-b' }] } },
+    };
+    const root = await open({ form: { form: sv } });
+    expect(root.textContent).toContain('node-s');
+    expect(root.querySelector('a[href="/app/agents/new-9"]')).not.toBeNull();
+    expect(root.querySelector('form')!.closest('[hidden]')).not.toBeNull();
+  });
+});

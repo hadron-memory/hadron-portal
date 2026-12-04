@@ -15,6 +15,9 @@ import { readInstallGrantReport, type InstallAgentResult } from '$lib/grants/ins
  * being load-bearing.
  */
 
+import { runWithGrantReport } from '$lib/server/door-grant-report';
+import { createAppDoor } from '$lib/server/door-mutations';
+import { mustReadBeforeLeaving, type DoorGrantOutcome } from '$lib/grants/door-report';
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Infer } from 'sveltekit-superforms';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
@@ -28,7 +31,6 @@ import { requireNonConsumer } from '$lib/server/guards';
 import {
   ORGANIZATIONS_QUERY,
   AGENT_PUBLIC_QUERY,
-  CREATE_APP_MUTATION,
   INSTALL_AGENT_INTO_APP_MUTATION,
   ORG_APPS_FOR_REGISTER_QUERY,
 } from '$lib/server/queries';
@@ -235,9 +237,9 @@ export const actions: Actions = {
     const { name, urn, appType } = form.data;
     const surfaces = appType === 'CHATBOT' ? ['chat'] : ['mcp'];
 
-    let createdApp: App;
+    let created: { entity: { id: string }; grantOutcome: DoorGrantOutcome };
     try {
-      const result = await client.request<{ createApp: App }>(CREATE_APP_MUTATION, {
+      created = await runWithGrantReport<{ id: string }>(client, createAppDoor(), {
         orgRef: params.id,
         agentRef: params.aid,
         name,
@@ -245,7 +247,6 @@ export const actions: Actions = {
         appType,
         surfaces,
       });
-      createdApp = result.createApp;
     } catch (e) {
       const limit = limitRefusal(e);
       if (limit) return message(form, limitMessage(limit), { status: limit.status });
@@ -262,6 +263,11 @@ export const actions: Actions = {
     }
 
     // #648: the App detail is the canonical org-optional /app/apps/[appId].
-    throw redirect(303, `/app/apps/${createdApp.id}`);
+    const createdHref = `/app/apps/${created.entity.id}`;
+    // portal#2979: the report is the only copy, so a report with something in it is read before leaving.
+    if (mustReadBeforeLeaving(created.grantOutcome)) {
+      return message(form, { type: 'success', text: t('install.created', 'App created.'), grantOutcome: created.grantOutcome, createdHref });
+    }
+    throw redirect(303, createdHref);
   },
 };
