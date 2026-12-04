@@ -19,6 +19,7 @@ try {
   const cssResponse = await fetch(new URL('src/app.css?direct', origin));
   assert.equal(cssResponse.status, 200, `src/app.css?direct was not served (HTTP ${cssResponse.status}), so the page would run unstyled`);
   const css = await cssResponse.text();
+  assert.match(cssResponse.headers.get('content-type') ?? '', /css/, `src/app.css?direct was served as ${cssResponse.headers.get('content-type')}, not CSS (${cssResponse.url})`);
   assert.ok(css.length > 1000, 'src/app.css?direct came back empty');
   browser = await chromium.launch({ headless: true });
   for (const dark of [false, true]) {
