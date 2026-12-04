@@ -4090,6 +4090,19 @@ export const NODE_DATA_READ_QUERY = /* GraphQL */ `
   }
 `;
 
+// hadron-portal#2891: "Check schema" is the server's per-node verdict
+// (hadron-server#5736). Gate on `status`.
+export const NODE_SCHEMA_CHECK_QUERY = /* GraphQL */ `
+  query NodeSchemaCheck($nodeRef: ID!) {
+    checkNodeSchema(nodeRef: $nodeRef) {
+      nodeId
+      status
+      violation
+      notApplicableReason
+    }
+  }
+`;
+
 // hadron-portal#2837: the saved node behind "Check schema": which node the route names,
 // whether the schema check applies to it, and the revision the answer is about.
 export const NODE_SCHEMA_TARGET_QUERY = /* GraphQL */ `
