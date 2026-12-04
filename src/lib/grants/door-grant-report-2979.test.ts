@@ -79,7 +79,26 @@ describe.each(doors)('$name', (door) => {
     else expect(outcomeOf(value)).toEqual({ kind: 'unsupported' });
   });
 
+  it('falls back on what a real older server answers: the report fields are rejected too', async () => {
+    // Measured 2026-12-04 against a server without the successors: the fragment is validated on its own.
+    const invalid = (message: string) => ({ message, extensions: { code: 'GRAPHQL_VALIDATION_FAILED' } });
+    const old = Object.assign(new Error('validation'), { response: { errors: [
+      invalid('Cannot query field "appId" on type "InstallGrantWritten".'),
+      invalid('Cannot query field "appId" on type "InstallGrantWritten".'),
+      invalid('Cannot query field "appId" on type "InstallGrantSkipped".'),
+      invalid(`Cannot query field "${door.successor}" on type "Mutation".`),
+    ] } });
+    mockRequest.mockImplementation(async (doc: string) => {
+      if (doc.includes(`${door.successor}(`)) throw old;
+      return { [door.old]: door.value };
+    });
+    await settle(door.run());
+    expect(mutations()).toHaveLength(2);
+  });
+
   it.each([
+    ['report-field errors without the unknown mutation', Object.assign(new Error('x'), { response: { errors: [{ message: 'Cannot query field "appId" on type "InstallGrantWritten".', extensions: { code: 'GRAPHQL_VALIDATION_FAILED' } }] } })],
+    ['the unknown mutation beside an execution error', Object.assign(new Error('x'), { response: { errors: [{ message: `Cannot query field "${door.successor}" on type "Mutation".` }, { message: 'boom', path: ['x'], extensions: { code: 'INTERNAL_SERVER_ERROR' } }] } })],
     ['a refusal', Object.assign(new Error('x'), { response: { errors: [{ message: 'no', path: [door.successor], extensions: { code: 'FORBIDDEN' } }] } })],
     ['a timeout', new Error('fetch failed')],
     ['an execution error quoting the name', Object.assign(new Error('x'), { response: { errors: [{ message: `Cannot query field "${door.successor}" on type "Mutation".`, path: [door.successor] }] } })],
