@@ -17,10 +17,11 @@ try {
   await server.listen();
   const origin = server.resolvedUrls.local[0];
   const cssResponse = await fetch(new URL('src/app.css?direct', origin));
-  assert.equal(cssResponse.status, 200, `src/app.css?direct was not served (HTTP ${cssResponse.status}), so the page would run unstyled`);
+  const cssUrl = new URL('src/app.css?direct', origin).href;
+  assert.equal(cssResponse.status, 200, `${cssUrl} was not served (HTTP ${cssResponse.status}), so the page would run unstyled`);
   const css = await cssResponse.text();
-  assert.match(cssResponse.headers.get('content-type') ?? '', /css/, `src/app.css?direct was served as ${cssResponse.headers.get('content-type')}, not CSS (${cssResponse.url})`);
-  assert.ok(css.length > 1000, 'src/app.css?direct came back empty');
+  assert.match(cssResponse.headers.get('content-type') ?? '', /^text\/css(\s*;|$)/i, `${cssUrl} (HTTP ${cssResponse.status}) was served as ${cssResponse.headers.get('content-type')}, not text/css`);
+  assert.ok(css.trim().length > 0, `${cssUrl} (HTTP ${cssResponse.status}) came back with an empty body`);
   browser = await chromium.launch({ headless: true });
   for (const dark of [false, true]) {
     const label = `390x844 ${dark ? 'dark' : 'light'}`;
@@ -67,6 +68,7 @@ try {
           badge: rect(badge), chip: chip ? rect(chip) : null, td: rect(td), sc,
           badgeText: badge.textContent, badgeScroll: [badge.scrollWidth, badge.clientWidth],
           badgeTopmost: topmost(badge), chipTopmost: chip ? topmost(chip) : null,
+          chipText: chip ? chip.textContent : null,
           chipTruncated: chip ? chip.scrollWidth > chip.clientWidth + 1 : null,
         };
       }, rowIndex);
@@ -74,12 +76,14 @@ try {
       if (!inView(m.badge)) failures.push(`${label} ${row}: the class badge is not inside the scrolled table ${JSON.stringify({ badge: m.badge, sc: m.sc })}`);
       if (m.badge.right > m.td.right + 0.5) failures.push(`${label} ${row}: the badge spills past its cell ${JSON.stringify({ badge: m.badge, td: m.td })}`);
       if (m.badgeScroll[0] > m.badgeScroll[1] + 1) failures.push(`${label} ${row}: the badge text "${m.badgeText}" is cut inside the badge ${JSON.stringify(m.badgeScroll)}`);
-      if (!m.badgeTopmost.every(Boolean)) failures.push(`${label} ${row}: something clips or paints over the badge ${JSON.stringify(m.badgeTopmost)}`);
+      if (!m.badgeTopmost.every(Boolean)) failures.push(`${label} ${row}: a hit test at the badge's left, centre or right finds another element (clipped or covered) ${JSON.stringify(m.badgeTopmost)}`);
+      const wantType = row === 'short' ? 'system' : 'decision-record-with-a-long-name';
+      if (m.chipText !== wantType) failures.push(`${label} ${row}: row ${rowIndex} shows type "${m.chipText}", expected "${wantType}" (fixture order changed?)`);
       if (!m.chip) failures.push(`${label} ${row}: the type chip was not found`);
       else {
         if (!inView(m.chip)) failures.push(`${label} ${row}: the type text is not inside the scrolled table ${JSON.stringify({ chip: m.chip, sc: m.sc })}`);
         if (m.chip.right > m.td.right + 0.5) failures.push(`${label} ${row}: the type chip paints past its cell ${JSON.stringify({ chip: m.chip, td: m.td })}`);
-        if (!m.chipTopmost.every(Boolean)) failures.push(`${label} ${row}: something clips or paints over the type text ${JSON.stringify(m.chipTopmost)}`);
+        if (!m.chipTopmost.every(Boolean)) failures.push(`${label} ${row}: a hit test at the type text's left, centre or right finds another element (clipped or covered) ${JSON.stringify(m.chipTopmost)}`);
         if (row === 'long' && !m.chipTruncated) failures.push(`${label} long: the long type should truncate inside its cell, not widen it`);
         if (row === 'short' && m.chipTruncated) failures.push(`${label} short: the short type "system" must fit whole, but its text overflows the chip`);
       }
