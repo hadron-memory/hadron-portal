@@ -1,8 +1,10 @@
 // portal#2961 (from #2943): the NodeList Type cell at 390px, in real Chromium with the compiled app.css.
 // The class-name pins in NodeList.class-2695.client.test.ts cannot see a fixed column width or an ancestor's overflow
 // clipping the badge, because jsdom paints nothing. So: scroll the table until the Type cell is in view and check that
-// the class badge and the type text really come into view, whole, and are the topmost thing at their own pixels
-// (an overflow-clipping ancestor or a neighbouring cell painting over them makes elementFromPoint miss).
+// the class badge and the type text really come into view, whole, inside their cell, and are the element a hit test
+// finds at three points of their own box (an overflow-clipping ancestor or a neighbouring cell painting over them
+// makes the hit test miss). A hit test is a sampled proxy for visible occlusion, not a pixel check: the screenshots
+// (CELL_SHOTS=<dir>) are the visual evidence, and the QA seat looks at them.
 // Synthetic data only. Setup: pnpm exec playwright install chromium. Run: pnpm test:node-list-type-cell-layout
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
@@ -14,7 +16,10 @@ const failures = [];
 try {
   await server.listen();
   const origin = server.resolvedUrls.local[0];
-  const css = await (await fetch(new URL('src/app.css?direct', origin))).text();
+  const cssResponse = await fetch(new URL('src/app.css?direct', origin));
+  assert.equal(cssResponse.status, 200, `src/app.css?direct was not served (HTTP ${cssResponse.status}), so the page would run unstyled`);
+  const css = await cssResponse.text();
+  assert.ok(css.length > 1000, 'src/app.css?direct came back empty');
   browser = await chromium.launch({ headless: true });
   for (const dark of [false, true]) {
     const label = `390x844 ${dark ? 'dark' : 'light'}`;
@@ -29,22 +34,24 @@ try {
     }, { css, dark });
     await page.evaluate(async () => { const m = await import('/src/lib/test/fixtures/node-list-type-cell-harness.ts'); m.mountTypeCells(document.getElementById('app')); });
     await page.waitForSelector('[data-testid="node-class-badge"]');
+    const rowCount = await page.locator('tbody tr').count();
+    if (rowCount !== 2) failures.push(`${label}: the fixture must render exactly the short and the long row, got ${rowCount}`);
     const scroller = page.locator('table').locator('xpath=..');
     const overflows = await scroller.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
     if (!overflows) failures.push(`${label}: the table must overflow horizontally at 390px, else this proves nothing`);
 
-    for (const row of ['short', 'long']) {
+    for (const [rowIndex, row] of ['short', 'long'].entries()) {
       // Scroll the table so the row's Type cell is as far into view as it can be.
-      await page.evaluate((row) => {
-        const tr = [...document.querySelectorAll('tbody tr')].find((r) => r.textContent.includes(row));
+      await page.evaluate((rowIndex) => {
+        const tr = document.querySelectorAll('tbody tr')[rowIndex];
         const td = tr.querySelector('[data-testid="node-class-badge"]').closest('td');
         const sc = document.querySelector('table').parentElement;
         const s = sc.getBoundingClientRect(), t = td.getBoundingClientRect();
         sc.scrollLeft += t.left - s.left - 8;
-      }, row);
+      }, rowIndex);
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      const m = await page.evaluate((row) => {
-        const tr = [...document.querySelectorAll('tbody tr')].find((r) => r.textContent.includes(row));
+      const m = await page.evaluate((rowIndex) => {
+        const tr = document.querySelectorAll('tbody tr')[rowIndex];
         const badge = tr.querySelector('[data-testid="node-class-badge"]');
         const td = badge.closest('td');
         const chip = [...td.querySelectorAll('span')].find((s) => s.title && s.title !== '' && s.getAttribute('title') === s.textContent);
@@ -61,7 +68,7 @@ try {
           badgeTopmost: topmost(badge), chipTopmost: chip ? topmost(chip) : null,
           chipTruncated: chip ? chip.scrollWidth > chip.clientWidth + 1 : null,
         };
-      }, row);
+      }, rowIndex);
       const inView = (r) => r.left >= m.sc.left - 0.5 && r.right <= m.sc.right + 0.5;
       if (!inView(m.badge)) failures.push(`${label} ${row}: the class badge is not inside the scrolled table ${JSON.stringify({ badge: m.badge, sc: m.sc })}`);
       if (m.badge.right > m.td.right + 0.5) failures.push(`${label} ${row}: the badge spills past its cell ${JSON.stringify({ badge: m.badge, td: m.td })}`);
@@ -73,6 +80,7 @@ try {
         if (m.chip.right > m.td.right + 0.5) failures.push(`${label} ${row}: the type chip paints past its cell ${JSON.stringify({ chip: m.chip, td: m.td })}`);
         if (!m.chipTopmost.every(Boolean)) failures.push(`${label} ${row}: something clips or paints over the type text ${JSON.stringify(m.chipTopmost)}`);
         if (row === 'long' && !m.chipTruncated) failures.push(`${label} long: the long type should truncate inside its cell, not widen it`);
+        if (row === 'short' && m.chipTruncated) failures.push(`${label} short: the short type "system" must fit whole, but its text overflows the chip`);
       }
       console.log(JSON.stringify({ label, row, badge: m.badge, chip: m.chip, td: m.td, truncated: m.chipTruncated }));
     }
