@@ -10,11 +10,16 @@
 
   const label = $derived(exchangeErrorLabel(params.get('exchangeError')));
   const reference = $derived(exchangeReference(params));
-  // Keyed by the query so a different landing in the same mounted page shows its own banner.
+  // Dismissal belongs to one landing: a different query is a new landing, so it clears, and coming back to a dismissed
+  // query shows the banner again.
+  const landing = $derived(params.toString());
   let dismissedFor = $state<string | null>(null);
+  $effect.pre(() => {
+    if (dismissedFor !== null && dismissedFor !== landing) dismissedFor = null;
+  });
 </script>
 
-{#if label && dismissedFor !== params.toString()}
+{#if label && dismissedFor !== landing}
   <div
     role="alert"
     data-testid="exchange-error"
@@ -26,7 +31,7 @@
     </div>
     <button
       type="button"
-      onclick={() => (dismissedFor = params.toString())}
+      onclick={() => (dismissedFor = landing)}
       class="shrink-0 rounded px-2 py-0.5 font-medium hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 dark:hover:bg-red-900"
     >{t('exchange.error.dismiss', 'Dismiss')}</button>
   </div>

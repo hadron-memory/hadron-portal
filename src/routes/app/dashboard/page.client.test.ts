@@ -189,10 +189,13 @@ it('#2997: no params leaves the dashboard unchanged', async () => {
   expect(banner(target)).toBeNull();
   expect(target.querySelector('.tabular-nums')?.textContent).toBe('7');
 });
-it('#2997: the banner dismisses, appears with the layout still pending, and leaves the widgets alone', async () => {
+it('#2997: the banner shows while layout and widgets are pending, dismisses, and leaves the widgets alone', async () => {
+  const layout = deferred<unknown>();
   const widgets = deferred<unknown>();
-  const { target } = await show({ dashboard: Promise.resolve({ placements, loadFailed: false }), widgetData: widgets.promise }, '?exchangeError=access_denied');
+  const { target } = await show({ dashboard: layout.promise, widgetData: widgets.promise }, '?exchangeError=access_denied');
   expect(banner(target)).not.toBeNull();
+  expect(target.textContent).toContain('Loading dashboard');
+  layout.resolve({ placements, loadFailed: false });
   widgets.resolve({ data: { memory: { memoryCount: 7 } }, loadFailed: false });
   await tick(5);
   expect(target.querySelector('.tabular-nums')?.textContent).toBe('7');
