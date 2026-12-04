@@ -56,9 +56,46 @@ try {
     await other.waitFor({ state: 'hidden' });
     await short.close();
 
+    // #2987: a reason code that fits stays whole (never breaks inside a word); one wider than the row stays inside the report.
+    const EXPECTED = ['(ACTION_NOT_REGISTERED)', '(REQUEST_UNREADABLE)', '(VALUES_INVALID)', '(A_RATHER_LONG_FUTURE_REASON_CODE_NAME)', '(THIS_IS_AN_ABSURDLY_LONG_REASON_CODE_THAT_CANNOT_POSSIBLY_FIT_ON_A_PHONE_ROW_AT_ALL)'];
+    const OVERWIDE = EXPECTED[4];
+    const codes = await open('codes');
+    const measured = await codes.evaluate(() => [...document.querySelectorAll('section span.font-mono')].map((span) => {
+      // The code may be several text nodes; read every character in order, with the line (top) each one sits on.
+      const chars = [];
+      const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (let i = 0; i < node.length; i++) {
+          const range = document.createRange();
+          range.setStart(node, i); range.setEnd(node, i + 1);
+          chars.push({ ch: node.data[i], top: range.getBoundingClientRect().top });
+        }
+      }
+      const text = chars.map((c) => c.ch).join('');
+      const midWord = chars.flatMap((c, i) => (i > 0 && c.top > chars[i - 1].top + 1 && chars[i - 1].ch !== '_' ? [i] : []));
+      // The line the label ends on: the first character of the paragraph that follows nothing of the code.
+      const para = span.closest('p');
+      const label = document.createRange();
+      label.setStart(para, 0); label.setEnd(span, 0);
+      const labelRects = [...label.getClientRects()];
+      const labelBottom = Math.max(...labelRects.map((r) => r.bottom));
+      return { text, midWord, onOwnLine: chars[0].top >= labelBottom - 1 };
+    }));
+    assert.deepEqual(measured.map((m) => m.text), EXPECTED, `${where}: the reason codes shown`);
+    for (const m of measured.filter((m) => m.text !== OVERWIDE)) assert.deepEqual(m.midWord, [], `${where}: ${m.text} broke inside a word`);
+    if (width === 390) {
+      // Not vacuous: at phone width the long label leaves no room beside it, so a code does move to its own line.
+      assert.ok(measured.some((m) => m.text === '(ACTION_NOT_REGISTERED)' && m.onOwnLine), `${where}: the code is expected to need its own line here`);
+      assert.ok(measured.find((m) => m.text === OVERWIDE).midWord.length > 0, `${where}: the over-wide code is expected to need the overflow-wrap fallback`);
+    }
+    assert.equal(await noPageOverflow(codes), true, `${where}: page overflow (reason codes)`);
+    assert.equal((await contained(codes)).ok, true, `${where}: a reason code, even an over-wide one, must stay inside the report`);
+    await codes.close();
+
     const long = await open('long');
     assert.equal(await noPageOverflow(long), true, `${where}: page overflow (long, unbroken identifier)`);
-    assert.equal((await contained(long)).ok, true, `${where}: an unbroken identifier must stay inside the report`);
+    assert.equal((await contained(long)).ok, true, `${where}: an unbroken request id and grant id must each stay inside the report`);
+    assert.ok(await long.getByText('grant-yyyy', { exact: false }).count() >= 1, `${where}: the long grant id is on the first page`);
     assert.equal(await long.getByText('long-s8', { exact: false }).count(), 0, `${where}: the long report is paged, not dumped`);
     const next = long.getByRole('button', { name: /next/i });
     assert.ok(await next.count() >= 1, `${where}: a long report keeps pagination`);
