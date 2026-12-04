@@ -1,5 +1,6 @@
 <script lang="ts">
   import NodeAdvice from '$lib/components/NodeAdvice.svelte';
+  import LateNodeOutcomeHost from '$lib/components/LateNodeOutcomeHost.svelte';
   import type { LayoutData } from './$types';
   import { page } from '$app/stores';
   import { t } from '$lib/i18n/t';
@@ -183,8 +184,11 @@
          while still reusing the page across param-only navs (same route.id).
          #1277: Nodes/Graph are same-depth siblings with one persistent browser;
          their shared key keeps filters across that pair only. -->
-    {#key outletKey}
-      {@render children()}
-    {/key}
+    <!-- #2992: the host sits outside the key, so a notice outlives the route that reported it. -->
+    <LateNodeOutcomeHost>
+      {#key outletKey}
+        {@render children()}
+      {/key}
+    </LateNodeOutcomeHost>
   </div>
 </div>
