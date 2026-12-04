@@ -3422,13 +3422,18 @@
       <form bind:this={convertForm} method="POST" action="?/convertToTask" use:convertToTaskEnhance novalidate class="hidden">
         <input type="hidden" name="_kind" value="convertToTask" />
       </form>
+      <!-- portal#2959: the unknown-outcome alert hangs BELOW the Actions button. Its own wrapper is as tall as the
+           button (self-stretch), so top-full puts the alert under it; positioned inside the zero-height wrapper below
+           it painted over the button, and a mouse user could not resubmit until a reload. -->
+      {#if duplicateActionError || convertToTaskActionError}
+        <div class="relative self-stretch">
+          <div role="alert" class="absolute right-0 top-full z-20 mt-2 w-80 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
+            {duplicateActionError ?? convertToTaskActionError}
+          </div>
+        </div>
+      {/if}
       <!-- Panels/dialogs opened from the actions menu, anchored to the header. -->
       <div class="relative">
-          {#if duplicateActionError || convertToTaskActionError}
-            <div role="alert" class="absolute right-0 z-20 mt-2 w-80 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
-              {duplicateActionError ?? convertToTaskActionError}
-            </div>
-          {/if}
           {#if testFlowOpen}
             <button
               type="button"

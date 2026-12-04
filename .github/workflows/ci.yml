@@ -114,6 +114,10 @@ jobs:
       - name: Check node phone layout
         run: pnpm test:node-phone-layout
 
+      # portal#2959: the unknown-outcome alert must not cover the node page's Actions button (real Chromium).
+      - name: Check node alert layout
+        run: pnpm test:node-alert-layout
+
       - name: Check memory Usage toolbar phone layout
         run: pnpm test:usage-toolbar-layout
 
