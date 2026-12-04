@@ -7,6 +7,10 @@
 //
 // This replaces the old 308→/app/orgs redirector (which dead-ended an individual
 // user; #647 corrected its comment, #648 wires the real flow).
+import { t } from '$lib/i18n/t';
+import { runWithGrantReport } from '$lib/server/door-grant-report';
+import { createPersonalAppDoor } from '$lib/server/door-mutations';
+import { mustReadBeforeLeaving, type DoorGrantOutcome } from '$lib/grants/door-report';
 import { fail, redirect } from '@sveltejs/kit';
 import type { Infer } from 'sveltekit-superforms';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
@@ -20,7 +24,6 @@ import {
   MY_AGENTS_QUERY,
   PUBLIC_AGENTS_QUERY,
   MY_APPS_QUERY,
-  CREATE_PERSONAL_APP_MUTATION,
 } from '$lib/server/queries';
 import { fetchOrgVisibleAgents } from '$lib/server/installable-agents';
 import { deriveDefaultUrn } from '$lib/install/derive-default-urn';
@@ -157,16 +160,15 @@ export const actions: Actions = {
     const { agentId, name, urn, appType } = form.data;
     const surfaces = appType === 'CHATBOT' ? ['chat'] : ['mcp'];
 
-    let createdId: string;
+    let created: { entity: { id: string }; grantOutcome: DoorGrantOutcome };
     try {
-      const res = await client.request<{ createApp: { id: string } }>(CREATE_PERSONAL_APP_MUTATION, {
+      created = await runWithGrantReport<{ id: string }>(client, createPersonalAppDoor(), {
         agentRef: agentId,
         name,
         urn,
         appType,
         surfaces,
       });
-      createdId = res.createApp.id;
     } catch (e) {
       const limit = limitRefusal(e);
       if (limit) return message(form, limitMessage(limit), { status: limit.status });
@@ -180,6 +182,11 @@ export const actions: Actions = {
       return message(form, { type: 'error', text: msg }, { status: classifyGqlError(e).kind === 'transport' || (CREATE_APP_REFUSALS as readonly string[]).includes(extractGqlErrorCode(e) ?? '') ? 400 : 500 });
     }
 
-    redirect(303, `/app/apps/${createdId}`);
+    const createdHref = `/app/apps/${created.entity.id}`;
+    // portal#2979: the report is the only copy, so a report with something in it is read before leaving.
+    if (mustReadBeforeLeaving(created.grantOutcome)) {
+      return message(form, { type: 'success', text: t('my-apps.new.created', 'App created.'), grantOutcome: created.grantOutcome, createdHref });
+    }
+    redirect(303, createdHref);
   },
 };

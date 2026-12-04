@@ -52,6 +52,11 @@ function server(nodes: Fx[]) {
       for (const mem of ORDER) for (const n of nodes) if (n.memoryId === mem && wanted.has(n.loc) && !winners.has(n.loc)) winners.set(n.loc, n);
       return { findNodes: { hits: [...winners.values()].map(hit) } };
     }
+    // portal#2956's probe of a node-less branch: is anything below the prefix?
+    if (typeof vars.locPrefix === 'string') {
+      const below = nodes.filter((n) => n.loc.startsWith(vars.locPrefix as string));
+      return { findNodes: { hits: below.slice(0, 1).map(hit) } };
+    }
     throw new Error('unexpected read');
   });
   return { request } as unknown as Parameters<typeof readSegmentsPage>[0] & { request: typeof request };

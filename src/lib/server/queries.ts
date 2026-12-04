@@ -464,12 +464,37 @@ export const ORG_AGENT_GRANTS_QUERY = /* GraphQL */ `
   }
 `;
 
+// portal#2979: the grant-requests report of the `*WithGrantReport` successors.
+const DOOR_GRANT_REPORT_FIELDS = /* GraphQL */ `
+  fragment DoorGrantReportFields on InstallGrantRequestsReport {
+    written { requestNodeId grantId appId }
+    alreadyPending { requestNodeId grantId appId }
+    skipped { requestNodeId reason appId }
+  }
+`;
+
+export const DOOR_REPORT_APP_QUERY = /* GraphQL */ `
+  query DoorReportApp($ref: ID!) {
+    app(ref: $ref) { id name urn }
+  }
+`;
+
 // Explicit marketplace subscribe step (#649): creates the org-level Agent
 // license without also installing an App. Both refs accept IDs or URNs.
 export const CREATE_AGENT_ORG_GRANT_MUTATION = /* GraphQL */ `
   mutation CreateAgentOrgGrant($agentRef: ID!, $orgRef: ID!) {
     createAgentOrgGrant(agentRef: $agentRef, orgRef: $orgRef) {
       agentId
+    }
+  }
+`;
+
+export const CREATE_AGENT_ORG_GRANT_WITH_REPORT_MUTATION = /* GraphQL */ `
+  ${DOOR_GRANT_REPORT_FIELDS}
+  mutation CreateAgentOrgGrantWithGrantReport($agentRef: ID!, $orgRef: ID!) {
+    createAgentOrgGrantWithGrantReport(agentRef: $agentRef, orgRef: $orgRef) {
+      agentOrgGrant { agentId }
+      grantRequests { ...DoorGrantReportFields }
     }
   }
 `;
@@ -718,6 +743,21 @@ export const PUBLISH_AGENT_IMPORT_MUTATION = /* GraphQL */ `
       required: $required
     ) {
       importedAgentId
+    }
+  }
+`;
+
+export const PUBLISH_AGENT_IMPORT_WITH_REPORT_MUTATION = /* GraphQL */ `
+  ${DOOR_GRANT_REPORT_FIELDS}
+  mutation PublishAgentImportWithGrantReport($importedAgentRef: ID!, $parentAgentRef: ID!, $position: Int!, $required: Boolean) {
+    publishAgentImportWithGrantReport(
+      importedAgentRef: $importedAgentRef
+      parentAgentRef: $parentAgentRef
+      position: $position
+      required: $required
+    ) {
+      agentImport { importedAgentId }
+      grantRequests { ...DoorGrantReportFields }
     }
   }
 `;
@@ -2122,6 +2162,16 @@ export const CLONE_AGENT_MUTATION = /* GraphQL */ `
   }
 `;
 
+export const CLONE_AGENT_WITH_REPORT_MUTATION = /* GraphQL */ `
+  ${DOOR_GRANT_REPORT_FIELDS}
+  mutation CloneAgentWithGrantReport($source: ID!, $target: ID!, $name: String, $slug: String) {
+    cloneAgentWithGrantReport(source: $source, target: $target, name: $name, slug: $slug) {
+      agent { id }
+      grantRequests { ...DoorGrantReportFields }
+    }
+  }
+`;
+
 export const UPDATE_AGENT_MUTATION = /* GraphQL */ `
   ${AGENT_FIELDS}
   mutation UpdateAgent($ref: ID!, $name: String, $urn: String, $description: String, $systemMemoryRef: ID, $visibility: AgentVisibility, $personaRole: String) {
@@ -2249,6 +2299,33 @@ export const CREATE_APP_MUTATION = /* GraphQL */ `
   }
 `;
 
+export const CREATE_APP_WITH_REPORT_MUTATION = /* GraphQL */ `
+  ${DOOR_GRANT_REPORT_FIELDS}
+    mutation CreateAppWithGrantReport(
+    $orgRef: ID!, $agentRef: ID!, $name: String!, $urn: String,
+    $appType: AppType, $role: AppMembershipRole,
+    $description: String,
+    $surfaces: [String!],
+    $createUserPermission: CreateUserPermission,
+    $identifyUserMethod: IdentifyUserMethod,
+    $sessionTimeoutSeconds: Int, $anonymousTtlDays: Int
+  ) {
+    createAppWithGrantReport(
+      orgRef: $orgRef, agentRef: $agentRef, name: $name, urn: $urn,
+      appType: $appType, role: $role,
+      description: $description,
+      surfaces: $surfaces,
+      createUserPermission: $createUserPermission,
+      identifyUserMethod: $identifyUserMethod,
+      sessionTimeoutSeconds: $sessionTimeoutSeconds,
+      anonymousTtlDays: $anonymousTtlDays
+    ) {
+      app { id }
+      grantRequests { ...DoorGrantReportFields }
+    }
+  }
+`;
+
 // #648: org-less (personal) app create — createApp with NO orgId → user-owned
 // App (ownerUserId = caller, organizationId NULL, spec 047), installing a PUBLIC
 // or the caller's OWN personal agent. Deliberately OMITS the orgId variable (an
@@ -2266,6 +2343,22 @@ export const CREATE_PERSONAL_APP_MUTATION = /* GraphQL */ `
       appType: $appType, surfaces: $surfaces
     ) {
       ...AppFields
+    }
+  }
+`;
+
+export const CREATE_PERSONAL_APP_WITH_REPORT_MUTATION = /* GraphQL */ `
+  ${DOOR_GRANT_REPORT_FIELDS}
+    mutation CreatePersonalAppWithGrantReport(
+    $agentRef: ID!, $name: String!, $urn: String,
+    $appType: AppType, $surfaces: [String!]
+  ) {
+    createAppWithGrantReport(
+      agentRef: $agentRef, name: $name, urn: $urn,
+      appType: $appType, surfaces: $surfaces
+    ) {
+      app { id }
+      grantRequests { ...DoorGrantReportFields }
     }
   }
 `;

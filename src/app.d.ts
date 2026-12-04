@@ -22,7 +22,7 @@ declare global {
       } | null;
     }
     namespace Superforms {
-      type Message = { type: 'success' | 'error'; text: string; action?: { label: string; href: string }; grantRequests?: import('$lib/grants/install-report').InstallGrantReport; grantAppId?: string; /** Set only by `postFailureOnError`: the POST got no answer, so the outcome is unconfirmed. */ unconfirmed?: true; /** Set only by the node page's `updateEdges` on a failure: what the node held after the failed save, read back; `incomplete` when that read failed and it is only what the save's own calls answered (portal#2834). */ edgesApplied?: import('$lib/edge-delta').EdgeOutcome };
+      type Message = { type: 'success' | 'error'; text: string; action?: { label: string; href: string }; grantRequests?: import('$lib/grants/install-report').InstallGrantReport; grantAppId?: string; /** portal#2979: the grant-requests report of the other install doors, and where a create that stayed to show it goes. */ grantOutcome?: import('$lib/grants/door-report').DoorGrantOutcome; createdHref?: string; /** Set only by `postFailureOnError`: the POST got no answer, so the outcome is unconfirmed. */ unconfirmed?: true; /** Set only by the node page's `updateEdges` on a failure: what the node held after the failed save, read back; `incomplete` when that read failed and it is only what the save's own calls answered (portal#2834). */ edgesApplied?: import('$lib/edge-delta').EdgeOutcome };
     }
     interface Error { message: string; requestId?: string }
     // interface PageData {}

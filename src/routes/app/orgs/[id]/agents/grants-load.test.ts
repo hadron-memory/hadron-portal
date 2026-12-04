@@ -11,7 +11,7 @@ import {
   ORG_APP_INSTALLS_QUERY,
   ORG_AGENT_GRANTS_QUERY,
   PUBLIC_AGENTS_QUERY,
-  CREATE_AGENT_ORG_GRANT_MUTATION,
+  CREATE_AGENT_ORG_GRANT_WITH_REPORT_MUTATION,
   REVOKE_AGENT_ORG_GRANT_MUTATION,
 } from '$lib/server/queries';
 
@@ -167,7 +167,7 @@ describe('org agents loader — subscribed grants (#486)', () => {
 describe('org agents subscribe action (#649)', () => {
   it('creates an AgentOrgGrant without routing through createApp', async () => {
     mockRequest.mockResolvedValueOnce({
-      createAgentOrgGrant: { orgId: ORG_ID, agentId: 'foreign-agent', isActive: true },
+      createAgentOrgGrantWithGrantReport: { agentOrgGrant: { orgId: ORG_ID, agentId: 'foreign-agent', isActive: true }, grantRequests: { written: [], alreadyPending: [], skipped: [] } },
     });
 
     await expect(runSubscribe()).resolves.toMatchObject({
@@ -178,7 +178,7 @@ describe('org agents subscribe action (#649)', () => {
       },
     });
     expect(mockRequest).toHaveBeenCalledOnce();
-    expect(mockRequest).toHaveBeenCalledWith(CREATE_AGENT_ORG_GRANT_MUTATION, {
+    expect(mockRequest).toHaveBeenCalledWith(CREATE_AGENT_ORG_GRANT_WITH_REPORT_MUTATION, {
       agentRef: 'foreign-agent',
       orgRef: ORG_ID,
     });

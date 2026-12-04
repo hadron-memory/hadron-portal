@@ -6,12 +6,16 @@
  * is a plain 404. The target list is a hint (OWNER/ADMIN orgs from the layout's
  * membership list); the server's own ADMIN gate is authoritative on submit.
  */
+import { runWithGrantReport } from '$lib/server/door-grant-report';
+import { cloneAgentDoor } from '$lib/server/door-mutations';
+import { mustReadBeforeLeaving, type DoorGrantOutcome } from '$lib/grants/door-report';
 import { error, fail, redirect } from '@sveltejs/kit';
-import { superValidate } from 'sveltekit-superforms/server';
+import { message, superValidate } from 'sveltekit-superforms/server';
+import { t } from '$lib/i18n/t';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { gqlClient } from '$lib/server/api';
 import { extractGqlErrorCode, gqlErrorBody } from '$lib/server/gqlError';
-import { AGENT_PUBLIC_QUERY, CLONE_AGENT_MUTATION } from '$lib/server/queries';
+import { AGENT_PUBLIC_QUERY } from '$lib/server/queries';
 import { eligibleCloneTargets } from '$lib/agents/clone';
 import { cloneRefusal } from '$lib/server/clone-refusal';
 import type { Agent, Organization } from '$lib/types';
@@ -48,15 +52,14 @@ export const actions: Actions = {
     const form = await superValidate(await request.formData(), adapter);
     if (!form.valid) return fail(400, { form });
     const { target, name, slug } = form.data;
-    let newId: string;
+    let cloned: { entity: { id: string }; grantOutcome: DoorGrantOutcome };
     try {
-      const res = await gqlClient(locals.token).request<{ cloneAgent: { id: string } }>(CLONE_AGENT_MUTATION, {
+      cloned = await runWithGrantReport<{ id: string }>(gqlClient(locals.token), cloneAgentDoor(), {
         source: params.id,
         target,
         ...(name ? { name } : {}),
         ...(slug ? { slug } : {}),
       });
-      newId = res.cloneAgent.id;
     } catch (err) {
       const r = cloneRefusal(err);
       if (r.field) {
@@ -67,6 +70,11 @@ export const actions: Actions = {
       form.valid = false;
       return fail(r.status, { form, blockers: r.blockers ?? [] });
     }
-    redirect(303, `/app/agents/${encodeURIComponent(newId)}`);
+    const createdHref = `/app/agents/${encodeURIComponent(cloned.entity.id)}`;
+    // portal#2979: the report is the only copy, so a report with something in it is read before leaving.
+    if (mustReadBeforeLeaving(cloned.grantOutcome)) {
+      return message(form, { type: 'success', text: t('agent.clone.created', 'Agent cloned.'), grantOutcome: cloned.grantOutcome, createdHref });
+    }
+    redirect(303, createdHref);
   },
 };

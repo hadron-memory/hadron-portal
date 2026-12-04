@@ -12,6 +12,7 @@
     "check:bare-loc": "node scripts/check-bare-loc-citations.mjs",
     "test:team-chat-chips-layout": "node scripts/test-team-chat-chips-layout.mjs",
     "test:node-phone-layout": "node scripts/test-node-phone-layout.mjs",
+    "test:node-alert-layout": "node scripts/test-node-alert-layout.mjs",
     "test:usage-toolbar-layout": "node scripts/test-usage-toolbar-layout.mjs",
     "test:worker-title-row-layout": "node scripts/test-worker-title-row-layout.mjs",
     "test:org-integrations-row-layout": "node scripts/test-org-integrations-row-layout.mjs",

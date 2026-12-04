@@ -153,6 +153,7 @@ export async function readSegmentsPage(
   // (UNQUALIFIED_SEARCH_EXCLUDED_NODE_TYPES, #2836), so a branch holding only chat messages is hidden there as well.
   const bareItems = page.items.filter((i) => !i.hasNode);
   const emptyBareKeys = new Set<string>();
+  let failedProbes = 0;
   const below = (loc: string) =>
     client.request<{ findNodes: { hits: Array<{ node: { id: string } }> } }>(NODE_BELOW_QUERY, {
       memoryId,
@@ -170,9 +171,15 @@ export async function readSegmentsPage(
         if ((await below(loc)).findNodes.hits.length === 0) emptyBareKeys.add(key(i.memoryId, loc));
       } catch {
         // shown
+        failedProbes += 1;
       }
     }),
   ]);
+  if (failedProbes > 0) {
+    // portal#2960: one line per page, so a degraded tree is visible. portal#2920: no loc from the page, and not the
+    // error either, whose message may repeat the probed prefix.
+    console.warn(`[node-children] node-less branch probe failed in memory ${memoryId}: ${failedProbes} of ${bareItems.length} probes failed, those branches are shown`);
+  }
   const shown = page.items.filter((i) => (i.hasNode ? !hidden(i) || folderKeys.has(key(i.memoryId, locOf(i.segment))) : !emptyBareKeys.has(key(i.memoryId, locOf(i.segment)))));
   const rows: TreeRow[] = shown.map((i) => {
     const loc = locOf(i.segment);
