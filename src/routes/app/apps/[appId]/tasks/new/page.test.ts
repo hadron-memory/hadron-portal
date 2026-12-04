@@ -192,6 +192,13 @@ describe('clone page (portal#2161)', () => {
     expect(html).toMatch(/name="finishWithChild"[^>]*checked/);
   });
 
+  it('portal#2964: seeds the end conditions from the source and posts them as the base', () => {
+    const html = page(null, { clone: { ...clone, values: { ...clone.values, endConditions: ['PR_FROZEN'] } } });
+    expect(html).toMatch(/name="endConditionsBase"[^>]*value="PR_FROZEN"/);
+    expect(html).toMatch(/<input[^>]*name="endConditions"[^>]*value="PR_FROZEN"[^>]*checked/);
+    expect(html).not.toMatch(/<input[^>]*name="endConditions"[^>]*value="SEATS_STARTED"[^>]*checked/);
+  });
+
   it('submits as Clone task and cancels back to the source', () => {
     const html = clonePage();
     expect(html).toContain('>Clone task</button>');
@@ -259,5 +266,27 @@ describe('clone page (portal#2161)', () => {
     expect(html).toContain('Not changed');
     expect(html).toMatch(/<input[^>]*name="title"[^>]*value="My draft"/);
     expect(html).toMatch(/<form[^>]*method="POST"/);
+  });
+});
+
+describe('new task page: end conditions (portal#2964)', () => {
+  const box = (html: string, value: string) => html.match(new RegExp(`<input[^>]*name="endConditions"[^>]*value="${value}"[^>]*>`))?.[0] ?? '';
+
+  it('offers both conditions unticked, under slice 1’s wording, with no base on a plain create', () => {
+    const html = page();
+    for (const value of ['PR_FROZEN', 'SEATS_STARTED']) {
+      expect(box(html, value)).toContain('type="checkbox"');
+      expect(box(html, value)).not.toContain('checked');
+    }
+    expect(html).toContain('Finishes only when');
+    expect(html).toContain('PR head frozen');
+    expect(html).toContain('Review seats started');
+    expect(html).not.toContain('name="endConditionsBase"');
+  });
+
+  it('a refused submit keeps what was ticked', () => {
+    const html = page({ refusal: { kind: 'refused', code: 'BAD_USER_INPUT', message: 'No.' }, values: { title: 'T', endConditions: 'SEATS_STARTED' } });
+    expect(box(html, 'SEATS_STARTED')).toContain('checked');
+    expect(box(html, 'PR_FROZEN')).not.toContain('checked');
   });
 });

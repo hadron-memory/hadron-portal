@@ -542,3 +542,31 @@ describe('task page actions: handle routes', () => {
     expect(request).not.toHaveBeenCalled();
   });
 });
+
+describe('create action: end conditions (portal#2964)', () => {
+  const base = { title: 'T', start: 'now', owner: 'me', assignee: 'nobody' };
+  const create = async (fields: Record<string, string | string[]>) => {
+    const act = (await import('./new/+page.server')).actions as unknown as { default: (e: never) => Promise<unknown> };
+    request.mockResolvedValue({ createAgentTask: { id: 'new-1' } });
+    await expect(act.default(event(fields) as never)).rejects.toMatchObject({ status: 303 });
+    return (rawRequest.mock.calls.at(-1)![1] as { input: Record<string, unknown> }).input;
+  };
+
+  it('no box ticked sends no endConditions', async () => {
+    expect(await create(base)).not.toHaveProperty('endConditions');
+  });
+
+  it('ticked boxes send that list', async () => {
+    expect((await create({ ...base, endConditions: ['PR_FROZEN', 'SEATS_STARTED'] })).endConditions).toEqual(['PR_FROZEN', 'SEATS_STARTED']);
+  });
+});
+
+describe('edit action: end conditions (portal#2964)', () => {
+  it('a TASK_NOT_OWNER on a changed condition renders as for any edit field', async () => {
+    rawRequest.mockRejectedValueOnce(gqlError('TASK_NOT_OWNER', 'server says no'));
+    const r = (await (await taskActions()).edit(event({ endConditionsBase: '', endConditions: ['PR_FROZEN'] }))) as { status: number; data: Record<string, unknown> };
+    expect((rawRequest.mock.calls.at(-1)![1] as { input: unknown }).input).toEqual({ endConditions: ['PR_FROZEN'] });
+    expect(r.status).toBe(403);
+    expect(r.data).toMatchObject({ action: 'edit', refusal: { kind: 'refused', code: 'TASK_NOT_OWNER', message: 'server says no' } });
+  });
+});

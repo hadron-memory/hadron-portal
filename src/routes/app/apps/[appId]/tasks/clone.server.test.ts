@@ -277,3 +277,27 @@ describe('clone save: refusals keep the form (acceptance 6)', () => {
     expect(request).not.toHaveBeenCalled();
   });
 });
+
+// portal#2964 (hadron-server#5971): a clone keeps the source's end conditions unless it names its own, and
+// naming any (`[]` included) is refused TASK_NOT_OWNER outside the owner chain, so unchanged boxes send nothing.
+describe('clone save: end conditions (portal#2964)', () => {
+  it('unchanged boxes omit the field; a change sends the list, [] included', async () => {
+    request.mockResolvedValue({ cloneAgentTask: { id: 'new-1' } });
+    await post({ endConditionsBase: 'PR_FROZEN', endConditions: ['PR_FROZEN'] });
+    expect(cloneVars().input).toEqual({});
+    await post({ endConditionsBase: '', endConditions: ['SEATS_STARTED'] });
+    expect(cloneVars().input).toEqual({ endConditions: ['SEATS_STARTED'] });
+    await post({ endConditionsBase: 'PR_FROZEN' });
+    expect(cloneVars().input).toEqual({ endConditions: [] });
+  });
+
+  it.each([
+    ['end conditions only', { endConditionsBase: 'PR_FROZEN' }, 'You can’t change the end conditions of this task’s clone. Leave them copied.'],
+    ['priority only', { priority: '2', endConditionsBase: '' }, 'You can’t set that priority. Leave it copied, or choose one you may set.'],
+    ['both', { priority: '2', endConditionsBase: 'PR_FROZEN' }, 'You can’t set that priority or change the end conditions of this task’s clone. Leave both copied, or change only what you may set.'],
+  ])('TASK_NOT_OWNER after sending %s names what was sent', async (_name, over, message) => {
+    rawRequest.mockRejectedValue(gqlError('TASK_NOT_OWNER', 'server words'));
+    const out = await post(over as Record<string, string>);
+    expect((out.ret as any).data.refusal).toMatchObject({ kind: 'refused', code: 'TASK_NOT_OWNER', message });
+  });
+});
