@@ -18,11 +18,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_TAB_IDS } from './tab-intent';
+import { pickPayload, readGroupsFor } from './first-screen';
 
 const h = vi.hoisted(() => {
   const ops: string[] = [];
   const docs: Record<string, string> = {};
-  const opts = { orgApp: false, liveWorkerStop: false, membersFail: false, membersRefusal: null as string | null, agentsRefused: false, orgRefusal: null as string | null };
+  const opts = { orgApp: false, liveWorkerStop: false, membersFail: false, membersRefusal: null as string | null, agentsRefused: false, orgRefusal: null as string | null, attached: 'ok' as 'ok' | 'throws' | 'withheld' };
   const operationOf = (document: string) => /\b(?:query|mutation)\s+([A-Za-z]\w*)/.exec(document)?.[1] ?? '(anonymous)';
   const emptyPage = { items: [], total: 0, hasMore: false };
   const appRow = () => ({
@@ -78,8 +79,11 @@ const h = vi.hoisted(() => {
     AppBootPointers: () => ({ app: { appAgents: [] } }),
     AppInstallMarks: () => ({ app: { appAgents: [] } }),
     TeamStopSignals: () => ({ teamStopSignals: { signals: signals(), pageInfo: { hasNextPage: false, endCursor: null } } }),
-    AppMemoryScope: () => ({ appMemoryScope: { items: [], total: 0 } }),
-    AppAttachedMemories: () => ({ app: { attachedMemories: [] } }),
+    AppMemoryScope: () => ({ appMemoryScope: { items: [{ memoryId: 'm-scope', memoryUrn: 'hrn:mem:acme.com:scoped', name: 'Scoped', class: 'app', viewerCanWrite: true, sources: [{ kind: 'APP_MEMORY', agentId: null }] }], total: 1 } }),
+    AppAttachedMemories: () => {
+      if (opts.attached === 'throws') throw new Error('attached read failed');
+      return { app: { attachedMemories: opts.attached === 'withheld' ? null : [] } };
+    },
     AppUserMemoryClasses: () => ({ app: { viewerAppUserMemoryClasses: [] } }),
     AppMemories: () => ({ memories: { items: [], total: 0 } }),
     // Runs (already tab-gated before #2240; kept as it was).
@@ -135,6 +139,7 @@ beforeEach(() => {
   h.opts.orgRefusal = null;
   h.opts.membersRefusal = null;
   h.opts.agentsRefused = false;
+  h.opts.attached = 'ok';
 });
 
 async function loadPage(search: string) {
@@ -382,5 +387,48 @@ describe('portal#2975: an outside member of an organization’s App', () => {
     h.opts.orgRefusal = 'FORBIDDEN';
     const { loadOrgDetail } = await import('$lib/server/org-detail');
     await expect(loadOrgDetail('tok', 'o1', 'query AppDetailOrg { organization { id } }')).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+// portal#2973: a failed attached-memories read is an explicit loader value that reaches the Memory tab by either route.
+describe('portal#2973: the attached-memories read failing', () => {
+  it('keeps the scope rows and says the read failed, on the page load', async () => {
+    h.opts.attached = 'throws';
+    const payload = await loadPage('?tab=memory');
+    expect(payload.attachedMemoriesFailed).toBe(true);
+    expect(payload.attachedMemoriesWithheld).toBe(false);
+    expect((payload.appMemories as { id: string }[]).map((m) => m.id)).toEqual(['m-scope']);
+  });
+
+  it('both reads succeeding says neither', async () => {
+    const payload = await loadPage('?tab=memory');
+    expect(payload.attachedMemoriesFailed).toBe(false);
+    expect(payload.attachedMemoriesWithheld).toBe(false);
+  });
+
+  it('a withheld answer is not a failed read', async () => {
+    h.opts.attached = 'withheld';
+    const payload = await loadPage('?tab=memory');
+    expect(payload.attachedMemoriesWithheld).toBe(true);
+    expect(payload.attachedMemoriesFailed).toBe(false);
+  });
+
+  it('a tab that never reads the attached memories does not claim the read failed', async () => {
+    const payload = await loadPage('?tab=profile');
+    expect(payload.attachedMemoriesFailed ?? false).toBe(false);
+    expect(h.ops).not.toContain('AppAttachedMemories');
+  });
+
+  it('the tab endpoint carries the failure to a reader who switches to the Memory tab', async () => {
+    h.opts.attached = 'throws';
+    const full = await loadPage('?tab=memory');
+    const groups = readGroupsFor('memory', { frame: false });
+    expect(pickPayload(full, groups, { frame: false }).attachedMemoriesFailed).toBe(true);
+  });
+
+  it('a tab that does not render the Memory list does not carry the failure flag, so it cannot overwrite the Memory tab\'s', async () => {
+    h.opts.attached = 'throws';
+    const full = await loadPage('?tab=settings');
+    expect('attachedMemoriesFailed' in pickPayload(full, readGroupsFor('settings', { frame: false }), { frame: false })).toBe(false);
   });
 });
