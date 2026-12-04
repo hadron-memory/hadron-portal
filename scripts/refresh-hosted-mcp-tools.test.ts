@@ -140,6 +140,29 @@ describe('mcpModules', () => {
     expect(mcpModules({ tree, truncated: false })).toEqual(['src/mcp/server.ts', 'src/mcp/nested/tools.ts']);
   });
 
+  // hadron-server#6153 gave each module its own mcp folder; the old one is gone from those trees.
+  it('keeps the modules of every mcp folder after the hadron-server#6153 move', () => {
+    const tree = [
+      'src/composition/mcp/server.ts',
+      'src/composition/mcp/disabledTools.ts',
+      'src/modules/core/mcp/nested/tools.ts',
+      'src/modules/team/mcp/agentTaskTools.ts',
+      'src/tools/gh/mcp/tools.ts',
+      'src/modules/core/mcp/server.test.ts',
+      'src/modules/team/lib/agentTasks/teamMetricsCaps.ts',
+      'src/modules/team/lib/mcpClient.ts',
+      'scripts/mcp/probe.ts',
+      'src/modules/core/mcp/notes.md',
+    ].map(entry);
+    expect(mcpModules({ tree, truncated: false })).toEqual([
+      'src/composition/mcp/server.ts',
+      'src/composition/mcp/disabledTools.ts',
+      'src/modules/core/mcp/nested/tools.ts',
+      'src/modules/team/mcp/agentTaskTools.ts',
+      'src/tools/gh/mcp/tools.ts',
+    ]);
+  });
+
   it('refuses a truncated tree', () => {
     expect(() => mcpModules({ tree: [entry('src/mcp/server.ts')], truncated: true })).toThrow(/truncated/);
   });
@@ -181,6 +204,14 @@ describe('renderAsset', () => {
     expect(header).toContain(SWITCH.helper);
     expect(header).toMatch(/2 names hosted/);
     expect(header).toMatch(/1 switched off/);
+  });
+
+  it('names the folder it is given, and src/mcp/ when given none', () => {
+    expect(renderAsset(input)).toContain('the modules under hadron-server `src/mcp/` at');
+    const moved = renderAsset({ ...input, folder: 'src/.../mcp/' });
+    expect(moved).toContain('the modules under hadron-server `src/.../mcp/` at');
+    // Still one comment and two sets: a folder spelled `src/**/mcp/` would close the header early.
+    expect([...evaluated(moved).HOSTED_MCP_TOOLS]).toEqual(['hadron_a', 'hadron_b']);
   });
 
   it('says the switched-off set is a parity input, not a list to show', () => {
