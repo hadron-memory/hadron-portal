@@ -56,6 +56,28 @@ try {
     await other.waitFor({ state: 'hidden' });
     await short.close();
 
+    // #2987: a reason code may start a new line or break after an underscore; it never breaks inside a word.
+    const codes = await open('codes');
+    const broken = await codes.evaluate(() => [...document.querySelectorAll('section span.font-mono')].flatMap((span) => {
+      // The code may be several text nodes (it is split at underscores); read every character in order.
+      const chars = [];
+      const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (let i = 0; i < node.length; i++) {
+          const range = document.createRange();
+          range.setStart(node, i); range.setEnd(node, i + 1);
+          chars.push({ ch: node.data[i], top: range.getBoundingClientRect().top });
+        }
+      }
+      const text = chars.map((c) => c.ch).join('');
+      return chars.flatMap((c, i) => (i > 0 && c.top > chars[i - 1].top + 1 && chars[i - 1].ch !== '_' ? [`${text} breaks inside a word at "${text.slice(0, i)}|${text.slice(i)}"`] : []));
+    }));
+    assert.equal(await codes.locator('section span.font-mono').count(), 4, `${where}: every reason code is shown`);
+    assert.deepEqual(broken, [], `${where}: a reason code broke mid-word`);
+    assert.equal(await noPageOverflow(codes), true, `${where}: page overflow (reason codes)`);
+    assert.equal((await contained(codes)).ok, true, `${where}: a reason code must stay inside the report`);
+    await codes.close();
+
     const long = await open('long');
     assert.equal(await noPageOverflow(long), true, `${where}: page overflow (long, unbroken identifier)`);
     assert.equal((await contained(long)).ok, true, `${where}: an unbroken identifier must stay inside the report`);

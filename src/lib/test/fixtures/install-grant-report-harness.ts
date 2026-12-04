@@ -2,9 +2,15 @@ import { mount } from 'svelte';
 import Report from '$lib/components/InstallGrantReport.svelte';
 const SIX = ['NO_ACTION', 'ACTION_NOT_REGISTERED', 'VALUES_INVALID', 'TERMS_INVALID', 'NOT_ALLOWED', 'REQUEST_UNREADABLE'];
 const LONG = 'node-' + 'x'.repeat(120);
-/** `short`: six rows (one written, one pending, four skipped); `long`: more than a page, with an unbroken 120-character identifier. */
-export function mountReport(target: HTMLElement, scenario: 'short' | 'long' = 'short') {
-  const report = scenario === 'short'
+const CODES = ['ACTION_NOT_REGISTERED', 'REQUEST_UNREADABLE', 'VALUES_INVALID', 'A_RATHER_LONG_FUTURE_REASON_CODE_NAME'];
+/**
+ * `short`: six rows (one written, one pending, four skipped); `long`: more than a page, with an unbroken 120-character identifier;
+ * `codes` (#2987): skipped rows whose reason codes are long enough to wrap in a phone-width row.
+ */
+export function mountReport(target: HTMLElement, scenario: 'short' | 'long' | 'codes' = 'short') {
+  const report = scenario === 'codes'
+    ? { written: [], alreadyPending: [], skipped: CODES.map((reason, i) => ({ requestNodeId: `codes-${i}`, reason })) }
+    : scenario === 'short'
     ? { written: [{ requestNodeId: 'request-1', grantId: 'grant-1' }], alreadyPending: [{ requestNodeId: 'request-2', grantId: 'grant-2' }],
         skipped: ['NOT_ALLOWED', 'NO_ACTION', 'TERMS_INVALID', 'REQUEST_UNREADABLE'].map((reason, i) => ({ requestNodeId: `request-${i + 3}`, reason })) }
     : { written: Array.from({ length: 6 }, (_, i) => ({ requestNodeId: i === 0 ? LONG : `long-w${i}`, grantId: `long-g${i}` })), alreadyPending: [],
