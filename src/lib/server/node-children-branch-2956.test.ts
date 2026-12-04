@@ -9,7 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readSegmentsPage } from './node-children';
 
 const MEM = 'mem-sys';
-type Fx = { id: string; loc: string; nodeType: string };
+const BASE = 'mem-base';
+type Fx = { id: string; loc: string; nodeType: string; memoryId?: string };
 
 const NODES: Fx[] = [
   // node-less branch holding only instructions (the seed's `boot`)
@@ -23,23 +24,37 @@ const NODES: Fx[] = [
   { id: 'n-chat-m1', loc: 'chat:messages:m1', nodeType: 'chat-message' },
 ];
 
-function server(opts: { failPrefix?: string } = {}) {
+// portal#2960: branches that come from a base memory of the viewed one.
+const INHERITED: Fx[] = [
+  { id: 'n-base-guide', loc: 'handbook:intro', nodeType: 'info', memoryId: BASE },
+  { id: 'n-base-boot', loc: 'startup:agent', nodeType: 'system', memoryId: BASE },
+];
+
+function server(opts: { failPrefix?: string | string[]; inherited?: Fx[] } = {}) {
+  const all = [...NODES, ...(opts.inherited ?? [])];
+  const failing = [opts.failPrefix ?? []].flat();
   const request = vi.fn(async (_doc: string, vars: Record<string, unknown> = {}): Promise<unknown> => {
     if ('after' in vars && 'parentLoc' in vars) {
       const parent = vars.parentLoc as string;
       const prefix = parent === '' ? '' : `${parent}:`;
-      const seen = new Map<string, boolean>();
-      for (const n of NODES.filter((x) => x.loc.startsWith(prefix))) {
+      const seen = new Map<string, { segment: string; hasNode: boolean; memoryId: string }>();
+      for (const n of all.filter((x) => x.loc.startsWith(prefix))) {
         const rest = n.loc.slice(prefix.length);
-        seen.set(rest.split(':')[0], (seen.get(rest.split(':')[0]) ?? false) || !rest.includes(':'));
+        const segment = rest.split(':')[0];
+        const memoryId = n.memoryId ?? MEM;
+        const k = `${memoryId} ${segment}`;
+        seen.set(k, { segment, memoryId, hasNode: (seen.get(k)?.hasNode ?? false) || !rest.includes(':') });
       }
-      const items = [...seen].map(([segment, hasNode]) => ({ segment, hasNode, memoryId: MEM }));
+      const items = [...seen.values()];
       return { memoryLocSegments: { hasMore: false, endCursor: null, items } };
     }
     if (typeof vars.locPrefix === 'string') {
-      if (opts.failPrefix && vars.locPrefix === opts.failPrefix) throw new Error('probe failed');
+      // The message echoes the prefix, as a server error may: the log line must not carry it on.
+      if (failing.includes(vars.locPrefix)) throw new Error(`probe failed under ${vars.locPrefix}`);
       const named = (vars.nodeTypes as string[] | null | undefined) ?? null;
-      const rows = NODES.filter((n) => n.loc.startsWith(vars.locPrefix as string) && (named ? named.includes(n.nodeType) : n.nodeType !== 'system' && n.nodeType !== 'chat-message'));
+      // A read for the viewed memory covers its base memory too (hrn:node:hadronmemory.com:specs:cor:api:090:05).
+      if (vars.memoryId !== MEM) throw new Error('probe for another memory');
+      const rows = all.filter((n) => n.loc.startsWith(vars.locPrefix as string) && (named ? named.includes(n.nodeType) : n.nodeType !== 'system' && n.nodeType !== 'chat-message'));
       return { findNodes: { hits: rows.slice(0, 1).map((n) => ({ node: { id: n.id } })) } };
     }
     if (Array.isArray(vars.locs)) return { findNodes: { hits: [] } };
@@ -108,6 +123,29 @@ describe('portal#2956: a node-less branch is listed only in a view with somethin
   it('a failed probe shows the branch rather than hiding it', async () => {
     const page = await readSegmentsPage(server({ failPrefix: 'boot:' }), MEM, '', null, 'knowledge');
     expect(page.rows.find((r) => r.loc === 'boot')).toMatchObject({ hasNode: false });
+  });
+
+  it('portal#2960: logs failed probes as one line, failed out of probed, with the memory id and no loc', async () => {
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    await readSegmentsPage(server({ failPrefix: ['boot:', 'docs:'] }), MEM, '', null, 'knowledge');
+    expect(warn.mock.calls).toEqual([[`[node-children] node-less branch probe failed in memory ${MEM}: 2 of 4 probes failed, those branches are shown`]]);
+  });
+
+  it('portal#2960: logs nothing when every probe answers', async () => {
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    await readSegmentsPage(server(), MEM, '', null, 'knowledge');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('portal#2960: an inherited node-less branch stays or drops as an own one does, asked with the viewed memory', async () => {
+    const k = await readSegmentsPage(server({ inherited: INHERITED }), MEM, '', null, 'knowledge');
+    expect(k.rows.find((r) => r.loc === 'handbook')).toMatchObject({ hasNode: false, memoryId: BASE });
+    expect(locsOf(k.rows)).not.toContain('startup');
+    const i = await readSegmentsPage(server({ inherited: INHERITED }), MEM, '', null, 'instructions');
+    expect(i.rows.find((r) => r.loc === 'startup')).toMatchObject({ hasNode: false, memoryId: BASE });
+    expect(locsOf(i.rows)).not.toContain('handbook');
   });
 
   it('known limit: Knowledge’s unqualified read leaves chat-message out too, so a branch holding only chat messages is hidden there', async () => {
