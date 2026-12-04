@@ -16,7 +16,7 @@
 <Layout data={layoutData}>
   {#snippet children()}
     {#if $page.route.id === '/app/memories/[id]/nodes/[nodeId]'}
-      <NodeRoute {data} {form} />
+      <NodeRoute {data} {form} hosted={false} />
     {:else}
       <main data-testid="other-route" data-route={$page.route.id}>{$page.route.id}</main>
     {/if}
