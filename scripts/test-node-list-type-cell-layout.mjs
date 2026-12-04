@@ -3,7 +3,7 @@
 // clipping the badge, because jsdom paints nothing. So: scroll the table until the Type cell is in view and check that
 // the class badge and the type text really come into view, whole, inside their cell, and are the element a hit test
 // finds at three points of their own box (an overflow-clipping ancestor or a neighbouring cell painting over them
-// makes the hit test miss). A hit test is a sampled proxy for visible occlusion, not a pixel check: the screenshots
+// makes a sample miss; the messages report the samples, not a cause). A hit test is a sampled proxy for visible occlusion, not a pixel check: the screenshots
 // (CELL_SHOTS=<dir>) are the visual evidence, and the QA seat looks at them.
 // Synthetic data only. Setup: pnpm exec playwright install chromium. Run: pnpm test:node-list-type-cell-layout
 import assert from 'node:assert/strict';
@@ -19,8 +19,8 @@ try {
   const cssResponse = await fetch(new URL('src/app.css?direct', origin));
   const cssUrl = new URL('src/app.css?direct', origin).href;
   assert.equal(cssResponse.status, 200, `${cssUrl} was not served (HTTP ${cssResponse.status}), so the page would run unstyled`);
-  const css = await cssResponse.text();
   assert.match(cssResponse.headers.get('content-type') ?? '', /^text\/css(\s*;|$)/i, `${cssUrl} (HTTP ${cssResponse.status}) was served as ${cssResponse.headers.get('content-type')}, not text/css`);
+  const css = await cssResponse.text();
   assert.ok(css.trim().length > 0, `${cssUrl} (HTTP ${cssResponse.status}) came back with an empty body`);
   browser = await chromium.launch({ headless: true });
   for (const dark of [false, true]) {
@@ -76,14 +76,14 @@ try {
       if (!inView(m.badge)) failures.push(`${label} ${row}: the class badge is not inside the scrolled table ${JSON.stringify({ badge: m.badge, sc: m.sc })}`);
       if (m.badge.right > m.td.right + 0.5) failures.push(`${label} ${row}: the badge spills past its cell ${JSON.stringify({ badge: m.badge, td: m.td })}`);
       if (m.badgeScroll[0] > m.badgeScroll[1] + 1) failures.push(`${label} ${row}: the badge text "${m.badgeText}" is cut inside the badge ${JSON.stringify(m.badgeScroll)}`);
-      if (!m.badgeTopmost.every(Boolean)) failures.push(`${label} ${row}: a hit test at the badge's left, centre or right finds another element (clipped or covered) ${JSON.stringify(m.badgeTopmost)}`);
+      if (!m.badgeTopmost.every(Boolean)) failures.push(`${label} ${row}: the hit test at the badge's [left, centre, right] samples returned ${JSON.stringify(m.badgeTopmost)} (false = another element is at that point)`);
       const wantType = row === 'short' ? 'system' : 'decision-record-with-a-long-name';
       if (m.chipText !== wantType) failures.push(`${label} ${row}: row ${rowIndex} shows type "${m.chipText}", expected "${wantType}" (fixture order changed?)`);
       if (!m.chip) failures.push(`${label} ${row}: the type chip was not found`);
       else {
         if (!inView(m.chip)) failures.push(`${label} ${row}: the type text is not inside the scrolled table ${JSON.stringify({ chip: m.chip, sc: m.sc })}`);
-        if (m.chip.right > m.td.right + 0.5) failures.push(`${label} ${row}: the type chip paints past its cell ${JSON.stringify({ chip: m.chip, td: m.td })}`);
-        if (!m.chipTopmost.every(Boolean)) failures.push(`${label} ${row}: a hit test at the type text's left, centre or right finds another element (clipped or covered) ${JSON.stringify(m.chipTopmost)}`);
+        if (m.chip.right > m.td.right + 0.5) failures.push(`${label} ${row}: the type chip box extends past its cell ${JSON.stringify({ chip: m.chip, td: m.td })}`);
+        if (!m.chipTopmost.every(Boolean)) failures.push(`${label} ${row}: the hit test at the type text's [left, centre, right] samples returned ${JSON.stringify(m.chipTopmost)} (false = another element is at that point)`);
         if (row === 'long' && !m.chipTruncated) failures.push(`${label} long: the long type should truncate inside its cell, not widen it`);
         if (row === 'short' && m.chipTruncated) failures.push(`${label} short: the short type "system" must fit whole, but its text overflows the chip`);
       }
