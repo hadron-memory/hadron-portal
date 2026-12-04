@@ -13,8 +13,8 @@ import { fetchAllItems } from '$lib/server/paginate';
 import { deletedEdgeEndpoints } from '$lib/server/deleted-edge-endpoints';
 import { requireNonConsumer } from '$lib/server/guards';
 import { withQuery } from '$lib/safeRedirect';
-import { NODE_SCHEMA_TARGET_QUERY, VALIDATE_MEMORY_QUERY, RECOVERY_NODE_QUERY, CREATE_EDGE_MUTATION, DELETE_EDGE_MUTATION, NODE_BY_ID_QUERY, NODE_DATA_READ_QUERY, NODE_PROPERTIES_READ_QUERY, NODE_QUERY, DELETE_NODE_MUTATION, CREATE_NODE_MUTATION, MOVE_NODE_MUTATION, CLONE_NODE_MUTATION, ORG_APPS_RUNNABLE_QUERY, RUN_TASK_APP_MUTATION, MEMORIES_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_EDGE_REMOVALS_QUERY, NODE_PROVENANCE_QUERY, NODE_REVISIONS_PROVENANCE_PAGE_QUERY, NODE_APPROVAL_QUERY, NODE_SIGNATURES_QUERY, REQUEST_SIGNATURE_MUTATION, APPROVE_NODE_MUTATION, VERIFY_NODE_QUERY } from '$lib/server/queries';
-import { nodeConformanceView, validationFailure, VALIDATION_LIMIT } from '$lib/memory-validation';
+import { NODE_SCHEMA_TARGET_QUERY, NODE_SCHEMA_CHECK_QUERY, RECOVERY_NODE_QUERY, CREATE_EDGE_MUTATION, DELETE_EDGE_MUTATION, NODE_BY_ID_QUERY, NODE_DATA_READ_QUERY, NODE_PROPERTIES_READ_QUERY, NODE_QUERY, DELETE_NODE_MUTATION, CREATE_NODE_MUTATION, MOVE_NODE_MUTATION, CLONE_NODE_MUTATION, ORG_APPS_RUNNABLE_QUERY, RUN_TASK_APP_MUTATION, MEMORIES_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_EDGE_REMOVALS_QUERY, NODE_PROVENANCE_QUERY, NODE_REVISIONS_PROVENANCE_PAGE_QUERY, NODE_APPROVAL_QUERY, NODE_SIGNATURES_QUERY, REQUEST_SIGNATURE_MUTATION, APPROVE_NODE_MUTATION, VERIFY_NODE_QUERY } from '$lib/server/queries';
+import { nodeConformanceView, validationFailure, type NodeSchemaVerdict } from '$lib/memory-validation';
 import type { ValidateMemoryResult } from '$lib/vector-health';
 import { bindToRevision, type NodeProvenance, type ProvenanceResult } from '$lib/node-provenance';
 import { bindMintToRevision, type NodeMintStatus } from '$lib/node-mint';
@@ -880,38 +880,32 @@ async function edgesAppliedAfterFailure(
 }
 
 export const actions: Actions = {
-  // hadron-portal#2837: this node's schema-conformance findings, on click only (ruling
-  // B on review finding F1): validateMemory has no node filter and scans the whole
-  // memory. The route names the node and its memory; the posted revision is the one on
-  // screen. The saved node must be at it before the scan, and after the scan still be
-  // the same node, memory, revision and schema.
+  // hadron-portal#2837, #2891: the server's verdict on this node's schema, on click only.
+  // The route names the node and its memory; the posted revision is the one on screen.
+  // The verdict names no revision, so one read AFTER the check says the saved node is
+  // still that one: revision only advances, and objectType and properties are revisioned,
+  // so a node at the shown revision now held them throughout the check.
   checkSchema: async ({ request, params, locals }) => {
     const shown = Number((await request.formData()).get('revision'));
     const fallback = t('node.schema.unavailable', "Schema conformance couldn't be checked.");
     if (!Number.isInteger(shown) || shown < 1) return fail(400, { schemaError: fallback });
-    const changed = t('node.schema.changed', 'This node changed since the page loaded. Reload the page to check it.');
     try {
       const client = gqlClient(locals.token);
-      const saved = async () =>
-        (await client.request<{ node: SchemaTarget | null }>(NODE_SCHEMA_TARGET_QUERY, { ref: params.nodeId })).node;
-      const before = await saved();
-      // A displayed page's URL names the node's own memory: load redirects any other.
-      if (!before || before.memoryId !== params.id) return fail(404, { schemaError: fallback });
-      if (before.revision !== shown) return fail(409, { schemaError: changed });
-      // Without both, the server skips the node silently and an empty list would read as clean.
-      if (!before.objectType?.trim() || !before.memory?.schema) return fail(409, { schemaError: fallback });
-      const r = await client.request<{ validateMemory: ValidateMemoryResult }>(
-        VALIDATE_MEMORY_QUERY,
-        { memoryRef: before.memoryId, limit: VALIDATION_LIMIT },
+      const { checkNodeSchema } = await client.request<{ checkNodeSchema: NodeSchemaVerdict }>(
+        NODE_SCHEMA_CHECK_QUERY,
+        { nodeRef: params.nodeId },
       );
-      const after = await saved();
-      if (!after) return fail(404, { schemaError: fallback });
-      // A schema change does not move the node's revision, and a removed schema lists nothing.
-      const moved = after.id !== before.id || after.memoryId !== before.memoryId || after.revision !== shown
-        || JSON.stringify(after.memory?.schema) !== JSON.stringify(before.memory.schema);
-      if (moved) return fail(409, { schemaError: changed });
-      return { schemaConformance: nodeConformanceView(r.validateMemory, before.id) };
+      const { node } = await client.request<{ node: SchemaTarget | null }>(NODE_SCHEMA_TARGET_QUERY, { ref: params.nodeId });
+      // A displayed page's URL names the node's own memory: load redirects any other.
+      if (!node || node.memoryId !== params.id) return fail(404, { schemaError: fallback });
+      if (node.id !== checkNodeSchema.nodeId || node.revision !== shown) {
+        return fail(409, { schemaError: t('node.schema.changed', 'This node changed since the page loaded. Reload the page to check it.') });
+      }
+      const view = nodeConformanceView(checkNodeSchema);
+      return view ? { schemaConformance: view } : fail(502, { schemaError: fallback });
     } catch (e: unknown) {
+      // A server without the query answers with its schema's sentence, which is not for readers.
+      if (extractGqlErrorCode(e) === 'GRAPHQL_VALIDATION_FAILED') return fail(500, { schemaError: fallback });
       const { status, text } = validationFailure(e, fallback);
       return fail(status, { schemaError: text });
     }
