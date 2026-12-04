@@ -16,8 +16,8 @@ function deferred<T>() {
 }
 const mounted: Array<Mounted<Record<string, unknown>>> = [];
 afterEach(() => { while (mounted.length) mounted.pop()!.unmount(); });
-async function show(data: Record<string, unknown>) {
-  setStubPage('http://localhost/app/dashboard');
+async function show(data: Record<string, unknown>, search = '') {
+  setStubPage(`http://localhost/app/dashboard${search}`);
   const props = reactiveProps<Record<string, unknown>>({ data, form: null });
   const m = mountComponent(Page as never, props as never) as Mounted<Record<string, unknown>>;
   mounted.push(m);
@@ -152,4 +152,56 @@ it('never offers the editor while the first layout is pending or failed', async 
   const failed = await show({ dashboard: Promise.resolve({ placements: [], loadFailed: true }), widgetData: widgetData() });
   expect(failed.target.querySelector('[aria-label="Customize dashboard"]')).toBeNull();
   expect(form(failed.target)).toBeNull();
+});
+
+const settled = { dashboard: Promise.resolve({ placements, loadFailed: false }), widgetData: Promise.resolve({ data: { memory: { memoryCount: 7 } }, loadFailed: false }) };
+const banner = (target: HTMLElement) => target.querySelector<HTMLElement>('[data-testid=exchange-error]');
+it('#2997: shows the labelled error and the reference for a known code', async () => {
+  const { target } = await show(settled, '?exchangeError=server_error&ref=abc-123');
+  const b = banner(target)!;
+  expect(b.getAttribute('role')).toBe('alert');
+  expect(b.textContent).not.toContain('server_error');
+  expect(b.textContent).toContain('Reference: abc-123');
+  expect(b.querySelector('[data-testid=exchange-reference]')?.textContent?.trim()).toBe('Reference: abc-123');
+  expect(b.querySelector('a')).toBeNull();
+});
+it('#2997: an unknown code shows the generic line and echoes nothing', async () => {
+  const { target } = await show(settled, '?exchangeError=%3Cb%3Eevil%3C%2Fb%3E&ref=abc-123');
+  const b = banner(target)!;
+  expect(b.textContent).not.toContain('evil');
+  expect(b.querySelector('b')).toBeNull();
+  expect(b.textContent).toContain('Reference: abc-123');
+});
+it('#2997: a ref without exchangeError shows nothing', async () => {
+  const { target } = await show(settled, '?ref=abc-123');
+  expect(banner(target)).toBeNull();
+  expect(target.textContent).not.toContain('abc-123');
+});
+it.each(['?exchangeError=server_error&ref=a_b', `?exchangeError=server_error&ref=${'a'.repeat(65)}`, '?exchangeError=server_error&ref=a&ref=b'])(
+  '#2997: an invalid ref (%s) shows the error without a reference and is not echoed', async (search) => {
+    const { target } = await show(settled, search);
+    expect(banner(target)).not.toBeNull();
+    expect(target.querySelector('[data-testid=exchange-reference]')).toBeNull();
+    expect(target.textContent).not.toMatch(/a_b|aaaaaaaaaa/);
+  });
+it('#2997: no params leaves the dashboard unchanged', async () => {
+  const { target } = await show(settled);
+  expect(banner(target)).toBeNull();
+  expect(target.querySelector('.tabular-nums')?.textContent).toBe('7');
+});
+it('#2997: the banner shows while layout and widgets are pending, dismisses, and leaves the widgets alone', async () => {
+  const layout = deferred<unknown>();
+  const widgets = deferred<unknown>();
+  const { target } = await show({ dashboard: layout.promise, widgetData: widgets.promise }, '?exchangeError=access_denied');
+  expect(banner(target)).not.toBeNull();
+  expect(target.textContent).toContain('Loading dashboard');
+  layout.resolve({ placements, loadFailed: false });
+  widgets.resolve({ data: { memory: { memoryCount: 7 } }, loadFailed: false });
+  await tick(5);
+  expect(target.querySelector('.tabular-nums')?.textContent).toBe('7');
+  expect(banner(target)).not.toBeNull();
+  target.querySelector<HTMLButtonElement>('[data-testid=exchange-error] button')!.click();
+  await tick(3);
+  expect(banner(target)).toBeNull();
+  expect(target.querySelector('.tabular-nums')?.textContent).toBe('7');
 });

@@ -15,7 +15,7 @@
   import { submittedForm } from '$lib/forms/submitted-form';
   import { t } from '$lib/i18n/t';
   import type { PageData, ActionData } from './$types';
-  import { exchangeReference } from './exchange-ref';
+  import { exchangeReference } from '$lib/integrations/exchange-ref';
   import { orgRoleCanManage } from '$lib/ai-config-manage';
   import {
     connectExchangeSchema,

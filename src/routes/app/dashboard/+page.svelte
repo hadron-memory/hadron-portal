@@ -9,6 +9,8 @@
   import DashboardGrid from '$lib/dashboard/DashboardGrid.svelte';
   import DashboardEditor from '$lib/dashboard/DashboardEditor.svelte';
   import { t } from '$lib/i18n/t';
+  import { page } from '$app/stores';
+  import ExchangeErrorBanner from '$lib/integrations/ExchangeErrorBanner.svelte';
   import type { WidgetPreset } from './editor-options/+server';
   import type { ActionData, PageData } from './$types';
 
@@ -130,6 +132,8 @@
     {/await}
     {/await}
   </div>
+
+  <ExchangeErrorBanner params={$page.url.searchParams} />
 
   {#if editing}
     <DashboardEditor
