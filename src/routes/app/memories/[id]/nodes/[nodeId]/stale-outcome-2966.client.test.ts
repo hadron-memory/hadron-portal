@@ -16,7 +16,7 @@ import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { page, setStubPage } from '$lib/test/stubs/app-stores';
 import { beginEnhanced, kitAppliedResults, lastRequestSignal, resetKitAppliedResults } from '$lib/test/stubs/app-forms';
-import { navigationCalls, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
+import { navigationCalls, navigationHooks, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import { NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_APPROVAL_QUERY } from '$lib/server/queries';
 import { COMMENT_THREADS_QUERY, NODE_COMMENT_SUMMARY_QUERY, SELF_MEMORY_ACCESS_QUERY } from '$lib/server/comments';
 import { createNodeStrings } from '$lib/i18n/create-node-strings';
@@ -359,6 +359,42 @@ describe('the page\'s own fetch saves (the Source editor)', () => {
     await settle();
     expect(signal?.aborted, 'A\'s revision action is ended when the reader leaves A').toBe(true);
     expect(navigationCalls.filter((c) => c.fn === 'invalidateAll'), 'B is not reloaded by A\'s action').toEqual([]);
+    toldAboutA(target);
+  });
+
+  it('a second label save started while the first one\'s refresh is pending stays tracked when the first ends', async () => {
+    withRevisions = true;
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const signals: (AbortSignal | undefined)[] = [];
+    const fetchMock = vi.fn((_url: unknown, init?: { signal?: AbortSignal }) => {
+      signals.push(init?.signal);
+      // The first label write is answered at once; the second never is, and an abort ends it, as in the browser.
+      if (signals.length === 1) return Promise.resolve({ ok: true, json: async () => ({}) });
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const target = await mountNodeRoute('?tab=history');
+    let finishFirstRefresh!: () => void;
+    navigationHooks.onInvalidateAll = () => new Promise<void>((resolve) => { finishFirstRefresh = resolve; });
+    const saveLabelOnRow = async () => {
+      target.querySelector<HTMLButtonElement>('button[data-revision-id]')!.click();
+      flushSync();
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((b) => b.textContent?.trim() === 'Edit label')!.click();
+      flushSync();
+      await settle();
+      document.querySelector<HTMLButtonElement>('[data-testid="revision-label-save"]')!.click();
+      await settle();
+    };
+    await saveLabelOnRow(); // written; its list refresh is still pending
+    await saveLabelOnRow(); // a second write, sent meanwhile
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    finishFirstRefresh(); // the first action ends here
+    await settle();
+    await navigateTo(target, B, '?tab=history');
+    await settle();
+    expect(signals[1]?.aborted, 'the second label write is still tracked, so it is ended').toBe(true);
     toldAboutA(target);
   });
 });
