@@ -10,13 +10,19 @@ import { withTimeout } from '$lib/server/with-timeout';
 
 type Client = Pick<GraphQLClient, 'request'>;
 
-/** graphql-js's own validation message for a missing root field (as in chatToolChoice.ts). */
+/**
+ * The successor is unknown to this server. An older one also rejects the report fields it lacks (the
+ * fragment is validated on its own), so other errors may come with it, but every one must be a
+ * validation error: then nothing ran. The first test is graphql-js's own message for a missing root
+ * field (as in chatToolChoice.ts).
+ */
 function unknownMutation(error: unknown, field: string): boolean {
   const errors = (error as { response?: { errors?: unknown } } | null)?.response?.errors;
-  return Array.isArray(errors) && errors.length > 0 && errors.every((e) =>
+  if (!Array.isArray(errors)) return false;
+  const validationOnly = errors.every((e) =>
     e !== null && typeof e === 'object' && typeof e.message === 'string' &&
-    e.message.startsWith(`Cannot query field "${field}" on type "Mutation".`) &&
     e.path == null && (e.extensions?.code === undefined || e.extensions.code === 'GRAPHQL_VALIDATION_FAILED'));
+  return validationOnly && errors.some((e) => e.message.startsWith(`Cannot query field "${field}" on type "Mutation".`));
 }
 
 const NAMED_APPS_MAX = 20;

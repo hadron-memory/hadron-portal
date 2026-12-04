@@ -24,7 +24,7 @@ import {
   MY_AGENTS_QUERY,
   PUBLIC_AGENTS_QUERY,
   MY_APPS_QUERY,
-  } from '$lib/server/queries';
+} from '$lib/server/queries';
 import { fetchOrgVisibleAgents } from '$lib/server/installable-agents';
 import { deriveDefaultUrn } from '$lib/install/derive-default-urn';
 import { deriveDefaultName } from '$lib/install/derive-default-name';
