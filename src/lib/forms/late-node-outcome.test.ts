@@ -23,15 +23,27 @@ describe('trackNodeRequests', () => {
     let current: LateNodeOutcome = { name: 'Foo', urn: 'u:foo' };
     const report = vi.fn();
     const tracker = trackNodeRequests(() => current, report);
-    const signal = tracker.begin('content');
+    const signal = tracker.begin();
     current = { name: 'Bar', urn: 'u:bar' };
-    const done = tracker.begin('data');
-    tracker.end('data');
+    const done = tracker.begin();
+    tracker.end(done);
     expect(done.aborted).toBe(false);
     tracker.abandonAll();
     expect(signal.aborted).toBe(true);
     expect(report).toHaveBeenCalledExactlyOnceWith({ name: 'Foo', urn: 'u:foo' });
     expect(tracker.destroyed).toBe(true);
+  });
+
+  it('two overlapping requests of one kind are tracked apart: the first ending does not end the second', () => {
+    const report = vi.fn();
+    const tracker = trackNodeRequests(() => ({ name: 'Foo', urn: 'u:foo' }), report);
+    const first = tracker.begin();
+    const second = tracker.begin();
+    tracker.end(first);
+    tracker.abandonAll();
+    expect(first.aborted).toBe(false);
+    expect(second.aborted).toBe(true);
+    expect(report).toHaveBeenCalledExactlyOnceWith({ name: 'Foo', urn: 'u:foo' });
   });
 
   it('reports nothing when nothing is in flight, and a second submit does not replace the first', () => {

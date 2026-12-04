@@ -311,7 +311,8 @@
     contentSaveError = null;
     contentConflict = false;
     try {
-      const result = await submitTextDraft({ url, field: 'content', text, expectedRevision, signal: requests.begin('content') }).finally(() => requests.end('content'));
+      const sent = requests.begin();
+      const result = await submitTextDraft({ url, field: 'content', text, expectedRevision, signal: sent }).finally(() => requests.end(sent));
       if (!stillOurs()) return;
       if (result.ok) {
         if (!(await refreshAfterSave())) {
@@ -437,7 +438,8 @@
     abstractSaveError = null;
     abstractConflict = false;
     try {
-      const result = await submitTextDraft({ url, field: 'abstract', text, expectedRevision, signal: requests.begin('abstract') }).finally(() => requests.end('abstract'));
+      const sent = requests.begin();
+      const result = await submitTextDraft({ url, field: 'abstract', text, expectedRevision, signal: sent }).finally(() => requests.end(sent));
       if (!stillOurs()) return;
       if (result.ok) {
         if (!(await refreshAfterSave())) {
@@ -682,7 +684,8 @@
     savingData = true;
     dataSaveError = null;
     try {
-      const result = await submitJsonDraft({ url, field: 'data', text, baseline, signal: requests.begin('data') }).finally(() => requests.end('data'));
+      const sent = requests.begin();
+      const result = await submitJsonDraft({ url, field: 'data', text, baseline, signal: sent }).finally(() => requests.end(sent));
       if (!stillOurs()) return;
       if (result.ok) {
         await invalidateAll();
@@ -1841,7 +1844,8 @@
     savingProperties = true;
     propertiesSaveError = null;
     try {
-      const result = await submitJsonDraft({ url, field: 'properties', text, baseline, signal: requests.begin('properties') }).finally(() => requests.end('properties'));
+      const sent = requests.begin();
+      const result = await submitJsonDraft({ url, field: 'properties', text, baseline, signal: sent }).finally(() => requests.end(sent));
       if (!stillOurs()) return;
       if (result.ok) {
         await invalidateAll();
@@ -2805,16 +2809,17 @@
   }
 
   // The label popup does not come through here: its save can outlive the popup
-  // and carries its own fence (confirmLabel).
+  // and carries its own fence (saveLabel).
   async function postRevisionAction(payload: Record<string, unknown>): Promise<boolean> {
     historyBusy = true;
     historyError = null;
+    const sent = requests.begin();
     try {
       const res = await fetch(`${basePath}/nodes/${node.id}/revisions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-        signal: requests.begin('revision'),
+        signal: sent,
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -2830,7 +2835,7 @@
       return false;
     } finally {
       historyBusy = false;
-      requests.end('revision');
+      requests.end(sent);
     }
   }
 
@@ -2852,17 +2857,18 @@
     if (!restoreTarget) return;
     if (await postRevisionAction({ action: 'restore', revisionId: restoreTarget.id })) restoreTarget = null;
   }
-  async function confirmLabel(text: string) {
-    // portal#2966: tracked until the label is written and the list refreshed.
-    try {
-      await saveLabel(text);
-    } finally {
-      requests.end('label');
-    }
-  }
   async function saveLabel(text: string) {
     const target = labelTarget;
     if (!target || labelWritesPending.includes(target.id)) return;
+    // portal#2966: tracked, as its own request, until the label is written and the list refreshed.
+    const sent = requests.begin();
+    try {
+      await writeLabel(text, target, sent);
+    } finally {
+      requests.end(sent);
+    }
+  }
+  async function writeLabel(text: string, target: NonNullable<typeof labelTarget>, sent: AbortSignal) {
     const generation = labelDialogGeneration;
     const current = () => generation === labelDialogGeneration;
     labelWritesPending = [...labelWritesPending, target.id];
@@ -2874,7 +2880,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'label', revisionId: target.id, revLabel: text }),
-        signal: requests.begin('label'),
+        signal: sent,
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -4678,6 +4684,7 @@
                 if (reordering) return;
                 reordering = true;
                 const updates = orderedLocs.map((loc, i) => ({ loc, seq: i + 1 }));
+                const sent = requests.begin();
                 try {
                   const fd = new FormData();
                   fd.set('updates', JSON.stringify(updates));
@@ -4688,7 +4695,7 @@
                     method: 'POST',
                     body: fd,
                     headers: { 'x-sveltekit-action': 'true' },
-                    signal: requests.begin('reorder'),
+                    signal: sent,
                   });
                   if (!res.ok) throw new Error('Reorder failed');
                   // #974: an expired session answers with a sign-in redirect.
@@ -4705,7 +4712,7 @@
                   setTimeout(() => { childDragError = null; }, 3000);
                 } finally {
                   reordering = false;
-                  requests.end('reorder');
+                  requests.end(sent);
                 }
               }
             : undefined}
@@ -5092,7 +5099,7 @@
         label={labelTarget.revLabel ?? null}
         busy={labelBusy || labelWritesPending.includes(labelTarget.id)}
         error={labelError}
-        onsave={confirmLabel}
+        onsave={saveLabel}
         oncancel={closeLabel}
       />
     {/if}

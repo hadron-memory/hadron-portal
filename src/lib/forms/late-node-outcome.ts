@@ -33,7 +33,7 @@ export const LATE_NODE_OUTCOME = Symbol('late-node-outcome');
 export function trackNodeRequests(origin: () => LateNodeOutcome, report: ReportLateOutcome | undefined) {
   // Each request keeps the node it was sent from, read when it is sent: by the time the page is destroyed its own
   // data already holds the next node's (QA F1 on portal#2982: the notice named the node the reader had moved to).
-  const inflight = new Map<string, { controller: AbortController; from: LateNodeOutcome }>();
+  const inflight = new Map<unknown, { controller: AbortController; from: LateNodeOutcome }>();
   let destroyed = false;
   return {
     /** True once the instance has been destroyed: nothing it started may touch the page now shown. */
@@ -41,13 +41,15 @@ export function trackNodeRequests(origin: () => LateNodeOutcome, report: ReportL
       return destroyed;
     },
     /** Starts tracking a request the page makes itself (not through superforms); pass the signal to its `fetch`. */
-    begin: (key: string): AbortSignal => {
+    // Each call is its own request, ended by its own signal: two saves of one kind may overlap, and the first
+    // to finish must not end the second's tracking (Joost F1 and Jamir P2 on portal#2982).
+    begin: (): AbortSignal => {
       const controller = new AbortController();
-      inflight.set(key, { controller, from: origin() });
+      inflight.set(controller.signal, { controller, from: origin() });
       return controller.signal;
     },
-    end: (key: string): void => {
-      inflight.delete(key);
+    end: (signal: AbortSignal): void => {
+      inflight.delete(signal);
     },
     submit: (key: string) => (event: { controller: AbortController }): void => {
       if (!inflight.has(key)) inflight.set(key, { controller: event.controller, from: origin() });
