@@ -14,7 +14,6 @@ import {
   DELETE_MEMORY_MUTATION,
   DELETE_MEMORY_SUBSCRIPTION_MUTATION,
   ORG_MEMORIES_TAB_QUERY,
-  ORG_VIEWER_ROLE_QUERY,
   ORG_SYSTEM_MEMORIES_QUERY,
   OWN_SYSTEM_MEMORY_IDS_QUERY,
   PUBLIC_MEMORIES_QUERY,
@@ -89,8 +88,6 @@ function routeMock(
     // #845: the loader fetches the org itself, so this is where a test injects
     // one — not through parent(), which now carries chrome only.
     if (query === ORG_MEMORIES_TAB_QUERY) return { organization: org ?? fakeOrg };
-    // portal#2842: the viewer's own role read; an empty member list is "could not tell".
-    if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
     if (query === ORG_SYSTEM_MEMORIES_QUERY) {
       return { memories: { items: systemMemories, total: systemMemories.length } };
     }
@@ -123,7 +120,6 @@ describe('memories-list load() — personalMemories (spec 034)', () => {
   it('memories() failure degrades to an empty personalMemories list (no throw)', async () => {
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
-      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
       if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
       if (query === MEMORIES_QUERY) throw new Error('boom');
@@ -244,7 +240,6 @@ describe('memories-list load() — system rows stay inside this org (#2140)', ()
   it('a failed system read still degrades to empty slices without throwing', async () => {
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
-      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) throw new Error('boom');
       if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
       if (query === MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -339,7 +334,6 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
   it('an uncoded plain-Error failure logs the read name, the org, and the error class name', async () => {
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
-      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
       if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) return { memories: { items: [], total: 0 } };
       if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -373,7 +367,6 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
   it('a codeless ClientError logs ClientError, not the inherited Error name', async () => {
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
-      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
       if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) return { memories: { items: [], total: 0 } };
       if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -417,7 +410,6 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
       warn.mockClear();
       mockRequest.mockImplementation(async (query: string) => {
         if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
-        if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
         if (query === ORG_SYSTEM_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
         if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) return { memories: { items: [], total: 0 } };
         if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -437,7 +429,6 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
   it('a failed ownership read flags only the personal list it feeds', async () => {
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
-      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
       if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) throw new Error('ownership read down');
       if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -463,7 +454,6 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
   it('a failed org-system read flags both lists it feeds', async () => {
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
-      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) throw new Error('system read down');
       if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) return { memories: { items: [], total: 0 } };
       if (query === PUBLIC_MEMORIES_QUERY) return { memories: { items: [], total: 0 } };
@@ -492,7 +482,6 @@ describe('memories-list load() — degraded reads log (portal#2175)', () => {
     };
     mockRequest.mockImplementation(async (query: string) => {
       if (query === ORG_MEMORIES_TAB_QUERY) return { organization: fakeOrg };
-      if (query === ORG_VIEWER_ROLE_QUERY) return { organization: { members: [] } };
       if (query === ORG_SYSTEM_MEMORIES_QUERY) throw coded;
       if (query === OWN_SYSTEM_MEMORY_IDS_QUERY) throw coded;
       if (query === PUBLIC_MEMORIES_QUERY) throw coded;
@@ -997,50 +986,20 @@ describe("syncAll refused for the owner's limit (#2569, door 20)", () => {
   });
 });
 
-describe('memories-list load(): the Delete gate (portal#2842)', () => {
-  // deleteMemory on an org-owned memory is requireOrgAction('memory.delete'): an org ADMIN/OWNER or a
-  // platform admin by default. A CONTRIBUTOR is refused, so the list must not offer them Delete.
-  async function gateFor(
-    role: string | null,
-    roles: string[] = [],
-    { impersonation = null as unknown, readError = null as Error | null } = {},
-  ) {
+describe('memories-list load(): Delete comes from the server per row (portal#2854)', () => {
+  it('selects canDelete on the org memories and reads no member list', async () => {
     routeMock([]);
-    const base = mockRequest.getMockImplementation()!;
-    mockRequest.mockImplementation(async (query: string, vars: unknown) => {
-      if (query === ORG_VIEWER_ROLE_QUERY) {
-        if (readError) throw readError;
-        return { organization: { members: [{ role, user: { id: 'u-me' } }] } };
-      }
-      return base(query, vars);
-    });
     const load = await importLoad();
-    const e = ev();
-    (e as unknown as { locals: unknown }).locals = { token: 't', user: { id: 'u-me', roles }, impersonation };
-    return ((await load(e)) as unknown as { canDelete: boolean | null }).canDelete;
-  }
-
-  it('a CONTRIBUTOR and a READER cannot delete', async () => {
-    expect(await gateFor('CONTRIBUTOR')).toBe(false);
-    expect(await gateFor('READER')).toBe(false);
+    await load(ev());
+    expect(ORG_MEMORIES_TAB_QUERY).toMatch(/memories\s*{\s*\.\.\.MemoryFields\s*canDelete\b/);
+    const queries = mockRequest.mock.calls.map(([q]) => q as string);
+    expect(queries.some((q) => /OrgViewerRole/.test(q))).toBe(false);
   });
-  it('an ADMIN and an OWNER can', async () => {
-    expect(await gateFor('ADMIN')).toBe(true);
-    expect(await gateFor('OWNER')).toBe(true);
-  });
-  it('a platform admin can whatever the org role', async () => {
-    expect(await gateFor('READER', ['OWNER'])).toBe(true);
-  });
-  it('a role read that throws is unknown, so Delete is still offered (#2850)', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      expect(await gateFor('READER', [], { readError: new Error('boom') })).toBeNull();
-    } finally {
-      warn.mockRestore();
-    }
-  });
-  it('an impersonated session with a platform role gets no bypass (#2850)', async () => {
-    const impersonation = { sessionId: 's', actorUserId: 'a', orgId: 'org-1' };
-    expect(await gateFor('READER', ['ADMIN'], { impersonation })).toBe(false);
+  it('returns the server rows untouched, a null answer included', async () => {
+    const org = { ...fakeOrg, memories: [{ id: 'm1', canDelete: false }, { id: 'm2', canDelete: null }] };
+    routeMock([], [], org as never);
+    const load = await importLoad();
+    const result = (await load(ev())) as unknown as { org: { memories: Array<{ canDelete: boolean | null }> } };
+    expect(result.org.memories.map((m) => m.canDelete)).toEqual([false, null]);
   });
 });

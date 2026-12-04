@@ -200,6 +200,8 @@
     name: string;
     urn: string;
     section: Section;
+    /** hadron-server#5688: the server's per-row answer; null (could not tell) still offers Delete. Only org rows carry it. */
+    canDelete?: boolean | null;
     /** Badge text: visibility (org), Personal/Private class, or system — the
      *  colored chip that rendered per-section in the old card layout. */
     badge: string;
@@ -247,6 +249,7 @@
       name: g.name,
       urn: g.urn,
       section: 'org' as const,
+      canDelete: g.canDelete ?? null,
       badge: g.visibility ?? '—',
       storage: g.source ? 'git-backed' : 'DB-only',
       branch: g.readBranch,
@@ -498,7 +501,7 @@
       <NodeActionsMenu
         actions={[
           { id: 'edit', label: t('org-memories.action.edit', 'Edit'), href: `/app/memories/${m.id}` },
-          ...(m.section === 'org' && data.canDelete !== false ? [{ id: 'delete', label: t('org-memories.action.delete', 'Delete'), danger: true }] : []),
+          ...(m.section === 'org' && m.canDelete !== false ? [{ id: 'delete', label: t('org-memories.action.delete', 'Delete'), danger: true }] : []),
         ]}
         onselect={(id) => { if (id === 'delete') deleteMemory(m); }}
         label={t('org-memories.actions.label', 'Actions for {name}', { name: m.name })}

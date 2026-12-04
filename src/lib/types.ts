@@ -4,6 +4,8 @@ import type { AssetSummary } from '$lib/api/assetUpload';
 
 export interface Memory {
   id: string;
+  /** hadron-server#5688: whether deleteMemory would admit this caller; null when the server could not tell. Selected only by the org Memories list. */
+  canDelete?: boolean | null;
   /**
    * Tenant organization, or null for an org-less memory. Personal/private
    * memories may still be org-anchored while ALSO carrying the strict principal
@@ -344,6 +346,8 @@ export interface TeamWorkItem {
  * value. `role` is the constant READER, never the viewer's role. See lib/withheld.ts.
  */
 export interface App {
+  /** hadron-server#5688: whether deleteApp would admit this caller; null when the server could not tell. Selected only by the org Apps list. */
+  canDelete?: boolean | null;
   /** portal#2194: the host-sweep switch; only the App detail query selects it. */
   sweepMode?: 'OFF' | 'OBSERVE' | 'APPLY' | null;
   id: string;

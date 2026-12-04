@@ -811,22 +811,6 @@ export const APP_ORG_AGENT_GRANTS_QUERY = /* GraphQL */ `
   }
 `;
 
-/**
- * portal#2842 — the viewer's own org role, for deciding whether to offer a row's Delete.
- * `OrgMember.role` is withheld (null) for every row but the viewer's own unless the viewer
- * is an org ADMIN/OWNER (#384), so the viewer's own row is the one that always answers.
- */
-export const ORG_VIEWER_ROLE_QUERY = /* GraphQL */ `
-  query OrgViewerRole($ref: ID!) {
-    organization(ref: $ref) {
-      members {
-        role
-        user { id }
-      }
-    }
-  }
-`;
-
 export const ORG_CHROME_QUERY = /* GraphQL */ `
   query OrgChrome($ref: ID!) {
     organization(ref: $ref) {
@@ -967,6 +951,7 @@ export const ORG_MEMORIES_TAB_QUERY = /* GraphQL */ `
       ...OrgFields
       memories {
         ...MemoryFields
+        canDelete
         subscriptions {
           id
           role
@@ -4884,7 +4869,7 @@ export const APPS_QUERY = /* GraphQL */ `
   ${APP_FIELDS}
   query Apps($orgRef: ID, $limit: Int, $offset: Int) {
     apps(orgRef: $orgRef, limit: $limit, offset: $offset) {
-      items { ...AppFields }
+      items { ...AppFields canDelete }
       total
     }
   }

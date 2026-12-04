@@ -6,6 +6,7 @@
  * nothing.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
 import { superValidate } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
@@ -34,6 +35,8 @@ async function mountMemories(
   over: Record<string, unknown> = {},
 ) {
   setStubPage('https://example.test/app/orgs/org-1/memories', { id: 'org-1' });
+  // portal#2854: the answer is per row, on the memory itself; system rows get it too to prove it never widens them.
+  const cd = canDelete === undefined ? {} : { canDelete };
   const [subscribeForm, deleteForm, syncAllForm, unsubscribeForm] = await Promise.all(
     [orgMemorySubscribeSchema, deleteOrgMemorySchema, syncOrgMemoriesSchema, unsubscribeOrgMemorySchema]
       .map((schema) => superValidate(zod4(schema as never), { errors: false })),
@@ -42,17 +45,16 @@ async function mountMemories(
     data: {
       org: {
         id: 'org-1', name: 'Acme',
-        memories: [mem('m1', 'Alpha'), mem('m2', 'Bravo')],
+        memories: [mem('m1', 'Alpha', cd), mem('m2', 'Bravo', cd)],
         subscriptions: [
           { role: 'reader', memory: { id: 's1', name: 'Shared One', urn: 'hrn:mem:other.com:s1', organization: { name: 'Other' } } },
           { role: 'reader', memory: { id: 's2', name: 'Shared Two', urn: 'hrn:mem:other.com:s2', organization: { name: 'Other' } } },
         ],
       },
-      systemMemories: [mem('sys1', 'System Core')],
+      systemMemories: [mem('sys1', 'System Core', cd)],
       personalMemories: [],
       availableMemories: [],
       initialTab,
-      ...(canDelete === undefined ? {} : { canDelete }),
       subscribeForm, deleteForm, syncAllForm, unsubscribeForm,
       ...over,
     },
@@ -140,11 +142,28 @@ it('portal#2316: the Subscriptions sub-tab renders each subscription as a row of
 });
 
 
-describe('org Memories row ⋯ menu: Delete follows the viewer (portal#2842)', () => {
+describe('org Memories row ⋯ menu: Delete follows the server per row (portal#2854)', () => {
   it('a viewer who cannot delete is offered no Delete, and still gets Edit', async () => {
     const target = await mountMemories('org', false);
     expect(rowMenuItems(target, 'Delete')).toHaveLength(0);
     expect(rowMenuItems(target, 'Edit')).toHaveLength(3);
+  });
+  it('each org row follows its own answer', async () => {
+    const target = await mountMemories('org', undefined, {
+      org: {
+        id: 'org-1', name: 'Acme', subscriptions: [],
+        memories: [mem('m1', 'Alpha', { canDelete: true }), mem('m2', 'Bravo', { canDelete: false }), mem('m3', 'Charlie', { canDelete: null })],
+      },
+    });
+    const has = (name: string) => {
+      target.querySelector<HTMLButtonElement>(`button[aria-label="Actions for ${name}"]`)!.click();
+      flushSync();
+      const labels = [...target.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].map((i) => i.textContent?.trim());
+      target.querySelector<HTMLButtonElement>(`button[aria-label="Actions for ${name}"]`)!.click();
+      flushSync();
+      return labels.includes('Delete');
+    };
+    expect([has('Alpha'), has('Bravo'), has('Charlie')]).toEqual([true, false, true]);
   });
   it('a viewer who can is offered Delete on the org rows', async () => {
     const target = await mountMemories('org', true);
@@ -167,13 +186,13 @@ describe('org Memories row ⋯ menu: Delete follows the viewer (portal#2842)', (
     expect(rowMenuItems(target, 'Edit')).toHaveLength(3);
   });
   it('a personal row gets no Delete even when canDelete is true (#2850)', async () => {
-    const target = await mountMemories('personal', true, { personalMemories: [mem('p1', 'Mine', { class: 'personal' })] });
+    const target = await mountMemories('personal', true, { personalMemories: [mem('p1', 'Mine', { class: 'personal', canDelete: true })] });
     expect(triggers(target)).toEqual(['Actions for Mine']);
     expect(rowMenuItems(target, 'Edit')).toHaveLength(1);
     expect(rowMenuItems(target, 'Delete')).toHaveLength(0);
   });
   it('an available (public) memory is offered no Delete even when canDelete is true (#2850)', async () => {
-    const target = await mountMemories('subscriptions', true, { availableMemories: [mem('a1', 'Public One')] });
+    const target = await mountMemories('subscriptions', true, { availableMemories: [mem('a1', 'Public One', { canDelete: true })] });
     expect(target.querySelector('#subscribe-memory-button')).not.toBeNull();
     expect(triggers(target)).not.toContain('Actions for Public One');
     expect(rowMenuItems(target, 'Delete')).toHaveLength(0);
