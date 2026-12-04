@@ -61,7 +61,10 @@ jobs:
 
       # Sparse checkout of just the SDL source + export script — typeDefs.ts is
       # a self-contained SDL string, so nothing else of the server is needed
-      # (and we pull as little of the private repo as possible).
+      # (and we pull as little of the private repo as possible), bar the one
+      # module it imports, the team-metrics caps (hadron-server#4848). Each is
+      # listed at its path before and after hadron-server#6153 moved `src/` into
+      # per-module folders; a pattern that matches nothing checks out nothing.
       - name: Check out hadron-server SDL source
         if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -73,6 +76,9 @@ jobs:
           sparse-checkout: |
             scripts/export-graphql-sdl.mjs
             src/api/graphql/schema/typeDefs.ts
+            src/lib/agentTasks/teamMetricsCaps.ts
+            src/composition/api/graphql/schema/typeDefs.ts
+            src/modules/team/lib/agentTasks/teamMetricsCaps.ts
           sparse-checkout-cone-mode: false
 
       # Export the SDL without a full server `pnpm install`: typeDefs.ts is a

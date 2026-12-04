@@ -33,7 +33,7 @@
  * symlink into another worker's checkout; it aborted only for want of a TTY.
  * This script never runs a package manager and never touches the server's
  * dependencies. The exporter is two files — `scripts/export-graphql-sdl.mjs`
- * and `src/api/graphql/schema/typeDefs.ts`, a self-contained SDL string (the
+ * and `typeDefs.ts` (TYPEDEFS or MOVED_TYPEDEFS below), a self-contained SDL string (the
  * same pair schema-drift.yml sparse-checks-out) — and its only runtime import is
  * `graphql`, which the portal already has. They run under plain `node` (22.18+
  * strips TypeScript types natively) from a temp directory inside THIS repo
@@ -63,6 +63,16 @@ export const TYPEDEFS = 'src/api/graphql/schema/typeDefs.ts';
  * this list does not name still fails loudly in the exporter (module not found).
  */
 export const OPTIONAL_IMPORTS = ['src/lib/agentTasks/teamMetricsCaps.ts'];
+
+/**
+ * Where the same files sit from hadron-server#6153 on, which moved everything
+ * under `src/` into per-module folders. A revision has one layout or the other.
+ * The exporter imports typeDefs by relative path, and typeDefs the caps module,
+ * and those import lines moved with the files, so each file is copied to the
+ * path it has AT THAT REVISION and the imports resolve as they do in the server.
+ */
+export const MOVED_TYPEDEFS = 'src/composition/api/graphql/schema/typeDefs.ts';
+export const MOVED_OPTIONAL_IMPORTS = ['src/modules/team/lib/agentTasks/teamMetricsCaps.ts'];
 
 export const DEFAULT_REV = 'origin/main';
 
@@ -95,6 +105,11 @@ function tryGit(dir, args) {
   }
 }
 
+/** Where typeDefs.ts sits at commit `sha`: the moved path when the revision has it, else the old one. */
+function typeDefsAt(serverDir, sha) {
+  return tryGit(serverDir, ['cat-file', '-e', `${sha}:${MOVED_TYPEDEFS}`]).ok ? MOVED_TYPEDEFS : TYPEDEFS;
+}
+
 /**
  * Resolve `rev` in `serverDir` to a commit, with what a reader needs to judge
  * it: the SHA, its subject and date. Throws a RefreshError naming the fix.
@@ -114,7 +129,7 @@ export function resolveSource(serverDir, rev) {
     );
   }
   const [subject, date] = git(serverDir, ['log', '-1', '--format=%s%x00%cI', sha.out]).split('\0');
-  for (const path of [EXPORTER, TYPEDEFS]) {
+  for (const path of [EXPORTER, typeDefsAt(serverDir, sha.out)]) {
     if (!tryGit(serverDir, ['cat-file', '-e', `${sha.out}:${path}`]).ok) {
       throw new RefreshError(`${rev} (${sha.out.slice(0, 7)}) has no ${path} — is ${serverDir} really hadron-server?`);
     }
@@ -143,7 +158,8 @@ export function exportSdl(serverDir, sha, workRoot) {
   mkdirSync(workRoot, { recursive: true });
   const work = mkdtempSync(join(workRoot, 'export-'));
   try {
-    for (const path of [EXPORTER, TYPEDEFS]) {
+    const typeDefs = typeDefsAt(serverDir, sha);
+    for (const path of [EXPORTER, typeDefs]) {
       const target = join(work, path);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, gitRaw(serverDir, ['show', `${sha}:${path}`]));
@@ -151,9 +167,9 @@ export function exportSdl(serverDir, sha, workRoot) {
     // The exporter imports `typeDefs.js` — the TypeScript-emit spelling — and
     // node does not map .js to .ts. A one-line module bridges it; importing a
     // .ts file by its real name is what native type stripping supports.
-    writeFileSync(join(work, TYPEDEFS.replace(/\.ts$/, '.js')), "export * from './typeDefs.ts';\n");
+    writeFileSync(join(work, typeDefs.replace(/\.ts$/, '.js')), "export * from './typeDefs.ts';\n");
     // typeDefs imports these by their `.js` spelling, so each gets the same bridge.
-    for (const path of OPTIONAL_IMPORTS) {
+    for (const path of [...OPTIONAL_IMPORTS, ...MOVED_OPTIONAL_IMPORTS]) {
       if (!tryGit(serverDir, ['cat-file', '-e', `${sha}:${path}`]).ok) continue;
       const target = join(work, path);
       mkdirSync(dirname(target), { recursive: true });

@@ -26,7 +26,17 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EXPORTER, OPTIONAL_IMPORTS, RefreshError, TYPEDEFS, parseArgs, readProvenance, refresh } from './refresh-schema.mjs';
+import {
+  EXPORTER,
+  MOVED_OPTIONAL_IMPORTS,
+  MOVED_TYPEDEFS,
+  OPTIONAL_IMPORTS,
+  RefreshError,
+  TYPEDEFS,
+  parseArgs,
+  readProvenance,
+  refresh,
+} from './refresh-schema.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // Inside the repo, so the fixtures' `graphql` import resolves to the portal's
@@ -200,6 +210,63 @@ export const typeDefs: string = \`#graphql
 
     const portal = portalFixture();
     expect(() => run({ portalRoot: portal, server: fx.server, rev: sha })).toThrow(RefreshError);
+    expect(snapshot(portal)).toContain('the old snapshot');
+  });
+});
+
+describe('a revision from either side of the hadron-server#6153 folder move', () => {
+  // The move took typeDefs.ts and the caps module into per-module folders, and
+  // the two import lines that reach them changed with it (both as in the server PR).
+  const MOVED_EXPORTER = REAL_EXPORTER.replace('../src/api/graphql/schema/', '../src/composition/api/graphql/schema/');
+  const CAPS = 'export const METRICS_IDS_CAP = 200;\n';
+  const movedWithCaps = `import { METRICS_IDS_CAP } from '../../../../modules/team/lib/agentTasks/teamMetricsCaps.js';
+export const typeDefs: string = \`#graphql
+  type Query {
+    moved: String
+    "at most \${METRICS_IDS_CAP}"
+    capped: String
+  }
+\`;
+`;
+
+  /** The fixture's main moves on to the new layout: the old typeDefs is gone, as after the real move. */
+  function moved(fx: ReturnType<typeof serverFixture>, files: Record<string, string>) {
+    git(fx.seed, 'rm', '-q', TYPEDEFS);
+    const sha = commitFiles(fx.seed, { [EXPORTER]: MOVED_EXPORTER, ...files }, 'move src/ into per-module folders');
+    git(fx.seed, 'push', '-q', fx.remote, 'HEAD:refs/heads/main');
+    git(fx.server, 'fetch', '-q', 'origin');
+    return sha;
+  }
+
+  it('exports typeDefs and the caps module from their moved paths', () => {
+    const fx = serverFixture('alpha');
+    const sha = moved(fx, { [MOVED_TYPEDEFS]: movedWithCaps, [MOVED_OPTIONAL_IMPORTS[0]]: CAPS });
+
+    const portal = portalFixture();
+    run({ portalRoot: portal, server: fx.server, rev: sha });
+    expect(snapshot(portal)).toContain('moved: String');
+    expect(snapshot(portal)).toContain('at most 200');
+    expect(existsSync(WORK_ROOT)).toBe(false);
+  });
+
+  it('exports the commit before the move and the one after it from the same clone', () => {
+    const fx = serverFixture('alpha');
+    const after = moved(fx, { [MOVED_TYPEDEFS]: typeDefs('moved') });
+
+    const portal = portalFixture();
+    run({ portalRoot: portal, server: fx.server, rev: fx.sha });
+    expect(snapshot(portal)).toContain('alpha: String');
+    run({ portalRoot: portal, server: fx.server, rev: after });
+    expect(snapshot(portal)).toContain('moved: String');
+    expect(snapshot(portal)).not.toContain('alpha');
+  });
+
+  it('refuses a moved revision whose caps module is missing, as it does on the old layout', () => {
+    const fx = serverFixture('alpha');
+    const sha = moved(fx, { [MOVED_TYPEDEFS]: movedWithCaps });
+
+    const portal = portalFixture();
+    expect(() => run({ portalRoot: portal, server: fx.server, rev: sha })).toThrow(/exporter failed/);
     expect(snapshot(portal)).toContain('the old snapshot');
   });
 });
