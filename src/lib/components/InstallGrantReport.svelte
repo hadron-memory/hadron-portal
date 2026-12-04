@@ -32,7 +32,7 @@
   {#if rows.length > 0}
     <DataTable {table} bind:globalFilter listKey="install-grant-report" searchPlaceholder={t('install.report.search', 'Search grant requests')} searchAriaLabel={t('install.report.search-label', 'Search grant requests')} contentHeight>
       {#snippet cell(_cell, row)}
-        <div class="space-y-1 break-all"><p>{row.status}</p><p>{t('install.report.request', 'Request node')}: {row.requestNodeId}</p>{#if row.grantId}<p>{t('install.report.grant', 'Grant')}: {row.grantId}</p>{/if}{#if row.reason}{@const parts = row.reason.split('_')}<p>{t('install.report.reason', 'Reason')}: {skipReasonLabel(row.reason)} <!-- #2987: the code breaks after an underscore, never inside a word; overflow-wrap only steps in for a single segment wider than the row. --><span class="font-mono text-xs break-normal [overflow-wrap:anywhere]">({#each parts as part, i}{part}{#if i < parts.length - 1}_<wbr />{/if}{/each})</span></p>{/if}</div>
+        <div class="space-y-1 break-all"><p>{row.status}</p><p>{t('install.report.request', 'Request node')}: {row.requestNodeId}</p>{#if row.grantId}<p>{t('install.report.grant', 'Grant')}: {row.grantId}</p>{/if}{#if row.reason}<p>{t('install.report.reason', 'Reason')}: {skipReasonLabel(row.reason)} <!-- #2987: the code stays whole and moves to its own line when it does not fit; overflow-wrap only steps in for a code wider than the row. --><span class="inline-block max-w-full font-mono text-xs break-normal [overflow-wrap:anywhere]">({row.reason})</span></p>{/if}</div>
       {/snippet}
     </DataTable>
   {/if}
