@@ -188,6 +188,17 @@ describe('install agent action', () => {
     expect(superFormFrom(result)?.message).toMatchObject({ type: 'error' });
   });
 
+  it('keeps a CONFLICT for another resource that "already exists" off the URN field', async () => {
+    mockRequest.mockRejectedValueOnce({
+      response: { errors: [{ message: 'A grant for this agent already exists', extensions: { code: 'CONFLICT' } }] },
+    });
+
+    const result = await runInstall(baseFields);
+
+    expect(fieldError(result, 'urn')).toBeUndefined();
+    expect(superFormFrom(result)?.message).toMatchObject({ type: 'error' });
+  });
+
   it('does not read a transport Error quoting "already exists" as a taken URN', async () => {
     mockRequest.mockRejectedValueOnce(new Error('upstream said: already exists'));
 
