@@ -84,12 +84,19 @@ jobs:
       # Export the SDL without a full server `pnpm install`: typeDefs.ts is a
       # self-contained SDL string, so a throwaway install of just tsx + graphql
       # (the export script's only runtime deps) suffices. Install chatter goes
-      # to stderr so stdout stays clean SDL for the redirect.
+      # to stderr so stdout stays clean SDL for the redirect; it is not silenced,
+      # so a failed install says why.
+      #
+      # `--prefix "$PWD"` is load-bearing (#3000): .hadron-server has no
+      # package.json, and npm takes the nearest ancestor with a package.json or
+      # node_modules as its project. Without the flag that is the portal root,
+      # which `pnpm install` just filled, and npm dies on pnpm's node_modules with
+      # "Cannot read properties of null (reading 'edgesOut')" before tsx exists.
       - name: Export the live server SDL
         if: steps.gate.outputs.enabled == 'true'
         run: |
           cd .hadron-server
-          npm install --no-save --no-package-lock --silent tsx graphql@16 1>&2
+          npm install --prefix "$PWD" --no-save --no-package-lock tsx graphql@16 1>&2
           node_modules/.bin/tsx scripts/export-graphql-sdl.mjs > "$GITHUB_WORKSPACE/.server-schema.graphql"
 
       - name: Validate operations against the live SDL
