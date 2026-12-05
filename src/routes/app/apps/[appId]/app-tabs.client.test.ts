@@ -802,3 +802,21 @@ describe('App tab navigation failure feedback (#2288)', () => {
   // which only a second navigating tab (Templates) could produce. Runs is the only one now, so that state cannot be reached.
 
 });
+
+describe('portal#1949: the Activity tab', () => {
+  const usageView = { kind: 'hidden' as const };
+  const activityView = { kind: 'hidden' as const };
+
+  it('is one strip entry with an Events | Usage choice that writes ?tab=', async () => {
+    const target = await mountTab('usage', { data: { activityView, usageView } });
+    expect(tabLabels(target)).toContain('Activity');
+    expect(tabLabels(target)).not.toContain('Token use');
+    const choice = target.querySelector('[role="group"][aria-label="Activity view"]')!;
+    const pressed = () => choice.querySelector('[aria-pressed="true"]')?.textContent?.trim();
+    expect(pressed()).toBe('Usage');
+    expect(target.textContent).toContain('Token use is not shown to you.');
+    [...choice.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Events')!.click();
+    await tick(3);
+    expect(target.textContent).toContain('Activity is not shown to you.');
+  });
+});
