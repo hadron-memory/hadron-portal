@@ -87,6 +87,9 @@ const h = vi.hoisted(() => {
     AppUserMemoryClasses: () => ({ app: { viewerAppUserMemoryClasses: [] } }),
     AppMemories: () => ({ memories: { items: [], total: 0 } }),
     // Runs (already tab-gated before #2240; kept as it was).
+    // portal#1949: the Activity tab's two views.
+    AppActivity: () => ({ agentTeamEventsPage: { events: [], hasMore: false, nextCursor: null } }),
+    AppUsageAccounts: () => ({ accountUsageAccounts: { asOf: '2026-12-05T00:00:00Z', complete: true, accounts: [] } }),
     AppRuns: () => ({ appRuns: { items: [], total: 0 } }),
     AppInstalledAgents: () => ({ app: { appAgents: [] } }),
     AppNodes: () => ({ appNodes: [] }),
@@ -169,6 +172,8 @@ const TAB_OPS: Record<string, string[]> = {
   // The roster read is #2238's and stays as it landed there.
   staff: ['Workers', 'AppTeamRoster', 'AppInstallMarks'],
   members: ['AppMembers'],
+  events: ['AppActivity'],
+  usage: ['AppUsageAccounts'],
   agents: ['MyAgents', 'PublicAgents', 'MemberOrgIds', 'AppBootPointers', 'AppInstallMarks', 'SelfCanManage'],
   memory: ['AppNodesPage', 'AppMemoryScope', 'AppAttachedMemories', 'AppUserMemoryClasses', 'SelfCanManage'],
   keys: ['AppKeys', 'AppKeyScopes'],

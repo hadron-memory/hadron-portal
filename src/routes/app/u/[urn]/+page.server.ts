@@ -1,7 +1,10 @@
 import { error, redirect } from '@sveltejs/kit';
 import { ClientError } from 'graphql-request';
 import { gqlClient } from '$lib/server/api';
-import { AGENT_TASK_REF_QUERY, PUBLIC_ORGANIZATION_ROUTE_QUERY, RESOLVE_URN_QUERY } from '$lib/server/queries';
+import { AGENT_TASK_REF_QUERY, EVENT_APP_QUERY, PUBLIC_ORGANIZATION_ROUTE_QUERY, RESOLVE_URN_QUERY } from '$lib/server/queries';
+import { appRefOfEventUrn } from '$lib/server/app-activity';
+import { EVENT_NOT_FOUND } from '$lib/activity/types';
+import { extractGqlErrorCode } from '$lib/server/gqlError';
 import { taskHref } from '$lib/agent-tasks/handle';
 import { loadTicker } from '$lib/server/tickers';
 import { withQuery } from '$lib/safeRedirect';
@@ -78,6 +81,11 @@ async function publicOrganizationPath(urn: string, token: string | null | undefi
 
 export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
   const urn = normalizeUrn(params.urn);
+  if (/^(?:hrn|urn):appevent:/i.test(urn)) {
+    const target = await appEventPath(urn, locals.token, url.search);
+    await parent();
+    redirect(307, target);
+  }
 
   // #1213: ticker and generic resolution share this rejection boundary.
   // #567: a URN the server *rejects* (GraphQL error) must not surface as an
@@ -346,6 +354,38 @@ function notFoundMessage(urn: string): string {
     `Possible causes: a typo in the identifier, a resource that was deleted or renamed, ` +
     `one that is not visible to you, or a URN spelling this deployment does not resolve.`
   );
+}
+
+/**
+ * portal#1949: an App event opens on the App's Activity tab. Missing, malformed and unreadable are one
+ * 404 with one message (hrn:node:hadronmemory.com:specs:cor:api:180:01). The resolution names no App, so
+ * the App is read from the event stream of the App the URN names, behind the same gate.
+ */
+async function appEventPath(urn: string, token: string | null | undefined, search: string): Promise<string> {
+  const client = gqlClient(token);
+  const appRef = appRefOfEventUrn(urn);
+  let appId: string | undefined;
+  try {
+    const { resolveUrn } = await client.request<{ resolveUrn: { kind: string } | null }>(RESOLVE_URN_QUERY, { urn });
+    if (appRef && resolveUrn?.kind === 'appevent') {
+      const r = await client.request<{ agentTeamEventsPage: { events: { appId: string }[] } }>(EVENT_APP_QUERY, { appRef });
+      appId = r.agentTeamEventsPage.events[0]?.appId;
+    }
+  } catch (err) {
+    const code = extractGqlErrorCode(err);
+    if (code === 'UNAUTHENTICATED' || code === 'SESSION_EXPIRED') {
+      redirect(303, `/signin?redirect=${encodeURIComponent(withQuery(`/app/u/${encodeUrnPathSegment(urn)}`, search))}`);
+    }
+    if (!['APP_NOT_FOUND', 'NOT_FOUND', 'FORBIDDEN', 'PERMISSION_DENIED', 'BAD_USER_INPUT'].includes(code ?? '')) throw err;
+  }
+  if (!appId) throw error(404, EVENT_NOT_FOUND);
+  const params = new URLSearchParams(search);
+  params.delete('kind');
+  params.delete('evBefore');
+  params.delete('evAfter');
+  params.set('tab', 'events');
+  params.set('event', urn);
+  return `/app/apps/${encodeURIComponent(appId)}?${params}`;
 }
 
 /** #1914: the App-scoped page of a resolved task, or the existence-hiding 404 when the caller cannot read it. */

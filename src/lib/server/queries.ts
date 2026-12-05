@@ -6674,3 +6674,37 @@ export const TEAM_HEALTH_QUERY = /* GraphQL */ `
     }
   }
 `;
+
+// portal#1949 — the App's whole event stream, one page at a time. `urn` is shown and linked verbatim.
+export const APP_ACTIVITY_QUERY = /* GraphQL */ `
+  ${AGENT_TASK_PARTY_FIELDS}
+  query AppActivity($appRef: ID!, $before: ID, $after: ID, $newestFirst: Boolean, $limit: Int, $codePrefix: String, $alarmsOnly: Boolean) {
+    agentTeamEventsPage(appRef: $appRef, before: $before, after: $after, newestFirst: $newestFirst, limit: $limit, codePrefix: $codePrefix, alarmsOnly: $alarmsOnly) {
+      events {
+        id
+        urn
+        appId
+        type
+        severity
+        createdAt
+        taskId
+        taskHandle
+        actor { ...AgentTaskPartyFields }
+        actorRunId
+        subjectWorker { ...AgentTaskPartyFields }
+        payload
+      }
+      hasMore
+      nextCursor
+    }
+  }
+`;
+
+/** portal#1949: the App an event link belongs to, read behind the event stream's own gate. */
+export const EVENT_APP_QUERY = /* GraphQL */ `
+  query EventApp($appRef: ID!) {
+    agentTeamEventsPage(appRef: $appRef, newestFirst: true, limit: 1) {
+      events { appId }
+    }
+  }
+`;

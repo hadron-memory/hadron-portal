@@ -1,12 +1,8 @@
-import { error } from '@sveltejs/kit';
-import { gqlClient } from '$lib/server/api';
-import { loadTasksApp } from '$lib/server/agent-tasks';
-import { loadUsageView } from '$lib/server/app-usage-projection';
+import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
-/** Isolated from the shared App loader: refused usage reads never blank the App page. */
-export const load: PageServerLoad = async ({ params, locals, url }) => {
-  const client = gqlClient(locals.token);
-  const app = await loadTasksApp(client, params.appId);
-  if (!app) throw error(404, 'App not found');
-  return { app, view: await loadUsageView(client, app.id, url.searchParams) };
+/** portal#1949: token use moved into the App's Activity tab. Old links keep their account and what-if. */
+export const load: PageServerLoad = ({ params, url }) => {
+  const query = new URLSearchParams(url.searchParams);
+  query.set('tab', 'usage');
+  redirect(307, `/app/apps/${encodeURIComponent(params.appId)}?${query}`);
 };

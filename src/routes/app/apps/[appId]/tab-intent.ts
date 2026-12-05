@@ -27,6 +27,9 @@ export const APP_TAB_IDS = [
   'runs',
   'staff',
   'members',
+  // portal#1949: the two views of the one Activity tab, addressed as the Team tab's two views are.
+  'events',
+  'usage',
   'agents',
   'memory',
   'keys',

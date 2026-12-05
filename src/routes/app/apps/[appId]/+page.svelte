@@ -5,6 +5,8 @@
   import { installReportSummary } from '$lib/grants/install-report';
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
   import ViewToggle from '$lib/components/ViewToggle.svelte';
+  import ActivityPanel from '$lib/components/activity/ActivityPanel.svelte';
+  import UsagePanel from '$lib/components/usage/UsagePanel.svelte';
   import FloatingAddButton from '$lib/components/FloatingAddButton.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import AppSweepMode from './AppSweepMode.svelte';
@@ -1000,6 +1002,8 @@
   // without behaviour change. The predicate lives in `$lib/app-surfaces` so it
   // is unit-testable independent of the Svelte component lifecycle.
   type TabId = AppTabId;
+  /** The strip entry that shows a view: Team is `staff` for both its views, Activity is `events` for both. */
+  const stripTab = (id: TabId): TabId => (id === 'members' ? 'staff' : id === 'usage' ? 'events' : id);
   const hasChatSurface = $derived(hasChatSurfaceFn(app.surfaces));
   // The agent-chat ENTRY renders the agent-chat platform when an Agent is
   // linked, and an empty state otherwise.
@@ -1398,6 +1402,8 @@
     // is the problem this tab exists to fix, and an empty worklog is
     // information too.
     { id: 'worklog', label: t('app.tabs.worklog', 'Worklog') },
+    // portal#1949: one entry for the App's events and usage, as Team is one entry for its two views.
+    { id: 'events', label: t('app.tabs.activity', 'Activity') },
     { id: 'runs', label: t('app.tabs.runs', 'Runs') },
     { id: 'memory', label: t('app.tabs.memory', 'Memories') },
     // App Keys and AI Service Configs are collapsed sections of Settings (the App's setup is one place); their
@@ -1407,13 +1413,13 @@
   ]);
   $effect(() => {
     const current = untrack(() => activeTab);
-    if (current !== 'members' && !tabs.some((tab) => tab.id === current)) activeTab = tabs[0]?.id ?? 'memory';
+    if (current !== 'members' && current !== 'usage' && !tabs.some((tab) => tab.id === current)) activeTab = tabs[0]?.id ?? 'memory';
   });
   // portal#2292: the label the tab strip shows for the active tab (so a locale change moves both). The
   // default tab (what the URL carries without `?tab=`) leads with nothing. portal#2308: it is the loader's
   // own DEFAULT_TAB, not a copy, so a new default (#2241) moves the title with the tab it opens on.
   const TITLE_UNLABELLED_TAB: TabId = DEFAULT_TAB;
-  const tabTitleLabel = $derived(activeTab === TITLE_UNLABELLED_TAB ? '' : (tabs.find((tab) => tab.id === (activeTab === 'members' ? 'staff' : activeTab))?.label ?? ''));
+  const tabTitleLabel = $derived(activeTab === TITLE_UNLABELLED_TAB ? '' : (tabs.find((tab) => tab.id === stripTab(activeTab))?.label ?? ''));
   // "Read once at init" is not enough on its own: SvelteKit REUSES this
   // component for a query-only navigation, so a same-App link to
   // `?tab=chats&chat=chats:team&view=full` followed from the Worklog tab
@@ -1657,7 +1663,7 @@
       // Its own guard: a URL the router will not take must not cost the focus restore below.
       if (!ownNavigationHref) { try { syncTabParam(id); } catch { /* the address bar stays as it was; the tab is still shown */ } }
       await tick();
-      if (tabAlive && mine === tabNavigation && app.id === appId) document.getElementById(`tab-${id === 'members' ? 'staff' : id}`)?.focus(); // the Team tab is `staff`; Human team is its second view
+      if (tabAlive && mine === tabNavigation && app.id === appId) document.getElementById(`tab-${stripTab(id)}`)?.focus(); // a tab with two views has one strip entry
     } catch { /* A failed navigation keeps the current tab; the router owns its error. */ }
     finally {
       if (ownNavigationHref && tabNavigationHref === ownNavigationHref) tabNavigationHref = null;
@@ -3115,11 +3121,10 @@
     ...tabs,
     { id: 'tasks', label: t('app.tabs.tasks', 'Tasks'), href: `/app/apps/${app.id}/tasks` },
     { id: 'questions', label: t('app.tabs.questions', 'Questions'), href: `/app/apps/${app.id}/questions` },
-    { id: 'usage', label: t('app.tabs.token-use', 'Token use'), href: `/app/apps/${app.id}/usage` },
     { id: 'metrics', label: t('app.tabs.metrics', 'Team metrics'), href: `/app/apps/${app.id}/metrics` },
     ...(data.viewerManages?.kind === 'known' && data.viewerManages.manages ? [{ id: 'grants', label: t('app.tabs.grants', 'Grants'), href: `/app/apps/${app.id}/grants` }] : []),
     { id: 'automations', label: t('app.tabs.automations', 'Automations'), href: `/app/apps/${app.id}/automations` }
-  ]} active={activeTab === 'members' ? 'staff' : activeTab} label={t('app.tabs-label', 'App sections')} onselect={(id) => {
+  ]} active={stripTab(activeTab)} label={t('app.tabs-label', 'App sections')} onselect={(id) => {
     // The Team tab opens the Human team, the view most readers want; from either Team view it stays put.
     // `?tab=staff` stays the address of the AI team.
     void focusTab(id === 'staff' && activeTab !== 'staff' ? 'members' : (id as TabId));
@@ -3233,7 +3238,7 @@
   <!-- The visible line sits in a panel that unmounts when the tab arrives, so a persistent region beside it does the announcing. -->
   <LiveRegion class="sr-only" data-testid="tab-loading-region">{#if wantedTabIds.some((id) => !tabShown(id) && !tabFailedFor(id))}{t('app.tab.loading', 'Loading…')}{/if}</LiveRegion>
   {#if !tabShown(activeTab as AppTabId)}
-    <div id="panel-{activeTab}" role="tabpanel" aria-labelledby="tab-{activeTab === 'members' ? 'staff' : activeTab}" tabindex="0" class="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500">
+    <div id="panel-{activeTab}" role="tabpanel" aria-labelledby="tab-{stripTab(activeTab)}" tabindex="0" class="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500">
       {@render tabArriving()}
     </div>
   {/if}
@@ -3663,6 +3668,28 @@
       value={activeTab === 'members' ? 'members' : 'staff'}
       onselect={(id) => { void focusTab(id); }}
     />
+  {/if}
+  {#if activeTab === 'events' || activeTab === 'usage'}
+    <ViewToggle
+      label={t('app.activity.view-label', 'Activity view')}
+      class="mb-3 ml-auto"
+      options={[
+        { id: 'events', label: t('app.activity.view-events', 'Events') },
+        { id: 'usage', label: t('app.activity.view-usage', 'Usage') },
+      ]}
+      value={activeTab === 'usage' ? 'usage' : 'events'}
+      onselect={(id) => { void focusTab(id); }}
+    />
+  {/if}
+  {#if activeTab === 'events' && tabShown('events') && tabData.activityView}
+    <div id="panel-events" role="tabpanel" aria-labelledby="tab-events" tabindex="0" class="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500">
+      <ActivityPanel view={tabData.activityView} appId={app.id} />
+    </div>
+  {/if}
+  {#if activeTab === 'usage' && tabShown('usage') && tabData.usageView}
+    <div id="panel-usage" role="tabpanel" aria-labelledby="tab-events" tabindex="0" class="space-y-4 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500">
+      <UsagePanel view={tabData.usageView} path={`/app/apps/${app.id}`} keep={{ tab: 'usage' }} />
+    </div>
   {/if}
   {#if activeTab === 'staff' && tabShown('staff')}
     <div id="panel-staff" role="tabpanel" aria-labelledby="tab-staff" tabindex="0" class="rounded-lg pb-14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500">
