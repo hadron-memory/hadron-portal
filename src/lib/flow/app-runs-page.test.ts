@@ -15,6 +15,13 @@ describe('App Runs URL state', () => {
     expect(isRunsSection(good)).toBe(true);
     for (const bad of [{ ...good, total: -1 }, { ...good, runs: [{}] }, { ...good, statuses: ['bad'] }, { ...good, failed: 'false' }]) expect(isRunsSection(bad)).toBe(false);
   });
+  // portal#2981 (blind P3): a withheld section carries nothing: no rows, no total, not a failure.
+  it('accepts a withheld section only when it is empty and not failed', () => {
+    const good = { ...parseRunsQuery(new URLSearchParams()), runs: [], total: 0, failed: false, explicitState: false };
+    expect(isRunsSection({ ...good, withheld: true })).toBe(true);
+    expect(isRunsSection({ ...good, withheld: false })).toBe(true);
+    for (const bad of [{ ...good, withheld: true, total: 3 }, { ...good, withheld: true, failed: true }, { ...good, withheld: 'true' }]) expect(isRunsSection(bad)).toBe(false);
+  });
   it('accepts SPAWN rows from the current GraphQL trigger enum', () => {
     const row = { id: 'spawn', status: 'PENDING', entryNodeUrn: 'hrn:node:test:memory:entry', triggerKind: 'SPAWN', createdAt: '2026-11-01T00:00:00Z', startedAt: null, finishedAt: null, failure: null, eventData: null };
     expect(isRunsSection({ ...parseRunsQuery(new URLSearchParams()), runs: [row], total: 1, failed: false, explicitState: false })).toBe(true);

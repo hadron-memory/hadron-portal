@@ -114,6 +114,24 @@ describe('runs list (#478)', () => {
     expect(body).toContain('Test flow');
   });
 
+  // portal#2981: an outside member holds the App but not its runs; the tab says so and says nothing about a count.
+  it('#2981: a withheld runs section says the runs are not shown, with no count, no empty text and no controls', async () => {
+    const body = await renderPage([], null, [], { withheld: true });
+    expect(body).toContain('Runs are not shown to you.');
+    expect(body).not.toContain('Runs start from a trigger');
+    expect(body).not.toContain('No runs');
+    expect(body).not.toMatch(/\b0 runs\b/);
+    expect(body).not.toContain('<table');
+    expect(body).not.toContain('Filter');
+    expect(body).not.toContain('Sort');
+    expect(body).not.toContain('Could not load');
+  });
+
+  it('#2981: a served section never reads as withheld', async () => {
+    const body = await renderPage([baseRun]);
+    expect(body).not.toContain('not shown to you');
+  });
+
   it('keeps the empty state terse when a status filter is active', async () => {
     const body = await renderPage([], 'FAILED');
     expect(body).toContain('No runs with this status yet');
