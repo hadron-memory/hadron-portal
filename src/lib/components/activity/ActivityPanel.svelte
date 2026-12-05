@@ -64,7 +64,7 @@
 </script>
 
 <div class="space-y-3" bind:this={root}>
-  <LiveRegion class="sr-only">{#if announce && view.kind === 'ok'}{activityStrings.shown(kindLabels[view.filter], view.events.length)}{/if}</LiveRegion>
+  <LiveRegion class="sr-only">{#if announce && view.kind === 'ok'}{#key view}{activityStrings.shown(kindLabels[view.filter], view.events.length)}{/key}{/if}</LiveRegion>
   {#if view.kind === 'event-not-found'}
     <p class={muted}>{t('app.activity.event-not-found', EVENT_NOT_FOUND)}</p>
     <a class={link} href={href()}>{t('app.activity.newest', 'Show the newest events')}</a>
