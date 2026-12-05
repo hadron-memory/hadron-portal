@@ -1,4 +1,6 @@
+import { flushSync } from 'svelte';
 import { describe, expect, it } from 'vitest';
+import { navigationCalls, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import { mountComponent } from '$lib/test/mountComponent';
 import ActivityPanel from './ActivityPanel.svelte';
 import { EVENT_NOT_FOUND } from '$lib/activity/types';
@@ -28,6 +30,43 @@ describe('ActivityPanel (portal#1949)', () => {
     try {
       expect(m.target.textContent).toContain(EVENT_NOT_FOUND);
       expect(m.target.querySelector('table')).toBeNull();
+    } finally { m.unmount(); }
+  });
+});
+
+describe('ActivityPanel: filter and paging', () => {
+  const ok = (extra: Record<string, unknown> = {}) => ({
+    kind: 'ok', filter: 'tasks', selectedId: null, older: 'e1', newer: 'e2', paged: true,
+    events: [event('e2', 'u2'), event('e1', 'u1')], ...extra,
+  });
+  const linkTo = (target: HTMLElement, text: string) => [...target.querySelectorAll('a')].find((a) => a.textContent === text)?.getAttribute('href');
+
+  it('steps newer and older, keeping the kind', () => {
+    const m = mount(ok());
+    try {
+      expect(linkTo(m.target, 'Newer events')).toBe('/app/apps/app1?tab=events&kind=tasks&evAfter=e2');
+      expect(linkTo(m.target, 'Older events')).toBe('/app/apps/app1?tab=events&kind=tasks&evBefore=e1');
+      expect(linkTo(m.target, 'Show the newest events')).toBe('/app/apps/app1?tab=events&kind=tasks');
+    } finally { m.unmount(); }
+  });
+
+  it('asks for a chosen kind from the first page', () => {
+    resetNavigationCalls();
+    const m = mount(ok());
+    try {
+      const select = m.target.querySelector('select')!;
+      select.value = 'alarms';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      flushSync();
+      expect(navigationCalls.map((c) => c.args[0])).toEqual(['/app/apps/app1?tab=events&kind=alarms']);
+    } finally { m.unmount(); }
+  });
+
+  it('announces what is shown, and names the kind when there is nothing', () => {
+    const m = mount(ok({ events: [], older: null, newer: null }));
+    try {
+      expect(m.target.querySelector('[role="status"]')?.textContent).toContain('Tasks');
+      expect(m.target.textContent).toContain('No events to show for Tasks.');
     } finally { m.unmount(); }
   });
 });

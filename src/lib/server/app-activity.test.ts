@@ -92,3 +92,48 @@ describe('loadActivity: a linked event deep in the stream', () => {
     expect(ids).toContain('e61');
   });
 });
+
+describe('loadActivity: stepping toward newer events', () => {
+  /** e0 (oldest) … e199, paged as `agentTeamEventsPage` pages. */
+  const stream = (linked = 'e100') => {
+    const all = Array.from({ length: 200 }, (_, i) => ({ id: `e${i}` }));
+    const request = vi.fn(async (query: string, v: Record<string, unknown>) => {
+      if (query.includes('resolveUrn')) return { resolveUrn: { kind: 'appevent', id: linked } };
+      let rows = v.newestFirst ? [...all].reverse() : [...all];
+      const cursor = (v.after ?? v.before) as string | undefined;
+      if (cursor) rows = rows.slice(rows.findIndex((e) => e.id === cursor) + 1);
+      const items = rows.slice(0, v.limit as number);
+      return { agentTeamEventsPage: { events: items, hasMore: rows.length > items.length, nextCursor: items.at(-1)?.id ?? null } };
+    });
+    return { request } as never;
+  };
+  const load = async (s: string, linked?: string) => {
+    const view = await loadActivity(stream(linked), 'app1', q(s));
+    if (view.kind !== 'ok') throw new Error(view.kind);
+    return view;
+  };
+
+  it('shows ten newer events above a linked one, and offers the ones newer still', async () => {
+    const view = await load(`event=${URN}`);
+    expect(view.events.findIndex((e) => e.id === 'e100')).toBe(10);
+    expect(view.newer).toBe('e110');
+  });
+
+  it('reads the page just newer than a cursor, newest first, and can step both ways from it', async () => {
+    const view = await load('evAfter=e110');
+    expect([view.events[0].id, view.events.at(-1)!.id]).toEqual(['e160', 'e111']);
+    expect(view).toMatchObject({ newer: 'e160', older: 'e111', paged: true });
+  });
+
+  it('shows the newest page once nothing is newer than it', async () => {
+    const view = await load('evAfter=e180');
+    expect(view.events[0].id).toBe('e199');
+    expect(view).toMatchObject({ newer: null, paged: false });
+  });
+
+  it('offers newer events from an older page, and none from the newest', async () => {
+    expect((await load('evBefore=e100')).newer).toBe('e99');
+    expect((await load('')).newer).toBeNull();
+    expect((await load(`event=${URN}`, 'e195')).newer).toBeNull();
+  });
+});
