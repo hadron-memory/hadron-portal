@@ -11,6 +11,7 @@ import {
   isGoogleProvider,
   isInvalidAccountHintRefusal,
   disconnectConfirmText,
+  HUB_COLUMN_WIDTHS,
 } from './google-hub';
 
 const ctx = { orgId: 'org-1', userId: 'u1' };
@@ -94,5 +95,17 @@ describe('disconnectConfirmText', () => {
   it('keeps the Microsoft wording for a Microsoft row or an unknown id', () => {
     expect(disconnectConfirmText(row({ provider: 'ms-exchange' }))).toBe('Disconnect this Microsoft account?');
     expect(disconnectConfirmText(undefined)).toBe('Disconnect this Microsoft account?');
+  });
+});
+
+describe('HUB_COLUMN_WIDTHS', () => {
+  // QA measured the hub's scroller at 272px on a 390px phone (portal#3006), and a
+  // table wider than that hides the last switch behind a scroll.
+  it('keeps the whole table inside a 272px phone scroller', () => {
+    const total = HUB_COLUMN_WIDTHS.account + GOOGLE_SERVICES.length * HUB_COLUMN_WIDTHS.service;
+    expect(total).toBeLessThanOrEqual(272);
+  });
+  it('leaves a 44px switch room inside its column', () => {
+    expect(HUB_COLUMN_WIDTHS.service).toBeGreaterThanOrEqual(44);
   });
 });
