@@ -27,7 +27,7 @@
       type="button"
       onclick={(e) => onselect(option.id, e.currentTarget)}
       aria-pressed={value === option.id}
-      class="px-2.5 py-1 text-xs pointer-coarse:min-h-11 {value === option.id ? 'bg-zinc-200 text-zinc-900 dark:bg-zinc-700 dark:text-white' : 'text-zinc-500'}"
+      class="px-2.5 py-1 text-xs pointer-coarse:min-h-11 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-500 {value === option.id ? 'bg-zinc-200 text-zinc-900 dark:bg-zinc-700 dark:text-white' : 'text-zinc-500'}"
     >{option.label}</button>
   {/each}
 </div>

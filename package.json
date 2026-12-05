@@ -48,6 +48,7 @@
     "check:conflict-markers": "bash scripts/check-conflict-markers.sh",
     "test:api-key-chain": "node scripts/test-api-key-chain.mjs",
     "test:relation-focus": "node scripts/test-relation-focus.mjs",
+    "test:view-toggle-focus": "node scripts/test-view-toggle-focus.mjs",
     "test:invite-copy": "node scripts/test-invite-copy.mjs",
     "test:tab-row-layout": "node scripts/test-tab-row-layout.mjs",
     "test:app-runs-layout": "node scripts/test-app-runs-layout.mjs",

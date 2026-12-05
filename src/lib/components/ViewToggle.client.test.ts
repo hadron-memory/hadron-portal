@@ -29,3 +29,15 @@ describe('ViewToggle', () => {
     expect(t.querySelector('[role="group"]')!.className).toContain('ml-auto');
   });
 });
+
+// portal#3029: jsdom paints nothing, so this pins the classes; scripts/test-view-toggle-focus.mjs proves the ring in real browsers.
+describe('ViewToggle focus ring', () => {
+  it('draws a focus-visible ring inside each button, because the group is overflow-hidden', () => {
+    const t = mountToggle();
+    expect(t.querySelector('[role="group"]')!.className).toContain('overflow-hidden');
+    for (const b of buttons(t)) {
+      expect(b.className).toContain('focus-visible:outline-2');
+      expect(b.className).toContain('focus-visible:-outline-offset-2');
+    }
+  });
+});
