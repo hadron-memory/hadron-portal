@@ -27,6 +27,7 @@ try {
     browser = await engines[name].launch({ headless: true });
     for (const theme of ['light', 'dark']) {
       const page = await browser.newPage({ viewport: { width: 600, height: 300 } });
+      await page.route('**/__view_toggle', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }));
       for (let attempt = 0; ; attempt++) {
         try {
           await page.goto(new URL('/__view_toggle', origin).href);
@@ -53,6 +54,8 @@ try {
           return { visible: s.outlineStyle !== 'none' && width >= 2 && !/rgba\(0, 0, 0, 0\)|transparent/.test(s.outlineColor), width, offset,
             left: r.left - grow - g.left, right: g.right - (r.right + grow), top: r.top - grow - g.top, bottom: g.bottom - (r.bottom + grow) };
         });
+        if (shots) await group.screenshot({ path: `${shots}/${name}-${theme}-button${index}.png` });
+        if (process.env.VIEW_TOGGLE_SHOTS_ONLY) continue; // evidence run on an unfixed tree: capture, do not assert
         assert.ok(ring.visible, `${name}/${theme}: button ${index} shows a focus-visible ring of at least 2px (got ${JSON.stringify(ring)})`);
         // Group border is 1px and the clip is at its padding box: the ring must start at or inside that box.
         for (const side of ['left', 'right', 'top', 'bottom']) {
@@ -60,7 +63,6 @@ try {
           if (edgeIsShared) continue; // the neighbour's side: not clipped by the group, only overlapped.
           assert.ok(ring[side] >= -0.01, `${name}/${theme}: button ${index} ring crosses the group's ${side} edge by ${(-ring[side]).toFixed(1)}px, so overflow-hidden clips it`);
         }
-        if (shots) await group.screenshot({ path: `${shots}/${name}-${theme}-button${index}.png` });
       }
       await page.close();
     }
