@@ -16,7 +16,7 @@
   import { t } from '$lib/i18n/t';
   import type { PageData, ActionData } from './$types';
   import { exchangeReference } from '$lib/integrations/exchange-ref';
-  import { isGoogleProvider, type GoogleConnectResult } from '$lib/integrations/google-hub';
+  import { disconnectConfirmText, isGoogleProvider, type GoogleConnectResult } from '$lib/integrations/google-hub';
   import GoogleConnectHub from './GoogleConnectHub.svelte';
   import { orgRoleCanManage } from '$lib/ai-config-manage';
   import {
@@ -206,7 +206,9 @@
     clearOnSubmit: 'none',
     onUpdated: afterIntegrationFormUpdate,
     onSubmit: ({ formData, cancel }) => {
-      if (!confirm('Disconnect this Microsoft account?')) {
+      const id = String(formData.get('connectionId') ?? '');
+      const conn = (data.org.exchangeConnections ?? []).find((c) => c.id === id);
+      if (!confirm(disconnectConfirmText(conn))) {
         setDeleteExchangeConnection('');
         cancel();
         return;
@@ -391,6 +393,7 @@
       userId={data.currentUserId ?? ''}
       result={(form as { googleConnect?: GoogleConnectResult } | null)?.googleConnect ?? null}
       ondisconnect={disconnectGoogle}
+      disconnecting={$deleteExchangeConnectionSubmitting}
     />
     <form bind:this={googleDisconnectForm} method="POST" action="?/deleteExchangeConnection" use:deleteExchangeConnectionEnhance novalidate hidden>
       <input type="hidden" name="_kind" value={$deleteExchangeConnectionForm._kind} />

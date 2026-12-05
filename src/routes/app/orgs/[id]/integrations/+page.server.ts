@@ -276,7 +276,13 @@ export const actions: Actions = {
 
     let hint: string | null = null;
     if (account) {
-      const org = await loadOrgDetail<Organization>(locals.token, params.id, ORG_INTEGRATIONS_TAB_QUERY);
+      let org: Organization;
+      try {
+        org = await loadOrgDetail<Organization>(locals.token, params.id, ORG_INTEGRATIONS_TAB_QUERY);
+      } catch {
+        // No rows, no hint: say so as a typed state rather than a 500 page.
+        return fail(500, { googleConnect: { state: 'start-failed' as const, provider } });
+      }
       const held = heldAccountHint(
         org.exchangeConnections ?? [],
         { orgId: org.id, userId: locals.user?.id ?? '' },
@@ -306,7 +312,11 @@ export const actions: Actions = {
         const state = isInvalidAccountHintRefusal(res.status, refusal) ? 'invalid-hint' : 'start-failed';
         return fail(actionFailureStatus(res.status), { googleConnect: { state, provider } });
       }
-      ({ nonce } = (await res.json()) as { nonce: string });
+      const started = (await res.json()) as { nonce?: unknown } | null;
+      if (typeof started?.nonce !== 'string' || started.nonce === '') {
+        return fail(500, { googleConnect: { state: 'start-failed' as const, provider } });
+      }
+      nonce = started.nonce;
     } catch {
       return fail(500, { googleConnect: { state: 'unreachable' as const, provider } });
     }

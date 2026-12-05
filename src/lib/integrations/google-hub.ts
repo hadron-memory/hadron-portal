@@ -84,3 +84,12 @@ export interface GoogleConnectResult {
   state: GoogleConnectState;
   provider: GoogleProvider | null;
 }
+
+/** The confirm text for a disconnect: a Google row names its service and address. */
+export function disconnectConfirmText(conn: ExchangeConnection | undefined): string {
+  if (conn && isGoogleProvider(conn.provider)) {
+    const service = GOOGLE_SERVICES.find((s) => s.provider === conn.provider)!.label;
+    return `Disconnect ${service} for ${conn.mailboxEmail}?`;
+  }
+  return 'Disconnect this Microsoft account?';
+}
