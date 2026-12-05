@@ -453,7 +453,7 @@ describe('deleteExchangeConnection action', () => {
       form: {
         valid: true,
         data: { _kind: 'deleteExchangeConnection', connectionId: 'exchange-1' },
-        message: { type: 'success', text: 'Exchange connection removed.' },
+        message: { type: 'success', text: 'Connection removed.' },
       },
     });
     expect(mockRequest.mock.calls[0]).toEqual([
