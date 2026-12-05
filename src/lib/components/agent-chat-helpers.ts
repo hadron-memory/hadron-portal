@@ -11,6 +11,15 @@ import type { Chat } from '$lib/types';
  * id avoids a 404 from /api/agent-chat/resume when a chat has been
  * deleted in another tab — the caller can clear the stale URL param.
  */
+/**
+ * portal#2188: does the URL carry a personal-chat request? Absent and exactly empty
+ * (`?agentChat=`) both mean no. Nothing is trimmed: a whitespace-only value, or a loc
+ * with whitespace around it, is a nonempty literal that matches no chat.
+ */
+export function hasAppChatRequest(url: URL): boolean {
+  return (url.searchParams.get('agentChat') ?? '') !== '';
+}
+
 export function resolveActiveChatFromUrl(
   url: URL,
   chats: Chat[],
@@ -20,7 +29,7 @@ export function resolveActiveChatFromUrl(
   if (appChat && url.searchParams.get('chat') !== AGENT_CHAT_KEY) {
     // Only the App can prove that its filtered selector read and requested-root lookup
     // did not resolve this value. Never reinterpret a known shared/team selector.
-    if (!allowLegacyAppChat || url.searchParams.has('agentChat')) return null;
+    if (!allowLegacyAppChat || hasAppChatRequest(url)) return null;
     param = 'chat';
   }
   const fromUrl = url.searchParams.get(param);
