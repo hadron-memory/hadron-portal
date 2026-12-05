@@ -15,7 +15,7 @@ const v2Codes = {
   ...v1Codes,
   attestation_refused: ['AUTHORING_ATTESTATION_MISSING', 'AUTHORING_ATTESTATION_WRONG_TASK', 'AUTHORING_ATTESTATION_STALE', 'AUTHOR_TASK_BROKEN'],
 } as const;
-// Version 3 adds `oversize`, version 4 adds `reserved_key` (cor:int:010:01, both Proposed; the portal follows what the
+// Version 3 adds `oversize`, version 4 adds `reserved_key` (hrn:node:hadronmemory.com:specs:cor:int:010:01, both Proposed; the portal follows what the
 // server writes). An entry kind is accepted only in the version that introduced it or a later one.
 const v3Codes = { ...v2Codes, oversize: ['NODE_CONTENT_TOO_LARGE'] } as const;
 const v4Codes = { ...v3Codes, reserved_key: ['JSON_KEY_RESERVED'] } as const;
