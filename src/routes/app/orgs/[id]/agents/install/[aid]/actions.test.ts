@@ -200,13 +200,13 @@ describe('install agent action', () => {
   });
 
   it('does not read a transport Error quoting "already exists" as a taken URN', async () => {
-    mockRequest.mockRejectedValueOnce(new Error('upstream said: already exists'));
+    mockRequest.mockRejectedValueOnce(new Error('An app with URN "org:team" already exists'));
 
     const result = await runInstall(baseFields);
 
     expect(result).toMatchObject({ status: 400 });
     expect(fieldError(result, 'urn')).toBeUndefined();
-    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'upstream said: already exists' });
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'An app with URN "org:team" already exists' });
   });
 
   it('does not read an uncoded transport Error quoting "deleted" as a missing agent', async () => {
