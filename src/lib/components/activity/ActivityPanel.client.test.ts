@@ -99,4 +99,26 @@ describe('ActivityPanel: live region (portal#3019)', () => {
       expect(status(m.target)?.textContent?.trim()).toBe('Showing Alarms: 2 events');
     } finally { m.unmount(); }
   });
+
+  // #3023 LOCAL/UX P2: a live region speaks a CHANGE; stepping between equal-size pages must still change it.
+  it('re-inserts the text on every view change, so equal-size pages are announced', async () => {
+    const props = reactiveProps({ view: view(3) as unknown, appId: 'app1' });
+    const m = mountComponent(ActivityPanel as never, props as never);
+    const region = status(m.target)!;
+    let mutations = 0;
+    const observer = new MutationObserver((records) => { mutations += records.length; });
+    observer.observe(region, { childList: true, characterData: true, subtree: true });
+    try {
+      props.view = view(3);
+      flushSync();
+      await Promise.resolve();
+      const first = mutations;
+      expect(region.textContent?.trim()).toBe('Showing Tasks: 3 events');
+      expect(first).toBeGreaterThan(0);
+      props.view = view(3);
+      flushSync();
+      await Promise.resolve();
+      expect(mutations).toBeGreaterThan(first);
+    } finally { observer.disconnect(); m.unmount(); }
+  });
 });
