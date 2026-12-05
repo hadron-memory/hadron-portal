@@ -54,6 +54,10 @@ describe('constrained App legacy resolution', () => {
       expect(resolveActiveChatFromUrl(url, [chat('chat-1')], { appChat: true, allowLegacyAppChat: true })).toBeNull();
     }
   });
+  it('does not reinterpret when a repeated personal parameter has a nonempty copy', () => {
+    const url = new URL(legacy); url.searchParams.append('agentChat', ''); url.searchParams.append('agentChat', 'other');
+    expect(resolveActiveChatFromUrl(url, [chat('chat-1')], { appChat: true, allowLegacyAppChat: true })).toBeNull();
+  });
   it('treats an exactly empty personal parameter as absent (portal#2188)', () => {
     const url = new URL(legacy); url.searchParams.set('agentChat', '');
     expect(resolveActiveChatFromUrl(url, [chat('chat-1')], { appChat: true, allowLegacyAppChat: true })).toBe('chat-1');
@@ -68,8 +72,13 @@ describe('hasAppChatRequest (portal#2188)', () => {
     expect(hasAppChatRequest(at(''))).toBe(false);
     expect(hasAppChatRequest(at('?agentChat='))).toBe(false);
     expect(hasAppChatRequest(at('?agentChat'))).toBe(false);
+    expect(hasAppChatRequest(at('?agentChat=&agentChat='))).toBe(false);
   });
   it('is true for any nonempty value, whitespace included, with no trimming', () => {
     for (const v of ['x', '%20', '%20x', 'x%20', '+']) expect(hasAppChatRequest(at(`?agentChat=${v}`))).toBe(true);
+  });
+  it('is true when any repeated copy is nonempty', () => {
+    expect(hasAppChatRequest(at('?agentChat=&agentChat=x'))).toBe(true);
+    expect(hasAppChatRequest(at('?agentChat=x&agentChat='))).toBe(true);
   });
 });

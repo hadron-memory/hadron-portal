@@ -2,6 +2,15 @@ import { AGENT_CHAT_KEY } from '$lib/app-chats';
 import type { Chat } from '$lib/types';
 
 /**
+ * portal#2188: does the URL carry a personal-chat request? Absent and exactly empty
+ * (`?agentChat=`) both mean no. Nothing is trimmed: a whitespace-only value, or a loc
+ * with whitespace around it, is a nonempty literal that matches no chat.
+ */
+export function hasAppChatRequest(url: URL): boolean {
+  return url.searchParams.getAll('agentChat').some((v) => v !== '');
+}
+
+/**
  * Resolve which chat to auto-resume when the Agent Chat tab mounts.
  *
  * Reads `?chat=agent chat&agentChat=<loc>` on an App, or legacy `?chat=<loc>`
@@ -11,15 +20,6 @@ import type { Chat } from '$lib/types';
  * id avoids a 404 from /api/agent-chat/resume when a chat has been
  * deleted in another tab — the caller can clear the stale URL param.
  */
-/**
- * portal#2188: does the URL carry a personal-chat request? Absent and exactly empty
- * (`?agentChat=`) both mean no. Nothing is trimmed: a whitespace-only value, or a loc
- * with whitespace around it, is a nonempty literal that matches no chat.
- */
-export function hasAppChatRequest(url: URL): boolean {
-  return (url.searchParams.get('agentChat') ?? '') !== '';
-}
-
 export function resolveActiveChatFromUrl(
   url: URL,
   chats: Chat[],
