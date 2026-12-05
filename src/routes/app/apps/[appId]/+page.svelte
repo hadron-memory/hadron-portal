@@ -1595,7 +1595,9 @@
     url.searchParams.set('tab', id);
     replaceState(url, {});
   }
-  async function focusTab(id: TabId) {
+  // `keepFocusOn`: a view toggle's button (portal#3018). Its two views share one strip entry, so the choice
+  // is not a move to the tab strip; focus stays on the button the reader pressed.
+  async function focusTab(id: TabId, keepFocusOn?: HTMLElement) {
     if (channelPostBusy) return;
     // #2288: any tab choice, including the no-op click on the Runs tab you are already on, ends the
     // alert of the last failed one. Before the return below so that click acknowledges it too.
@@ -1663,7 +1665,7 @@
       // Its own guard: a URL the router will not take must not cost the focus restore below.
       if (!ownNavigationHref) { try { syncTabParam(id); } catch { /* the address bar stays as it was; the tab is still shown */ } }
       await tick();
-      if (tabAlive && mine === tabNavigation && app.id === appId) document.getElementById(`tab-${stripTab(id)}`)?.focus(); // a tab with two views has one strip entry
+      if (tabAlive && mine === tabNavigation && app.id === appId) (keepFocusOn?.isConnected ? keepFocusOn : document.getElementById(`tab-${stripTab(id)}`))?.focus(); // a tab with two views has one strip entry
     } catch { /* A failed navigation keeps the current tab; the router owns its error. */ }
     finally {
       if (ownNavigationHref && tabNavigationHref === ownNavigationHref) tabNavigationHref = null;
@@ -3666,7 +3668,7 @@
         { id: 'staff', label: t('app.team.view-ai', 'AI team') },
       ]}
       value={activeTab === 'members' ? 'members' : 'staff'}
-      onselect={(id) => { void focusTab(id); }}
+      onselect={(id, button) => { void focusTab(id, button); }}
     />
   {/if}
   {#if activeTab === 'events' || activeTab === 'usage'}
@@ -3678,7 +3680,7 @@
         { id: 'usage', label: t('app.activity.view-usage', 'Usage') },
       ]}
       value={activeTab === 'usage' ? 'usage' : 'events'}
-      onselect={(id) => { void focusTab(id); }}
+      onselect={(id, button) => { void focusTab(id, button); }}
     />
   {/if}
   {#if activeTab === 'events' && tabShown('events') && tabData.activityView}

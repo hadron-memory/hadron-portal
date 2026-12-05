@@ -25,7 +25,7 @@ describe('ViewToggle', () => {
     const t = mountToggle({ onselect, class: 'ml-auto' });
     buttons(t)[1].click();
     await tick(2);
-    expect(onselect).toHaveBeenCalledWith('tree');
+    expect(onselect).toHaveBeenCalledWith('tree', buttons(t)[1]); // the clicked button, so a caller can keep focus on it (#3018)
     expect(t.querySelector('[role="group"]')!.className).toContain('ml-auto');
   });
 });
