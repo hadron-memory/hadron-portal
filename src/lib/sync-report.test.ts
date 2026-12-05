@@ -55,6 +55,14 @@ describe('stored sync report', () => {
       expect(view.entries).toEqual([reserved]);
       expect(JSON.stringify(view)).not.toMatch(/\$secret|VALUE_SECRET|a\.b/);
     });
+    it('drops a supplied fromLoc from a reserved_key entry but keeps a move origin on other kinds', () => {
+      const raw = report({ version: 4, entries: [{ ...reserved, fromLoc: 'VALUE_SECRET' }, entry, { ...oversize, fromLoc: 'docs:was' }] });
+      expect(parseSyncReport(raw, 'OK', at).entries).toEqual([reserved, entry, { ...oversize, fromLoc: 'docs:was' }]);
+      expect(JSON.stringify(parseSyncReport(raw, 'OK', at))).not.toContain('VALUE_SECRET');
+    });
+    it('treats a failed v4 owner-limit report as unavailable, since the server writes that code in v3', () => {
+      expect(parseSyncReport(report({ version: 4, outcome: 'failed', code: 'OWNER_LIMIT_REACHED', entries: [] }), 'ERROR', null).state).toBe('unavailable');
+    });
     it('keeps each kind inside the version that introduced it', () => {
       for (const version of [1, 2]) expect(parseSyncReport(report({ version, entries: [oversize] }), 'OK', at).state).toBe('unavailable');
       for (const version of [1, 2, 3]) expect(parseSyncReport(report({ version, entries: [reserved] }), 'OK', at).state).toBe('unavailable');

@@ -31,6 +31,12 @@ describe('SyncReportDetail', () => {
     expect(body).not.toContain('Report unavailable');
     expect(body).not.toContain(kind);
   });
+  it('does not render a supplied fromLoc for a v4 reserved_key entry', () => {
+    const lastSyncReport = JSON.stringify({ version: 4, outcome: 'partial', recordedAt: at, entries: [{ kind: 'reserved_key', loc: 'docs:skipped', fromLoc: 'VALUE_SECRET', code: 'JSON_KEY_RESERVED' }] });
+    const body = render(SyncReportDetail, { props: { lastSyncReport, syncStatus: 'OK', lastSyncedAt: at } }).body;
+    expect(body).toContain('docs:skipped');
+    expect(body).not.toContain('VALUE_SECRET');
+  });
   it('still shows an unknown future version as unavailable', () => {
     const lastSyncReport = JSON.stringify({ version: 5, outcome: 'partial', recordedAt: at, entries: [{ kind: 'reserved_key', loc: 'x', code: 'JSON_KEY_RESERVED' }] });
     expect(render(SyncReportDetail, { props: { lastSyncReport, syncStatus: 'OK', lastSyncedAt: at } }).body).toContain('Report unavailable');
