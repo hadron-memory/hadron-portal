@@ -11,7 +11,8 @@
     label: string;
     options: ReadonlyArray<{ id: T; label: string }>;
     value: T;
-    onselect: (id: T) => void;
+    /** Gets the clicked button too, so a caller that re-renders around the choice can keep focus on it. */
+    onselect: (id: T, button: HTMLButtonElement) => void;
     class?: string;
   } = $props();
 </script>
@@ -24,7 +25,7 @@
   {#each options as option (option.id)}
     <button
       type="button"
-      onclick={() => onselect(option.id)}
+      onclick={(e) => onselect(option.id, e.currentTarget)}
       aria-pressed={value === option.id}
       class="px-2.5 py-1 text-xs pointer-coarse:min-h-11 {value === option.id ? 'bg-zinc-200 text-zinc-900 dark:bg-zinc-700 dark:text-white' : 'text-zinc-500'}"
     >{option.label}</button>

@@ -1595,7 +1595,9 @@
     url.searchParams.set('tab', id);
     replaceState(url, {});
   }
-  async function focusTab(id: TabId) {
+  // `keepFocusOn`: a view toggle's button (portal#3018). Its two views share one strip entry, so the choice
+  // is not a move to the tab strip; focus stays on the button the reader pressed.
+  async function focusTab(id: TabId, keepFocusOn?: HTMLElement) {
     if (channelPostBusy) return;
     // #2288: any tab choice, including the no-op click on the Runs tab you are already on, ends the
     // alert of the last failed one. Before the return below so that click acknowledges it too.
@@ -1616,6 +1618,13 @@
       templatesLeaveMessage = null;
     }
     const mine = ++tabNavigation, appId = app.id, principalId = data.currentUserId;
+    // portal#3018: did focus go anywhere but the toggle while this choice was pending? A control the reader moved to
+    // may have lost focus again by then, which leaves `body` indistinguishable from "never left".
+    // A control that has since been removed (the switch replaced the panel the reader tabbed into) does not count:
+    // focus fell to `body` because of the switch, not because the reader chose to leave.
+    let movedTo = null as EventTarget | null; // assigned in the listener below, so the declaration must not narrow it to null
+    const onFocusIn = (e: FocusEvent) => { movedTo = e.target === keepFocusOn ? null : e.target; };
+    if (keepFocusOn) document.addEventListener('focusin', onFocusIn);
     let ownNavigationHref: string | null = null;
     try {
       // A second choice supersedes an in-flight Runs navigation, including
@@ -1663,9 +1672,18 @@
       // Its own guard: a URL the router will not take must not cost the focus restore below.
       if (!ownNavigationHref) { try { syncTabParam(id); } catch { /* the address bar stays as it was; the tab is still shown */ } }
       await tick();
-      if (tabAlive && mine === tabNavigation && app.id === appId) document.getElementById(`tab-${stripTab(id)}`)?.focus(); // a tab with two views has one strip entry
+      if (tabAlive && mine === tabNavigation && app.id === appId) {
+        // portal#3018: a toggle keeps focus on its button, but only while the reader is still there: a slow
+        // navigation must not pull focus back from a control they moved to meanwhile (nor from nowhere to the strip).
+        const ae = document.activeElement;
+        const focusLeft = movedTo instanceof Node && movedTo.isConnected;
+        const stillHere = !focusLeft && (!ae || ae === document.body || ae === keepFocusOn);
+        if (!keepFocusOn) document.getElementById(`tab-${stripTab(id)}`)?.focus(); // a tab with two views has one strip entry
+        else if (stillHere) (keepFocusOn.isConnected ? keepFocusOn : document.getElementById(`tab-${stripTab(id)}`))?.focus();
+      }
     } catch { /* A failed navigation keeps the current tab; the router owns its error. */ }
     finally {
+      document.removeEventListener('focusin', onFocusIn);
       if (ownNavigationHref && tabNavigationHref === ownNavigationHref) tabNavigationHref = null;
       if (mine === tabNavigation) tabNavigationPending = false;
       if (asked && !landed && tabAlive && activeTab === 'settings') templatesLeaveMessage = asked;
@@ -3666,7 +3684,7 @@
         { id: 'staff', label: t('app.team.view-ai', 'AI team') },
       ]}
       value={activeTab === 'members' ? 'members' : 'staff'}
-      onselect={(id) => { void focusTab(id); }}
+      onselect={(id, button) => { void focusTab(id, button); }}
     />
   {/if}
   {#if activeTab === 'events' || activeTab === 'usage'}
@@ -3678,7 +3696,7 @@
         { id: 'usage', label: t('app.activity.view-usage', 'Usage') },
       ]}
       value={activeTab === 'usage' ? 'usage' : 'events'}
-      onselect={(id) => { void focusTab(id); }}
+      onselect={(id, button) => { void focusTab(id, button); }}
     />
   {/if}
   {#if activeTab === 'events' && tabShown('events') && tabData.activityView}
