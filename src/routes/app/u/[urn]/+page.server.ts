@@ -382,6 +382,7 @@ async function appEventPath(urn: string, token: string | null | undefined, searc
   const params = new URLSearchParams(search);
   params.delete('kind');
   params.delete('evBefore');
+  params.delete('evAfter');
   params.set('tab', 'events');
   params.set('event', urn);
   return `/app/apps/${encodeURIComponent(appId)}?${params}`;

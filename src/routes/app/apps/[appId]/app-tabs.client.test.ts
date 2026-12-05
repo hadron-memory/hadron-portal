@@ -817,6 +817,6 @@ describe('portal#1949: the Activity tab', () => {
     expect(target.textContent).toContain('Token use is not shown to you.');
     [...choice.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Events')!.click();
     await tick(3);
-    expect(target.textContent).toContain('Activity is not shown to you.');
+    expect(target.textContent).toContain('You don’t have access to this App’s activity.');
   });
 });

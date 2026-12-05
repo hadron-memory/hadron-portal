@@ -7,6 +7,7 @@
   import { tick } from 'svelte';
   import { goto } from '$app/navigation';
   import DataTable from '$lib/components/table/DataTable.svelte';
+  import LiveRegion from '$lib/components/LiveRegion.svelte';
   import Urn from '$lib/components/Urn.svelte';
   import PartyLabel from '$lib/components/agent-tasks/PartyLabel.svelte';
   import { createSvelteTable } from '$lib/table/createSvelteTable.svelte';
@@ -57,11 +58,12 @@
 </script>
 
 <div class="space-y-3" bind:this={root}>
+  <LiveRegion class="sr-only">{#if view.kind === 'ok'}{t('app.activity.shown', 'Showing {kind}: {count} events', { kind: kindLabels[view.filter], count: view.events.length })}{/if}</LiveRegion>
   {#if view.kind === 'event-not-found'}
     <p class={muted}>{t('app.activity.event-not-found', EVENT_NOT_FOUND)}</p>
     <a class={link} href={href()}>{t('app.activity.newest', 'Show the newest events')}</a>
   {:else if view.kind === 'hidden'}
-    <p class={muted}>{t('app.activity.hidden', 'Activity is not shown to you.')}</p>
+    <p class={muted}>{t('app.activity.hidden', 'You don’t have access to this App’s activity.')}</p>
   {:else if view.kind === 'failed'}
     <p class={muted}>{t('app.activity.failed', 'Activity could not be loaded; try again in a moment.')}</p>
   {:else}
@@ -76,11 +78,13 @@
       </select>
     </label>
     {#if view.events.length === 0}
-      <p class={muted}>{t('app.activity.empty', 'No events to show.')}</p>
+      <p class={muted}>
+        {view.filter === 'all' ? t('app.activity.empty', 'No events to show.') : t('app.activity.empty-kind', 'No events to show for {kind}.', { kind: kindLabels[view.filter] })}
+      </p>
     {:else}
       <DataTable
         {table} listKey="apps:activity:events" showSearch={false} searchPlaceholder="" searchAriaLabel="" showFooter={false}
-        rowClass={(e) => (e.id === selectedId ? 'outline-2 -outline-offset-2 outline-indigo-500' : '')}
+        rowClass={(e) => (e.id === selectedId ? 'bg-indigo-50! outline-2 -outline-offset-2 outline-indigo-500 dark:bg-indigo-950!' : '')}
         rowAttrs={(e) => ({ 'data-event': e.id, 'aria-current': e.id === selectedId ? 'true' : undefined })}
       >
         {#snippet cell(cell, e)}
@@ -98,13 +102,13 @@
               {:else}
                 {#if actor.kind === 'party'}<PartyLabel party={actor.party} showUrn={false} />
                 {:else if actor.kind === 'run'}<a class="text-indigo-600 underline dark:text-indigo-300" href="{basePath}/runs/{actor.runId}">{t('app.tasks.history.run', 'Run {id}', { id: actor.runId.slice(0, 8) })}</a>
-                {:else}<span class="font-medium">Hadron</span>{/if}
+                {:else}<span class="font-medium">{t('app.activity.platform-actor', 'Hadron')}</span>{/if}
                 {#if sentence?.known}
                   <span>{sentence.text}</span>
                   {#if sentence.detail}<span class={muted}>{sentence.detail}</span>{/if}
                 {/if}
               {/if}
-              <code class="block text-xs text-zinc-500 dark:text-zinc-400">{e.type}</code>
+              {#if !alarm && !sentence?.known}<code class="block text-xs text-zinc-500 dark:text-zinc-400">{e.type}</code>{/if}
             </div>
           {:else if cell.column.id === 'task'}
             {#if e.taskId}<a class="font-mono text-indigo-600 underline dark:text-indigo-300" href={taskHref(basePath, { id: e.taskId, handle: e.taskHandle })}>{e.taskHandle ?? e.taskId.slice(0, 8)}</a>{/if}
@@ -116,6 +120,7 @@
     {/if}
     <nav class="flex flex-wrap gap-4" aria-label={t('app.activity.pages', 'Event pages')}>
       {#if view.paged}<a class={link} href={href(filterParam)}>{t('app.activity.newest', 'Show the newest events')}</a>{/if}
+      {#if view.newer}<a class={link} href={href({ ...filterParam, evAfter: view.newer })}>{t('app.activity.newer', 'Newer events')}</a>{/if}
       {#if view.older}<a class={link} href={href({ ...filterParam, evBefore: view.older })}>{t('app.activity.older', 'Older events')}</a>{/if}
     </nav>
   {/if}

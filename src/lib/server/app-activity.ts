@@ -45,29 +45,39 @@ export async function loadActivity(client: GraphQLClient, appRef: string, params
   const filter = (ACTIVITY_KINDS as readonly string[]).includes(asked ?? '') ? (asked as ActivityKind) : 'all';
   const eventUrn = params.get('event');
   const before = params.get('evBefore');
+  const after = params.get('evAfter');
   const read = async (args: Record<string, unknown>): Promise<Page> => {
     const r = await client.request<{ agentTeamEventsPage: Page }>(APP_ACTIVITY_QUERY, {
       appRef, limit: PAGE, newestFirst: true, ...KIND_ARGS[filter], ...args,
     });
     return r.agentTeamEventsPage;
   };
-  const ok = (page: Page, selectedId: string | null): ActivityView => ({
-    kind: 'ok', events: page.events, filter, selectedId, older: page.hasMore ? page.nextCursor : null, paged: !!(before || selectedId),
+  // `newer` is the cursor to step toward the present from: the top row, unless this is the newest page.
+  const ok = (page: Page, selectedId: string | null, isNewest: boolean): ActivityView => ({
+    kind: 'ok', events: page.events, filter, selectedId, older: page.hasMore ? page.nextCursor : null,
+    newer: isNewest ? null : (page.events[0]?.id ?? null), paged: !isNewest || !!selectedId,
   });
   try {
-    if (before) return ok(await read({ before }), null);
-    if (eventUrn === null) return ok(await read({}), null);
+    if (before) return ok(await read({ before }), null, false);
+    if (after) {
+      const page = await read({ after, newestFirst: false });
+      // Nothing beyond this page: show the newest page, which is full and has no newer step.
+      if (!page.hasMore) return ok(await read({}), null, true);
+      const events = [...page.events].reverse();
+      return ok({ events, hasMore: true, nextCursor: events.at(-1)?.id ?? null }, null, false);
+    }
+    if (eventUrn === null) return ok(await read({}), null, true);
     if (!appRefOfEventUrn(eventUrn)) return { kind: 'event-not-found' };
     const { resolveUrn } = await client.request<{ resolveUrn: { kind: string; id: string } | null }>(RESOLVE_URN_QUERY, { urn: eventUrn });
     if (resolveUrn?.kind !== 'appevent') return { kind: 'event-not-found' };
     const id = resolveUrn.id;
     // No read returns one event. So: the events just after it, then the page that ends the newest of those.
     // `after` also refuses an id that is not this App's, which is the same not-found.
-    const newer = (await read({ after: id, newestFirst: false, limit: ABOVE })).events;
+    const newer = (await read({ after: id, newestFirst: false, limit: ABOVE + 1 })).events;
     // Fewer than asked means nothing newer is left out of the newest page.
-    for (const anchor of [newer.length === ABOVE ? newer.at(-1) : undefined, newer[0]]) {
+    for (const anchor of [newer.length > ABOVE ? newer.at(-1) : undefined, newer[0]]) {
       const page = await read(anchor ? { before: anchor.id } : {});
-      if (page.events.some((e) => e.id === id)) return ok(page, id);
+      if (page.events.some((e) => e.id === id)) return ok(page, id, !anchor);
     }
     return { kind: 'event-not-found' };
   } catch (e) {
