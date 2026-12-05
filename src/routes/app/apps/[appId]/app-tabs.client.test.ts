@@ -868,6 +868,26 @@ describe('portal#3018: a view toggle keeps keyboard focus on the button chosen',
     expect(document.activeElement).not.toBe(usage);
   });
 
+  it('lands on the chosen button when the control the reader tabbed into was removed by the switch', async () => {
+    const target = await mountTab('events', { data: { activityView, usageView } });
+    const releases: Array<() => void> = [];
+    navigationHooks.onGoto = () => new Promise<void>((r) => { releases.push(r); });
+    target.querySelector<HTMLElement>('#tab-runs')?.click();
+    await tick(4);
+    const usage = [...target.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Activity view"] button')].find((b) => b.textContent?.trim() === 'Usage')!;
+    usage.focus();
+    usage.click();
+    await tick(4);
+    const panelControl = document.createElement('button'); // stands for a control in the old panel, which the switch removes
+    target.appendChild(panelControl);
+    panelControl.focus();
+    expect(document.activeElement).toBe(panelControl);
+    panelControl.remove(); // the browser drops focus to body
+    releases.forEach((release) => release());
+    await tick(8);
+    expect(document.activeElement).toBe(usage);
+  });
+
   it('control: choosing a tab in the strip still moves focus to that tab', async () => {
     const target = await mountTab('events', { data: { activityView, usageView } });
     target.querySelector<HTMLElement>('#tab-chats')?.click();

@@ -1620,8 +1620,10 @@
     const mine = ++tabNavigation, appId = app.id, principalId = data.currentUserId;
     // portal#3018: did focus go anywhere but the toggle while this choice was pending? A control the reader moved to
     // may have lost focus again by then, which leaves `body` indistinguishable from "never left".
-    let focusLeft = false;
-    const onFocusIn = (e: FocusEvent) => { if (keepFocusOn && e.target !== keepFocusOn) focusLeft = true; };
+    // A control that has since been removed (the switch replaced the panel the reader tabbed into) does not count:
+    // focus fell to `body` because of the switch, not because the reader chose to leave.
+    let movedTo = null as EventTarget | null; // assigned in the listener below, so the declaration must not narrow it to null
+    const onFocusIn = (e: FocusEvent) => { movedTo = e.target === keepFocusOn ? null : e.target; };
     if (keepFocusOn) document.addEventListener('focusin', onFocusIn);
     let ownNavigationHref: string | null = null;
     try {
@@ -1674,6 +1676,7 @@
         // portal#3018: a toggle keeps focus on its button, but only while the reader is still there: a slow
         // navigation must not pull focus back from a control they moved to meanwhile (nor from nowhere to the strip).
         const ae = document.activeElement;
+        const focusLeft = movedTo instanceof Node && movedTo.isConnected;
         const stillHere = !focusLeft && (!ae || ae === document.body || ae === keepFocusOn);
         if (!keepFocusOn) document.getElementById(`tab-${stripTab(id)}`)?.focus(); // a tab with two views has one strip entry
         else if (stillHere) (keepFocusOn.isConnected ? keepFocusOn : document.getElementById(`tab-${stripTab(id)}`))?.focus();
