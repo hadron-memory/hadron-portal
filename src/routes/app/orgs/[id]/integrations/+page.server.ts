@@ -334,11 +334,11 @@ export const actions: Actions = {
 
     try {
       await gqlClient(locals.token).request(DELETE_EXCHANGE_CONNECTION_MUTATION, { id: form.data.connectionId });
-      return message(form, { type: 'success', text: t('org.integrations.exchange.deleted', 'Exchange connection removed.') });
+      return message(form, { type: 'success', text: t('org.integrations.connection.deleted', 'Connection removed.') });
     } catch (e: unknown) {
       return message(
         form,
-        { type: 'error', text: extractGqlError(e, 'Failed to delete Exchange connection') },
+        { type: 'error', text: extractGqlError(e, 'Failed to remove the connection') },
         { status: exchangeConnectionFailureStatus(e) },
       );
     }
