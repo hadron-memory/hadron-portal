@@ -543,6 +543,7 @@ export const EXCHANGE_CONNECTION_FIELDS = /* GraphQL */ `
     id
     organizationId
     userId
+    provider
     mailboxEmail
     displayName
     syncEnabled

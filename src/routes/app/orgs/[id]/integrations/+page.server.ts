@@ -1,4 +1,4 @@
-import { fail, redirect } from '@sveltejs/kit';
+import { fail, isHttpError, redirect } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import type { Infer } from 'sveltekit-superforms';
 import { message, superValidate } from 'sveltekit-superforms/server';
@@ -19,10 +19,12 @@ import {
   TEST_EXCHANGE_CONNECTION_MUTATION,
   ORG_INTEGRATIONS_TAB_QUERY,
 } from '$lib/server/queries';
-import type { AiServiceConfig } from '$lib/types';
+import type { AiServiceConfig, Organization } from '$lib/types';
+import { heldAccountHint, isGoogleProvider, isInvalidAccountHintRefusal } from '$lib/integrations/google-hub';
 import type { Actions, PageServerLoad } from './$types';
 import {
   connectExchangeSchema,
+  connectGoogleSchema,
   deleteExchangeConnectionSchema,
   githubAppCredentialsSchema,
   githubInstallationSchema,
@@ -260,6 +262,70 @@ export const actions: Actions = {
     redirect(303, `${publicUrl}/auth/microsoft?nonce=${encodeURIComponent(nonce)}`);
   },
 
+  // portal#2396: the Google connect hub. A chained connect passes the chosen
+  // row's address as the core's `accountHint`; the address is re-derived here
+  // from the caller's own rows (ruling 0156), never taken from the form, and a
+  // refusal is one typed state with no body and no second attempt.
+  connectGoogle: async ({ request, params, locals }) => {
+    const form = await superValidate(await request.formData(), zod4(connectGoogleSchema), { id: 'connectGoogle' });
+    if (!form.valid) return fail(400, { googleConnect: { state: 'start-failed' as const, provider: null } });
+    const { provider, account } = form.data;
+    if (!isGoogleProvider(provider)) {
+      return fail(400, { googleConnect: { state: 'start-failed' as const, provider: null } });
+    }
+
+    let hint: string | null = null;
+    if (account) {
+      let org: Organization;
+      try {
+        org = await loadOrgDetail<Organization>(locals.token, params.id, ORG_INTEGRATIONS_TAB_QUERY);
+      } catch (e) {
+        // The org itself refused or missing is the page's own 404; only a
+        // failure to READ the rows is a hub state (no rows, no hint).
+        if (isHttpError(e)) throw e;
+        return fail(500, { googleConnect: { state: 'start-failed' as const, provider } });
+      }
+      const held = heldAccountHint(
+        org.exchangeConnections ?? [],
+        { orgId: org.id, userId: locals.user?.id ?? '' },
+        account,
+      );
+      if (held === false) return fail(400, { googleConnect: { state: 'unknown-account' as const, provider } });
+      hint = held;
+    }
+
+    const localUrl = env.LOCAL_SERVER_URL ?? 'http://localhost:4000';
+    const publicUrl = publicServerBaseUrl();
+    const body: Record<string, string> = {
+      orgId: params.id,
+      redirect: `/app/orgs/${encodeURIComponent(params.id)}/integrations`,
+    };
+    if (hint) body.accountHint = hint;
+
+    let nonce: string;
+    try {
+      const res = await fetch(`${localUrl}/auth/${provider}/start`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${locals.token}` },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const refusal = await res.json().catch(() => null);
+        const state = isInvalidAccountHintRefusal(res.status, refusal) ? 'invalid-hint' : 'start-failed';
+        return fail(actionFailureStatus(res.status), { googleConnect: { state, provider } });
+      }
+      const started = (await res.json().catch(() => null)) as { nonce?: unknown } | null;
+      if (typeof started?.nonce !== 'string' || started.nonce === '') {
+        return fail(500, { googleConnect: { state: 'start-failed' as const, provider } });
+      }
+      nonce = started.nonce;
+    } catch {
+      return fail(500, { googleConnect: { state: 'unreachable' as const, provider } });
+    }
+    // redirect() throws — must run outside the try so the catch can't swallow it.
+    redirect(303, `${publicUrl}/auth/${provider}?nonce=${encodeURIComponent(nonce)}`);
+  },
+
   deleteExchangeConnection: async ({ request, locals }) => {
     const form = await superValidate<DeleteExchangeConnectionForm>(
       await request.formData(),
@@ -270,11 +336,11 @@ export const actions: Actions = {
 
     try {
       await gqlClient(locals.token).request(DELETE_EXCHANGE_CONNECTION_MUTATION, { id: form.data.connectionId });
-      return message(form, { type: 'success', text: t('org.integrations.exchange.deleted', 'Exchange connection removed.') });
+      return message(form, { type: 'success', text: t('org.integrations.connection.deleted', 'Connection removed.') });
     } catch (e: unknown) {
       return message(
         form,
-        { type: 'error', text: extractGqlError(e, 'Failed to delete Exchange connection') },
+        { type: 'error', text: extractGqlError(e, 'Failed to remove the connection') },
         { status: exchangeConnectionFailureStatus(e) },
       );
     }
