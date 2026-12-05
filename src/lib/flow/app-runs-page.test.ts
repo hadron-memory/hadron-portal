@@ -30,6 +30,9 @@ describe('App Runs URL state', () => {
     expect(() => isRunsSection(base)).not.toThrow();
     expect(isRunsSection(base)).toBe(false);
     expect(isRunsSection({ ...base, runs: 'x' })).toBe(false);
+    const row = { id: 'r', status: 'PENDING', entryNodeUrn: 'hrn:node:test:memory:entry', triggerKind: 'MANUAL', createdAt: '2026-11-01T00:00:00Z', startedAt: null, finishedAt: null, failure: null, eventData: null };
+    expect(isRunsSection({ ...base, runs: [] })).toBe(true);
+    expect(isRunsSection({ ...base, runs: [row] })).toBe(false);
   });
   it('shares one withheld sentence', () => {
     expect(runsWithheldText()).toBe('Runs are not shown to you.');

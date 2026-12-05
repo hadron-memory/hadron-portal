@@ -171,6 +171,9 @@ describe('App Runs manual server table', () => {
   it('#3014: an ordinary Retry keeps its status line visible', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => reply(section())));
     const m = mount(section({ failed: true, page: 1 })); find(m.target, 'Retry').click(); await tick(16);
+    expect(m.target.querySelector('[role="status"]')?.textContent).toBe('Runs loaded.');
+    expect(m.target.querySelector('[role="alert"]')).toBeNull();
+    expect(m.target.textContent).not.toContain('Retry');
     expect(m.target.querySelector('[role="status"]')?.classList.contains('sr-only')).toBe(false);
   });
   it('malformed or failed retry stays an error, and teardown launches no navigation', async () => {

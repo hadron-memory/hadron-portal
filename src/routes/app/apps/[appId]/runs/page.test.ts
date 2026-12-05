@@ -119,7 +119,10 @@ describe('runs list (#478)', () => {
     const body = await renderPage([], null, [], { withheld: true });
     expect(body.match(/data-runs-withheld/g)).toHaveLength(1);
     expect(body).toContain('Runs are not shown to you.');
-    // portal#3014: assert on hooks, not on copy that a rewording would silently pass.
+    // portal#3014: hooks AND the copy: a hook alone misses an untagged empty message (local P2), copy alone misses a rewording.
+    expect(body).not.toContain('Runs start from a trigger');
+    expect(body).not.toContain('No runs');
+    expect(body).not.toContain('Total:');
     expect(body).not.toContain('data-runs-empty');
     expect(body).not.toContain('data-runs-controls');
     expect(body).not.toContain('<table');
