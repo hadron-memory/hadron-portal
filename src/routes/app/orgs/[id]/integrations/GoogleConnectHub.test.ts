@@ -96,4 +96,12 @@ describe('GoogleConnectHub', () => {
     expect(out).toMatch(/data-testid="google-toggle"[^>]*disabled/);
     expect(out).toMatch(/aria-busy="true"/);
   });
+
+  it('keeps one accessible name per switch, whatever its state', () => {
+    const out = html({ connections: [conn({ id: 'a' })] });
+    const labels = [...out.matchAll(/aria-label="([^"]*)"[^>]*data-testid="google-toggle"|data-testid="google-toggle"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1] ?? m[2]);
+    expect(labels).toContain('Gmail for ada@example.com');
+    expect(labels).toContain('Calendar for ada@example.com');
+    expect(labels.some((l) => /^(Connect|Disconnect)\b/.test(l))).toBe(false);
+  });
 });
