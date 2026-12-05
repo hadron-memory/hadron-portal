@@ -94,5 +94,10 @@ export function disconnectConfirmText(conn: ExchangeConnection | undefined): str
   return 'Disconnect this Microsoft account?';
 }
 
-/** Column widths in px. The total must fit the 272px scroller QA measured on a 390px phone. */
-export const HUB_COLUMN_WIDTHS = { account: 92, service: 56 } as const;
+/**
+ * Column widths in px. The table must fit the 272px scroller QA measured on a 390px
+ * phone, and DataTable draws every cell with px-4 and a 1px border (HUB_CELL_CHROME)
+ * around its content, so a width is its content plus that.
+ */
+export const HUB_COLUMN_WIDTHS = { account: 120, services: 148 } as const;
+export const HUB_CELL_CHROME = 33;

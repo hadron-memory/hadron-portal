@@ -64,14 +64,11 @@
   let dismissed = $state<GoogleConnectResult | null>(null);
   const shown = $derived(result && result !== dismissed ? result : null);
 
+  // One Services column, each switch labelled in its cell: a column per service
+  // left 23px of header on a phone, and the names clipped.
   const columns: PortalColumnDef<GoogleAccountRow>[] = [
     { accessorKey: 'mailboxEmail', header: t('org.integrations.google.account', 'Account'), enableHiding: false, size: HUB_COLUMN_WIDTHS.account },
-    ...GOOGLE_SERVICES.map((s) => ({
-      id: s.provider,
-      header: s.label,
-      enableSorting: false,
-      size: HUB_COLUMN_WIDTHS.service,
-    }) as PortalColumnDef<GoogleAccountRow>),
+    { id: 'services', header: t('org.integrations.google.services', 'Services'), enableSorting: false, size: HUB_COLUMN_WIDTHS.services },
   ];
 
   const table = createSvelteTable<GoogleAccountRow>({
@@ -129,8 +126,12 @@
         {#if cell.column.id === 'mailboxEmail'}
           <div class="break-all font-mono text-[11px] leading-tight" title={row.mailboxEmail}>{row.mailboxEmail}</div>
         {:else}
-          {@const provider = cell.column.id as GoogleProvider}
-          {@const conn = row.services[provider]}
+          <div class="flex flex-col gap-1.5">
+            {#each GOOGLE_SERVICES as service (service.provider)}
+              {@const provider = service.provider}
+              {@const conn = row.services[provider]}
+              <div class="flex items-center justify-between gap-2">
+                <span data-testid="google-service-label" class="text-xs text-zinc-700 dark:text-zinc-300">{service.label}</span>
           {#if conn}
             <button
               type="button"
@@ -161,6 +162,9 @@
               ><span class="inline-block h-4 w-4 translate-x-1 rounded-full bg-white transition-transform"></span></button>
             </form>
           {/if}
+              </div>
+            {/each}
+          </div>
         {/if}
       {/snippet}
     </DataTable>
