@@ -33,7 +33,9 @@ export async function loadAppRunsPage(client: GraphQLClient, appRef: string, par
     }
     return { ...query, explicitState, runs: result.items, total: result.total, failed: false };
   } catch (e) {
-    if (isAccessRefusal(e)) error(404, 'App not found');
+    // portal#2981: the App read above succeeded, so the caller holds the App. `appRuns` answers the same refusal for "you may
+    // not read these runs" as for "no such App"; only the App read can say the App is gone, so this is the section's own state.
+    if (isAccessRefusal(e)) return { ...query, explicitState, runs: [], total: 0, failed: false, withheld: true };
     console.warn('[app-runs] page read failed', e);
     return { ...query, explicitState, runs: [], total: 0, failed: true };
   }
