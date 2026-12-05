@@ -8,7 +8,7 @@
   import type { SavedView } from '$lib/table/savedView';
   import { t } from '$lib/i18n/t';
   import { RUN_STATUSES, describeTrigger, fmtRunTime, runDuration, failureCode, runStatusLabel, statusChipClass, type AppRun, type AppRunStatus } from '$lib/flow/runs';
-  import { runsHref, isRunsSection, runsAnnouncement, RUNS_PAGE_SIZE, RUN_SORTS, type RunsSection, type RunsQuery } from '$lib/flow/app-runs-page';
+  import { runsHref, isRunsSection, runsAnnouncement, runsWithheldText, RUNS_PAGE_SIZE, RUN_SORTS, type RunsSection, type RunsQuery } from '$lib/flow/app-runs-page';
   let { appRef, initial }: { appRef: string; initial: RunsSection } = $props();
   const mountedApp = untrack(() => appRef), mountedSection = untrack(() => initial);
   let snapshot = untrack(() => initial), resource = untrack(() => appRef);
@@ -122,7 +122,7 @@
       if (!isRunsSection(value)) throw new Error('invalid runs response');
       if (!current()) return;
       section = value;
-      announcement = value.failed ? t('runs.read-failed', 'Could not load runs. Try again.') : value.withheld ? t('runs.withheld', 'Runs are not shown to you.') : t('runs.loaded', 'Runs loaded.');
+      announcement = value.failed ? t('runs.read-failed', 'Could not load runs. Try again.') : value.withheld ? runsWithheldText() : t('runs.loaded', 'Runs loaded.');
       await tick(); if (current()) heading?.focus();
     } catch { if (current()) { announcement = t('runs.read-failed', 'Could not load runs. Try again.'); } }
     finally { if (current()) pending = false; }
@@ -130,42 +130,42 @@
 </script>
 <div class="runs-grid min-w-0 space-y-4 text-zinc-900 dark:text-zinc-100" aria-busy={pending}>
   <h2 bind:this={heading} tabindex="-1" class="text-lg font-semibold focus-visible:outline-2 focus-visible:outline-indigo-500">{t('app.tabs.runs', 'Runs')}</h2>
-  <p role="status" aria-live="polite" class="text-sm">{announcement}</p>
+  <p role="status" aria-live="polite" class={section.withheld ? 'sr-only' : 'text-sm'}>{announcement}</p>
   {#if section.withheld}
     <!-- portal#2981: a retry (or any later read) can come back withheld: held back, not empty, so no count, no empty text, no controls. -->
-    <p data-runs-withheld class="text-sm text-zinc-500 dark:text-zinc-400">{t('runs.withheld', 'Runs are not shown to you.')}</p>
+    <p data-runs-withheld class="text-sm text-zinc-500 dark:text-zinc-400">{runsWithheldText()}</p>
   {:else}
-  <fieldset class="flex min-w-0 flex-wrap items-center gap-3">
-    <legend class="sr-only">{t('runs.filter.statuses', 'Run statuses')}</legend>
-    <label class="flex min-h-11 min-w-0 items-center gap-2">{t('runs.sort-by', 'Sort by')}
-      <select aria-label={t('runs.sort-label', 'Sort runs by')} value={controls.sort} onchange={e => navigate(query({ page: 1, sort: e.currentTarget.value as RunsQuery['sort'] }))} class="min-h-11 min-w-0 rounded border border-zinc-300 bg-white px-2 text-zinc-900 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
-        <option value="createdAt">{t('runs.created', 'Created')}</option><option value="startedAt">{t('runs.started', 'Started')}</option><option value="finishedAt">{t('runs.finished', 'Finished')}</option><option value="duration">{t('runs.duration', 'Duration')}</option><option value="status">{t('runs.status', 'Status')}</option>
-      </select>
-    </label>
-    <label class="flex min-h-11 min-w-0 items-center gap-2">{t('runs.order', 'Order')}
-      <select aria-label={t('runs.order-label', 'Run sort order')} value={controls.dir} onchange={e => navigate(query({ page: 1, dir: e.currentTarget.value as RunsQuery['dir'] }))} class="min-h-11 min-w-0 rounded border border-zinc-300 bg-white px-2 text-zinc-900 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"><option value="desc">{t('runs.descending', 'Descending')}</option><option value="asc">{t('runs.ascending', 'Ascending')}</option></select>
-    </label>
-    <button type="button" aria-pressed={allPressed} onclick={() => navigate(query({ page: 1, statuses: [] }))} class="min-h-11 rounded border px-3 focus-visible:outline-2 focus-visible:outline-indigo-500 {pressedClass(allPressed)}">{t('runs.filter.all', 'All')}</button>
-    <button type="button" aria-pressed={activePressed} onclick={() => navigate(query({ page: 1, statuses: ['PENDING', 'RUNNING'] }))} class="min-h-11 rounded border px-3 focus-visible:outline-2 focus-visible:outline-indigo-500 {pressedClass(activePressed)}">{t('runs.filter.active', 'Active')}</button>
-    {#each RUN_STATUSES as status}<label class="flex min-h-11 items-center gap-1"><input type="checkbox" checked={controls.statuses.includes(status)} onchange={(e) => navigate(query({ page: 1, statuses: RUN_STATUSES.filter(s => s === status ? e.currentTarget.checked : controls.statuses.includes(s)) }))} />{statusLabel(status)}</label>{/each}
-  </fieldset>
-  <p data-testid="runs-sort-summary" class="text-sm text-zinc-600 dark:text-zinc-300">{sortSummary}</p>
-  {#if section.failed}<div role="alert"><p>{t('runs.read-failed', 'Could not load runs. Try again.')}</p><button type="button" disabled={pending} onclick={retry} class="min-h-11 rounded border border-zinc-300 bg-white px-3 text-zinc-900 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">{t('runs.retry', 'Retry')}</button></div>
-  {:else if section.total === 0 && section.statuses.length}<p>{t('runs.empty.filtered', 'No runs with this status yet.')}</p>
-  {:else if section.total === 0 && !panelExplains}<p>{t('runs.empty.title', 'No runs yet.')}</p>{/if}
-  <!-- portal#2286: the unfiltered empty case is explained once: by the panel above when the page was served empty, else by the line above. -->
-  {#if !section.failed && !(section.total === 0 && !section.statuses.length && panelExplains)}<p>{t('runs.pager.total', 'Total:')} {section.total}</p>{/if}
-  <DataTable containCells {table} listKey="app-runs-server" showSearch={false} showPageSize={false} initialColumnsOnly={section.explicitState} sortButtons={true} searchPlaceholder="" searchAriaLabel="">
-    {#snippet cell(c, run)}
-      {#if c.column.id === 'status'}<span class="inline-block max-w-full rounded px-2 py-1 [overflow-wrap:anywhere] {statusChipClass(run.status)}">{statusLabel(run.status)}</span>
-      {:else if c.column.id === 'triggerKind'}{describeTrigger(run)}
-      {:else if c.column.id === 'entryNodeUrn'}<Urn value={run.entryNodeUrn} type="node" size={11} compact />
-      {:else if c.column.id === 'duration'}{runDuration(run)}
-      {:else if c.column.id === 'failure'}{failureCode(run) ?? ''}
-      {:else if c.column.id === 'actions'}<a href="/app/apps/{encodeURIComponent(appRef)}/runs/{run.id}" class="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center rounded text-indigo-700 underline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-indigo-300">{t('runs.open', 'Open')}</a>
-      {:else}{fmtRunTime(run[c.column.id as 'createdAt' | 'startedAt' | 'finishedAt'])}{/if}
-    {/snippet}
-  </DataTable>
+    <fieldset data-runs-controls class="flex min-w-0 flex-wrap items-center gap-3">
+      <legend class="sr-only">{t('runs.filter.statuses', 'Run statuses')}</legend>
+      <label class="flex min-h-11 min-w-0 items-center gap-2">{t('runs.sort-by', 'Sort by')}
+        <select aria-label={t('runs.sort-label', 'Sort runs by')} value={controls.sort} onchange={e => navigate(query({ page: 1, sort: e.currentTarget.value as RunsQuery['sort'] }))} class="min-h-11 min-w-0 rounded border border-zinc-300 bg-white px-2 text-zinc-900 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
+          <option value="createdAt">{t('runs.created', 'Created')}</option><option value="startedAt">{t('runs.started', 'Started')}</option><option value="finishedAt">{t('runs.finished', 'Finished')}</option><option value="duration">{t('runs.duration', 'Duration')}</option><option value="status">{t('runs.status', 'Status')}</option>
+        </select>
+      </label>
+      <label class="flex min-h-11 min-w-0 items-center gap-2">{t('runs.order', 'Order')}
+        <select aria-label={t('runs.order-label', 'Run sort order')} value={controls.dir} onchange={e => navigate(query({ page: 1, dir: e.currentTarget.value as RunsQuery['dir'] }))} class="min-h-11 min-w-0 rounded border border-zinc-300 bg-white px-2 text-zinc-900 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"><option value="desc">{t('runs.descending', 'Descending')}</option><option value="asc">{t('runs.ascending', 'Ascending')}</option></select>
+      </label>
+      <button type="button" aria-pressed={allPressed} onclick={() => navigate(query({ page: 1, statuses: [] }))} class="min-h-11 rounded border px-3 focus-visible:outline-2 focus-visible:outline-indigo-500 {pressedClass(allPressed)}">{t('runs.filter.all', 'All')}</button>
+      <button type="button" aria-pressed={activePressed} onclick={() => navigate(query({ page: 1, statuses: ['PENDING', 'RUNNING'] }))} class="min-h-11 rounded border px-3 focus-visible:outline-2 focus-visible:outline-indigo-500 {pressedClass(activePressed)}">{t('runs.filter.active', 'Active')}</button>
+      {#each RUN_STATUSES as status}<label class="flex min-h-11 items-center gap-1"><input type="checkbox" checked={controls.statuses.includes(status)} onchange={(e) => navigate(query({ page: 1, statuses: RUN_STATUSES.filter(s => s === status ? e.currentTarget.checked : controls.statuses.includes(s)) }))} />{statusLabel(status)}</label>{/each}
+    </fieldset>
+    <p data-testid="runs-sort-summary" class="text-sm text-zinc-600 dark:text-zinc-300">{sortSummary}</p>
+    {#if section.failed}<div role="alert"><p>{t('runs.read-failed', 'Could not load runs. Try again.')}</p><button type="button" disabled={pending} onclick={retry} class="min-h-11 rounded border border-zinc-300 bg-white px-3 text-zinc-900 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">{t('runs.retry', 'Retry')}</button></div>
+    {:else if section.total === 0 && section.statuses.length}<p>{t('runs.empty.filtered', 'No runs with this status yet.')}</p>
+    {:else if section.total === 0 && !panelExplains}<p>{t('runs.empty.title', 'No runs yet.')}</p>{/if}
+    <!-- portal#2286: the unfiltered empty case is explained once: by the panel above when the page was served empty, else by the line above. -->
+    {#if !section.failed && !(section.total === 0 && !section.statuses.length && panelExplains)}<p>{t('runs.pager.total', 'Total:')} {section.total}</p>{/if}
+    <DataTable containCells {table} listKey="app-runs-server" showSearch={false} showPageSize={false} initialColumnsOnly={section.explicitState} sortButtons={true} searchPlaceholder="" searchAriaLabel="">
+      {#snippet cell(c, run)}
+        {#if c.column.id === 'status'}<span class="inline-block max-w-full rounded px-2 py-1 [overflow-wrap:anywhere] {statusChipClass(run.status)}">{statusLabel(run.status)}</span>
+        {:else if c.column.id === 'triggerKind'}{describeTrigger(run)}
+        {:else if c.column.id === 'entryNodeUrn'}<Urn value={run.entryNodeUrn} type="node" size={11} compact />
+        {:else if c.column.id === 'duration'}{runDuration(run)}
+        {:else if c.column.id === 'failure'}{failureCode(run) ?? ''}
+        {:else if c.column.id === 'actions'}<a href="/app/apps/{encodeURIComponent(appRef)}/runs/{run.id}" class="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center rounded text-indigo-700 underline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-indigo-300">{t('runs.open', 'Open')}</a>
+        {:else}{fmtRunTime(run[c.column.id as 'createdAt' | 'startedAt' | 'finishedAt'])}{/if}
+      {/snippet}
+    </DataTable>
   {/if}
 </div>
 

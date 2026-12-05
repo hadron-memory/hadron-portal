@@ -43,7 +43,9 @@ function isWellShapedEnumName(v: unknown): v is string {
 export function isRunsSection(value: unknown): value is RunsSection {
   if (!value || typeof value !== 'object') return false;
   const s = value as RunsSection;
-  return Number.isSafeInteger(s.page) && s.page >= 1 && Number.isSafeInteger(s.total) && s.total >= 0 && typeof s.failed === 'boolean' && typeof s.explicitState === 'boolean' && (s.withheld === undefined || (typeof s.withheld === 'boolean' && (!s.withheld || (s.total === 0 && s.runs.length === 0 && !s.failed)))) && RUN_SORTS.includes(s.sort) && ['asc', 'desc'].includes(s.dir) && Array.isArray(s.statuses) && s.statuses.every(x => RUN_STATUSES.includes(x)) && Array.isArray(s.runs) && s.runs.length <= RUNS_PAGE_SIZE && s.runs.every(isAppRunRow);
+  // `runs` first: the withheld clause and the row-count bound below both read `.length`.
+  if (!Array.isArray(s.runs)) return false;
+  return Number.isSafeInteger(s.page) && s.page >= 1 && Number.isSafeInteger(s.total) && s.total >= 0 && typeof s.failed === 'boolean' && typeof s.explicitState === 'boolean' && (s.withheld === undefined || (typeof s.withheld === 'boolean' && (!s.withheld || (s.total === 0 && s.runs.length === 0 && !s.failed)))) && RUN_SORTS.includes(s.sort) && ['asc', 'desc'].includes(s.dir) && Array.isArray(s.statuses) && s.statuses.every(x => RUN_STATUSES.includes(x)) && s.runs.length <= RUNS_PAGE_SIZE && s.runs.every(isAppRunRow);
 }
 
 /**
@@ -54,6 +56,11 @@ export function isAppRunRow(r: unknown): r is AppRun {
   if (!r || typeof r !== 'object') return false;
   const x = r as AppRun;
   return typeof x.id === 'string' && isWellShapedEnumName(x.status) && typeof x.entryNodeUrn === 'string' && isWellShapedEnumName(x.triggerKind) && typeof x.createdAt === 'string' && (x.startedAt === null || typeof x.startedAt === 'string') && (x.finishedAt === null || typeof x.finishedAt === 'string') && (x.failure === null || typeof x.failure === 'object') && (x.eventData === null || typeof x.eventData === 'object');
+}
+
+/** The one withheld sentence: the panel's first render, the table's section and the live region all say this. */
+export function runsWithheldText(): string {
+  return t('runs.withheld', 'Runs are not shown to you.');
 }
 
 /** The Sort select's label for a served sort (the same `runs.*` keys the select uses). */

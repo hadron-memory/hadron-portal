@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseRunsQuery, runsHref, isRunsSection, runsAnnouncement } from './app-runs-page';
+import { parseRunsQuery, runsHref, isRunsSection, runsAnnouncement, runsWithheldText } from './app-runs-page';
 describe('App Runs URL state', () => {
   it('drops invalid status members, deduplicates and never turns them into GraphQL enums', () => {
     expect(parseRunsQuery(new URLSearchParams('page=3&status=FAILED,bad,FAILED,RUNNING&sort=startedAt&dir=asc'))).toEqual({ page: 3, statuses: ['RUNNING', 'FAILED'], sort: 'startedAt', dir: 'asc' });
@@ -21,6 +21,21 @@ describe('App Runs URL state', () => {
     expect(isRunsSection({ ...good, withheld: true })).toBe(true);
     expect(isRunsSection({ ...good, withheld: false })).toBe(true);
     for (const bad of [{ ...good, withheld: true, total: 3 }, { ...good, withheld: true, failed: true }, { ...good, withheld: 'true' }]) expect(isRunsSection(bad)).toBe(false);
+  });
+  // portal#3014: the withheld clause must not read `runs.length` before knowing `runs` is an array.
+  it('refuses a withheld section with missing or null runs instead of throwing', () => {
+    const base = { ...parseRunsQuery(new URLSearchParams()), total: 0, failed: false, explicitState: false, withheld: true };
+    expect(() => isRunsSection({ ...base, runs: null })).not.toThrow();
+    expect(isRunsSection({ ...base, runs: null })).toBe(false);
+    expect(() => isRunsSection(base)).not.toThrow();
+    expect(isRunsSection(base)).toBe(false);
+    expect(isRunsSection({ ...base, runs: 'x' })).toBe(false);
+    const row = { id: 'r', status: 'PENDING', entryNodeUrn: 'hrn:node:test:memory:entry', triggerKind: 'MANUAL', createdAt: '2026-11-01T00:00:00Z', startedAt: null, finishedAt: null, failure: null, eventData: null };
+    expect(isRunsSection({ ...base, runs: [] })).toBe(true);
+    expect(isRunsSection({ ...base, runs: [row] })).toBe(false);
+  });
+  it('shares one withheld sentence', () => {
+    expect(runsWithheldText()).toBe('Runs are not shown to you.');
   });
   it('accepts SPAWN rows from the current GraphQL trigger enum', () => {
     const row = { id: 'spawn', status: 'PENDING', entryNodeUrn: 'hrn:node:test:memory:entry', triggerKind: 'SPAWN', createdAt: '2026-11-01T00:00:00Z', startedAt: null, finishedAt: null, failure: null, eventData: null };
