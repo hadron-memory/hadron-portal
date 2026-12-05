@@ -159,17 +159,20 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
   }
   return {
     existingApps, existingAppsFailed,
-    // Keep this seed nested: Superforms otherwise rebinds it over a confirmed outcome on page invalidation.
-    formSeeds: { existingAppForm: await superValidate({ appId: '' }, zod4(installExistingAppSchema), { id: 'installExistingApp', errors: false }) },
+    // Keep these seeds nested: Superforms rebinds a top-level one on every page-data refresh, over a typed
+    // draft (#2788) or a confirmed outcome. The page reseeds them when the Agent or org changes.
+    formSeeds: {
+      existingAppForm: await superValidate({ appId: '' }, zod4(installExistingAppSchema), { id: 'installExistingApp', errors: false }),
+      installForm: await superValidate<InstallAgentForm>(
+        { name: defaultName, urn: defaultUrnSlug, appType: 'WORKSTATION' },
+        installAgentFormAdapter,
+        { errors: false },
+      ),
+    },
     org,
     agent,
     defaultName,
     defaultUrnSlug,
-    form: await superValidate<InstallAgentForm>(
-      { name: defaultName, urn: defaultUrnSlug, appType: 'WORKSTATION' },
-      installAgentFormAdapter,
-      { errors: false },
-    ),
   };
 };
 

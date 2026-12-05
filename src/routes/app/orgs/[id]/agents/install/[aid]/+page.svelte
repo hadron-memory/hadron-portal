@@ -39,13 +39,14 @@
       : null;
   }
 
-  const initialInstallForm = untrack(() => submittedInstall(form) ?? data.form);
+  const initialInstallForm = untrack(() => submittedInstall(form) ?? data.formSeeds.installForm);
   const {
     form: installForm,
     errors: installErrors,
     constraints: installConstraints,
     message: installMessage,
     submitting: installSubmitting,
+    reset: resetInstall,
     enhance: installEnhance,
   } = superForm<InstallAgentForm, App.Superforms.Message, InstallAgentForm>(initialInstallForm, {
     validators: zod4Client(installAgentSchema),
@@ -176,6 +177,8 @@
       existingErrors.set({});
       existing = false;
       pickerOpen = false;
+      resetInstall({ newState: data.formSeeds.installForm.data });
+      installMessage.set(undefined);
     });
   });
 

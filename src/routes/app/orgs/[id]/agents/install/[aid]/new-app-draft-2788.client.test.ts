@@ -47,10 +47,16 @@ async function deliver(data: Record<string, unknown>) {
   await tick(3);
 }
 
-async function open() {
+const seedOf = (data: Record<string, unknown>) => (data.formSeeds as { installForm: Record<string, unknown> }).installForm;
+const refusal = (data: Record<string, unknown>) => ({
+  ...seedOf(data), valid: false, errors: { urn: ['That URN is taken.'] }, message: { type: 'error', text: 'Not created.' },
+});
+
+/** `posted` builds the action data of a page rendered in answer to a native (no-JavaScript-yet) post. */
+async function open(posted?: (data: Record<string, unknown>) => unknown) {
   const data = await loadData();
   page.update((p) => ({ ...p, data }));
-  props = reactiveProps({ data, form: null as unknown });
+  props = reactiveProps({ data, form: posted ? posted(data) : null });
   mounted = mountComponent(Page as never, props as never) as Mounted<Record<string, unknown>>;
   await tick(3);
   return mounted.target;
@@ -87,25 +93,19 @@ describe('#2788 the New app draft and page-data refreshes', () => {
     expect(draft(root)).toEqual(expected);
   });
 
-  it('clears the old Agent’s refusal on a change of Agent', async () => {
-    const root = await open();
-    const form = root.querySelector<HTMLFormElement>('form[action="?/install"]')!;
-    const seed = await seedForm();
-    await submitEnhancedWithResult(form, {
-      type: 'failure', status: 409,
-      data: { form: { ...seed, valid: false, errors: { urn: ['That URN is taken.'] }, message: { type: 'error', text: 'Not created.' } } },
-    });
-    await tick(3);
+  it.each(['an enhanced submit', 'the page load'])('clears the old Agent’s refusal from %s on a change of Agent', async (source) => {
+    const fromLoad = source === 'the page load';
+    const root = await open(fromLoad ? (data) => ({ form: refusal(data) }) : undefined);
+    if (!fromLoad) {
+      const form = root.querySelector<HTMLFormElement>('form[action="?/install"]')!;
+      await submitEnhancedWithResult(form, { type: 'failure', status: 409, data: { form: refusal(props.data) } });
+      await tick(3);
+    }
     expect(root.textContent).toContain('That URN is taken.');
     expect(root.textContent).toContain('Not created.');
     await deliver(await loadData('acme', 'scribe'));
     expect(root.textContent).not.toContain('That URN is taken.');
     expect(root.textContent).not.toContain('Not created.');
+    expect(draft(root)).toEqual(['Scribe', 'scribe', 'WORKSTATION']);
   });
 });
-
-/** The install form the loader seeds, wherever it puts it. */
-async function seedForm() {
-  const data = await loadData() as { form?: object; formSeeds?: { installForm?: object } };
-  return (data.formSeeds?.installForm ?? data.form) as Record<string, unknown>;
-}

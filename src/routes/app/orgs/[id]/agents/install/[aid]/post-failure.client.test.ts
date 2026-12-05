@@ -22,8 +22,7 @@ it('shows the unknown-outcome create copy, not the transport text, and can submi
     org: { id: 'org-1', name: 'Acme', urn: 'hrn:org:acme.com' },
     agent: { id: 'agent-1', name: 'Helper', urn: 'hrn:agent:acme.com:helper' },
     existingApps: [], existingAppsFailed: false,
-    form: await superValidate({ name: 'Helper', urn: 'helper', appType: 'WORKSTATION' }, zod4(installAgentSchema), { errors: false }),
-    formSeeds: { existingAppForm: await superValidate({ appId: '' }, zod4(installExistingAppSchema), { id: 'installExistingApp', errors: false }) },
+    formSeeds: { installForm: await superValidate({ name: 'Helper', urn: 'helper', appType: 'WORKSTATION' }, zod4(installAgentSchema), { errors: false }), existingAppForm: await superValidate({ appId: '' }, zod4(installExistingAppSchema), { id: 'installExistingApp', errors: false }) },
   };
   mounted = mountComponent(Page as never, reactiveProps<Record<string, unknown>>({ data, form: null }) as never) as Mounted<Record<string, unknown>>;
   await tick();
