@@ -136,4 +136,23 @@ describe('connectGoogle', () => {
     expect(r).toMatchObject({ status: 500, data: { googleConnect: { state: 'start-failed', provider: 'gmail' } } });
     expect(f).not.toHaveBeenCalled();
   });
+
+  it('turns an unreadable success body into start-failed, not unreachable', async () => {
+    mockStart({ ok: true, status: 200, json: async () => { throw new SyntaxError('bad json'); } });
+    const r = await run({ provider: 'gmail' }, []);
+    expect(r).toMatchObject({ status: 500, data: { googleConnect: { state: 'start-failed', provider: 'gmail' } } });
+  });
+
+  it('lets an org the caller cannot see surface as the page\'s own 404, not a hub state', async () => {
+    mockStart(ok);
+    mockRequest.mockReset();
+    mockRequest.mockResolvedValue({ organization: null });
+    const { actions } = await import('./+page.server');
+    const fd = new FormData();
+    fd.set('provider', 'gmail'); fd.set('account', 'ada@example.com');
+    await expect((actions as Record<string, (e: unknown) => Promise<unknown>>).connectGoogle({
+      request: { formData: async () => fd }, params: { id: 'org-1' },
+      locals: { token: 't', user: { id: 'u1' } },
+    })).rejects.toMatchObject({ status: 404 });
+  });
 });

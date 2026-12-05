@@ -104,4 +104,9 @@ describe('GoogleConnectHub', () => {
     expect(labels).toContain('Calendar for ada@example.com');
     expect(labels.some((l) => /^(Connect|Disconnect)\b/.test(l))).toBe(false);
   });
+
+  it('lists every account however many there are', () => {
+    const connections = Array.from({ length: 1001 }, (_, i) => conn({ id: `c${i}`, mailboxEmail: `u${String(i).padStart(4, '0')}@example.com` }));
+    expect(count(html({ connections }), /data-testid="google-account-row"/g)).toBe(1001);
+  });
 });
