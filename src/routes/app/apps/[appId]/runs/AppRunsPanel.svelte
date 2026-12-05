@@ -5,7 +5,7 @@
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import AppRunsTable from '$lib/components/AppRunsTable.svelte';
-  import type { RunsSection } from '$lib/flow/app-runs-page';
+  import { runsWithheldText, type RunsSection } from '$lib/flow/app-runs-page';
   import type { FlowSummary } from '$lib/flow/flows';
   import type { InstalledAgent } from '$lib/app-installed-agents';
   import Urn from '$lib/components/Urn.svelte';
@@ -154,11 +154,11 @@
 
   {#if data.withheld}
     <!-- portal#2981: held back, not empty: no count, no empty-state teaching, no filters or pager. -->
-    <p data-runs-withheld class="text-sm text-zinc-500 dark:text-zinc-400">{t('runs.withheld', 'Runs are not shown to you.')}</p>
+    <p data-runs-withheld class="text-sm text-zinc-500 dark:text-zinc-400">{runsWithheldText()}</p>
   {:else}
-  {#if !data.failed && data.total === 0 && data.statuses.length === 0}
-    <p class="text-sm text-zinc-500">{data.flows.length ? t('runs.empty.explainer.flows', 'Runs start from a trigger: a schedule (run every morning), a webhook (run when an outside system calls), or manually — hit Run on a flow above to mint one.') : t('runs.empty.explainer', 'Runs start from a trigger: a schedule (run every morning), a webhook (run when an outside system calls), or manually — the “Test flow” button on any runnable node mints one.')}</p>
-  {/if}
-  <AppRunsTable appRef={data.app.id} initial={data} />
+    {#if !data.failed && data.total === 0 && data.statuses.length === 0}
+      <p data-runs-empty class="text-sm text-zinc-500">{data.flows.length ? t('runs.empty.explainer.flows', 'Runs start from a trigger: a schedule (run every morning), a webhook (run when an outside system calls), or manually — hit Run on a flow above to mint one.') : t('runs.empty.explainer', 'Runs start from a trigger: a schedule (run every morning), a webhook (run when an outside system calls), or manually — the “Test flow” button on any runnable node mints one.')}</p>
+    {/if}
+    <AppRunsTable appRef={data.app.id} initial={data} />
   {/if}
 </div>
