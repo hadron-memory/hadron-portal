@@ -35,6 +35,8 @@ export async function loadAppRunsPage(client: GraphQLClient, appRef: string, par
   } catch (e) {
     // portal#2981: the App read above succeeded, so the caller holds the App. `appRuns` answers the same refusal for "you may
     // not read these runs" as for "no such App"; only the App read can say the App is gone, so this is the section's own state.
+    // An App removed between the two reads reads withheld for that one request; the next load's App read gives the 404.
+    // Only these two concealment codes qualify (APP_REFUSED_CODES): an expired session or any other fault stays a failure.
     if (isAccessRefusal(e)) return { ...query, explicitState, runs: [], total: 0, failed: false, withheld: true };
     console.warn('[app-runs] page read failed', e);
     return { ...query, explicitState, runs: [], total: 0, failed: true };

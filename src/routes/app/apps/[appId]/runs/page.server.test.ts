@@ -128,6 +128,19 @@ describe('app runs load(): a no-access viewer (#1130)', () => {
     }
   });
 
+  // Blind P2 3: only the two concealment codes are withheld; any other code from appRuns is still the failed state.
+  it('other appRuns failures are the failed state, never withheld (#2981)', async () => {
+    for (const code of ['UNAUTHENTICATED', 'BAD_USER_INPUT', 'INTERNAL_SERVER_ERROR']) {
+      const section = await loadWith((q) => {
+        if (q === APP_QUERY || q === AGENT_TASKS_APP_QUERY) return { app };
+        if (q === APP_RUNS_QUERY) throw gqlError(code);
+        return { appNodes: [] };
+      });
+      expect(section).toMatchObject({ failed: true });
+      expect((section as { withheld?: boolean }).withheld).not.toBe(true);
+    }
+  });
+
   it('a served runs page is not withheld (#2981)', async () => {
     const served = await loadWith((q) => {
       if (q === APP_QUERY || q === AGENT_TASKS_APP_QUERY) return { app };
