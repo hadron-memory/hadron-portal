@@ -53,7 +53,7 @@ describe('GoogleConnectHub', () => {
     const out = html({ result: { state: 'invalid-hint', provider: 'google-drive' } });
     expect(out).toContain('data-testid="google-connect-refusal"');
     expect(out).toContain('Connect without choosing an account');
-    expect(out).toContain('Pick another account');
+    expect(out).toContain('Choose an account below');
     expect(out).not.toContain('invalid_account_hint');
     // The plain-connect form names the service and carries no account.
     const plain = out.split('data-testid="google-connect-refusal"')[1].split('</form>')[0];
@@ -67,5 +67,33 @@ describe('GoogleConnectHub', () => {
       expect(out).toContain(`data-state="${state}"`);
       expect(out).not.toContain('google-connect-plain');
     }
+  });
+
+  it('lists every account, not just the first page', () => {
+    const connections = Array.from({ length: 60 }, (_, i) => conn({ id: `c${i}`, mailboxEmail: `u${String(i).padStart(2, '0')}@example.com` }));
+    expect(count(html({ connections }), /data-testid="google-account-row"/g)).toBe(60);
+  });
+
+  it('gives every switch a 24px target and a visible boundary', () => {
+    const out = html({ connections: [conn({ id: 'a' })] });
+    expect(out).toMatch(/data-testid="google-toggle"[^>]*class="[^"]*\bh-6\b[^"]*\bborder\b/);
+  });
+
+  it('names the service in a refusal and does not promise a picker it lacks', () => {
+    const out = html({ result: { state: 'invalid-hint', provider: 'google-drive' } });
+    expect(out).toContain('Drive');
+    expect(out).not.toContain('Pick another account');
+    expect(out).toContain('Choose an account below');
+  });
+
+  it('gives each connect-another button a verb for a screen reader', () => {
+    const out = html({ connections: [conn({ id: 'a' })] });
+    expect(out).toContain('aria-label="Connect Gmail with another Google account"');
+  });
+
+  it('disables every control while a connect or disconnect is in flight', () => {
+    const out = html({ connections: [conn({ id: 'a' })], disconnecting: true });
+    expect(out).toMatch(/data-testid="google-toggle"[^>]*disabled/);
+    expect(out).toMatch(/aria-busy="true"/);
   });
 });

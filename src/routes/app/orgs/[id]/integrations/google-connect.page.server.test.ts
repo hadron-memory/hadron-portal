@@ -113,4 +113,27 @@ describe('connectGoogle', () => {
     const r = await run({ provider: 'gmail' }, []);
     expect(r).toMatchObject({ status: 500, data: { googleConnect: { state: 'unreachable' } } });
   });
+
+  it('refuses a success response without a usable nonce instead of redirecting', async () => {
+    for (const json of [{}, { nonce: '' }, { nonce: 42 }, null]) {
+      mockStart({ ok: true, status: 200, json: async () => json });
+      const r = await run({ provider: 'gmail' }, []);
+      expect(r).toMatchObject({ status: 500, data: { googleConnect: { state: 'start-failed', provider: 'gmail' } } });
+    }
+  });
+
+  it('turns a failed lookup of the caller\'s rows into a typed state with no start request', async () => {
+    const f = mockStart(ok);
+    mockRequest.mockReset();
+    mockRequest.mockRejectedValue(new Error('boom'));
+    const { actions } = await import('./+page.server');
+    const fd = new FormData();
+    fd.set('provider', 'gmail'); fd.set('account', 'ada@example.com');
+    const r = await (actions as Record<string, (e: unknown) => Promise<unknown>>).connectGoogle({
+      request: { formData: async () => fd }, params: { id: 'org-1' },
+      locals: { token: 't', user: { id: 'u1' } },
+    });
+    expect(r).toMatchObject({ status: 500, data: { googleConnect: { state: 'start-failed', provider: 'gmail' } } });
+    expect(f).not.toHaveBeenCalled();
+  });
 });

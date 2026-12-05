@@ -10,6 +10,7 @@ import {
   heldAccountHint,
   isGoogleProvider,
   isInvalidAccountHintRefusal,
+  disconnectConfirmText,
 } from './google-hub';
 
 const ctx = { orgId: 'org-1', userId: 'u1' };
@@ -82,5 +83,16 @@ describe('isInvalidAccountHintRefusal', () => {
     expect(isInvalidAccountHintRefusal(400, { error: 'other' })).toBe(false);
     expect(isInvalidAccountHintRefusal(403, { error: 'invalid_account_hint' })).toBe(false);
     expect(isInvalidAccountHintRefusal(400, null)).toBe(false);
+  });
+});
+
+describe('disconnectConfirmText', () => {
+  it('names the Google service and address, never Microsoft', () => {
+    expect(disconnectConfirmText(row({ provider: 'google-cal' }))).toBe('Disconnect Calendar for ada@example.com?');
+    expect(disconnectConfirmText(row({ provider: 'gmail' }))).not.toMatch(/Microsoft/);
+  });
+  it('keeps the Microsoft wording for a Microsoft row or an unknown id', () => {
+    expect(disconnectConfirmText(row({ provider: 'ms-exchange' }))).toBe('Disconnect this Microsoft account?');
+    expect(disconnectConfirmText(undefined)).toBe('Disconnect this Microsoft account?');
   });
 });
