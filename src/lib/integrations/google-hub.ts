@@ -93,3 +93,6 @@ export function disconnectConfirmText(conn: ExchangeConnection | undefined): str
   }
   return 'Disconnect this Microsoft account?';
 }
+
+/** Column widths in px. The total must fit the 272px scroller QA measured on a 390px phone. */
+export const HUB_COLUMN_WIDTHS = { account: 92, service: 56 } as const;

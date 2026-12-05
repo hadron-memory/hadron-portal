@@ -17,6 +17,7 @@
   import { t } from '$lib/i18n/t';
   import {
     GOOGLE_SERVICES,
+    HUB_COLUMN_WIDTHS,
     groupGoogleAccounts,
     type GoogleAccountRow,
     type GoogleConnectResult,
@@ -64,12 +65,12 @@
   const shown = $derived(result && result !== dismissed ? result : null);
 
   const columns: PortalColumnDef<GoogleAccountRow>[] = [
-    { accessorKey: 'mailboxEmail', header: t('org.integrations.google.account', 'Account'), enableHiding: false, size: 108 },
+    { accessorKey: 'mailboxEmail', header: t('org.integrations.google.account', 'Account'), enableHiding: false, size: HUB_COLUMN_WIDTHS.account },
     ...GOOGLE_SERVICES.map((s) => ({
       id: s.provider,
       header: s.label,
       enableSorting: false,
-      size: 62,
+      size: HUB_COLUMN_WIDTHS.service,
     }) as PortalColumnDef<GoogleAccountRow>),
   ];
 
@@ -126,7 +127,7 @@
     >
       {#snippet cell(cell, row)}
         {#if cell.column.id === 'mailboxEmail'}
-          <div class="truncate font-mono text-xs" title={row.mailboxEmail}>{row.mailboxEmail}</div>
+          <div class="break-all font-mono text-[11px] leading-tight" title={row.mailboxEmail}>{row.mailboxEmail}</div>
         {:else}
           {@const provider = cell.column.id as GoogleProvider}
           {@const conn = row.services[provider]}
