@@ -1869,7 +1869,7 @@ describe('App key scope grant dialog (portal#1487)', () => {
     expect(hostGroup(reopened)!.getAttribute('aria-invalid')).not.toBe('true');
   });
 
-  // #2420 (BLIND, unverified until now): the host refusal names the host that was refused, so it must not
+  // #2420 (a blind review of #2577 raised this): the host refusal names the host that was refused, so it must not
   // outlive the host field. Switching to a scope that takes no host removes the field, and the alert
   // beside it would go on blaming a host the form no longer asks for.
   it('switching to a scope with no host clears the host refusal', async () => {

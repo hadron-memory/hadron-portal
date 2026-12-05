@@ -2517,10 +2517,10 @@
       ? $grantKeyScopeMessage.text
       : $grantKeyScopeErrors.hostId?.[0] ?? $grantKeyScopeErrors.scope?.[0] ?? $grantKeyScopeErrors.keyId?.[0] ?? $grantKeyScopeErrors._kind?.[0] ?? null,
   );
-  // portal#2468: the host error names the host that was refused, so picking another host clears it (on the
-  // picker's change, never on submit: a wrong re-pick is refused again by the next reply). Only the host field's
-  // error goes; a refusal that is not about the host stays. portal#2420: the scope select clears it too,
-  // because a scope with no host removes the field the refusal was about.
+  // portal#2468, portal#2420: the host error names the host that was refused, so it goes as soon as either input
+  // it depends on changes: the host picker (another host picked) or the scope select (a scope with no host removes
+  // the field the refusal was about). Both call this on their own change, never on submit: a wrong re-pick is
+  // refused again by the next reply. Only the host field's error goes; a refusal that is not about the host stays.
   function clearGrantHostError() {
     if (!$grantKeyScopeErrors.hostId) return;
     grantKeyScopeErrors.update((e) => ({ ...e, hostId: undefined }));
