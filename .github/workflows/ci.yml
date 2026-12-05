@@ -165,6 +165,10 @@ jobs:
       - name: Check Cast submit focus
         run: pnpm test:cast-submit-focus
 
+      # portal#3029: the shared ViewToggle's keyboard focus ring lies inside its group, so overflow-hidden cannot clip it.
+      - name: Check ViewToggle focus ring
+        run: pnpm test:view-toggle-focus
+
       # portal#1756: real App/worker prompt components at 390px and 1280px;
       # synthetic transport only, including a concealed ID that must never render.
       - name: Check boot prompt layout and concealed provenance
