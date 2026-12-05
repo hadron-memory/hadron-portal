@@ -803,6 +803,42 @@ describe('App tab navigation failure feedback (#2288)', () => {
 
 });
 
+describe('portal#3018: a view toggle keeps keyboard focus on the button chosen', () => {
+  const usageView = { kind: 'hidden' as const };
+  const activityView = { kind: 'hidden' as const };
+  const choose = async (target: HTMLElement, group: string, name: string) => {
+    const button = [...target.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${group}"] button`)].find((b) => b.textContent?.trim() === name)!;
+    button.focus();
+    button.click();
+    await tick(8);
+    return button;
+  };
+
+  it('Activity: choosing Usage then Events leaves focus on the chosen button, not the tab strip', async () => {
+    const target = await mountTab('events', { data: { activityView, usageView } });
+    const usage = await choose(target, 'Activity view', 'Usage');
+    expect(document.activeElement).toBe(usage);
+    expect(document.activeElement).not.toBe(target.querySelector('#tab-events'));
+    const events = await choose(target, 'Activity view', 'Events');
+    expect(document.activeElement).toBe(events);
+  });
+
+  it('Team: choosing AI team then Human team leaves focus on the chosen button too', async () => {
+    const target = await mountTab('staff');
+    const human = await choose(target, 'Team view', 'Human team');
+    expect(document.activeElement).toBe(human);
+    const ai = await choose(target, 'Team view', 'AI team');
+    expect(document.activeElement).toBe(ai);
+  });
+
+  it('control: choosing a tab in the strip still moves focus to that tab', async () => {
+    const target = await mountTab('events', { data: { activityView, usageView } });
+    target.querySelector<HTMLElement>('#tab-chats')?.click();
+    await tick(8);
+    expect(document.activeElement).toBe(target.querySelector('#tab-chats'));
+  });
+});
+
 describe('portal#1949: the Activity tab', () => {
   const usageView = { kind: 'hidden' as const };
   const activityView = { kind: 'hidden' as const };
