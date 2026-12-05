@@ -256,8 +256,8 @@ export const actions: Actions = {
       // portal#2967: judged on the typed code alone, before any error text is read (a collision phrase in the prose must not win).
       if (isFederationRefusal(extractGqlErrorCode(e))) return message(form, { type: 'error', text: federationNotSupportedCopy() }, { status: 400 });
       const msg = extractGqlError(e, 'Install failed.', CREATE_APP_REFUSALS);
-      // portal#3015: a taken URN is the coded CONFLICT. CONFLICT is not specific to the URN, so the text is still checked; an uncoded Error quoting the phrase is not a collision.
-      if (extractGqlErrorCode(e) === 'CONFLICT' && /already exists/i.test(gqlErrorTextForBranching(e, ['CONFLICT']))) {
+      // portal#3015: a taken URN is the coded CONFLICT. CONFLICT is not specific to the URN, so the server's own app-URN sentence is still required; an uncoded Error quoting the phrase is not a collision.
+      if (extractGqlErrorCode(e) === 'CONFLICT' && /\bapp with URN\b.*already exists/i.test(gqlErrorTextForBranching(e, ['CONFLICT']))) {
         return setError(form, 'urn', installStrings.errorUrnCollision(), { status: 409 });
       }
       if (extractGqlErrorCode(e) === 'AGENT_NOT_FOUND') {

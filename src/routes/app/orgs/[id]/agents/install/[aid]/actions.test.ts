@@ -204,7 +204,9 @@ describe('install agent action', () => {
 
     const result = await runInstall(baseFields);
 
+    expect(result).toMatchObject({ status: 400 });
     expect(fieldError(result, 'urn')).toBeUndefined();
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'upstream said: already exists' });
   });
 
   it('does not read an uncoded transport Error quoting "deleted" as a missing agent', async () => {
@@ -212,12 +214,13 @@ describe('install agent action', () => {
 
     const result = await runInstall(baseFields);
 
-    expect(result).not.toMatchObject({ status: 404 });
+    expect(result).toMatchObject({ status: 400 });
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'proxy: upstream deleted the connection' });
   });
 
   it('maps a missing agent response to a typed form message', async () => {
     mockRequest.mockRejectedValueOnce({
-      response: { errors: [{ message: 'Agent not found', extensions: { code: 'AGENT_NOT_FOUND' } }] },
+      response: { errors: [{ message: 'No such record.', extensions: { code: 'AGENT_NOT_FOUND' } }] },
     });
 
     const result = await runInstall(baseFields);
