@@ -8,7 +8,8 @@
   import { snapshotAge, dateMs } from '$lib/usage-projection/present';
   import { accountKey } from '$lib/usage-projection/identity';
   import type { UsageAccount, UsageView } from '$lib/usage-projection/types';
-  let { view, path }: { view: UsageView; path: string } = $props();
+  /** `keep`: query the host page needs on every link and form (the Activity tab's `tab=usage`). */
+  let { view, path, keep = {} }: { view: UsageView; path: string; keep?: Record<string, string> } = $props();
   const columns: PortalColumnDef<UsageAccount>[] = [
     { id: 'account', accessorFn: a => a.account, header: t('token-use.account', 'Account'), size: 200, enableHiding: false },
     { id: 'host', accessorFn: a => a.host, header: t('token-use.host', 'Host'), size: 180 },
@@ -34,7 +35,7 @@
     <DataTable {table} listKey="apps:token-use:accounts" showSearch={false} searchPlaceholder="" searchAriaLabel="" showFooter={false} bounded>
       {#snippet cell(cell, row)}
         {#if cell.column.id === 'account'}
-          <a class="inline-flex min-h-11 items-center break-all font-medium text-indigo-600 underline dark:text-indigo-300" href={`${path}?${new URLSearchParams({ account: accountKey(row) })}`} aria-current={view.selected && accountKey(view.selected) === accountKey(row) ? 'page' : undefined}>{row.account}</a>
+          <a class="inline-flex min-h-11 items-center break-all font-medium text-indigo-600 underline dark:text-indigo-300" href={`${path}?${new URLSearchParams({ ...keep, account: accountKey(row) })}`} aria-current={view.selected && accountKey(view.selected) === accountKey(row) ? 'page' : undefined}>{row.account}</a>
         {:else if cell.column.id === 'snapshot'}
           <span class="whitespace-normal">{snapshotAge(row.newestSnapshotAt, view.asOf)}<br /><time class="text-xs text-zinc-500 dark:text-zinc-400" datetime={row.newestSnapshotAt}>{formatPortalDateTime(row.newestSnapshotAt)}</time></span>
         {:else if cell.column.id === 'host'}<span class="break-all">{row.host}</span>
@@ -54,12 +55,14 @@
           <p class="text-sm text-zinc-600 dark:text-zinc-400">{t('token-use.advisory', 'Advisory: this changes nothing.')}</p>
           <div class="grid gap-4 lg:grid-cols-2">
             <form method="GET" action={path} class="min-w-0 space-y-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800" aria-label={t('token-use.add', 'Add workers')}>
+              {#each Object.entries(keep) as [name, value] (name)}<input type="hidden" {name} {value} />{/each}
               <input type="hidden" name="account" value={accountKey(view.selected)} />
               <label class="block text-sm" for="usage-add">{t('token-use.count', 'Workers to add')}</label>
               <input id="usage-add" class={control} type="number" name="add" min="1" max="50" step="1" value={view.question?.kind === 'add' ? view.question.count : 1} required />
               <button class={button} type="submit">{t('token-use.add', 'Add workers')}</button>
             </form>
             <form method="GET" action={path} class="min-w-0 space-y-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800" aria-label={t('token-use.move', 'Move a worker')}>
+              {#each Object.entries(keep) as [name, value] (name)}<input type="hidden" {name} {value} />{/each}
               <input type="hidden" name="account" value={accountKey(view.selected)} />
               <label class="block text-sm" for="usage-worker">{t('token-use.worker', 'Worker')}</label>
               <select id="usage-worker" name="move" value={view.question?.kind === 'move' ? view.question.worker : view.projection.value.workers[0]} class={control} required disabled={view.projection.value.workers.length === 0}>

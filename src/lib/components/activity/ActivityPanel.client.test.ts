@@ -1,0 +1,72 @@
+import { flushSync } from 'svelte';
+import { describe, expect, it } from 'vitest';
+import { navigationCalls, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
+import { mountComponent } from '$lib/test/mountComponent';
+import ActivityPanel from './ActivityPanel.svelte';
+import { EVENT_NOT_FOUND } from '$lib/activity/types';
+
+// A urn nothing in the page could compose from its App id and event id.
+const event = (id: string, urn: string) => ({
+  id, urn, appId: 'app1', type: 'task.started', severity: null, createdAt: '2026-12-01T10:00:00Z',
+  taskId: 't1', taskHandle: 'AT0.1', actor: null, actorRunId: null, subjectWorker: null, payload: {},
+});
+const mount = (view: unknown) => mountComponent(ActivityPanel as never, { view, appId: 'app1' } as never);
+
+describe('ActivityPanel (portal#1949)', () => {
+  it('shows every served row with the server urn, and marks the linked one', () => {
+    const m = mount({
+      kind: 'ok', filter: 'all', selectedId: 'e2', older: null, paged: true,
+      events: [event('e1', 'hrn:appevent:acme.com:old-name:e1'), event('e2', 'hrn:appevent:acme.com:old-name:e2')],
+    });
+    try {
+      expect(m.target.querySelectorAll('tbody tr')).toHaveLength(2);
+      expect(m.target.textContent).toContain('acme.com:old-name:e1');
+      expect([...m.target.querySelectorAll('[aria-current="true"]')].map((r) => r.getAttribute('data-event'))).toEqual(['e2']);
+    } finally { m.unmount(); }
+  });
+
+  it('shows the one not-found state and no rows', () => {
+    const m = mount({ kind: 'event-not-found' });
+    try {
+      expect(m.target.textContent).toContain(EVENT_NOT_FOUND);
+      expect(m.target.querySelector('table')).toBeNull();
+    } finally { m.unmount(); }
+  });
+});
+
+describe('ActivityPanel: filter and paging', () => {
+  const ok = (extra: Record<string, unknown> = {}) => ({
+    kind: 'ok', filter: 'tasks', selectedId: null, older: 'e1', newer: 'e2', paged: true,
+    events: [event('e2', 'u2'), event('e1', 'u1')], ...extra,
+  });
+  const linkTo = (target: HTMLElement, text: string) => [...target.querySelectorAll('a')].find((a) => a.textContent === text)?.getAttribute('href');
+
+  it('steps newer and older, keeping the kind', () => {
+    const m = mount(ok());
+    try {
+      expect(linkTo(m.target, 'Newer events')).toBe('/app/apps/app1?tab=events&kind=tasks&evAfter=e2');
+      expect(linkTo(m.target, 'Older events')).toBe('/app/apps/app1?tab=events&kind=tasks&evBefore=e1');
+      expect(linkTo(m.target, 'Show the newest events')).toBe('/app/apps/app1?tab=events&kind=tasks');
+    } finally { m.unmount(); }
+  });
+
+  it('asks for a chosen kind from the first page', () => {
+    resetNavigationCalls();
+    const m = mount(ok());
+    try {
+      const select = m.target.querySelector('select')!;
+      select.value = 'alarms';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      flushSync();
+      expect(navigationCalls.map((c) => c.args[0])).toEqual(['/app/apps/app1?tab=events&kind=alarms']);
+    } finally { m.unmount(); }
+  });
+
+  it('announces what is shown, and names the kind when there is nothing', () => {
+    const m = mount(ok({ events: [], older: null, newer: null }));
+    try {
+      expect(m.target.querySelector('[role="status"]')?.textContent).toContain('Tasks');
+      expect(m.target.textContent).toContain('No events to show for Tasks.');
+    } finally { m.unmount(); }
+  });
+});
