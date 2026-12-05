@@ -116,12 +116,38 @@ describe('app runs load(): a no-access viewer (#1130)', () => {
     })).rejects.toMatchObject({ status: 404 });
   });
 
-  it('concealed runs (NOT_FOUND on appRuns) are a 404, as the issue observed', async () => {
-    await expect(loadWith((q) => {
+  // portal#2981 (delta A): the App read succeeded, so the caller holds the App; `appRuns` answers the same NOT_FOUND for "you may
+  // not read these runs" as for "no such App", so the section is withheld, never a page 404, and says nothing about a count.
+  it('concealed runs (NOT_FOUND or FORBIDDEN on appRuns) after a successful App read are withheld, not a 404 (#2981)', async () => {
+    for (const code of ['NOT_FOUND', 'FORBIDDEN']) {
+      await expect(loadWith((q) => {
+        if (q === APP_QUERY || q === AGENT_TASKS_APP_QUERY) return { app };
+        if (q === APP_RUNS_QUERY) throw gqlError(code);
+        throw gqlError('FORBIDDEN');
+      })).resolves.toMatchObject({ withheld: true, failed: false, runs: [], total: 0 });
+    }
+  });
+
+  // Blind P2 3: only the two concealment codes are withheld; any other code from appRuns is still the failed state.
+  it('other appRuns failures are the failed state, never withheld (#2981)', async () => {
+    for (const code of ['UNAUTHENTICATED', 'BAD_USER_INPUT', 'INTERNAL_SERVER_ERROR']) {
+      const section = await loadWith((q) => {
+        if (q === APP_QUERY || q === AGENT_TASKS_APP_QUERY) return { app };
+        if (q === APP_RUNS_QUERY) throw gqlError(code);
+        return { appNodes: [] };
+      });
+      expect(section).toMatchObject({ failed: true });
+      expect((section as { withheld?: boolean }).withheld).not.toBe(true);
+    }
+  });
+
+  it('a served runs page is not withheld (#2981)', async () => {
+    const served = await loadWith((q) => {
       if (q === APP_QUERY || q === AGENT_TASKS_APP_QUERY) return { app };
-      if (q === APP_RUNS_QUERY) throw gqlError('NOT_FOUND');
+      if (q === APP_RUNS_QUERY) return { appRuns: { items: [], total: 0 } };
       throw gqlError('FORBIDDEN');
-    })).rejects.toMatchObject({ status: 404 });
+    });
+    expect((served as { withheld?: boolean }).withheld).not.toBe(true);
   });
 
   it('any other failure of the runs read stays a failure, not a 404', async () => {

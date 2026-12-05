@@ -122,7 +122,7 @@
       if (!isRunsSection(value)) throw new Error('invalid runs response');
       if (!current()) return;
       section = value;
-      announcement = value.failed ? t('runs.read-failed', 'Could not load runs. Try again.') : t('runs.loaded', 'Runs loaded.');
+      announcement = value.failed ? t('runs.read-failed', 'Could not load runs. Try again.') : value.withheld ? t('runs.withheld', 'Runs are not shown to you.') : t('runs.loaded', 'Runs loaded.');
       await tick(); if (current()) heading?.focus();
     } catch { if (current()) { announcement = t('runs.read-failed', 'Could not load runs. Try again.'); } }
     finally { if (current()) pending = false; }
@@ -131,6 +131,10 @@
 <div class="runs-grid min-w-0 space-y-4 text-zinc-900 dark:text-zinc-100" aria-busy={pending}>
   <h2 bind:this={heading} tabindex="-1" class="text-lg font-semibold focus-visible:outline-2 focus-visible:outline-indigo-500">{t('app.tabs.runs', 'Runs')}</h2>
   <p role="status" aria-live="polite" class="text-sm">{announcement}</p>
+  {#if section.withheld}
+    <!-- portal#2981: a retry (or any later read) can come back withheld: held back, not empty, so no count, no empty text, no controls. -->
+    <p data-runs-withheld class="text-sm text-zinc-500 dark:text-zinc-400">{t('runs.withheld', 'Runs are not shown to you.')}</p>
+  {:else}
   <fieldset class="flex min-w-0 flex-wrap items-center gap-3">
     <legend class="sr-only">{t('runs.filter.statuses', 'Run statuses')}</legend>
     <label class="flex min-h-11 min-w-0 items-center gap-2">{t('runs.sort-by', 'Sort by')}
@@ -162,6 +166,7 @@
       {:else}{fmtRunTime(run[c.column.id as 'createdAt' | 'startedAt' | 'finishedAt'])}{/if}
     {/snippet}
   </DataTable>
+  {/if}
 </div>
 
 <style>

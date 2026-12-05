@@ -151,6 +151,20 @@ describe('App Runs manual server table', () => {
     expect(m.target.textContent).toContain('current'); expect(m.target.querySelector('[aria-busy]')?.getAttribute('aria-busy')).toBe('false');
     expect(navigationCalls).toEqual([]); expect(fetcher.mock.calls[1][0]).toContain('/app/apps/b/runs-data');
   });
+  // portal#2981 (local P2 F1): a failed read followed by Retry can come back withheld; the table's own section must
+  // then say "not shown", with no count, empty claim or controls, as the panel's first render does.
+  it('a Retry answered withheld shows the withheld line, with no total, empty text, controls or table', async () => {
+    const withheld: RunsSection = { runs: [], total: 0, page: 1, statuses: [], sort: 'createdAt', dir: 'desc', failed: false, explicitState: true, withheld: true };
+    vi.stubGlobal('fetch', vi.fn(async () => reply(withheld)));
+    const m = mount(section({ failed: true, page: 1 })); find(m.target, 'Retry').click(); await tick(16);
+    const text = m.target.textContent ?? '';
+    expect(m.target.querySelector('[data-runs-withheld]')?.textContent).toBe('Runs are not shown to you.');
+    expect(text).not.toContain('Total');
+    expect(text).not.toContain('No runs');
+    expect(text).not.toContain('Could not load');
+    expect(m.target.querySelector('select, table, input[type="checkbox"]')).toBeNull();
+    expect(m.target.querySelector('[role="status"]')?.textContent).toBe('Runs are not shown to you.');
+  });
   it('malformed or failed retry stays an error, and teardown launches no navigation', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply({ runs: [], total: 0 })));
     const m = mount(section({ failed: true })); find(m.target, 'Retry').click(); await tick(16);
