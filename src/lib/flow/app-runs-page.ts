@@ -43,7 +43,7 @@ function isWellShapedEnumName(v: unknown): v is string {
 export function isRunsSection(value: unknown): value is RunsSection {
   if (!value || typeof value !== 'object') return false;
   const s = value as RunsSection;
-  return Number.isSafeInteger(s.page) && s.page >= 1 && Number.isSafeInteger(s.total) && s.total >= 0 && typeof s.failed === 'boolean' && typeof s.explicitState === 'boolean' && (s.withheld === undefined || typeof s.withheld === 'boolean') && RUN_SORTS.includes(s.sort) && ['asc', 'desc'].includes(s.dir) && Array.isArray(s.statuses) && s.statuses.every(x => RUN_STATUSES.includes(x)) && Array.isArray(s.runs) && s.runs.length <= RUNS_PAGE_SIZE && s.runs.every(isAppRunRow);
+  return Number.isSafeInteger(s.page) && s.page >= 1 && Number.isSafeInteger(s.total) && s.total >= 0 && typeof s.failed === 'boolean' && typeof s.explicitState === 'boolean' && (s.withheld === undefined || (typeof s.withheld === 'boolean' && (!s.withheld || (s.total === 0 && s.runs.length === 0 && !s.failed)))) && RUN_SORTS.includes(s.sort) && ['asc', 'desc'].includes(s.dir) && Array.isArray(s.statuses) && s.statuses.every(x => RUN_STATUSES.includes(x)) && Array.isArray(s.runs) && s.runs.length <= RUNS_PAGE_SIZE && s.runs.every(isAppRunRow);
 }
 
 /**
