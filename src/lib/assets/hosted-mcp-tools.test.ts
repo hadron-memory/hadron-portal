@@ -41,6 +41,12 @@ describe('the hosted tool list and the disabled team tools', () => {
     expect(SWITCHED_OFF_MCP_TOOLS.size).toBe(Number(counts?.[2]));
   });
 
+  // #2869: hadron-server#5550 removed the automation read-grant tools. Matched by
+  // suffix, so that a search for a retired name finds nothing in src/.
+  it('hosts no retired automation read-grant tool', () => {
+    expect([...HOSTED_MCP_TOOLS].filter((n) => /_automation_read_grants?$/.test(n))).toEqual([]);
+  });
+
   it.each(KEPT)('still hosts %s', (name) => {
     expect(HOSTED_MCP_TOOLS.has(name)).toBe(true);
   });

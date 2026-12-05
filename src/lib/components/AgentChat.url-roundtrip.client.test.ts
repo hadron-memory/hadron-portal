@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startNewChat } from '$lib/test/startNewChat';
-import { mountComponent, wait, tick, captureUnhandledRejections } from '$lib/test/mountComponent';
+import { mountComponent, tick, captureUnhandledRejections } from '$lib/test/mountComponent';
 import { navigationCalls, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import { AGENT_CHAT_KEY, TEAM_CHAT_LOC, buildAppChatList, resolveSelectedChat } from '$lib/app-chats';
 import AgentChat from './AgentChat.svelte';
@@ -10,6 +10,8 @@ const loc = 'chats:same-loc';
 const persisted = { id: 'personal-chat', loc, title: 'Personal', conversationName: null, stageName: null,
   messageCount: 0, createdAt: '', lastMessageAt: null, scope: 'private', createdBy: null };
 const entries = buildAppChatList([{ loc, name: 'Shared', memoryId: 'shared-memory' }], { hasAgentChat: true });
+const agentEntry = entries.find(entry => entry.key === AGENT_CHAT_KEY);
+const replacements = () => navigationCalls.filter(c => c.fn === 'replaceState');
 function stub() {
   const calls: string[] = [];
   const bodies: unknown[] = [];
@@ -28,16 +30,19 @@ afterEach(() => { vi.unstubAllGlobals(); resetNavigationCalls(); });
 
 describe('portal#2107: App AgentChat URL round trip', () => {
   it('its emitted URL reloads the agent entry even when a shared root has the same loc', async () => {
-    resetNavigationCalls(); stub();
+    resetNavigationCalls(); const first = stub();
     window.history.replaceState({}, '', '/app/apps/app?tab=settings&chat=agent+chat&keep=yes');
     const m = mountComponent(AgentChat, { agentId: 'agent', appId: 'app' });
     await vi.waitFor(() => expect(document.body.textContent).toContain('Personal'));
+    expect(first.calls.some(c => c.includes('/list'))).toBe(true);
+    expect(first.bodies).toEqual([]);
     startNewChat();
-    await vi.waitFor(() => expect(navigationCalls.some(c => c.fn === 'replaceState')).toBe(true));
-    const emitted = navigationCalls.filter(c => c.fn === 'replaceState').at(-1);
+    await vi.waitFor(() => expect(replacements().length).toBeGreaterThan(0));
+    const emitted = replacements().at(-1);
     expect(emitted).toBeDefined();
     const url = new URL(String(emitted!.args[0]));
-    expect(resolveSelectedChat(entries, url.searchParams.get('chat'))).toEqual({ selected: entries[0], requestedMissing: false });
+    expect(agentEntry).toBeDefined();
+    expect(resolveSelectedChat(entries, url.searchParams.get('chat'))).toEqual({ selected: agentEntry, requestedMissing: false });
     expect(url.searchParams.get('chat')).toBe(AGENT_CHAT_KEY);
     expect(url.searchParams.get('agentChat')).toBe(loc);
     expect(url.searchParams.get('keep')).toBe('yes');
@@ -56,9 +61,11 @@ describe('portal#2107: App AgentChat URL round trip', () => {
     resetNavigationCalls(); const { calls } = stub();
     window.history.replaceState({}, '', `/app/apps/app?chat=${encodeURIComponent(selected)}&agentChat=${encodeURIComponent(loc)}`);
     const m = mountComponent(AgentChat, { agentId: 'agent', appId: 'app' });
-    await wait(40);
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Personal'));
+    expect(calls.some(c => c.includes('/list'))).toBe(true);
+    await tick(6);
     expect(calls.some(c => c.includes('/resume'))).toBe(false);
-    expect(navigationCalls.filter(c => c.fn === 'replaceState')).toEqual([]);
+    expect(replacements()).toEqual([]);
     if (selected === 'gone') expect(resolveSelectedChat(entries, selected).requestedMissing).toBe(true);
     m.unmount();
   });
@@ -67,9 +74,12 @@ describe('portal#2107: App AgentChat URL round trip', () => {
     resetNavigationCalls(); const { calls } = stub();
     window.history.replaceState({}, '', '/app/apps/app?chat=agent+chat&agentChat=unreadable');
     const m = mountComponent(AgentChat, { agentId: 'agent', appId: 'app' });
-    await wait(40);
+    await vi.waitFor(() => expect(document.body.textContent).toContain('That chat isn’t available'));
+    await vi.waitFor(() => expect(replacements().length).toBeGreaterThan(0));
     expect(calls.some(c => c.includes('/resume'))).toBe(false);
-    const cleared = new URL(String(navigationCalls.find(c => c.fn === 'replaceState')!.args[0]));
+    const replacement = navigationCalls.find(c => c.fn === 'replaceState');
+    expect(replacement).toBeDefined();
+    const cleared = new URL(String(replacement!.args[0]));
     expect(cleared.searchParams.get('chat')).toBe(AGENT_CHAT_KEY);
     expect(cleared.searchParams.has('agentChat')).toBe(false);
     expect(document.body.textContent).toContain('That chat isn’t available');
@@ -80,9 +90,9 @@ describe('portal#2107: App AgentChat URL round trip', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 503 })));
     window.history.replaceState({}, '', '/app/apps/app?chat=agent+chat&agentChat=chats%3Asame-loc');
     const m = mountComponent(AgentChat, { agentId: 'agent', appId: 'app' });
-    await wait(40);
-    expect(navigationCalls.filter(c => c.fn === 'replaceState')).toEqual([]);
-    expect(document.body.textContent).toContain('Failed to load chats');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Failed to load chats'));
+    await tick(6);
+    expect(replacements()).toEqual([]);
     m.unmount();
   });
 
@@ -90,11 +100,23 @@ describe('portal#2107: App AgentChat URL round trip', () => {
     resetNavigationCalls();
     let release!: () => void;
     const held = new Promise<void>(r => { release = r; });
-    vi.stubGlobal('fetch', vi.fn(async () => { await held; return new Response('{"chats":[]}'); }));
+    let decoded!: () => void; const read = new Promise<void>(r => { decoded = r; });
+    let requested = false;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      requested = true; await held;
+      const response = new Response('{"chats":[]}');
+      const json = response.json.bind(response);
+      response.json = async () => { const body = await json(); decoded(); return body; };
+      return response;
+    }));
     window.history.replaceState({}, '', '/app/apps/app?chat=agent+chat&agentChat=gone');
-    const m = mountComponent(AgentChat, { agentId: 'agent', appId: 'app' });
-    m.unmount(); release(); await wait(40);
-    expect(navigationCalls.filter(c => c.fn === 'replaceState')).toEqual([]);
+    const errors = await captureUnhandledRejections(async () => {
+      const m = mountComponent(AgentChat, { agentId: 'agent', appId: 'app' });
+      await vi.waitFor(() => expect(requested).toBe(true));
+      m.unmount(); release(); await read; await tick(6);
+    });
+    expect(errors).toEqual([]);
+    expect(replacements()).toEqual([]);
   });
 
   it('retains the non-App raw-chat URL round trip', async () => {
@@ -168,15 +190,17 @@ describe('portal#2107: App AgentChat URL round trip', () => {
   });
 
   it('emits the existing raw-chat URL when starting a non-App chat', async () => {
-    resetNavigationCalls(); stub();
+    resetNavigationCalls(); const { calls } = stub();
     window.history.replaceState({}, '', '/app/agents/agent?keep=yes#anchor');
     const m = mountComponent(AgentChat, { agentId: 'agent' });
     try {
       await vi.waitFor(() => expect(m.target.textContent).toContain('Personal'));
       expect(m.target.querySelector('button[aria-label="New chat"]')).not.toBeNull(); startNewChat('private', m.target);
-      await vi.waitFor(() => expect(navigationCalls.some(c => c.fn === 'replaceState')).toBe(true));
-      const call = navigationCalls.filter(c => c.fn === 'replaceState').at(-1)!;
-      const url = new URL(String(call.args[0]));
+      await vi.waitFor(() => expect(replacements().length).toBeGreaterThan(0));
+      expect(calls.some(c => c.includes('/start'))).toBe(true);
+      const call = replacements().at(-1);
+      expect(call).toBeDefined();
+      const url = new URL(String(call!.args[0]));
       expect(url.searchParams.get('chat')).toBe(loc); expect(url.searchParams.has('agentChat')).toBe(false);
       expect(url.searchParams.get('keep')).toBe('yes'); expect(url.hash).toBe('#anchor');
     } finally { m.unmount(); }
