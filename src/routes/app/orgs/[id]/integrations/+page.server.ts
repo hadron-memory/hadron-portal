@@ -1,4 +1,4 @@
-import { fail, redirect } from '@sveltejs/kit';
+import { fail, isHttpError, redirect } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import type { Infer } from 'sveltekit-superforms';
 import { message, superValidate } from 'sveltekit-superforms/server';
@@ -279,8 +279,10 @@ export const actions: Actions = {
       let org: Organization;
       try {
         org = await loadOrgDetail<Organization>(locals.token, params.id, ORG_INTEGRATIONS_TAB_QUERY);
-      } catch {
-        // No rows, no hint: say so as a typed state rather than a 500 page.
+      } catch (e) {
+        // The org itself refused or missing is the page's own 404; only a
+        // failure to READ the rows is a hub state (no rows, no hint).
+        if (isHttpError(e)) throw e;
         return fail(500, { googleConnect: { state: 'start-failed' as const, provider } });
       }
       const held = heldAccountHint(
@@ -312,7 +314,7 @@ export const actions: Actions = {
         const state = isInvalidAccountHintRefusal(res.status, refusal) ? 'invalid-hint' : 'start-failed';
         return fail(actionFailureStatus(res.status), { googleConnect: { state, provider } });
       }
-      const started = (await res.json()) as { nonce?: unknown } | null;
+      const started = (await res.json().catch(() => null)) as { nonce?: unknown } | null;
       if (typeof started?.nonce !== 'string' || started.nonce === '') {
         return fail(500, { googleConnect: { state: 'start-failed' as const, provider } });
       }

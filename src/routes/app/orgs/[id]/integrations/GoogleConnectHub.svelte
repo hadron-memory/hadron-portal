@@ -48,8 +48,11 @@
   const startEnhance = () => {
     starting = true;
     return async ({ update }: { update: () => Promise<void> }) => {
-      await update();
-      starting = false;
+      try {
+        await update();
+      } finally {
+        starting = false;
+      }
     };
   };
 
@@ -76,7 +79,7 @@
     enableMultiSort: false,
     enableColumnResizing: true,
     columnResizeMode: 'onChange',
-    initialState: { pagination: { pageIndex: 0, pageSize: 1000 } },
+    initialState: { pagination: { pageIndex: 0, pageSize: Number.MAX_SAFE_INTEGER } },
   });
 </script>
 
@@ -139,7 +142,7 @@
               disabled={busy}
               onclick={() => ondisconnect(conn.id)}
               class="relative inline-flex h-6 w-11 items-center rounded-full border border-indigo-700 bg-indigo-600 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-            ><span class="inline-block h-4 w-4 translate-x-6 rounded-full bg-white transition-transform"></span></button>
+            ><span class="inline-block h-4 w-4 translate-x-[22px] rounded-full bg-white transition-transform"></span></button>
           {:else}
             <form method="POST" action="?/connectGoogle" use:enhance={startEnhance}>
               <input type="hidden" name="provider" value={provider} />
