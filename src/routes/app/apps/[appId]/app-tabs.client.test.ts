@@ -833,8 +833,8 @@ describe('portal#3018: a view toggle keeps keyboard focus on the button chosen',
 
   it('does not pull focus back to the toggle after the reader moved on while the navigation was slow', async () => {
     const target = await mountTab('events', { data: { activityView, usageView } });
-    const hold: { release?: () => void } = {};
-    navigationHooks.onGoto = () => new Promise<void>((r) => { hold.release = r; });
+    const releases: Array<() => void> = [];
+    navigationHooks.onGoto = () => new Promise<void>((r) => { releases.push(r); });
     target.querySelector<HTMLElement>('#tab-runs')?.click(); // a navigation in flight makes the next choice await goto too
     await tick(4);
     const usage = [...target.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Activity view"] button')].find((b) => b.textContent?.trim() === 'Usage')!;
@@ -843,9 +843,29 @@ describe('portal#3018: a view toggle keeps keyboard focus on the button chosen',
     await tick(4);
     const elsewhere = target.querySelector<HTMLElement>('#tab-chats')!;
     elsewhere.focus();
-    hold.release?.();
+    expect(releases.length).toBeGreaterThanOrEqual(2); // the Runs navigation and the Usage choice each wait on goto
+    releases.forEach((release) => release());
     await tick(8);
     expect(document.activeElement).toBe(elsewhere);
+    expect(usage.getAttribute('aria-pressed')).toBe('true'); // the choice itself still landed
+  });
+
+  it('nor when the control the reader moved to has since lost focus, leaving nothing focused', async () => {
+    const target = await mountTab('events', { data: { activityView, usageView } });
+    const releases: Array<() => void> = [];
+    navigationHooks.onGoto = () => new Promise<void>((r) => { releases.push(r); });
+    target.querySelector<HTMLElement>('#tab-runs')?.click();
+    await tick(4);
+    const usage = [...target.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Activity view"] button')].find((b) => b.textContent?.trim() === 'Usage')!;
+    usage.focus();
+    usage.click();
+    await tick(4);
+    const elsewhere = target.querySelector<HTMLElement>('#tab-chats')!;
+    elsewhere.focus();
+    elsewhere.blur(); // focus is on body again, but the reader did leave the toggle
+    releases.forEach((release) => release());
+    await tick(8);
+    expect(document.activeElement).not.toBe(usage);
   });
 
   it('control: choosing a tab in the strip still moves focus to that tab', async () => {

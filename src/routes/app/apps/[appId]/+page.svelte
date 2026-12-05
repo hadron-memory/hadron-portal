@@ -1618,6 +1618,11 @@
       templatesLeaveMessage = null;
     }
     const mine = ++tabNavigation, appId = app.id, principalId = data.currentUserId;
+    // portal#3018: did focus go anywhere but the toggle while this choice was pending? A control the reader moved to
+    // may have lost focus again by then, which leaves `body` indistinguishable from "never left".
+    let focusLeft = false;
+    const onFocusIn = (e: FocusEvent) => { if (keepFocusOn && e.target !== keepFocusOn) focusLeft = true; };
+    if (keepFocusOn) document.addEventListener('focusin', onFocusIn);
     let ownNavigationHref: string | null = null;
     try {
       // A second choice supersedes an in-flight Runs navigation, including
@@ -1669,12 +1674,13 @@
         // portal#3018: a toggle keeps focus on its button, but only while the reader is still there: a slow
         // navigation must not pull focus back from a control they moved to meanwhile (nor from nowhere to the strip).
         const ae = document.activeElement;
-        const stillHere = !ae || ae === document.body || ae === keepFocusOn;
+        const stillHere = !focusLeft && (!ae || ae === document.body || ae === keepFocusOn);
         if (!keepFocusOn) document.getElementById(`tab-${stripTab(id)}`)?.focus(); // a tab with two views has one strip entry
         else if (stillHere) (keepFocusOn.isConnected ? keepFocusOn : document.getElementById(`tab-${stripTab(id)}`))?.focus();
       }
     } catch { /* A failed navigation keeps the current tab; the router owns its error. */ }
     finally {
+      document.removeEventListener('focusin', onFocusIn);
       if (ownNavigationHref && tabNavigationHref === ownNavigationHref) tabNavigationHref = null;
       if (mine === tabNavigation) tabNavigationPending = false;
       if (asked && !landed && tabAlive && activeTab === 'settings') templatesLeaveMessage = asked;
