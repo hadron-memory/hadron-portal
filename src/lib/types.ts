@@ -968,6 +968,8 @@ export interface ExchangeConnection {
   id: string;
   organizationId: string;
   userId: string;
+  /** `ms-exchange`, `gmail`, `google-cal` or `google-drive`. */
+  provider: string;
   mailboxEmail: string;
   displayName: string | null;
   syncEnabled: boolean;

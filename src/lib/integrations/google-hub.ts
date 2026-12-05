@@ -1,0 +1,86 @@
+/**
+ * portal#2396 — the Google connect hub's pure rules.
+ *
+ * The core (hadron-server#2948) accepts an `accountHint` only when it equals
+ * the `mailboxEmail` of a live Google connection the caller holds in that org
+ * (ruling 0156: own connections only) and answers every other value with one
+ * `400 invalid_account_hint`. The portal therefore never lets a user type an
+ * address: the only hint it can send is one `heldAccountHint` returns from rows
+ * it already loaded for this org and this caller.
+ */
+import type { ExchangeConnection } from '$lib/types';
+
+export const GOOGLE_SERVICES = [
+  { provider: 'gmail', label: 'Gmail' },
+  { provider: 'google-cal', label: 'Calendar' },
+  { provider: 'google-drive', label: 'Drive' },
+] as const;
+
+export type GoogleProvider = (typeof GOOGLE_SERVICES)[number]['provider'];
+
+export function isGoogleProvider(value: string): value is GoogleProvider {
+  return GOOGLE_SERVICES.some((s) => s.provider === value);
+}
+
+export interface HubContext {
+  orgId: string;
+  userId: string;
+}
+
+export interface GoogleAccountRow {
+  mailboxEmail: string;
+  services: Partial<Record<GoogleProvider, ExchangeConnection>>;
+}
+
+function ownGoogleRows(conns: readonly ExchangeConnection[], ctx: HubContext): ExchangeConnection[] {
+  return conns.filter(
+    (c) => c.organizationId === ctx.orgId && c.userId === ctx.userId && isGoogleProvider(c.provider),
+  );
+}
+
+/** The caller's Google connections in this org, one row per authenticated address. */
+export function groupGoogleAccounts(
+  conns: readonly ExchangeConnection[],
+  ctx: HubContext,
+): GoogleAccountRow[] {
+  const byAddress = new Map<string, GoogleAccountRow>();
+  for (const c of ownGoogleRows(conns, ctx)) {
+    let row = byAddress.get(c.mailboxEmail);
+    if (!row) {
+      row = { mailboxEmail: c.mailboxEmail, services: {} };
+      byAddress.set(c.mailboxEmail, row);
+    }
+    row.services[c.provider as GoogleProvider] = c;
+  }
+  return [...byAddress.values()].sort((a, b) => a.mailboxEmail.localeCompare(b.mailboxEmail));
+}
+
+/**
+ * The hint to send for a requested account: the held row's own address, `null`
+ * when no account was requested (a plain connect), or `false` when the request
+ * names an address the caller does not hold (refuse; never forward it).
+ */
+export function heldAccountHint(
+  conns: readonly ExchangeConnection[],
+  ctx: HubContext,
+  requested: string | null | undefined,
+): string | null | false {
+  const want = (requested ?? '').trim();
+  if (!want) return null;
+  const held = ownGoogleRows(conns, ctx).find((c) => c.mailboxEmail === want);
+  return held ? held.mailboxEmail : false;
+}
+
+/** The core's one typed refusal for any bad hint, whatever the cause. */
+export function isInvalidAccountHintRefusal(status: number, body: unknown): boolean {
+  return status === 400
+    && typeof body === 'object' && body !== null
+    && (body as { error?: unknown }).error === 'invalid_account_hint';
+}
+
+/** What the `connectGoogle` action reports when it does not redirect. */
+export type GoogleConnectState = 'invalid-hint' | 'unknown-account' | 'start-failed' | 'unreachable';
+export interface GoogleConnectResult {
+  state: GoogleConnectState;
+  provider: GoogleProvider | null;
+}

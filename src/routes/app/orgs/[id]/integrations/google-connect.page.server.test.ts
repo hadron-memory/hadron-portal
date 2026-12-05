@@ -43,8 +43,8 @@ function mockStart(res: unknown) {
 const ok = { ok: true, status: 200, json: async () => ({ nonce: 'N1' }) };
 const bodyOf = (f: ReturnType<typeof vi.fn>) => JSON.parse(f.mock.calls[0][1].body as string);
 
-beforeEach(() => mockRequest.mockReset());
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => { mockRequest.mockReset(); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('connectGoogle', () => {
   it('chains a connect for a held account: sends that row\'s address as accountHint', async () => {

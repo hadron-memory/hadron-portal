@@ -5,7 +5,7 @@
   // (+page.svelte); the AI section moved from the standalone /ai-configs route.
   import { page } from '$app/stores';
   import { env } from '$env/dynamic/public';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { zod4Client } from 'sveltekit-superforms/adapters';
   import { unconfirmedPostText, postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
@@ -16,6 +16,8 @@
   import { t } from '$lib/i18n/t';
   import type { PageData, ActionData } from './$types';
   import { exchangeReference } from '$lib/integrations/exchange-ref';
+  import { isGoogleProvider, type GoogleConnectResult } from '$lib/integrations/google-hub';
+  import GoogleConnectHub from './GoogleConnectHub.svelte';
   import { orgRoleCanManage } from '$lib/ai-config-manage';
   import {
     connectExchangeSchema,
@@ -213,6 +215,13 @@
     },
   });
 
+  let googleDisconnectForm = $state<HTMLFormElement>();
+  async function disconnectGoogle(connectionId: string) {
+    setDeleteExchangeConnection(connectionId);
+    await tick();
+    googleDisconnectForm?.requestSubmit();
+  }
+
   function setTestExchangeConnection(connectionId: string) {
     testExchangeConnectionForm.update((current) => ({ ...current, connectionId }), { taint: false });
   }
@@ -331,7 +340,7 @@
     {/if}
 
     <!-- Configured Exchange connections -->
-    {#each org.exchangeConnections ?? [] as conn (conn.id)}
+    {#each (org.exchangeConnections ?? []).filter((c) => !isGoogleProvider(c.provider)) as conn (conn.id)}
       <div class="mb-4 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-3">
@@ -374,6 +383,19 @@
         {/if}
       </div>
     {/each}
+
+    <!-- portal#2396: Google accounts as per-service toggles -->
+    <GoogleConnectHub
+      connections={org.exchangeConnections ?? []}
+      orgId={org.id}
+      userId={data.currentUserId ?? ''}
+      result={(form as { googleConnect?: GoogleConnectResult } | null)?.googleConnect ?? null}
+      ondisconnect={disconnectGoogle}
+    />
+    <form bind:this={googleDisconnectForm} method="POST" action="?/deleteExchangeConnection" use:deleteExchangeConnectionEnhance novalidate hidden>
+      <input type="hidden" name="_kind" value={$deleteExchangeConnectionForm._kind} />
+      <input type="hidden" name="connectionId" value={$deleteExchangeConnectionForm.connectionId} />
+    </form>
 
     <!-- Add integration -->
     <AddIntegrationRow

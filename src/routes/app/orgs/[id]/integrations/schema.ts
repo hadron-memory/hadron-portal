@@ -45,3 +45,13 @@ export const deleteExchangeConnectionSchema = z.object({
   _kind: z.literal('deleteExchangeConnection').default('deleteExchangeConnection'),
   connectionId: z.string().trim().min(1, 'Connection ID is required').prefault(''),
 });
+
+export const connectGoogleSchema = z.object({
+  // Defaulted _kind accepts omitted hidden inputs while still rejecting a
+  // defined discriminator from the wrong action.
+  _kind: z.literal('connectGoogle').default('connectGoogle'),
+  provider: z.string().trim().prefault(''),
+  // The chosen row's address; the action re-checks it against the caller's own
+  // held rows, so this is a selector, not a value the portal trusts.
+  account: z.string().trim().prefault(''),
+});

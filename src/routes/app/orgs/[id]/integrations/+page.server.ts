@@ -19,10 +19,12 @@ import {
   TEST_EXCHANGE_CONNECTION_MUTATION,
   ORG_INTEGRATIONS_TAB_QUERY,
 } from '$lib/server/queries';
-import type { AiServiceConfig } from '$lib/types';
+import type { AiServiceConfig, Organization } from '$lib/types';
+import { heldAccountHint, isGoogleProvider, isInvalidAccountHintRefusal } from '$lib/integrations/google-hub';
 import type { Actions, PageServerLoad } from './$types';
 import {
   connectExchangeSchema,
+  connectGoogleSchema,
   deleteExchangeConnectionSchema,
   githubAppCredentialsSchema,
   githubInstallationSchema,
@@ -258,6 +260,58 @@ export const actions: Actions = {
     }
     // redirect() throws — must run outside the try so the catch can't swallow it.
     redirect(303, `${publicUrl}/auth/microsoft?nonce=${encodeURIComponent(nonce)}`);
+  },
+
+  // portal#2396: the Google connect hub. A chained connect passes the chosen
+  // row's address as the core's `accountHint`; the address is re-derived here
+  // from the caller's own rows (ruling 0156), never taken from the form, and a
+  // refusal is one typed state with no body and no second attempt.
+  connectGoogle: async ({ request, params, locals }) => {
+    const form = await superValidate(await request.formData(), zod4(connectGoogleSchema), { id: 'connectGoogle' });
+    if (!form.valid) return fail(400, { googleConnect: { state: 'start-failed' as const, provider: null } });
+    const { provider, account } = form.data;
+    if (!isGoogleProvider(provider)) {
+      return fail(400, { googleConnect: { state: 'start-failed' as const, provider: null } });
+    }
+
+    let hint: string | null = null;
+    if (account) {
+      const org = await loadOrgDetail<Organization>(locals.token, params.id, ORG_INTEGRATIONS_TAB_QUERY);
+      const held = heldAccountHint(
+        org.exchangeConnections ?? [],
+        { orgId: org.id, userId: locals.user?.id ?? '' },
+        account,
+      );
+      if (held === false) return fail(400, { googleConnect: { state: 'unknown-account' as const, provider } });
+      hint = held;
+    }
+
+    const localUrl = env.LOCAL_SERVER_URL ?? 'http://localhost:4000';
+    const publicUrl = publicServerBaseUrl();
+    const body: Record<string, string> = {
+      orgId: params.id,
+      redirect: `/app/orgs/${encodeURIComponent(params.id)}/integrations`,
+    };
+    if (hint) body.accountHint = hint;
+
+    let nonce: string;
+    try {
+      const res = await fetch(`${localUrl}/auth/${provider}/start`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${locals.token}` },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const refusal = await res.json().catch(() => null);
+        const state = isInvalidAccountHintRefusal(res.status, refusal) ? 'invalid-hint' : 'start-failed';
+        return fail(actionFailureStatus(res.status), { googleConnect: { state, provider } });
+      }
+      ({ nonce } = (await res.json()) as { nonce: string });
+    } catch {
+      return fail(500, { googleConnect: { state: 'unreachable' as const, provider } });
+    }
+    // redirect() throws — must run outside the try so the catch can't swallow it.
+    redirect(303, `${publicUrl}/auth/${provider}?nonce=${encodeURIComponent(nonce)}`);
   },
 
   deleteExchangeConnection: async ({ request, locals }) => {
