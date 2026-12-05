@@ -64,12 +64,12 @@
   const shown = $derived(result && result !== dismissed ? result : null);
 
   const columns: PortalColumnDef<GoogleAccountRow>[] = [
-    { accessorKey: 'mailboxEmail', header: t('org.integrations.google.account', 'Account'), enableHiding: false, size: 150 },
+    { accessorKey: 'mailboxEmail', header: t('org.integrations.google.account', 'Account'), enableHiding: false, size: 108 },
     ...GOOGLE_SERVICES.map((s) => ({
       id: s.provider,
       header: s.label,
       enableSorting: false,
-      size: 68,
+      size: 62,
     }) as PortalColumnDef<GoogleAccountRow>),
   ];
 
