@@ -147,9 +147,9 @@ describe("a sync refused for the owner's limit (#2569, door 20, C3-R7 a)", () =>
     expect(parseSyncReport(report({ version: 3, outcome: 'failed', code: 'OTHER', entries: [] }), 'ERROR', null).state).toBe('unavailable');
     expect(parseSyncReport(report({ version: 3, outcome: 'failed', code: 'OWNER_LIMIT_REACHED' }), 'ERROR', null).state).toBe('unavailable');
     expect(parseSyncReport(report({ version: 2, outcome: 'failed', code: 'OWNER_LIMIT_REACHED', entries: [] }), 'ERROR', null).state).toBe('unavailable');
-    // a v3 report is only ever the failed limit report: partial or unknown with entries stays unavailable
+    // #2882: a committed v3 report (partial or unknown) is read now; see the v3 and v4 block above
     for (const outcome of ['partial', 'unknown']) {
-      expect(parseSyncReport(report({ version: 3, outcome }), 'OK', null).state).toBe('unavailable');
+      expect(parseSyncReport(report({ version: 3, outcome }), 'OK', null).state).toBe(outcome);
     }
   });
   it('also reads the version 1 limit report that merged #5127 wrote before #5019 moved it to version 3', () => {

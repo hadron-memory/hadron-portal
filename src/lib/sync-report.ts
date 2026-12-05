@@ -15,7 +15,12 @@ const v2Codes = {
   ...v1Codes,
   attestation_refused: ['AUTHORING_ATTESTATION_MISSING', 'AUTHORING_ATTESTATION_WRONG_TASK', 'AUTHORING_ATTESTATION_STALE', 'AUTHOR_TASK_BROKEN'],
 } as const;
-export type SyncReportKind = keyof typeof v2Codes;
+// Version 3 adds `oversize`, version 4 adds `reserved_key` (cor:int:010:01, both Proposed; the portal follows what the
+// server writes). An entry kind is accepted only in the version that introduced it or a later one.
+const v3Codes = { ...v2Codes, oversize: ['NODE_CONTENT_TOO_LARGE'] } as const;
+const v4Codes = { ...v3Codes, reserved_key: ['JSON_KEY_RESERVED'] } as const;
+const codesByVersion: Record<number, Partial<Record<string, readonly string[]>>> = { 1: v1Codes, 2: v2Codes, 3: v3Codes, 4: v4Codes };
+export type SyncReportKind = keyof typeof v4Codes;
 
 export function syncReportKindLabel(kind: SyncReportKind): string {
   switch (kind) {
@@ -26,6 +31,8 @@ export function syncReportKindLabel(kind: SyncReportKind): string {
     case 'deferred': return t('sync-report.kind-label.deferred', 'Deferred');
     case 'held_move': return t('sync-report.kind-label.held-move', 'Move held');
     case 'attestation_refused': return t('sync-report.kind-label.attestation-refused', 'Attestation refused');
+    case 'oversize': return t('sync-report.kind-label.oversize', 'Over the size limit');
+    case 'reserved_key': return t('sync-report.kind-label.reserved-key', 'Reserved key');
   }
 }
 export interface SyncReportEntry { kind: SyncReportKind; loc: string; fromLoc?: string; code: string }
@@ -66,24 +73,22 @@ export function parseSyncReport(raw: unknown, status?: string | null, completedA
   if (typeof raw !== 'string') return unavailable;
   try {
     const value: unknown = JSON.parse(raw);
-    if (!object(value) || (value.version !== 1 && value.version !== 2 && value.version !== 3) || typeof value.outcome !== 'string' || !['partial', 'unknown', 'failed'].includes(value.outcome) ||
+    if (!object(value) || (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4) || typeof value.outcome !== 'string' || !['partial', 'unknown', 'failed'].includes(value.outcome) ||
         !isSyncInstant(value.recordedAt) || !Array.isArray(value.entries)) return unavailable;
-    const codes: Partial<Record<SyncReportKind, readonly string[]>> = value.version === 1 ? v1Codes : v2Codes;
-    // Version 3 is read only as the failed limit report below; a version 3 report with entries stays unavailable.
-    if (value.version === 3 && value.outcome !== 'failed') return unavailable;
+    const codes = codesByVersion[value.version];
     if (value.outcome === 'failed') {
       // The server writes a failed report as version 1 (SYNC_FAILED, BAD_USER_INPUT) or, for OWNER_LIMIT_REACHED, version 3
       // (#5019); merged #5127 wrote that code as version 1 for a few hours first, so a stored v1 limit report can exist.
       // A code in any other version is one the server never wrote, so the report is not trusted.
       const code = value.code;
-      const allowed = code === 'OWNER_LIMIT_REACHED' ? value.version === 1 || value.version === 3 : value.version !== 3 && (code === 'SYNC_FAILED' || code === 'BAD_USER_INPUT');
+      const allowed = code === 'OWNER_LIMIT_REACHED' ? value.version === 1 || value.version === 3 : value.version !== 3 && value.version !== 4 && (code === 'SYNC_FAILED' || code === 'BAD_USER_INPUT');
       if (value.entries.length !== 0 || !allowed) return unavailable;
       return { state: 'failed', recordedAt: value.recordedAt, code: code as 'SYNC_FAILED' | 'BAD_USER_INPUT' | 'OWNER_LIMIT_REACHED', entries: [] };
     }
     const entries: SyncReportEntry[] = [];
     for (const entry of value.entries) {
       if (!object(entry) || typeof entry.kind !== 'string' || !Object.hasOwn(codes, entry.kind) ||
-          typeof entry.code !== 'string' || !(codes[entry.kind as SyncReportKind] as readonly string[]).includes(entry.code) ||
+          typeof entry.code !== 'string' || !(codes[entry.kind] as readonly string[]).includes(entry.code) ||
           typeof entry.loc !== 'string' || !safeSourceText(entry.loc) || (entry.fromLoc !== undefined && (typeof entry.fromLoc !== 'string' || !safeSourceText(entry.fromLoc)))) return unavailable;
       entries.push({ kind: entry.kind as SyncReportKind, loc: boundedLoc(entry.loc), code: entry.code,
         ...(typeof entry.fromLoc === 'string' ? { fromLoc: boundedLoc(entry.fromLoc) } : {}) });
