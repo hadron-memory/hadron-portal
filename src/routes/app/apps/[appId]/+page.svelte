@@ -1665,7 +1665,14 @@
       // Its own guard: a URL the router will not take must not cost the focus restore below.
       if (!ownNavigationHref) { try { syncTabParam(id); } catch { /* the address bar stays as it was; the tab is still shown */ } }
       await tick();
-      if (tabAlive && mine === tabNavigation && app.id === appId) (keepFocusOn?.isConnected ? keepFocusOn : document.getElementById(`tab-${stripTab(id)}`))?.focus(); // a tab with two views has one strip entry
+      if (tabAlive && mine === tabNavigation && app.id === appId) {
+        // portal#3018: a toggle keeps focus on its button, but only while the reader is still there: a slow
+        // navigation must not pull focus back from a control they moved to meanwhile (nor from nowhere to the strip).
+        const ae = document.activeElement;
+        const stillHere = !ae || ae === document.body || ae === keepFocusOn;
+        if (!keepFocusOn) document.getElementById(`tab-${stripTab(id)}`)?.focus(); // a tab with two views has one strip entry
+        else if (stillHere) (keepFocusOn.isConnected ? keepFocusOn : document.getElementById(`tab-${stripTab(id)}`))?.focus();
+      }
     } catch { /* A failed navigation keeps the current tab; the router owns its error. */ }
     finally {
       if (ownNavigationHref && tabNavigationHref === ownNavigationHref) tabNavigationHref = null;

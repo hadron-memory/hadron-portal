@@ -831,6 +831,23 @@ describe('portal#3018: a view toggle keeps keyboard focus on the button chosen',
     expect(document.activeElement).toBe(ai);
   });
 
+  it('does not pull focus back to the toggle after the reader moved on while the navigation was slow', async () => {
+    const target = await mountTab('events', { data: { activityView, usageView } });
+    const hold: { release?: () => void } = {};
+    navigationHooks.onGoto = () => new Promise<void>((r) => { hold.release = r; });
+    target.querySelector<HTMLElement>('#tab-runs')?.click(); // a navigation in flight makes the next choice await goto too
+    await tick(4);
+    const usage = [...target.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Activity view"] button')].find((b) => b.textContent?.trim() === 'Usage')!;
+    usage.focus();
+    usage.click();
+    await tick(4);
+    const elsewhere = target.querySelector<HTMLElement>('#tab-chats')!;
+    elsewhere.focus();
+    hold.release?.();
+    await tick(8);
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it('control: choosing a tab in the strip still moves focus to that tab', async () => {
     const target = await mountTab('events', { data: { activityView, usageView } });
     target.querySelector<HTMLElement>('#tab-chats')?.click();
