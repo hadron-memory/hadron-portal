@@ -109,4 +109,11 @@ describe('GoogleConnectHub', () => {
     const connections = Array.from({ length: 1001 }, (_, i) => conn({ id: `c${i}`, mailboxEmail: `u${String(i).padStart(4, '0')}@example.com` }));
     expect(count(html({ connections }), /data-testid="google-account-row"/g)).toBe(1001);
   });
+
+  it('labels each switch with its service name in the row, not in a squeezed header', () => {
+    const out = html({ connections: [conn({ id: 'a' })] });
+    expect(count(out, /data-testid="google-service-label"/g)).toBe(3);
+    for (const name of ['Gmail', 'Calendar', 'Drive']) expect(out).toContain(`>${name}</span>`);
+    expect(out).not.toMatch(/<th[^>]*>[^<]*Calendar/);
+  });
 });

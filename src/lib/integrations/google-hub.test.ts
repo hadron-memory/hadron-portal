@@ -12,6 +12,7 @@ import {
   isInvalidAccountHintRefusal,
   disconnectConfirmText,
   HUB_COLUMN_WIDTHS,
+  HUB_CELL_CHROME,
 } from './google-hub';
 
 const ctx = { orgId: 'org-1', userId: 'u1' };
@@ -100,12 +101,13 @@ describe('disconnectConfirmText', () => {
 
 describe('HUB_COLUMN_WIDTHS', () => {
   // QA measured the hub's scroller at 272px on a 390px phone (portal#3006), and a
-  // table wider than that hides the last switch behind a scroll.
+  // table wider than that hides content behind a scroll. DataTable cells add
+  // px-4 and a 1px border (33px) around their content, which George's probe found.
   it('keeps the whole table inside a 272px phone scroller', () => {
-    const total = HUB_COLUMN_WIDTHS.account + GOOGLE_SERVICES.length * HUB_COLUMN_WIDTHS.service;
-    expect(total).toBeLessThanOrEqual(272);
+    expect(HUB_COLUMN_WIDTHS.account + HUB_COLUMN_WIDTHS.services).toBeLessThanOrEqual(272);
   });
-  it('leaves a 44px switch room inside its column', () => {
-    expect(HUB_COLUMN_WIDTHS.service).toBeGreaterThanOrEqual(44);
+  it('leaves the Services cell room for a 44px switch beside its longest label', () => {
+    const content = HUB_COLUMN_WIDTHS.services - HUB_CELL_CHROME;
+    expect(content).toBeGreaterThanOrEqual(44 + 8 + 56);
   });
 });
