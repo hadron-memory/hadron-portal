@@ -20,8 +20,7 @@ async function open(failed = false) {
     agent: { id: 'agent-1', name: 'Helper', urn: 'hrn:agent:acme.com:helper' },
     existingApps: failed ? [] : [{ id: 'app-1', name: 'Team app', urn: 'hrn:app:acme.com:team' }, { id: 'app-2', name: 'Other app', urn: 'hrn:app:acme.com:other' }],
     existingAppsFailed: failed,
-    form: await superValidate({ name: 'Helper', urn: 'helper', appType: 'WORKSTATION' }, zod4(installAgentSchema), { errors: false }),
-    formSeeds: { existingAppForm: await superValidate({ appId: '' }, zod4(installExistingAppSchema), { id: 'installExistingApp', errors: false }) },
+    formSeeds: { installForm: await superValidate({ name: 'Helper', urn: 'helper', appType: 'WORKSTATION' }, zod4(installAgentSchema), { errors: false }), existingAppForm: await superValidate({ appId: '' }, zod4(installExistingAppSchema), { id: 'installExistingApp', errors: false }) },
   };
   props = reactiveProps<Record<string, unknown>>({ data, form: null });
   mounted = mountComponent(Page as never, props as never) as Mounted<Record<string, unknown>>;
