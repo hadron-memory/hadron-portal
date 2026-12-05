@@ -55,7 +55,11 @@
   const signature = (v: ActivityView) => (v.kind === 'ok' ? `${v.filter}|${v.events[0]?.id ?? ''}|${v.events.length}` : v.kind);
   const mountedSignature = untrack(() => signature(view));
   const currentSignature = $derived(signature(view));
-  const announce = $derived(currentSignature !== mountedSignature);
+  // Sticky: once the view has differed from the mounted one, the panel keeps announcing, so going back to the
+  // mounted view is a change the reader hears too (#3023 delta P2).
+  let changed = $state(false);
+  $effect.pre(() => { if (currentSignature !== mountedSignature) changed = true; });
+  const announce = $derived(changed);
 
   let root = $state<HTMLElement>();
   $effect(() => {
