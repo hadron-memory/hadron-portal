@@ -126,4 +126,18 @@ describe('ActivityPanel: live region (portal#3019)', () => {
       expect(mutations).toBe(second);
     } finally { observer.disconnect(); m.unmount(); }
   });
+
+  // #3023 LOCAL/UX delta P2: going back to the view the panel mounted with is a change too.
+  it('announces a return to the view the panel mounted with', async () => {
+    const props = reactiveProps({ view: view(3, 'all', 0) as unknown, appId: 'app1' });
+    const m = mountComponent(ActivityPanel as never, props as never);
+    try {
+      props.view = view(2, 'alarms', 5);
+      flushSync();
+      expect(status(m.target)?.textContent?.trim()).toBe('Showing Alarms: 2 events');
+      props.view = view(3, 'all', 0);
+      flushSync();
+      expect(status(m.target)?.textContent?.trim()).toBe('Showing All events: 3 events');
+    } finally { m.unmount(); }
+  });
 });
