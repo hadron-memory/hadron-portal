@@ -1,4 +1,4 @@
-import { AGENT_CHAT_KEY } from '$lib/app-chats';
+import { AGENT_CHAT_KEY, AGENT_CHAT_PARAM } from '$lib/app-chats';
 import type { Chat } from '$lib/types';
 
 /**
@@ -6,8 +6,8 @@ import type { Chat } from '$lib/types';
  * (`?agentChat=`) both mean no. Nothing is trimmed: a whitespace-only value, or a loc
  * with whitespace around it, is a nonempty literal that matches no chat.
  */
-export function hasAppChatRequest(url: URL): boolean {
-  return url.searchParams.getAll('agentChat').some((v) => v !== '');
+export function hasPersonalChatRequest(url: URL): boolean {
+  return url.searchParams.getAll(AGENT_CHAT_PARAM).some((v) => v !== '');
 }
 
 /**
@@ -25,11 +25,11 @@ export function resolveActiveChatFromUrl(
   chats: Chat[],
   { appChat = false, allowLegacyAppChat = false }: { appChat?: boolean; allowLegacyAppChat?: boolean } = {},
 ): string | null {
-  let param = appChat ? 'agentChat' : 'chat';
+  let param = appChat ? AGENT_CHAT_PARAM : 'chat';
   if (appChat && url.searchParams.get('chat') !== AGENT_CHAT_KEY) {
     // Only the App can prove that its filtered selector read and requested-root lookup
     // did not resolve this value. Never reinterpret a known shared/team selector.
-    if (!allowLegacyAppChat || hasAppChatRequest(url)) return null;
+    if (!allowLegacyAppChat || hasPersonalChatRequest(url)) return null;
     param = 'chat';
   }
   const fromUrl = url.searchParams.get(param);

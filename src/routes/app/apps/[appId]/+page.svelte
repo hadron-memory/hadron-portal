@@ -73,7 +73,7 @@
     const next = new URL(window.location.href);
     next.searchParams.set('tab', 'chats');
     next.searchParams.set('chat', key);
-    if (key !== AGENT_CHAT_KEY) next.searchParams.delete('agentChat');
+    if (key !== AGENT_CHAT_KEY) next.searchParams.delete(AGENT_CHAT_PARAM);
     // #1407: the whole panel goes inert for the switch, and a browser drops focus
     // from a control that turns inert, so a keyboard or screen-reader user who
     // chose a chat in the selector would land on the page body. Put focus back on
@@ -199,7 +199,7 @@
   import { hasChatSurface as hasChatSurfaceFn } from '$lib/app-surfaces';
   import { holderForHold, holderLabel, workerHold } from '$lib/worker-hold';
   import { reportsToOf, reportsToSortKey, teamPlacementOf } from '$lib/worker-reports-to';
-  import { AGENT_CHAT_KEY, TEAM_CHAT_LOC, chatFullViewFromParams, withChatView } from '$lib/app-chats';
+  import { AGENT_CHAT_KEY, AGENT_CHAT_PARAM, TEAM_CHAT_LOC, chatFullViewFromParams, withChatView } from '$lib/app-chats';
   import { focusTrapWhen } from '$lib/a11y/focus-trap';
   import { enhance } from '$app/forms';
   import { submittedForm } from '$lib/forms/submitted-form';
@@ -1472,8 +1472,8 @@
   });
   function dropStaleAgentChat() {
     const url = new URL(window.location.href);
-    if (tabData.selectedChatKey && tabData.selectedChatKey !== AGENT_CHAT_KEY && !tabData.chatNotFound && url.searchParams.has('agentChat')) {
-      url.searchParams.delete('agentChat');
+    if (tabData.selectedChatKey && tabData.selectedChatKey !== AGENT_CHAT_KEY && !tabData.chatNotFound && url.searchParams.has(AGENT_CHAT_PARAM)) {
+      url.searchParams.delete(AGENT_CHAT_PARAM);
       // A throw here would escape queueMicrotask unhandled; a leftover parameter is harmless, so leave it for the next navigation.
       try { replaceState(url, {}); } catch { /* router not ready: the parameter stays until the next selection */ }
     }

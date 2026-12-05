@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mountComponent, wait } from '$lib/test/mountComponent';
+import { mountComponent, tick } from '$lib/test/mountComponent';
 import { navigationCalls, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import AgentChat from './AgentChat.svelte';
 
@@ -28,7 +28,8 @@ describe('portal#2188: empty App agentChat selector', () => {
     const calls = stub();
     window.history.replaceState({}, '', `/app/apps/app?tab=chats&chat=agent+chat${extra}&keep=yes`);
     const m = mountComponent(AgentChat, { agentId: 'agent', appId: 'app' });
-    await wait(40);
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Personal'));
+    await tick(6);
     expect(document.body.textContent).not.toContain(NOTICE);
     expect(resumes(calls)).toBe(0);
     expect(navigationCalls.filter((c) => c.fn === 'replaceState')).toEqual([]);
@@ -49,7 +50,8 @@ describe('portal#2188: empty App agentChat selector', () => {
     const calls = stub();
     window.history.replaceState({}, '', `/app/apps/app?chat=${encodeURIComponent(loc)}&agentChat=`);
     const m = mountComponent(AgentChat, { agentId: 'agent', appId: 'app' });
-    await wait(40);
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Personal'));
+    await tick(6);
     expect(resumes(calls)).toBe(0);
     m.unmount();
   });
@@ -79,8 +81,8 @@ describe('portal#2188: empty App agentChat selector', () => {
     const calls = stub(503);
     window.history.replaceState({}, '', '/app/apps/app?tab=chats&chat=agent+chat&agentChat=');
     const m = mountComponent(AgentChat, { agentId: 'agent', appId: 'app' });
-    await wait(40);
-    expect(document.body.textContent).toContain('Failed to load chats');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Failed to load chats'));
+    await tick(6);
     expect(document.body.textContent).not.toContain(NOTICE);
     expect(resumes(calls)).toBe(0);
     expect(navigationCalls.filter((c) => c.fn === 'replaceState')).toEqual([]);
@@ -91,7 +93,7 @@ describe('portal#2188: empty App agentChat selector', () => {
     stub();
     window.history.replaceState({}, '', '/app/agents/agent?chat=&keep=yes');
     const m = mountComponent(AgentChat, { agentId: 'agent' });
-    await wait(40);
+    await vi.waitFor(() => expect(navigationCalls.some((c) => c.fn === 'replaceState')).toBe(true));
     const cleared = navigationCalls.find((c) => c.fn === 'replaceState');
     expect(cleared).toBeDefined();
     expect(new URL(String(cleared!.args[0])).searchParams.has('chat')).toBe(false);
