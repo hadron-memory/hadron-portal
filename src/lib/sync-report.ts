@@ -91,7 +91,7 @@ export function parseSyncReport(raw: unknown, status?: string | null, completedA
           typeof entry.code !== 'string' || !(codes[entry.kind] as readonly string[]).includes(entry.code) ||
           typeof entry.loc !== 'string' || !safeSourceText(entry.loc) || (entry.fromLoc !== undefined && (typeof entry.fromLoc !== 'string' || !safeSourceText(entry.fromLoc)))) return unavailable;
       entries.push({ kind: entry.kind as SyncReportKind, loc: boundedLoc(entry.loc), code: entry.code,
-        // A reserved_key entry names its loc and code only (cor:int:010:01 version 4): a supplied fromLoc is not shown.
+        // A reserved_key entry names its loc and code only (hrn:node:hadronmemory.com:specs:cor:int:010:01, version 4): a supplied fromLoc is not shown.
         ...(typeof entry.fromLoc === 'string' && entry.kind !== 'reserved_key' ? { fromLoc: boundedLoc(entry.fromLoc) } : {}) });
     }
     return { state: value.outcome as 'partial' | 'unknown', recordedAt: value.recordedAt, entries };
