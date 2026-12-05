@@ -76,9 +76,9 @@ describe('ActivityPanel: filter and paging', () => {
 });
 
 describe('ActivityPanel: live region (portal#3019)', () => {
-  const view = (n: number, filter = 'tasks') => ({
+  const view = (n: number, filter = 'tasks', from = 0) => ({
     kind: 'ok', filter, selectedId: null, older: null, newer: null, paged: false,
-    events: Array.from({ length: n }, (_, i) => event(`e${i}`, `u${i}`)),
+    events: Array.from({ length: n }, (_, i) => event(`e${from + i}`, `u${from + i}`)),
   });
   const status = (target: HTMLElement) => target.querySelector('[role="status"]');
 
@@ -109,16 +109,21 @@ describe('ActivityPanel: live region (portal#3019)', () => {
     const observer = new MutationObserver((records) => { mutations += records.length; });
     observer.observe(region, { childList: true, characterData: true, subtree: true });
     try {
-      props.view = view(3);
+      props.view = view(3, 'tasks', 10);
       flushSync();
       await Promise.resolve();
       const first = mutations;
       expect(region.textContent?.trim()).toBe('Showing Tasks: 3 events');
       expect(first).toBeGreaterThan(0);
-      props.view = view(3);
+      props.view = view(3, 'tasks', 20);
       flushSync();
       await Promise.resolve();
       expect(mutations).toBeGreaterThan(first);
+      const second = mutations;
+      props.view = view(3, 'tasks', 20); // same data fetched again: not a change, so not spoken
+      flushSync();
+      await Promise.resolve();
+      expect(mutations).toBe(second);
     } finally { observer.disconnect(); m.unmount(); }
   });
 });

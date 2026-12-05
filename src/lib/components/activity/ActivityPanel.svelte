@@ -50,8 +50,12 @@
 
   // portal#3019: the region speaks a CHANGE (a kind picked, a page stepped), never the tab's own first load, which
   // the reader just asked for and can already see. The view this panel mounted with is the one that stays silent.
-  const mountedView = untrack(() => view);
-  const announce = $derived(view !== mountedView);
+    // The view's identity is what the reader would notice changing: kind, the page's first event, how many. A reload of
+  // the same data is not a change, and two pages of one size still differ by their first event.
+  const signature = (v: ActivityView) => (v.kind === 'ok' ? `${v.filter}|${v.events[0]?.id ?? ''}|${v.events.length}` : v.kind);
+  const mountedSignature = untrack(() => signature(view));
+  const currentSignature = $derived(signature(view));
+  const announce = $derived(currentSignature !== mountedSignature);
 
   let root = $state<HTMLElement>();
   $effect(() => {
@@ -64,7 +68,7 @@
 </script>
 
 <div class="space-y-3" bind:this={root}>
-  <LiveRegion class="sr-only">{#if announce && view.kind === 'ok'}{#key view}{activityStrings.shown(kindLabels[view.filter], view.events.length)}{/key}{/if}</LiveRegion>
+  <LiveRegion class="sr-only">{#if announce && view.kind === 'ok'}{#key currentSignature}{activityStrings.shown(kindLabels[view.filter], view.events.length)}{/key}{/if}</LiveRegion>
   {#if view.kind === 'event-not-found'}
     <p class={muted}>{t('app.activity.event-not-found', EVENT_NOT_FOUND)}</p>
     <a class={link} href={href()}>{t('app.activity.newest', 'Show the newest events')}</a>
