@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Chat } from '$lib/types';
-import { hasAppChatRequest, resolveActiveChatFromUrl } from './agent-chat-helpers.js';
+import { hasPersonalChatRequest, resolveActiveChatFromUrl } from './agent-chat-helpers.js';
 
 function chat(loc: string): Chat {
   return {
@@ -66,19 +66,19 @@ describe('constrained App legacy resolution', () => {
   });
 });
 
-describe('hasAppChatRequest (portal#2188)', () => {
+describe('hasPersonalChatRequest (portal#2188)', () => {
   const at = (q: string) => new URL(`https://example.test/app/apps/app${q}`);
   it('is false for absent and exactly empty', () => {
-    expect(hasAppChatRequest(at(''))).toBe(false);
-    expect(hasAppChatRequest(at('?agentChat='))).toBe(false);
-    expect(hasAppChatRequest(at('?agentChat'))).toBe(false);
-    expect(hasAppChatRequest(at('?agentChat=&agentChat='))).toBe(false);
+    expect(hasPersonalChatRequest(at(''))).toBe(false);
+    expect(hasPersonalChatRequest(at('?agentChat='))).toBe(false);
+    expect(hasPersonalChatRequest(at('?agentChat'))).toBe(false);
+    expect(hasPersonalChatRequest(at('?agentChat=&agentChat='))).toBe(false);
   });
   it('is true for any nonempty value, whitespace included, with no trimming', () => {
-    for (const v of ['x', '%20', '%20x', 'x%20', '+']) expect(hasAppChatRequest(at(`?agentChat=${v}`))).toBe(true);
+    for (const v of ['x', '%20', '%20x', 'x%20', '+']) expect(hasPersonalChatRequest(at(`?agentChat=${v}`))).toBe(true);
   });
   it('is true when any repeated copy is nonempty', () => {
-    expect(hasAppChatRequest(at('?agentChat=&agentChat=x'))).toBe(true);
-    expect(hasAppChatRequest(at('?agentChat=x&agentChat='))).toBe(true);
+    expect(hasPersonalChatRequest(at('?agentChat=&agentChat=x'))).toBe(true);
+    expect(hasPersonalChatRequest(at('?agentChat=x&agentChat='))).toBe(true);
   });
 });

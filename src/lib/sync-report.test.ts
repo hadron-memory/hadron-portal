@@ -11,6 +11,16 @@ describe('stored sync report', () => {
     expect(syncOutcomeMessage({ lastSyncReport: raw, syncStatus: 'OK', lastSyncedAt: at }).text).not.toBe('Memory synced.');
   });
 
+  // #3017: renamed from PROTECTED_DECISION with no alias, hrn:node:hadronmemory.com:specs:cor:int:010:01.
+  it.each([1, 2, 3, 4])('reads a v%i protected PROTECTED_QUESTION entry with its loc and code', (version) => {
+    const entries = [{ kind: 'protected', loc: 'questions:q1', code: 'PROTECTED_QUESTION' }];
+    expect(parseSyncReport(report({ version, entries }), 'OK', at)).toEqual({ state: 'partial', recordedAt: at, entries });
+  });
+  it.each([1, 2, 3, 4])('reads a stored v%i PROTECTED_DECISION report as unavailable, never clean', (version) => {
+    const entries = [{ kind: 'protected', loc: 'questions:q1', code: 'PROTECTED_DECISION' }];
+    expect(parseSyncReport(report({ version, entries }), 'OK', at)).toEqual({ state: 'unavailable', entries: [] });
+  });
+
   describe('#1783 reviewed report versions', () => {
     it.each(attestationCodes)('accepts v2 with %s beside a v1 entry, using the server fixture shape', (code) => {
       const entries = [

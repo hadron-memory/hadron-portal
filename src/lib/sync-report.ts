@@ -1,10 +1,10 @@
 import { t } from '$lib/i18n/t';
 import { gitFailureMessage } from '$lib/sync-error';
 
-// Closed v1/v2 public vocabulary, hrn:node:hadronmemory.com:specs:cor:int:010:01. Unknown values invalidate the
+// Closed public vocabulary for versions 1 to 4, hrn:node:hadronmemory.com:specs:cor:int:010:01. Unknown values invalidate the
 // whole report. Never return the parsed object or arbitrary diagnostic fields.
 const v1Codes = {
-  protected: ['PROTECTED_LOC', 'PROTECTED_COMMENT', 'PROTECTED_BOOT_PROMPT', 'PROTECTED_DECISION'],
+  protected: ['PROTECTED_LOC', 'PROTECTED_COMMENT', 'PROTECTED_BOOT_PROMPT', 'PROTECTED_QUESTION'],
   object_type_rejected: ['OBJECT_TYPE_REJECTED'],
   undeclared_role: ['ROLE_NOT_DECLARED'],
   invalid_include: ['INVALID_INCLUDE', 'INCLUDE_CYCLE', 'INCLUDE_TARGET_UNAVAILABLE'],
