@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Chat } from '$lib/types';
-import { resolveActiveChatFromUrl } from './agent-chat-helpers.js';
+import { hasAppChatRequest, resolveActiveChatFromUrl } from './agent-chat-helpers.js';
 
 function chat(loc: string): Chat {
   return {
@@ -48,10 +48,37 @@ describe('constrained App legacy resolution', () => {
   it('never looks beyond the filtered personal list', () => {
     expect(resolveActiveChatFromUrl(legacy, [chat('other')], { appChat: true, allowLegacyAppChat: true })).toBeNull();
   });
-  it('does not reinterpret an explicit personal parameter, including an empty one', () => {
-    for (const value of ['other', '']) {
+  it('does not reinterpret an explicit nonempty personal parameter', () => {
+    for (const value of ['other', ' ', ' chat-1', 'chat-1 ']) {
       const url = new URL(legacy); url.searchParams.set('agentChat', value);
       expect(resolveActiveChatFromUrl(url, [chat('chat-1')], { appChat: true, allowLegacyAppChat: true })).toBeNull();
     }
+  });
+  it('does not reinterpret when a repeated personal parameter has a nonempty copy', () => {
+    const url = new URL(legacy); url.searchParams.append('agentChat', ''); url.searchParams.append('agentChat', 'other');
+    expect(resolveActiveChatFromUrl(url, [chat('chat-1')], { appChat: true, allowLegacyAppChat: true })).toBeNull();
+  });
+  it('treats an exactly empty personal parameter as absent (portal#2188)', () => {
+    const url = new URL(legacy); url.searchParams.set('agentChat', '');
+    expect(resolveActiveChatFromUrl(url, [chat('chat-1')], { appChat: true, allowLegacyAppChat: true })).toBe('chat-1');
+    expect(resolveActiveChatFromUrl(url, [chat('chat-1')], { appChat: true })).toBeNull();
+    expect(resolveActiveChatFromUrl(url, [chat('other')], { appChat: true, allowLegacyAppChat: true })).toBeNull();
+  });
+});
+
+describe('hasAppChatRequest (portal#2188)', () => {
+  const at = (q: string) => new URL(`https://example.test/app/apps/app${q}`);
+  it('is false for absent and exactly empty', () => {
+    expect(hasAppChatRequest(at(''))).toBe(false);
+    expect(hasAppChatRequest(at('?agentChat='))).toBe(false);
+    expect(hasAppChatRequest(at('?agentChat'))).toBe(false);
+    expect(hasAppChatRequest(at('?agentChat=&agentChat='))).toBe(false);
+  });
+  it('is true for any nonempty value, whitespace included, with no trimming', () => {
+    for (const v of ['x', '%20', '%20x', 'x%20', '+']) expect(hasAppChatRequest(at(`?agentChat=${v}`))).toBe(true);
+  });
+  it('is true when any repeated copy is nonempty', () => {
+    expect(hasAppChatRequest(at('?agentChat=&agentChat=x'))).toBe(true);
+    expect(hasAppChatRequest(at('?agentChat=x&agentChat='))).toBe(true);
   });
 });
