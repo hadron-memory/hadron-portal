@@ -165,9 +165,62 @@ describe('install agent action', () => {
     expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'Something went wrong on our side.' });
   });
 
+  // portal#3015: createApp refuses a taken URN with the coded CONFLICT; the field error must follow the code.
+  it('puts a coded CONFLICT for a taken URN on the URN field', async () => {
+    mockRequest.mockRejectedValueOnce({
+      response: { errors: [{ message: 'An app with URN "org:team" already exists', extensions: { code: 'CONFLICT' } }] },
+    });
+
+    const result = await runInstall(baseFields);
+
+    expect(result).toMatchObject({ status: 409 });
+    expect(fieldError(result, 'urn')).toBe(installStrings.errorUrnCollision());
+  });
+
+  it('keeps a CONFLICT that is not a taken URN off the URN field', async () => {
+    mockRequest.mockRejectedValueOnce({
+      response: { errors: [{ message: 'Another change won the race', extensions: { code: 'CONFLICT' } }] },
+    });
+
+    const result = await runInstall(baseFields);
+
+    expect(fieldError(result, 'urn')).toBeUndefined();
+    expect(superFormFrom(result)?.message).toMatchObject({ type: 'error' });
+  });
+
+  it('keeps a CONFLICT for another resource that "already exists" off the URN field', async () => {
+    mockRequest.mockRejectedValueOnce({
+      response: { errors: [{ message: 'A grant for this agent already exists', extensions: { code: 'CONFLICT' } }] },
+    });
+
+    const result = await runInstall(baseFields);
+
+    expect(fieldError(result, 'urn')).toBeUndefined();
+    expect(superFormFrom(result)?.message).toMatchObject({ type: 'error' });
+  });
+
+  it('does not read a transport Error quoting "already exists" as a taken URN', async () => {
+    mockRequest.mockRejectedValueOnce(new Error('An app with URN "org:team" already exists'));
+
+    const result = await runInstall(baseFields);
+
+    expect(result).toMatchObject({ status: 400 });
+    expect(fieldError(result, 'urn')).toBeUndefined();
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'An app with URN "org:team" already exists' });
+  });
+
+  it('does not read an uncoded transport Error quoting "deleted" as a missing agent', async () => {
+    mockRequest.mockRejectedValueOnce(new Error('proxy: upstream deleted the connection'));
+
+    const result = await runInstall(baseFields);
+
+    expect(result).toMatchObject({ status: 400 });
+    expect(superFormFrom(result)?.message).toEqual({ type: 'error', text: 'proxy: upstream deleted the connection' });
+  });
+
   it('maps a missing agent response to a typed form message', async () => {
     mockRequest.mockRejectedValueOnce({
-      response: { errors: [{ message: 'Agent not found', extensions: { code: 'AGENT_NOT_FOUND' } }] },
+      response: { errors: [{ message: 'No such record.', extensions: { code: 'AGENT_NOT_FOUND' } }] },
     });
 
     const result = await runInstall(baseFields);
