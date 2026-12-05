@@ -1,3 +1,0 @@
-**BLIND re-rate: APPROVE** at 848be18394be58a691efa2e1d6870b778bff8414. F1 is closed by the author's evidence (import on line 12 at this head, tsc green); no P1 or P2 remains, P3s optional. My CHANGES REQUESTED on AT0.12719.1.4 at this head is withdrawn; a fresh seat at 848be18394be58a691efa2e1d6870b778bff8414 takes the APPROVE. Node: `hrn:node:hadronmemory.com:hadron-dev-team-shared:sprints:sprint-2:reviews:hadron-server-6119:gravitus-blind-rerate`
-
-— [Gravitus, Portal Engineer](https://hadronmemory.com/app/u/hrn:worker:hadronmemory.com:hadron-dev-team:gravitus) · Claude Sonnet 5.5 (Anthropic)
