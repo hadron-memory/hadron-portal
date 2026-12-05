@@ -24,6 +24,24 @@ describe('SyncReportDetail', () => {
     expect(body).not.toContain('Report unavailable');
   });
 
+  it.each([[3, 'oversize', 'NODE_CONTENT_TOO_LARGE', 'Over the size limit'], [4, 'reserved_key', 'JSON_KEY_RESERVED', 'Reserved key']])('renders a committed v%i %s entry with its label, loc and fixed code', (version, kind, code, label) => {
+    const lastSyncReport = JSON.stringify({ version, outcome: 'partial', recordedAt: at, entries: [{ kind, loc: 'docs:skipped', code }, { kind: 'held_move', loc: 'docs:new', fromLoc: 'docs:old', code: 'MOVE_HELD' }] });
+    const body = render(SyncReportDetail, { props: { lastSyncReport, syncStatus: 'OK', lastSyncedAt: at } }).body;
+    for (const text of [label, 'docs:skipped', code, 'docs:old', 'MOVE_HELD']) expect(body).toContain(text);
+    expect(body).not.toContain('Report unavailable');
+    expect(body).not.toContain(kind);
+  });
+  it('does not render a supplied fromLoc for a v4 reserved_key entry', () => {
+    const lastSyncReport = JSON.stringify({ version: 4, outcome: 'partial', recordedAt: at, entries: [{ kind: 'reserved_key', loc: 'docs:skipped', fromLoc: 'VALUE_SECRET', code: 'JSON_KEY_RESERVED' }] });
+    const body = render(SyncReportDetail, { props: { lastSyncReport, syncStatus: 'OK', lastSyncedAt: at } }).body;
+    expect(body).toContain('docs:skipped');
+    expect(body).not.toContain('VALUE_SECRET');
+  });
+  it('still shows an unknown future version as unavailable', () => {
+    const lastSyncReport = JSON.stringify({ version: 5, outcome: 'partial', recordedAt: at, entries: [{ kind: 'reserved_key', loc: 'x', code: 'JSON_KEY_RESERVED' }] });
+    expect(render(SyncReportDetail, { props: { lastSyncReport, syncStatus: 'OK', lastSyncedAt: at } }).body).toContain('Report unavailable');
+  });
+
   it('labels all six v1 kinds instead of leaving raw snake_case in the Kind column', () => {
     const entries = [
       { kind: 'protected', loc: 'p', code: 'PROTECTED_LOC' },

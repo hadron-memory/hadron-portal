@@ -35,6 +35,55 @@ describe('stored sync report', () => {
     });
   });
 
+  describe('#2882 committed report versions 3 and 4 (cor:int:010:01)', () => {
+    const oversize = { kind: 'oversize', loc: 'docs:big', code: 'NODE_CONTENT_TOO_LARGE' };
+    const reserved = { kind: 'reserved_key', loc: 'docs:keyed', code: 'JSON_KEY_RESERVED' };
+    it('reads a committed v3 report with an oversize entry beside v1 and v2 kinds', () => {
+      const entries = [oversize, entry, { kind: 'attestation_refused', loc: 'a', code: 'AUTHOR_TASK_BROKEN' }];
+      expect(parseSyncReport(report({ version: 3, entries }), 'OK', at)).toEqual({ state: 'partial', recordedAt: at, entries });
+    });
+    it('reads a committed v3 report whose outcome is unknown', () => {
+      expect(parseSyncReport(report({ version: 3, outcome: 'unknown', entries: [oversize] }), 'OK', at)).toEqual({ state: 'unknown', recordedAt: at, entries: [oversize] });
+    });
+    it('reads a committed v4 report with a reserved_key entry and keeps loc and code only', () => {
+      const entries = [reserved, oversize, entry];
+      expect(parseSyncReport(report({ version: 4, entries }), 'OK', at)).toEqual({ state: 'partial', recordedAt: at, entries });
+    });
+    it('never projects a key path or value from a reserved_key entry', () => {
+      const raw = report({ version: 4, entries: [{ ...reserved, path: 'data.$secret', value: 'VALUE_SECRET', keyPath: 'a.b.$c' }] });
+      const view = parseSyncReport(raw, 'OK', at);
+      expect(view.entries).toEqual([reserved]);
+      expect(JSON.stringify(view)).not.toMatch(/\$secret|VALUE_SECRET|a\.b/);
+    });
+    it('drops a supplied fromLoc from a reserved_key entry but keeps a move origin on other kinds', () => {
+      const raw = report({ version: 4, entries: [{ ...reserved, fromLoc: 'VALUE_SECRET' }, entry, { ...oversize, fromLoc: 'docs:was' }] });
+      expect(parseSyncReport(raw, 'OK', at).entries).toEqual([reserved, entry, { ...oversize, fromLoc: 'docs:was' }]);
+      expect(JSON.stringify(parseSyncReport(raw, 'OK', at))).not.toContain('VALUE_SECRET');
+    });
+    it('treats a failed v4 owner-limit report as unavailable, since the server writes that code in v3', () => {
+      expect(parseSyncReport(report({ version: 4, outcome: 'failed', code: 'OWNER_LIMIT_REACHED', entries: [] }), 'ERROR', null).state).toBe('unavailable');
+    });
+    it('keeps each kind inside the version that introduced it', () => {
+      for (const version of [1, 2]) expect(parseSyncReport(report({ version, entries: [oversize] }), 'OK', at).state).toBe('unavailable');
+      for (const version of [1, 2, 3]) expect(parseSyncReport(report({ version, entries: [reserved] }), 'OK', at).state).toBe('unavailable');
+    });
+    it.each([
+      ['oversize with another kind\'s code', { ...oversize, code: 'JSON_KEY_RESERVED' }],
+      ['reserved_key with another kind\'s code', { ...reserved, code: 'NODE_CONTENT_TOO_LARGE' }],
+      ['reserved_key with an unknown code', { ...reserved, code: 'OTHER' }],
+    ])('rejects v4 with %s', (_name, bad) => {
+      expect(parseSyncReport(report({ version: 4, entries: [entry, bad] }), 'OK', at).state).toBe('unavailable');
+    });
+    it('shows an unknown future version as unavailable', () => {
+      expect(parseSyncReport(report({ version: 5, entries: [reserved] }), 'OK', at).state).toBe('unavailable');
+    });
+    it('keeps a failed v3 report as the limit report only, and a failed v4 report unavailable', () => {
+      expect(parseSyncReport(report({ version: 3, outcome: 'failed', code: 'OWNER_LIMIT_REACHED', entries: [] }), 'ERROR', null)).toMatchObject({ state: 'failed', code: 'OWNER_LIMIT_REACHED' });
+      expect(parseSyncReport(report({ version: 3, outcome: 'failed', code: 'SYNC_FAILED', entries: [] }), 'ERROR', null).state).toBe('unavailable');
+      expect(parseSyncReport(report({ version: 4, outcome: 'failed', code: 'SYNC_FAILED', entries: [] }), 'ERROR', null).state).toBe('unavailable');
+    });
+  });
+
   it('only explicit null plus completed metadata is clean', () => {
     expect(parseSyncReport(null, 'OK', at).state).toBe('clean');
     expect(parseSyncReport(null, 'PENDING', null).state).toBe('not_synced');
@@ -44,7 +93,7 @@ describe('stored sync report', () => {
     expect(parseSyncReport(null, 'SYNCING', at).state).not.toBe('clean');
   });
   it.each([
-    '{', 'null', '[]', report({ version: 3 }), report({ outcome: 'new' }), report({ outcome: ['partial'] }), report({ recordedAt: 'bad' }),
+    '{', 'null', '[]', report({ version: 5 }), report({ version: 3, entries: [{ ...entry, kind: 'new' }] }), report({ outcome: 'new' }), report({ outcome: ['partial'] }), report({ recordedAt: 'bad' }),
     report({ recordedAt: '2026-02-30T01:02:03.000Z' }), report({ entries: {} }),
     report({ entries: [entry, { ...entry, kind: 'new' }] }), report({ entries: [{ ...entry, code: 'ghs_SECRET' }] }),
     report({ entries: [{ ...entry, loc: 1 }] }), report({ entries: [{ ...entry, loc: 'https://x-access-token:ghs_SECRET@github.com/repo' }] }), report({ entries: [{ ...entry, fromLoc: null }] }),
@@ -106,9 +155,9 @@ describe("a sync refused for the owner's limit (#2569, door 20, C3-R7 a)", () =>
     expect(parseSyncReport(report({ version: 3, outcome: 'failed', code: 'OTHER', entries: [] }), 'ERROR', null).state).toBe('unavailable');
     expect(parseSyncReport(report({ version: 3, outcome: 'failed', code: 'OWNER_LIMIT_REACHED' }), 'ERROR', null).state).toBe('unavailable');
     expect(parseSyncReport(report({ version: 2, outcome: 'failed', code: 'OWNER_LIMIT_REACHED', entries: [] }), 'ERROR', null).state).toBe('unavailable');
-    // a v3 report is only ever the failed limit report: partial or unknown with entries stays unavailable
+    // #2882: a committed v3 report (partial or unknown) is read now; see the v3 and v4 block above
     for (const outcome of ['partial', 'unknown']) {
-      expect(parseSyncReport(report({ version: 3, outcome }), 'OK', null).state).toBe('unavailable');
+      expect(parseSyncReport(report({ version: 3, outcome }), 'OK', null).state).toBe(outcome);
     }
   });
   it('also reads the version 1 limit report that merged #5127 wrote before #5019 moved it to version 3', () => {
