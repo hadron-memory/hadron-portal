@@ -4,7 +4,7 @@
   and scrolled into view among its neighbours.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import DataTable from '$lib/components/table/DataTable.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
@@ -17,6 +17,7 @@
   import { fmtRunTime } from '$lib/flow/runs';
   import { ACTIVITY_KINDS, EVENT_NOT_FOUND, type ActivityEvent, type ActivityKind, type ActivityView } from '$lib/activity/types';
   import { t } from '$lib/i18n/t';
+  import { activityStrings } from '$lib/i18n/activity-strings';
 
   let { view, appId }: { view: ActivityView; appId: string } = $props();
 
@@ -47,6 +48,19 @@
   });
   const selectedId = $derived(view.kind === 'ok' ? view.selectedId : null);
 
+  // portal#3019: the region speaks a CHANGE (a kind picked, a page stepped), never the tab's own first load, which
+  // the reader just asked for and can already see. The view this panel mounted with is the one that stays silent.
+    // The view's identity is what the reader would notice changing: kind, the page's first event, how many. A reload of
+  // the same data is not a change, and two pages of one size still differ by their first event.
+  const signature = (v: ActivityView) => (v.kind === 'ok' ? `${v.filter}|${v.events[0]?.id ?? ''}|${v.events.length}` : v.kind);
+  const mountedSignature = untrack(() => signature(view));
+  const currentSignature = $derived(signature(view));
+  // Sticky: once the view has differed from the mounted one, the panel keeps announcing, so going back to the
+  // mounted view is a change the reader hears too (#3023 delta P2).
+  let changed = $state(false);
+  $effect.pre(() => { if (currentSignature !== mountedSignature) changed = true; });
+  const announce = $derived(changed);
+
   let root = $state<HTMLElement>();
   $effect(() => {
     if (!selectedId) return;
@@ -58,7 +72,7 @@
 </script>
 
 <div class="space-y-3" bind:this={root}>
-  <LiveRegion class="sr-only">{#if view.kind === 'ok'}{t('app.activity.shown', 'Showing {kind}: {count} events', { kind: kindLabels[view.filter], count: view.events.length })}{/if}</LiveRegion>
+  <LiveRegion class="sr-only">{#if announce && view.kind === 'ok'}{#key currentSignature}{activityStrings.shown(kindLabels[view.filter], view.events.length)}{/key}{/if}</LiveRegion>
   {#if view.kind === 'event-not-found'}
     <p class={muted}>{t('app.activity.event-not-found', EVENT_NOT_FOUND)}</p>
     <a class={link} href={href()}>{t('app.activity.newest', 'Show the newest events')}</a>

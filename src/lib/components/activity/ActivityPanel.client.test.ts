@@ -2,6 +2,7 @@ import { flushSync } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { navigationCalls, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import { mountComponent } from '$lib/test/mountComponent';
+import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import ActivityPanel from './ActivityPanel.svelte';
 import { EVENT_NOT_FOUND } from '$lib/activity/types';
 
@@ -62,11 +63,81 @@ describe('ActivityPanel: filter and paging', () => {
     } finally { m.unmount(); }
   });
 
-  it('announces what is shown, and names the kind when there is nothing', () => {
-    const m = mount(ok({ events: [], older: null, newer: null }));
+  it('announces what is shown after a change, and names the kind when there is nothing', () => {
+    const props = reactiveProps({ view: ok() as unknown, appId: 'app1' });
+    const m = mountComponent(ActivityPanel as never, props as never);
     try {
-      expect(m.target.querySelector('[role="status"]')?.textContent).toContain('Tasks');
-      expect(m.target.textContent).toContain('No events to show for Tasks.');
+      props.view = ok({ filter: 'alarms', events: [], older: null, newer: null });
+      flushSync();
+      expect(m.target.querySelector('[role="status"]')?.textContent).toContain('Alarms');
+      expect(m.target.textContent).toContain('No events to show for Alarms.');
+    } finally { m.unmount(); }
+  });
+});
+
+describe('ActivityPanel: live region (portal#3019)', () => {
+  const view = (n: number, filter = 'tasks', from = 0) => ({
+    kind: 'ok', filter, selectedId: null, older: null, newer: null, paged: false,
+    events: Array.from({ length: n }, (_, i) => event(`e${from + i}`, `u${from + i}`)),
+  });
+  const status = (target: HTMLElement) => target.querySelector('[role="status"]');
+
+  it('says nothing when the tab first loads', () => {
+    const m = mount(view(3));
+    try { expect(status(m.target)?.textContent?.trim()).toBe(''); } finally { m.unmount(); }
+  });
+
+  it('announces after the view changes, singular for one event', () => {
+    const props = reactiveProps({ view: view(3) as unknown, appId: 'app1' });
+    const m = mountComponent(ActivityPanel as never, props as never);
+    try {
+      props.view = view(1, 'alarms');
+      flushSync();
+      expect(status(m.target)?.textContent?.trim()).toBe('Showing Alarms: 1 event');
+      props.view = view(2, 'alarms');
+      flushSync();
+      expect(status(m.target)?.textContent?.trim()).toBe('Showing Alarms: 2 events');
+    } finally { m.unmount(); }
+  });
+
+  // #3023 LOCAL/UX P2: a live region speaks a CHANGE; stepping between equal-size pages must still change it.
+  it('re-inserts the text on every view change, so equal-size pages are announced', async () => {
+    const props = reactiveProps({ view: view(3) as unknown, appId: 'app1' });
+    const m = mountComponent(ActivityPanel as never, props as never);
+    const region = status(m.target)!;
+    let mutations = 0;
+    const observer = new MutationObserver((records) => { mutations += records.length; });
+    observer.observe(region, { childList: true, characterData: true, subtree: true });
+    try {
+      props.view = view(3, 'tasks', 10);
+      flushSync();
+      await Promise.resolve();
+      const first = mutations;
+      expect(region.textContent?.trim()).toBe('Showing Tasks: 3 events');
+      expect(first).toBeGreaterThan(0);
+      props.view = view(3, 'tasks', 20);
+      flushSync();
+      await Promise.resolve();
+      expect(mutations).toBeGreaterThan(first);
+      const second = mutations;
+      props.view = view(3, 'tasks', 20); // same data fetched again: not a change, so not spoken
+      flushSync();
+      await Promise.resolve();
+      expect(mutations).toBe(second);
+    } finally { observer.disconnect(); m.unmount(); }
+  });
+
+  // #3023 LOCAL/UX delta P2: going back to the view the panel mounted with is a change too.
+  it('announces a return to the view the panel mounted with', async () => {
+    const props = reactiveProps({ view: view(3, 'all', 0) as unknown, appId: 'app1' });
+    const m = mountComponent(ActivityPanel as never, props as never);
+    try {
+      props.view = view(2, 'alarms', 5);
+      flushSync();
+      expect(status(m.target)?.textContent?.trim()).toBe('Showing Alarms: 2 events');
+      props.view = view(3, 'all', 0);
+      flushSync();
+      expect(status(m.target)?.textContent?.trim()).toBe('Showing All events: 3 events');
     } finally { m.unmount(); }
   });
 });
