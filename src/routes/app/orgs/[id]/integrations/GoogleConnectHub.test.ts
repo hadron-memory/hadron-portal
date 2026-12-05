@@ -17,9 +17,8 @@ function conn(over: Record<string, unknown>) {
   };
 }
 function html(props: Record<string, unknown>) {
-  return render(Hub as never, {
-    props: { orgId: 'org-1', userId: 'u1', connections: [], ondisconnect: () => {}, ...props },
-  }).body;
+  const props0 = { orgId: 'org-1', userId: 'u1', connections: [], ondisconnect: () => {}, ...props };
+  return render(Hub, { props: props0 as never }).body;
 }
 const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 
