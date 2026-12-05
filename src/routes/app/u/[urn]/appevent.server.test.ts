@@ -16,10 +16,12 @@ async function run(urn = URN) {
 const found = { resolveUrn: { kind: 'appevent', id: 'ev5', memoryId: null, organizationId: 'o1' } };
 
 describe('/app/u/hrn:appevent (portal#1949)', () => {
-  beforeEach(() => request.mockReset());
+  beforeEach(() => {
+    request.mockReset();
+  });
 
   it('lands on the App Activity tab with the event URN as given', async () => {
-    request.mockResolvedValueOnce(found).mockResolvedValueOnce({ agentTeamEventsPage: { items: [{ appId: 'app1' }] } });
+    request.mockResolvedValueOnce(found).mockResolvedValueOnce({ agentTeamEventsPage: { events: [{ appId: 'app1' }] } });
     const r = await run();
     expect(r.status).toBe(307);
     expect(r.location).toBe(`/app/apps/app1?${new URLSearchParams({ tab: 'events', event: URN })}`);
@@ -29,7 +31,7 @@ describe('/app/u/hrn:appevent (portal#1949)', () => {
   it('gives one and the same 404 for an unresolved, unreadable or empty answer', async () => {
     request.mockResolvedValueOnce({ resolveUrn: null });
     const unresolved = await run();
-    request.mockResolvedValueOnce(found).mockResolvedValueOnce({ agentTeamEventsPage: { items: [] } });
+    request.mockResolvedValueOnce(found).mockResolvedValueOnce({ agentTeamEventsPage: { events: [] } });
     const empty = await run();
     request.mockResolvedValueOnce({ resolveUrn: null });
     const malformed = await run('hrn:appevent:acme.com');

@@ -89,6 +89,8 @@ import { loadTeamChatTail, teamChatRefusalOf } from '$lib/server/team-chat';
 import { NO_TEAM_FILTER, parseTeamParam } from '$lib/team-chat-filter';
 import { chatMessageNodeTypes, loadChatMessages } from '$lib/server/team-chat';
 import { resolveSectionIntent, resolveTabIntent } from './tab-intent';
+import { loadActivity } from '$lib/server/app-activity';
+import { loadUsageView } from '$lib/server/app-usage-projection';
 import { liveStopsNameAWorker, pickPayload, readGroupsFor, type ReadGroup } from './first-screen';
 import { loadTemplatesPanel, TEMPLATES_TAB_ID } from './templates-panel';
 import { loadSecretsPanel } from './secrets-panel';
@@ -1208,6 +1210,9 @@ export async function _loadAppPage(
   const channelsPanel = await loadChannelsPanel(wants('channels'), client, app.id, locals);
   // portal#1649: the action register's data, when the section is asked for; the asking Agent and the paging are the URL's.
   const registerPanel = await loadRegisterPanel(wants('register'), client, app.id, url.searchParams);
+  // portal#1949: each Activity view reads only when it is the view shown; both classify their own refusals.
+  const activityView = wants('activity') ? await loadActivity(client, app.id, url.searchParams) : null;
+  const usageView = wants('activityUsage') ? await loadUsageView(client, app.id, url.searchParams) : null;
   // The frame's stop banner named a worker: its names travel with the frame.
   if (staffLoaded) reads.add('staff');
   const full = {
@@ -1217,6 +1222,8 @@ export async function _loadAppPage(
     stopsPanel,
     channelsPanel,
     registerPanel,
+    activityView,
+    usageView,
     runsPanel: runsSection && runsExtras && flowsData ? {
       ...runsSection,
       app,

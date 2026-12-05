@@ -21,7 +21,7 @@ function server(opts: { resolve?: unknown; fail?: string } = {}) {
     }
     const items = rows.slice(0, v.limit as number);
     const hasMore = rows.length > items.length;
-    return { agentTeamEventsPage: { items, hasMore, nextCursor: hasMore ? items.at(-1)!.id : null } };
+    return { agentTeamEventsPage: { events: items, hasMore, nextCursor: hasMore ? items.at(-1)!.id : null } };
   });
   return { client: { request } as never, request };
 }
@@ -71,5 +71,24 @@ describe('loadActivity (portal#1949)', () => {
     expect(appRefOfEventUrn(URN)).toBe('hrn:app:acme.com:team');
     expect(appRefOfEventUrn('hrn:app:acme.com:team')).toBeNull();
     expect(appRefOfEventUrn('hrn:appevent:acme.com')).toBeNull();
+  });
+});
+
+describe('loadActivity: a linked event deep in the stream', () => {
+  it('shows it among newer and older neighbours when more than ten events are newer', async () => {
+    const all = Array.from({ length: 200 }, (_, i) => ({ id: `e${i}` }));
+    const request = vi.fn(async (query: string, v: Record<string, unknown>) => {
+      if (query.includes('resolveUrn')) return { resolveUrn: { kind: 'appevent', id: 'e100' } };
+      let rows = v.newestFirst ? [...all].reverse() : [...all];
+      const cursor = (v.after ?? v.before) as string | undefined;
+      if (cursor) rows = rows.slice(rows.findIndex((e) => e.id === cursor) + 1);
+      const items = rows.slice(0, v.limit as number);
+      return { agentTeamEventsPage: { events: items, hasMore: true, nextCursor: items.at(-1)!.id } };
+    });
+    const view = await loadActivity({ request } as never, 'app1', q(`event=${URN}`));
+    const ids = view.kind === 'ok' ? view.events.map((e) => e.id) : [];
+    expect(ids).toContain('e100');
+    expect(ids).toContain('e109');
+    expect(ids).toContain('e61');
   });
 });
