@@ -117,19 +117,26 @@ describe('runs list (#478)', () => {
   // portal#2981: an outside member holds the App but not its runs; the tab says so and says nothing about a count.
   it('#2981: a withheld runs section says the runs are not shown, with no count, no empty text and no controls', async () => {
     const body = await renderPage([], null, [], { withheld: true });
+    expect(body.match(/data-runs-withheld/g)).toHaveLength(1);
     expect(body).toContain('Runs are not shown to you.');
-    expect(body).not.toContain('Runs start from a trigger');
-    expect(body).not.toContain('No runs');
-    expect(body).not.toMatch(/\b0 runs\b/);
+    // portal#3014: assert on hooks, not on copy that a rewording would silently pass.
+    expect(body).not.toContain('data-runs-empty');
+    expect(body).not.toContain('data-runs-controls');
     expect(body).not.toContain('<table');
-    expect(body).not.toContain('Filter');
-    expect(body).not.toContain('Sort');
+    expect(body).not.toMatch(/\b0 runs\b/);
     expect(body).not.toContain('Could not load');
   });
 
-  it('#2981: a served section never reads as withheld', async () => {
+  it('#2981: a served section never reads as withheld, and shows its controls', async () => {
     const body = await renderPage([baseRun]);
-    expect(body).not.toContain('not shown to you');
+    expect(body).not.toContain('data-runs-withheld');
+    expect(body).toContain('data-runs-controls');
+  });
+
+  it('#3014: an empty served section shows the empty explainer hook', async () => {
+    const body = await renderPage([]);
+    expect(body).toContain('data-runs-empty');
+    expect(body).not.toContain('data-runs-withheld');
   });
 
   it('keeps the empty state terse when a status filter is active', async () => {

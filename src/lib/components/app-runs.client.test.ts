@@ -164,6 +164,14 @@ describe('App Runs manual server table', () => {
     expect(text).not.toContain('Could not load');
     expect(m.target.querySelector('select, table, input[type="checkbox"]')).toBeNull();
     expect(m.target.querySelector('[role="status"]')?.textContent).toBe('Runs are not shown to you.');
+    // portal#3014: the sentence is visible once (the paragraph); the live region still announces it, off-screen.
+    expect(m.target.querySelector('[role="status"]')?.classList.contains('sr-only')).toBe(true);
+    expect(m.target.querySelector('[data-runs-controls]')).toBeNull();
+  });
+  it('#3014: an ordinary Retry keeps its status line visible', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => reply(section())));
+    const m = mount(section({ failed: true, page: 1 })); find(m.target, 'Retry').click(); await tick(16);
+    expect(m.target.querySelector('[role="status"]')?.classList.contains('sr-only')).toBe(false);
   });
   it('malformed or failed retry stays an error, and teardown launches no navigation', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply({ runs: [], total: 0 })));
