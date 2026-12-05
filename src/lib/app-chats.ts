@@ -15,6 +15,8 @@
 
 /** Selector key for the agent conversation — deliberately not a loc. */
 export const AGENT_CHAT_KEY = 'agent chat';
+/** The URL param that carries the agent chat's loc on an App (`?chat=agent chat&agentChat=<loc>`): the param's name, not a value. */
+export const AGENT_CHAT_PARAM = 'agentChat';
 /** The one well-known team chat, `hrn:node:hadronmemory.com:specs:cor:agt:020:04`. */
 export const TEAM_CHAT_LOC = 'chats:team';
 

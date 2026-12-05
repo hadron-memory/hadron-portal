@@ -9,8 +9,8 @@
   import AssetChip from '$lib/components/assets/AssetChip.svelte';
   import type { AssetSummary } from '$lib/api/assetUpload';
   import { olderCursorFrom } from '$lib/agent-chat-window';
-  import { AGENT_CHAT_KEY } from '$lib/app-chats';
-  import { hasAppChatRequest, resolveActiveChatFromUrl } from '$lib/components/agent-chat-helpers.js';
+  import { AGENT_CHAT_KEY, AGENT_CHAT_PARAM } from '$lib/app-chats';
+  import { hasPersonalChatRequest, resolveActiveChatFromUrl } from '$lib/components/agent-chat-helpers.js';
   import { scrollTopAfterPrepend } from '$lib/team-chat-refresh';
   import { fillMarked, t, type MarkedSegment } from '$lib/i18n/t.js';
   import { chatScopeStrings } from '$lib/i18n/chat-scope-strings.js';
@@ -389,7 +389,7 @@
     } else if (
       listError === null &&
       (!appId || url.searchParams.get('chat') === AGENT_CHAT_KEY) &&
-      (appId ? hasAppChatRequest(url) : url.searchParams.has('chat'))
+      (appId ? hasPersonalChatRequest(url) : url.searchParams.has('chat'))
     ) {
       if (appId) {
         setTurnError(t('agent-chat.not-found', 'That chat isn’t available — it may have been deleted, or you may not have access.'));
@@ -453,7 +453,7 @@
     // hrn:node:hadronmemory.com:hadron-portal:review:async-onmount-runs-after-teardown.
     if (destroyed) return;
     const url = new URL(window.location.href);
-    const param = appId ? 'agentChat' : 'chat';
+    const param = appId ? AGENT_CHAT_PARAM : 'chat';
     if (chatId) {
       if (url.searchParams.get(param) === chatId &&
         (!appId || (url.searchParams.get('chat') === AGENT_CHAT_KEY && url.searchParams.get('tab') === 'chats'))) return;
