@@ -61,12 +61,12 @@
   const shown = $derived(result && result !== dismissed ? result : null);
 
   const columns: PortalColumnDef<GoogleAccountRow>[] = [
-    { accessorKey: 'mailboxEmail', header: t('org.integrations.google.account', 'Account'), enableHiding: false, size: 260 },
+    { accessorKey: 'mailboxEmail', header: t('org.integrations.google.account', 'Account'), enableHiding: false, size: 150 },
     ...GOOGLE_SERVICES.map((s) => ({
       id: s.provider,
       header: s.label,
       enableSorting: false,
-      size: 110,
+      size: 68,
     }) as PortalColumnDef<GoogleAccountRow>),
   ];
 
@@ -123,7 +123,7 @@
     >
       {#snippet cell(cell, row)}
         {#if cell.column.id === 'mailboxEmail'}
-          <div class="truncate font-mono text-xs">{row.mailboxEmail}</div>
+          <div class="truncate font-mono text-xs" title={row.mailboxEmail}>{row.mailboxEmail}</div>
         {:else}
           {@const provider = cell.column.id as GoogleProvider}
           {@const conn = row.services[provider]}
