@@ -167,7 +167,8 @@ describe('/app/apps/new default action', () => {
     'keeps a CONFLICT for something else off the URN field: %s', async (text) => {
       const result = await submit(coded('CONFLICT', text));
       expect(result.data.form.errors.urn).toBeUndefined();
-      expect(result.data.form.message?.text).toBeTruthy();
+      expect(result.status).toBe(500);
+      expect(result.data.form.message?.text).toBe('Something went wrong on our side.');
     },
   );
 
