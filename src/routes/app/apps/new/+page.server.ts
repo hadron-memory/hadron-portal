@@ -175,8 +175,9 @@ export const actions: Actions = {
       // portal#2967: judged on the typed code alone, before any error text is read (a collision phrase in the prose must not win).
       if (isFederationRefusal(extractGqlErrorCode(e))) return message(form, { type: 'error', text: federationNotSupportedCopy() }, { status: 400 });
       const msg = extractGqlError(e, 'Failed to create app.', CREATE_APP_REFUSALS);
-      if (/already exists/i.test(gqlErrorTextForBranching(e))) {
-        return setError(form, 'urn', 'An app with that URN already exists.', { status: 409 });
+      // portal#3026: a taken URN is the coded CONFLICT. CONFLICT is not specific to the URN, so the server's own app-URN sentence is still required; an uncoded Error quoting the phrase is not a collision.
+      if (extractGqlErrorCode(e) === 'CONFLICT' && /\bapp with URN\b.*already exists/i.test(gqlErrorTextForBranching(e, ['CONFLICT']))) {
+        return setError(form, 'urn', t('my-apps.new.error.urn-collision', 'An app with that URN already exists.'), { status: 409 });
       }
       // Handle-less account / agent-not-found / other → surface as a form error.
       return message(form, { type: 'error', text: msg }, { status: classifyGqlError(e).kind === 'transport' || (CREATE_APP_REFUSALS as readonly string[]).includes(extractGqlErrorCode(e) ?? '') ? 400 : 500 });

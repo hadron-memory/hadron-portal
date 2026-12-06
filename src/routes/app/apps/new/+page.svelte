@@ -185,13 +185,14 @@
               name="urn"
               bind:value={$appForm.urn}
               aria-invalid={!!urnError}
+              aria-describedby={urnError ? 'urnError urnHelp' : 'urnHelp'}
               {...$constraints.urn}
               class="w-full rounded-r-lg border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 placeholder-zinc-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500 {urnError ? 'border-red-500 focus:border-red-500' : ''}"
             />
           </div>
-          <p class="mt-1 text-xs text-zinc-400">{t('my-apps.new.field.urn.help', 'Must be unique among your apps.')}</p>
+          <p id="urnHelp" class="mt-1 text-xs text-zinc-400">{t('my-apps.new.field.urn.help', 'Must be unique among your apps.')}</p>
           {#if urnError}
-            <p role="alert" class="mt-1 text-xs text-red-600 dark:text-red-400">{urnError}</p>
+            <p id="urnError" role="alert" class="mt-1 text-xs text-red-600 dark:text-red-400">{urnError}</p>
           {/if}
         </div>
 
