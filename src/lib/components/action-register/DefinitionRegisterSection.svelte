@@ -55,7 +55,7 @@
   <LiveRegion>
     {#if register.kind === 'unavailable'}
       <p class="text-sm text-zinc-600 dark:text-zinc-400" data-testid="register-unavailable">
-        {t('action-register.section.unavailable', 'The action register isn’t available for this Agent.')}
+        {t('action-register.section.unavailable', 'The event code register isn’t available for this Agent.')}
       </p>
     {/if}
   </LiveRegion>
@@ -87,7 +87,7 @@
     {:else if register.index.kind === 'agent-not-found' || register.index.kind === 'app-not-found'}
       <!-- announced by the status region below -->
     {:else if register.index.kind === 'failed'}
-      <p role="alert" class="text-sm text-red-700 dark:text-red-300" data-testid="register-failed">{t('action-register.load-failed', 'Couldn’t load the action register.')}</p>
+      <p role="alert" class="text-sm text-red-700 dark:text-red-300" data-testid="register-failed">{t('action-register.load-failed', 'Couldn’t load the event code register.')}</p>
     {:else}
       <ActionRegisterList page={register.index.page} offset={register.offset} limit={register.limit} definitionUrn={register.definitionUrn} {hrefFor} listKey="definition-action-register" nextStep={t('action-register.empty.next-app', 'Choose a different App to see its codes.')} />
     {/if}

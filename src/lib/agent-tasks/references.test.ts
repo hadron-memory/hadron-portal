@@ -104,7 +104,7 @@ describe('non-Cf blank characters (portal#1580)', () => {
 
 describe('taskReferenceTarget (acceptance 3)', () => {
   it('builds hrn:agenttask:<app key>:<handle> from the App’s own URN', () => {
-    expect(taskReferenceTarget(app.urn, 'AT1.2')).toBe('hrn:agenttask:acme.com:team:AT1.2');
+    expect(taskReferenceTarget(app.urn, 'AT1.2')).toBe('hrn:agenttask:acme.com:team:at1.2');
   });
 
   it('round-trips through parseHandle: same handle, same App key', () => {

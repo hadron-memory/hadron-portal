@@ -17,7 +17,7 @@ export const ACTION_REGISTER_INDEX_QUERY = /* GraphQL */ `
     actionRegisterIndex(appRef: $appRef, agentRef: $agentRef, taskLoc: $taskLoc, code: $code, limit: $limit, offset: $offset) {
       total
       hasMore
-      entries { code state taskLoc taskUrn definedBy entryUrn actionUrn }
+      entries { code state taskLoc taskUrn definedBy entryUrn eventCodeUrn }
     }
   }
 `;

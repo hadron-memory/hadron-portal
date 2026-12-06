@@ -36,7 +36,7 @@ import type { PageServerLoad } from './$types';
  * re-apply the original to a redirect target that carries none.
  */
 type UrnResolution = {
-  kind: 'memory' | 'node' | 'agent' | 'org' | 'app' | 'user' | 'worker' | 'action' | 'agenttask';
+  kind: 'memory' | 'node' | 'agent' | 'org' | 'app' | 'user' | 'worker' | 'eventcode' | 'agenttask';
   id: string;
   memoryId: string | null;
   organizationId: string | null;
@@ -55,10 +55,10 @@ const KNOWN_KINDS = new Set<UrnResolution['kind']>([
   // opposite of what a signature is for, and it made the platform look like it
   // was pointing at something that did not exist.
   'worker',
-  // #1360 / hadron-server#2610: `hrn:action:<root>:<agent-slug>:<code>` resolves
-  // to the register entry's node. Without a page for it a copied action link
-  // landed on this route's "No canonical portal page" 404.
-  'action',
+  // #1360, renamed by #2654 / hadron-server#3669:
+  // `hrn:eventcode:<root>:<agent-slug>:<code>` resolves to the register entry's
+  // node.
+  'eventcode',
   // #1914 / hadron-server#3878: `hrn:agenttask:<root>:<app-slug>:<handle>`. The
   // resolution carries the task id and no App id, so `taskPath` reads the App
   // from the task itself.
@@ -152,6 +152,10 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
     }
     throw err;
   }
+
+  // #2654, ruling 0251: the retired `action` spelling names nothing. A server
+  // that still answers it gets the same neutral page as a null resolution.
+  if ((resolveUrn?.kind as string | undefined) === 'action') throw error(404, notFoundMessage(urn));
 
   if (!resolveUrn) {
     const publicTarget = await publicOrganizationPath(urn, locals.token);
@@ -412,7 +416,7 @@ function canonicalPath(r: UrnResolution): string | null {
     case 'memory':
       return `/app/memories/${r.id}`;
     case 'node':
-    case 'action':
+    case 'eventcode':
       // memoryId is always set for nodes by the server resolver. An action's
       // `id` is its `register:<code>` node and `memoryId` the Agent's system
       // memory (hadron-server#2610), so it opens that node's page — the same

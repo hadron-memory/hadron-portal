@@ -79,7 +79,7 @@
     </div>
   {:else if panel.index.kind === 'failed'}
     <div role="alert" class="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300" data-testid="register-failed">
-      {t('action-register.load-failed', 'Couldn’t load the action register.')}
+      {t('action-register.load-failed', 'Couldn’t load the event code register.')}
     </div>
   {:else if panel.index.kind === 'ok'}
     <ActionRegisterList page={panel.index.page} offset={panel.offset} limit={panel.limit} {hrefFor} listKey="app-action-register" nextStep={t('action-register.empty.next-agent', 'Choose a different Agent to see its codes.')} />

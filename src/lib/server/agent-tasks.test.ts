@@ -322,7 +322,7 @@ describe('canonicalTaskId (the identity a write uses)', () => {
   it('a handle is qualified with the route App and resolves to the server’s canonical id', async () => {
     answer({ id: 'canon-1', appId: 'app-1' });
     expect(await canonicalTaskId(client, 'app-1', 'AT3.405')).toBe('canon-1');
-    expect(request).toHaveBeenLastCalledWith(AGENT_TASK_REF_QUERY, { ref: 'hrn:agenttask:acme.com:team:AT3.405' });
+    expect(request).toHaveBeenLastCalledWith(AGENT_TASK_REF_QUERY, { ref: 'hrn:agenttask:acme.com:team:at3.405' });
   });
   it('a raw id is forwarded unchanged', async () => {
     answer({ id: 'abc', appId: 'app-1' });

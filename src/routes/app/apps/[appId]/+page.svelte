@@ -5059,7 +5059,7 @@
       </CollapsibleSection>
 
       <!-- portal#1649: the former /register page, in place. Read when the section unfolds; the asking Agent and the paging are the URL's. -->
-      <CollapsibleSection id="register" title={t('app.tabs.register', 'Action register')} bind:open={openSections['register']}>
+      <CollapsibleSection id="register" title={t('app.tabs.register', 'Event code register')} bind:open={openSections['register']}>
         {#if tabData.registerPanel}
           <AppRegister appId={app.id} panel={tabData.registerPanel} />
         {:else}

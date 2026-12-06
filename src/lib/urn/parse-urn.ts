@@ -71,10 +71,13 @@ export {
   // call site yet; re-exported so the shared corpus finds them, same policy.
   composeTickerUrnV2,
   composeAgentTaskUrnV2,
-  // urn-lib-js 0.0.18 — `hrn:action:<root>:<agent-slug>:<code>` (hadron-server#2610).
+  // `hrn:eventcode:<root>:<agent-slug>:<code>` (hadron-server#3669, #2654).
   // The resolver and chip need no composer; it is re-exported so the shared
   // conformance corpus finds it, same policy as above (#1360).
-  composeActionUrnV2,
+  composeEventCodeUrnV2,
+  // urn-lib-js 0.0.26 — the App key URN `hrn:appkey:<root>:<app-slug>:<key-id>`.
+  // No portal call site; re-exported for the shared corpus.
+  composeAppKeyUrnV2,
   // urn-lib-js 0.0.22 — the App secret URN
   // `hrn:secret:<root>:app:<app-slug>:<name>` (portal#2108, hadron-server#3991 S0b)
   // and the grant / app-event composers that ride the same corpus. The grammar
