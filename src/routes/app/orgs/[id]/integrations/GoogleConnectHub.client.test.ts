@@ -153,7 +153,7 @@ describe('item 2: the disconnect outcome is the hub\'s own', () => {
     p.disconnectOutcome = { ok: true, provider: 'gmail', account: 'bob@example.com' };
     await tick(3);
     expect(before).toContain(status(root));
-    expect(status(root)!.textContent?.trim()).toBe('Gmail for bob@example.com disconnected.');
+    expect(status(root)!.textContent?.trim()).toBe('Gmail for bob@example.com disconnected. The account is no longer listed.');
   });
 
   it('says only "disconnected" while the account still has a service', async () => {
@@ -217,6 +217,22 @@ describe('review follow-ups at 415be329', () => {
     await tick(2);
     expect(root.querySelector('[data-testid="google-connect-refusal-region"]')).toBe(region);
     expect(region.textContent).toContain('Failed to start Google sign-in.');
+  });
+
+  // local delta F5: the notice comes from the confirmed refreshed rows, so it appears when the account is really gone,
+  // after the short sentence, and is never said while a row for the account is still listed.
+  it('adds "The account is no longer listed." only once the refreshed rows no longer hold the account', async () => {
+    let settle!: () => void;
+    const { p, root } = mountHub({ connections: BOB, ondisconnect: () => new Promise<void>((r) => (settle = r)) });
+    toggle(root, 'bob@example.com', 'gmail').click();
+    await tick(3);
+    p.disconnectOutcome = { ok: true, provider: 'gmail', account: 'bob@example.com' };
+    settle();
+    await tick(4);
+    expect(status(root)!.textContent?.trim()).toBe('Gmail for bob@example.com disconnected.');
+    p.connections = [];
+    await tick(3);
+    expect(status(root)!.textContent?.trim()).toBe('Gmail for bob@example.com disconnected. The account is no longer listed.');
   });
 
   // UX F2 / local F4: the sentence claims nothing about the row, so it is spoken once, never flips on the

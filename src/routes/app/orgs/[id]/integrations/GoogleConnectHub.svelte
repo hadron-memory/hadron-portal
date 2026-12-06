@@ -162,7 +162,7 @@
     {#if pending}
       <p class="mb-3 text-xs text-zinc-600 dark:text-zinc-400">{pendingText(pending)}</p>
     {:else if outcome?.ok}
-      <div class="mb-3 rounded-lg border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{t('org.integrations.google.disconnected', '{service} for {account} disconnected.', { service: label(outcome.provider), account: outcome.account })}</div>
+      <div class="mb-3 rounded-lg border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{t('org.integrations.google.disconnected', '{service} for {account} disconnected.', { service: label(outcome.provider), account: outcome.account })}{#if !accounts.some((a) => a.mailboxEmail === outcome.account)}{' '}{t('org.integrations.google.noLongerListed', 'The account is no longer listed.')}{/if}</div>
     {/if}
   </LiveRegion>
   <div role="alert" data-testid="google-disconnect-alert">
