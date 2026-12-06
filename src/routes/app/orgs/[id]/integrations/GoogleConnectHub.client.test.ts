@@ -146,14 +146,14 @@ describe('item 1: pending state and focus', () => {
 });
 
 describe('item 2: the disconnect outcome is the hub\'s own', () => {
-  it('announces success in the persistent region and says when the account is no longer listed', async () => {
+  it('announces success in the persistent region', async () => {
     const { p, root } = mountHub({ connections: BOB });
     const before = idleStatusAtMount(root);
     p.connections = [];
     p.disconnectOutcome = { ok: true, provider: 'gmail', account: 'bob@example.com' };
     await tick(3);
     expect(before).toContain(status(root));
-    expect(status(root)!.textContent?.trim()).toBe('Gmail for bob@example.com disconnected. The account is no longer listed.');
+    expect(status(root)!.textContent?.trim()).toBe('Gmail for bob@example.com disconnected.');
   });
 
   it('says only "disconnected" while the account still has a service', async () => {
@@ -219,8 +219,9 @@ describe('review follow-ups at 415be329', () => {
     expect(region.textContent).toContain('Failed to start Google sign-in.');
   });
 
-  // UX F2: the sentence is decided when the reader acts, so it is spoken once and does not flip on the refresh.
-  it('says "no longer listed" when the last service goes, before and after the rows refresh', async () => {
+  // UX F2 / local F4: the sentence claims nothing about the row, so it is spoken once, never flips on the
+  // refresh, and never contradicts a row that is still listed (the same account gained Calendar meanwhile).
+  it('says one sentence about the disconnect and keeps it when the rows refresh, even if the account stays', async () => {
     let settle!: () => void;
     const { p, root } = mountHub({ connections: BOB, ondisconnect: () => new Promise<void>((r) => (settle = r)) });
     toggle(root, 'bob@example.com', 'gmail').click();
@@ -229,10 +230,11 @@ describe('review follow-ups at 415be329', () => {
     settle();
     await tick(4);
     const said = status(root)!.textContent?.trim();
-    expect(said).toBe('Gmail for bob@example.com disconnected. The account is no longer listed.');
-    p.connections = [];
+    expect(said).toBe('Gmail for bob@example.com disconnected.');
+    p.connections = [conn({ id: 'b-cal', provider: 'google-cal', mailboxEmail: 'bob@example.com' })];
     await tick(3);
     expect(status(root)!.textContent?.trim()).toBe(said);
+    expect(root.querySelector('[data-account="bob@example.com"]')).not.toBeNull();
   });
 });
 

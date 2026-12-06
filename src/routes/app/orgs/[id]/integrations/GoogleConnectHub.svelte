@@ -104,16 +104,12 @@
   });
   // A refused disconnect changes no row, so nothing re-renders: the switch keeps its place and focus.
   let dismissedOutcome = $state<DisconnectOutcome | null>(null);
-  let rowGoes: { account: string; provider: GoogleProvider; gone: boolean } | null = null;
-  const accountGone = (o: DisconnectOutcome) => rowGoes && rowGoes.account === o.account && rowGoes.provider === o.provider ? rowGoes.gone : !accounts.some((a) => a.mailboxEmail === o.account);
   const outcome = $derived(disconnectOutcome && disconnectOutcome !== dismissedOutcome ? disconnectOutcome : null);
 
   function switchOff(row: GoogleAccountRow, provider: GoogleProvider, connectionId: string) {
     if (pending) return;
     const at = accounts.findIndex((a) => a.mailboxEmail === row.mailboxEmail);
     pending = { verb: 'off', provider, account: row.mailboxEmail };
-    // Known now, not after the refresh: the last service on in a row takes the row with it.
-    rowGoes = { account: row.mailboxEmail, provider, gone: Object.keys(row.services).length === 1 };
     dismissedOutcome = disconnectOutcome;
     focusPlan = { provider, account: row.mailboxEmail, next: accounts[at + 1]?.mailboxEmail ?? null, prev: accounts[at - 1]?.mailboxEmail ?? null, base: connections };
     void Promise.resolve(ondisconnect(connectionId)).then((how) => {
@@ -166,15 +162,13 @@
     {#if pending}
       <p class="mb-3 text-xs text-zinc-600 dark:text-zinc-400">{pendingText(pending)}</p>
     {:else if outcome?.ok}
-      <div class="mb-3 rounded-lg border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{accountGone(outcome)
-        ? t('org.integrations.google.disconnectedGone', '{service} for {account} disconnected. The account is no longer listed.', { service: label(outcome.provider), account: outcome.account })
-        : t('org.integrations.google.disconnected', '{service} for {account} disconnected.', { service: label(outcome.provider), account: outcome.account })}</div>
+      <div class="mb-3 rounded-lg border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{t('org.integrations.google.disconnected', '{service} for {account} disconnected.', { service: label(outcome.provider), account: outcome.account })}</div>
     {/if}
   </LiveRegion>
   <div role="alert" data-testid="google-disconnect-alert">
     {#if outcome && !outcome.ok}
       <div class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{outcome.unconfirmed
-        ? t('org.integrations.google.disconnectUnconfirmed', 'No answer came back for {service} for {account}, so it may or may not be disconnected. Reload the page and check before trying again.', { service: label(outcome.provider), account: outcome.account })
+        ? t('org.integrations.google.disconnectUnconfirmed', 'We got no answer about {service} for {account}, so it may or may not be disconnected. Reload the page to check before trying again.', { service: label(outcome.provider), account: outcome.account })
         : t('org.integrations.google.disconnectFailed', '{service} for {account} could not be disconnected. Try again.', { service: label(outcome.provider), account: outcome.account })}</div>
     {/if}
   </div>

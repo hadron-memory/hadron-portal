@@ -209,7 +209,8 @@
     // the scroll to it belong to the Microsoft cards.
     onUpdated: ({ form: updated }) => {
       if (!lastGoogleDelete) { afterIntegrationFormUpdate(); return; }
-      googleOutcome = { ok: updated.message?.type === 'success', ...lastGoogleDelete };
+      const unconfirmed = updated.message?.type === 'error' && updated.message.unconfirmed === true;
+      googleOutcome = { ok: updated.message?.type === 'success', ...(unconfirmed ? { unconfirmed } : {}), ...lastGoogleDelete };
       // A refused disconnect leaves a stale row listed with its switch on; ask for the rows again (QA F2).
       if (!googleOutcome.ok) void invalidateAll();
       lastGoogleDelete = null;
@@ -218,6 +219,7 @@
     onError: (event) => {
       if (lastGoogleDelete) {
         googleOutcome = { ok: false, unconfirmed: true, ...lastGoogleDelete };
+        void invalidateAll();
         lastGoogleDelete = null;
         finishGoogleDisconnect?.();
       }
@@ -226,15 +228,17 @@
     onSubmit: ({ formData, cancel }) => {
       const id = String(formData.get('connectionId') ?? '');
       const conn = (data.org.exchangeConnections ?? []).find((c) => c.id === id);
+      const google = conn && isGoogleProvider(conn.provider) ? { provider: conn.provider as GoogleProvider, account: conn.mailboxEmail } : null;
+      // One delete at a time: both kinds share this form, so a second kind's answer would be read as the first's.
+      // Checked before the question, so the reader is not asked about a delete that is then dropped, and a
+      // declined Microsoft confirm can never settle the Google flow that is still running.
+      if (finishGoogleDisconnect && !google) { setDeleteExchangeConnection(''); cancel(); return; }
       if (!confirm(disconnectConfirmText(conn))) {
         setDeleteExchangeConnection('');
         cancel();
         finishGoogleDisconnect?.('declined');
         return;
       }
-      const google = conn && isGoogleProvider(conn.provider) ? { provider: conn.provider as GoogleProvider, account: conn.mailboxEmail } : null;
-      // One delete at a time: both kinds share this form, so a second kind's answer would be read as the first's.
-      if (finishGoogleDisconnect && !google) { setDeleteExchangeConnection(''); cancel(); return; }
       lastGoogleDelete = google;
       lastDeleteWasGoogle = lastGoogleDelete !== null;
       if (!lastDeleteWasGoogle) googleOutcome = null;

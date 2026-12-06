@@ -44,7 +44,7 @@ async function mountPage() {
 }
 
 /** What the real `deleteExchangeConnection` returns, as Kit hands it to superforms. */
-async function answered(text: { type: 'success' | 'error'; text: string }, connectionId: string, status?: number) {
+async function answered(text: { type: 'success' | 'error'; text: string; unconfirmed?: true }, connectionId: string, status?: number) {
   const posted = new FormData();
   posted.set('_kind', 'deleteExchangeConnection');
   posted.set('connectionId', connectionId);
@@ -107,7 +107,8 @@ it('says an unanswered Google disconnect may or may not have gone through, not t
   await tick(6);
   const text = hubOf(root).textContent!;
   expect(text).toContain('may or may not be disconnected');
-  expect(text).toContain('Reload the page and check before trying again.');
+  expect(text).toContain('We got no answer about Gmail for ada@example.com, so it may or may not be disconnected. Reload the page to check before trying again.');
+  expect(navigationCalls.some((c) => c.fn === 'invalidateAll')).toBe(true);
   expect(text).not.toContain('could not be disconnected');
   expect(scrollTo).not.toHaveBeenCalled();
 });
@@ -115,9 +116,24 @@ it('says an unanswered Google disconnect may or may not have gone through, not t
 // security F1: both kinds of delete share one form, so a Microsoft delete may not start while a Google one runs.
 it('refuses a Microsoft delete while a Google disconnect is in flight', async () => {
   const root = await mountPage();
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   root.querySelector<HTMLButtonElement>('[data-testid="google-toggle"][data-connected="true"]')!.click();
   await tick(4);
   const msForm = root.querySelector<HTMLFormElement>('form[action="?/deleteExchangeConnection"]:not([hidden])')!;
   expect((await submitEnhanced(msForm)).cancelled).toBe(true);
+  // delta F1/F2: no question about a delete that is dropped, and declining it must not settle the Google flow.
+  expect(confirm).not.toHaveBeenCalled();
+  const again = root.querySelector<HTMLButtonElement>('[data-testid="google-toggle"][data-connected="true"]')!;
+  again.click();
+  await tick(4);
+  expect(hubOf(root).querySelector('[aria-busy="true"]')).not.toBeNull();
+});
+
+// local delta F1: the server itself lost the upstream answer and says so; the hub carries that, not "could not".
+it('shows an unconfirmed answer from the server as unconfirmed, not as a definite failure', async () => {
+  const root = await mountPage();
+  await disconnectGoogle(root, await answered({ type: 'error', text: 'unsure', unconfirmed: true }, 'g1', 500));
+  const text = hubOf(root).textContent!;
+  expect(text).toContain('may or may not be disconnected');
+  expect(text).not.toContain('could not be disconnected');
 });

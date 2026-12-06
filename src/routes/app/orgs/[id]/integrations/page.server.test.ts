@@ -481,18 +481,18 @@ describe('deleteExchangeConnection action', () => {
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
-  it('returns a typed error when deleting fails', async () => {
-    mockRequest.mockRejectedValueOnce(new Error('still syncing'));
+  // portal#3028: with no answer from the server the delete may have committed, so it is not "failed".
+  it('reports a delete with no upstream answer as unconfirmed, not as a refusal', async () => {
+    mockRequest.mockRejectedValueOnce(new Error('ECONNRESET'));
 
     const result = await runAction('deleteExchangeConnection', {
       connectionId: 'exchange-1',
     });
 
     expect((result as { status: number }).status).toBe(500);
-    expect(superFormFrom(result)?.message).toEqual({
-      type: 'error',
-      text: 'still syncing',
-    });
+    const message = superFormFrom(result)?.message as { type: string; text: string; unconfirmed?: boolean };
+    expect(message).toMatchObject({ type: 'error', unconfirmed: true });
+    expect(message.text).not.toContain('ECONNRESET');
   });
 });
 

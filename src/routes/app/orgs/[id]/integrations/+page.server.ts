@@ -7,7 +7,8 @@ import { gqlClient } from '$lib/server/api';
 import { publicServerBaseUrl } from '$lib/public-server-base-url';
 import { loadOrgDetail } from '$lib/server/org-detail';
 import { fetchAllItems } from '$lib/server/paginate';
-import { extractGqlError, extractGqlErrorCode } from '$lib/server/gqlError';
+import { extractGqlError, extractGqlErrorCode, isDefiniteRefusal } from '$lib/server/gqlError';
+import { postFailureText } from '$lib/forms/post-failure';
 import { requireNonConsumer } from '$lib/server/guards';
 import { t } from '$lib/i18n/t';
 import {
@@ -344,6 +345,15 @@ export const actions: Actions = {
       await gqlClient(locals.token).request(DELETE_EXCHANGE_CONNECTION_MUTATION, { id: form.data.connectionId });
       return message(form, { type: 'success', text: t('org.integrations.connection.deleted', 'Connection removed.') });
     } catch (e: unknown) {
+      // portal#3028: a lost upstream answer, or any failure that can come after the delete committed, is not
+      // a refusal: say the outcome is unconfirmed, as the browser-side `postFailureOnError` does.
+      if (!isDefiniteRefusal(e)) {
+        return message(
+          form,
+          { type: 'error', text: postFailureText({ kind: 'change', what: t('form.org-exchange-delete.unconfirmed', 'the connection was deleted') }), unconfirmed: true },
+          { status: 500 },
+        );
+      }
       return message(
         form,
         { type: 'error', text: extractGqlError(e, 'Failed to remove the connection') },
