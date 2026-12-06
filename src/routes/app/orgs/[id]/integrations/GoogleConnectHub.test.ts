@@ -50,7 +50,7 @@ describe('GoogleConnectHub', () => {
   });
 
   it('renders a refused hint as one actionable state with no raw body', () => {
-    const out = html({ result: { state: 'invalid-hint', provider: 'google-drive' } });
+    const out = html({ connections: [conn({ id: 'a' })], result: { state: 'invalid-hint', provider: 'google-drive' } });
     expect(out).toContain('data-testid="google-connect-refusal"');
     expect(out).toContain('Connect without choosing an account');
     expect(out).toContain('Choose an account below');
@@ -80,7 +80,7 @@ describe('GoogleConnectHub', () => {
   });
 
   it('names the service in a refusal and does not promise a picker it lacks', () => {
-    const out = html({ result: { state: 'invalid-hint', provider: 'google-drive' } });
+    const out = html({ connections: [conn({ id: 'a' })], result: { state: 'invalid-hint', provider: 'google-drive' } });
     expect(out).toContain('Drive');
     expect(out).not.toContain('Pick another account');
     expect(out).toContain('Choose an account below');
@@ -91,10 +91,13 @@ describe('GoogleConnectHub', () => {
     expect(out).toContain('aria-label="Connect Gmail with another Google account"');
   });
 
-  it('disables every control while a connect or disconnect is in flight', () => {
-    const out = html({ connections: [conn({ id: 'a' })], disconnecting: true });
-    expect(out).toMatch(/data-testid="google-toggle"[^>]*disabled/);
-    expect(out).toMatch(/aria-busy="true"/);
+  // portal#3028: nothing is dimmed or disabled until a request runs, and then only the switch being changed
+  // (GoogleConnectHub.client.test.ts); a server render has no request in flight.
+  it('renders every switch enabled and idle', () => {
+    const out = html({ connections: [conn({ id: 'a' })] });
+    expect(out).not.toMatch(/data-testid="google-toggle"[^>]*\sdisabled/);
+    expect(out).not.toMatch(/aria-disabled="/);
+    expect(out).toMatch(/aria-busy="false"/);
   });
 
   it('keeps one accessible name per switch, whatever its state', () => {

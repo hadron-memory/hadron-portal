@@ -122,6 +122,16 @@ describe('connectGoogle', () => {
     }
   });
 
+  // portal#3028 item 4: encodeURIComponent throws URIError on a lone surrogate. It ran outside the guard, so the
+  // action threw and the reader got the error page instead of the hub's start-failed state.
+  it('stops on a malformed nonce with start-failed: no redirect, no repair', async () => {
+    for (const nonce of ['ab\uD800', '\uDC00x']) {
+      mockStart({ ok: true, status: 200, json: async () => ({ nonce }) });
+      const r = await run({ provider: 'gmail' }, []);
+      expect(r).toMatchObject({ status: 500, data: { googleConnect: { state: 'start-failed', provider: 'gmail' } } });
+    }
+  });
+
   it('turns a failed lookup of the caller\'s rows into a typed state with no start request', async () => {
     const f = mockStart(ok);
     mockRequest.mockReset();
