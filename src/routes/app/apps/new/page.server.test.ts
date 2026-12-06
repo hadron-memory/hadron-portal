@@ -147,12 +147,12 @@ describe('/app/apps/new default action', () => {
 
   const coded = (code: string, message: string) => ({ response: { errors: [{ message, extensions: { code } }] } });
   const COLLISION = 'An app with URN "holger:my-app" already exists';
-  type R = { status: number; data: { form: { errors: { urn?: string[] }; message?: { text: string }; data: { name: string; urn: string } } } };
-  async function submit(rejection: unknown): Promise<R> {
+  type CreateAppActionResult = { status: number; data: { form: { errors: { urn?: string[] }; message?: { text: string }; data: { name: string; urn: string } } } };
+  async function submit(rejection: unknown): Promise<CreateAppActionResult> {
     routeFetch({ mine: [OWN], pub: [PUB] });
     mockRequest.mockRejectedValueOnce(rejection);
     const { actions } = await importMod();
-    return (await actions.default(actionEv({ agentId: 'a-own', name: 'My App', urn: 'my-app', appType: 'WORKSTATION' }))) as R;
+    return (await actions.default(actionEv({ agentId: 'a-own', name: 'My App', urn: 'my-app', appType: 'WORKSTATION' }))) as CreateAppActionResult;
   }
 
   it('maps a coded CONFLICT for a taken app URN to the URN field error, with no banner and the entered values kept', async () => {
