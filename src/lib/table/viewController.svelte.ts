@@ -3,7 +3,7 @@
 // (the ViewTabs component is a thin shell over it).
 import type { PortalTable } from '$lib/table/features';
 import type { RowData } from '@tanstack/table-core';
-import { extractView, extractTableView, applyView, serializeView, mergeMissingColumns } from './savedView';
+import { extractView, extractTableView, applyView, serializeView, mergeMissingColumns, restorableVisibility } from './savedView';
 import { type ViewStore, type SavedViewRecord, resolveInitialView } from './viewStore';
 import { localStorageViewStore } from './localStorageViewStore';
 import { createViewFrom, overwriteView, applyAndActivate, removeAndResolve, duplicateView, persistMergeBestEffort } from './viewActions';
@@ -41,8 +41,13 @@ export function createViewController<T extends RowData>(args: {
 
   // Canonical-JSON compare of the live arrangement vs the active view. Guarded so
   // there is no `activeView.view` deref when nothing is active (spec FR-006).
+  // portal#3039: compare against the visibility applyView actually restored, so a
+  // stored `false` on a column that cannot hide (dropped on restore, never written
+  // back) does not read as an unsaved change the moment the view loads.
   const isModified = $derived.by(() =>
-    activeView ? serializeView(extractTableView(table)) !== serializeView(activeView.view) : false,
+    activeView
+      ? serializeView(extractTableView(table)) !== serializeView({ ...activeView.view, columnVisibility: restorableVisibility(table, activeView.view.columnVisibility) })
+      : false,
   );
 
   async function refresh() {
