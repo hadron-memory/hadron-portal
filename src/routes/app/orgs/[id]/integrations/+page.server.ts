@@ -7,7 +7,8 @@ import { gqlClient } from '$lib/server/api';
 import { publicServerBaseUrl } from '$lib/public-server-base-url';
 import { loadOrgDetail } from '$lib/server/org-detail';
 import { fetchAllItems } from '$lib/server/paginate';
-import { extractGqlError, extractGqlErrorCode } from '$lib/server/gqlError';
+import { extractGqlError, extractGqlErrorCode, isDefiniteRefusal } from '$lib/server/gqlError';
+import { postFailureText } from '$lib/forms/post-failure';
 import { requireNonConsumer } from '$lib/server/guards';
 import { t } from '$lib/i18n/t';
 import {
@@ -302,7 +303,7 @@ export const actions: Actions = {
     };
     if (hint) body.accountHint = hint;
 
-    let nonce: string;
+    let encodedNonce: string;
     try {
       const res = await fetch(`${localUrl}/auth/${provider}/start`, {
         method: 'POST',
@@ -318,12 +319,18 @@ export const actions: Actions = {
       if (typeof started?.nonce !== 'string' || started.nonce === '') {
         return fail(500, { googleConnect: { state: 'start-failed' as const, provider } });
       }
-      nonce = started.nonce;
+      // portal#3028: a lone surrogate makes encodeURIComponent throw. It runs inside the guard, so a malformed
+      // nonce ends the attempt as start-failed; it is never repaired and no redirect is made.
+      try {
+        encodedNonce = encodeURIComponent(started.nonce);
+      } catch {
+        return fail(500, { googleConnect: { state: 'start-failed' as const, provider } });
+      }
     } catch {
       return fail(500, { googleConnect: { state: 'unreachable' as const, provider } });
     }
     // redirect() throws — must run outside the try so the catch can't swallow it.
-    redirect(303, `${publicUrl}/auth/${provider}?nonce=${encodeURIComponent(nonce)}`);
+    redirect(303, `${publicUrl}/auth/${provider}?nonce=${encodedNonce}`);
   },
 
   deleteExchangeConnection: async ({ request, locals }) => {
@@ -338,6 +345,15 @@ export const actions: Actions = {
       await gqlClient(locals.token).request(DELETE_EXCHANGE_CONNECTION_MUTATION, { id: form.data.connectionId });
       return message(form, { type: 'success', text: t('org.integrations.connection.deleted', 'Connection removed.') });
     } catch (e: unknown) {
+      // portal#3028: a lost upstream answer, or any failure that can come after the delete committed, is not
+      // a refusal: say the outcome is unconfirmed, as the browser-side `postFailureOnError` does.
+      if (!isDefiniteRefusal(e)) {
+        return message(
+          form,
+          { type: 'error', text: postFailureText({ kind: 'change', what: t('form.org-exchange-delete.unconfirmed', 'the connection was deleted') }), unconfirmed: true },
+          { status: 500 },
+        );
+      }
       return message(
         form,
         { type: 'error', text: extractGqlError(e, 'Failed to remove the connection') },

@@ -56,6 +56,15 @@ export function groupGoogleAccounts(
 }
 
 /**
+ * The accounts a refused service could still be turned on for: the listed rows that do not hold it.
+ * Display only (portal#3028): the action re-derives the hint from the caller's own rows and the server
+ * stays the judge (ruling 0156), so this never decides what is sent.
+ */
+export function eligibleAccounts(rows: readonly GoogleAccountRow[], provider: GoogleProvider): GoogleAccountRow[] {
+  return rows.filter((r) => !r.services[provider]);
+}
+
+/**
  * The hint to send for a requested account: the held row's own address, `null`
  * when no account was requested (a plain connect), or `false` when the request
  * names an address the caller does not hold (refuse; never forward it).
@@ -83,6 +92,15 @@ export type GoogleConnectState = 'invalid-hint' | 'unknown-account' | 'start-fai
 export interface GoogleConnectResult {
   state: GoogleConnectState;
   provider: GoogleProvider | null;
+}
+
+/** What the page learned from the confirmed disconnect it ran for the hub (portal#3028). */
+export interface GoogleDisconnectOutcome {
+  ok: boolean;
+  /** The request got no answer, so the server may or may not have disconnected it (portal#3028 blind F1). */
+  unconfirmed?: boolean;
+  provider: GoogleProvider;
+  account: string;
 }
 
 /** The confirm text for a disconnect: a Google row names its service and address. */

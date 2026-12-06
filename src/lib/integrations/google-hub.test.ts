@@ -13,6 +13,9 @@ import {
   disconnectConfirmText,
   HUB_COLUMN_WIDTHS,
   HUB_CELL_CHROME,
+  eligibleAccounts,
+  type GoogleAccountRow,
+  type GoogleProvider,
 } from './google-hub';
 
 const ctx = { orgId: 'org-1', userId: 'u1' };
@@ -109,5 +112,18 @@ describe('HUB_COLUMN_WIDTHS', () => {
   it('leaves the Services cell room for a 44px switch beside its longest label', () => {
     const content = HUB_COLUMN_WIDTHS.services - HUB_CELL_CHROME;
     expect(content).toBeGreaterThanOrEqual(44 + 8 + 56);
+  });
+});
+
+describe('eligibleAccounts (portal#3028)', () => {
+  const acct = (mailboxEmail: string, ...have: GoogleProvider[]): GoogleAccountRow => ({
+    mailboxEmail, services: Object.fromEntries(have.map((p) => [p, { id: p } as never])),
+  });
+  it('is the rows that lack the service, in order', () => {
+    const rows = [acct('a@x.co', 'gmail'), acct('b@x.co', 'gmail', 'google-cal'), acct('c@x.co')];
+    expect(eligibleAccounts(rows, 'google-cal').map((r) => r.mailboxEmail)).toEqual(['a@x.co', 'c@x.co']);
+    expect(eligibleAccounts(rows, 'gmail').map((r) => r.mailboxEmail)).toEqual(['c@x.co']);
+    expect(eligibleAccounts([], 'gmail')).toEqual([]);
+    expect(eligibleAccounts(rows.slice(0, 2), 'gmail')).toEqual([]);
   });
 });
