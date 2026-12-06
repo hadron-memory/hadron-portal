@@ -145,15 +145,50 @@ describe('/app/apps/new default action', () => {
     expect(mockRequest).toHaveBeenCalled();
   });
 
-  it('maps a URN collision to a field error', async () => {
+  const coded = (code: string, message: string) => ({ response: { errors: [{ message, extensions: { code } }] } });
+  const COLLISION = 'An app with URN "holger:my-app" already exists';
+  type R = { status: number; data: { form: { errors: { urn?: string[] }; message?: { text: string }; data: { name: string; urn: string } } } };
+  async function submit(rejection: unknown): Promise<R> {
     routeFetch({ mine: [OWN], pub: [PUB] });
-    mockRequest.mockRejectedValueOnce(new Error('An app with URN "holger:my-app" already exists'));
+    mockRequest.mockRejectedValueOnce(rejection);
     const { actions } = await importMod();
-    const result = (await actions.default(
-      actionEv({ agentId: 'a-own', name: 'My App', urn: 'my-app', appType: 'WORKSTATION' }),
-    )) as { status: number; data: { form: { errors: { urn?: string[] } } } };
+    return (await actions.default(actionEv({ agentId: 'a-own', name: 'My App', urn: 'my-app', appType: 'WORKSTATION' }))) as R;
+  }
+
+  it('maps a coded CONFLICT for a taken app URN to the URN field error, with no banner and the entered values kept', async () => {
+    const result = await submit(coded('CONFLICT', COLLISION));
     expect(result.status).toBe(409);
-    expect(result.data.form.errors.urn).toBeDefined();
+    expect(result.data.form.errors.urn).toEqual(['An app with that URN already exists.']);
+    expect(result.data.form.message).toBeUndefined();
+    expect(result.data.form.data).toMatchObject({ name: 'My App', urn: 'my-app' });
+  });
+
+  it.each(['Another change won the race', 'A grant for this agent already exists'])(
+    'keeps a CONFLICT for something else off the URN field: %s', async (text) => {
+      const result = await submit(coded('CONFLICT', text));
+      expect(result.data.form.errors.urn).toBeUndefined();
+      expect(result.data.form.message?.text).toBeTruthy();
+    },
+  );
+
+  it('keeps a BAD_USER_INPUT that quotes a taken URN as the intentional 400 banner', async () => {
+    const result = await submit(coded('BAD_USER_INPUT', COLLISION));
+    expect(result.status).toBe(400);
+    expect(result.data.form.errors.urn).toBeUndefined();
+    expect(result.data.form.message?.text).toContain('already exists');
+  });
+
+  it('does not read an uncoded transport Error quoting the phrase as a collision', async () => {
+    const result = await submit(new Error(COLLISION));
+    expect(result.data.form.errors.urn).toBeUndefined();
+    expect(result.status).toBe(400);
+    expect(result.data.form.message?.text).toContain(COLLISION);
+  });
+
+  it('keeps uncoded GraphQL prose about a taken URN generic', async () => {
+    const result = await submit({ response: { errors: [{ message: 'An app with this URN already exists' }] } });
+    expect(result.data.form.errors.urn).toBeUndefined();
+    expect(result.status).toBe(500);
   });
 });
 
