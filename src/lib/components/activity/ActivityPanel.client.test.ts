@@ -141,3 +141,100 @@ describe('ActivityPanel: live region (portal#3019)', () => {
     } finally { m.unmount(); }
   });
 });
+
+describe('ActivityPanel: live region speaks the non-ok states (portal#3027)', () => {
+  const okView = () => ({
+    kind: 'ok', filter: 'tasks', selectedId: null, older: null, newer: null, paged: false,
+    events: [event('e1', 'u1'), event('e2', 'u2')],
+  });
+  const FAILED = 'Activity could not be loaded; try again in a moment.';
+  const HIDDEN = 'You don’t have access to this App’s activity.';
+  const states = [
+    ['A1 failed', { kind: 'failed' }, FAILED],
+    ['A2 hidden', { kind: 'hidden' }, HIDDEN],
+    ['A3 event-not-found', { kind: 'event-not-found' }, EVENT_NOT_FOUND],
+  ] as const;
+  const status = (target: HTMLElement) => target.querySelector('[role="status"]') as HTMLElement;
+  const mountOk = () => {
+    const props = reactiveProps({ view: okView() as unknown, appId: 'app1' });
+    return { props, m: mountComponent(ActivityPanel as never, props as never) };
+  };
+
+  for (const [name, next, message] of states) {
+    it(`${name}: ok → state announces the visible message once`, () => {
+      const { props, m } = mountOk();
+      try {
+        props.view = next;
+        flushSync();
+        expect(status(m.target).textContent?.trim()).toBe(message);
+        const p = [...m.target.querySelectorAll('p')].find((el) => el.textContent?.trim() === message);
+        expect(p).toBeTruthy();
+        expect(p!.getAttribute('role')).toBeNull();
+        expect(p!.getAttribute('aria-live')).toBeNull();
+      } finally { m.unmount(); }
+    });
+
+    it(`A4 ${name}: first load stays silent`, () => {
+      const m = mount(next);
+      try { expect(status(m.target).textContent?.trim()).toBe(''); } finally { m.unmount(); }
+    });
+  }
+
+  it('A5 failed → ok replaces the failure text', () => {
+    const { props, m } = mountOk();
+    try {
+      props.view = { kind: 'failed' };
+      flushSync();
+      props.view = okView();
+      flushSync();
+      expect(status(m.target).textContent?.trim()).toBe('Showing Tasks: 2 events');
+      expect(status(m.target).textContent).not.toContain('could not be loaded');
+    } finally { m.unmount(); }
+  });
+
+  it('A6 no duplicate: ok → failed inserts once; the same failed view again adds nothing', async () => {
+    const { props, m } = mountOk();
+    const region = status(m.target);
+    let mutations = 0;
+    const observer = new MutationObserver((r) => { mutations += r.length; });
+    observer.observe(region, { childList: true, characterData: true, subtree: true });
+    try {
+      props.view = { kind: 'failed' };
+      flushSync();
+      await Promise.resolve();
+      const first = mutations;
+      expect(first).toBeGreaterThan(0);
+      props.view = { kind: 'failed' };
+      flushSync();
+      await Promise.resolve();
+      expect(mutations).toBe(first);
+    } finally { observer.disconnect(); m.unmount(); }
+  });
+
+  it('A7 no stale: failed → hidden replaces exactly; failed → ok → failed speaks again', async () => {
+    const { props, m } = mountOk();
+    try {
+      props.view = { kind: 'failed' };
+      flushSync();
+      props.view = { kind: 'hidden' };
+      flushSync();
+      expect(status(m.target).textContent?.trim()).toBe(HIDDEN);
+      props.view = okView();
+      flushSync();
+      props.view = { kind: 'failed' };
+      flushSync();
+      expect(status(m.target).textContent?.trim()).toBe(FAILED);
+    } finally { m.unmount(); }
+  });
+
+  it('A8 structure: one persistent status region', () => {
+    const { props, m } = mountOk();
+    const before = status(m.target);
+    try {
+      props.view = { kind: 'failed' };
+      flushSync();
+      expect(m.target.querySelectorAll('[role="status"]')).toHaveLength(1);
+      expect(status(m.target)).toBe(before);
+    } finally { m.unmount(); }
+  });
+});

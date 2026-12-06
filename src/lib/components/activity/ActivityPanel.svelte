@@ -61,6 +61,17 @@
   $effect.pre(() => { if (currentSignature !== mountedSignature) changed = true; });
   const announce = $derived(changed);
 
+  // portal#3027: each visible message is one const, read by both the <p> and the live region, so they cannot drift.
+  const notFoundMessage = t('app.activity.event-not-found', EVENT_NOT_FOUND);
+  const hiddenMessage = t('app.activity.hidden', 'You don’t have access to this App’s activity.');
+  const failedMessage = t('app.activity.failed', 'Activity could not be loaded; try again in a moment.');
+  const spoken = $derived(
+    view.kind === 'ok' ? activityStrings.shown(kindLabels[view.filter], view.events.length)
+    : view.kind === 'event-not-found' ? notFoundMessage
+    : view.kind === 'hidden' ? hiddenMessage
+    : failedMessage,
+  );
+
   let root = $state<HTMLElement>();
   $effect(() => {
     if (!selectedId) return;
@@ -72,14 +83,14 @@
 </script>
 
 <div class="space-y-3" bind:this={root}>
-  <LiveRegion class="sr-only">{#if announce && view.kind === 'ok'}{#key currentSignature}{activityStrings.shown(kindLabels[view.filter], view.events.length)}{/key}{/if}</LiveRegion>
+  <LiveRegion class="sr-only">{#if announce}{#key currentSignature}{spoken}{/key}{/if}</LiveRegion>
   {#if view.kind === 'event-not-found'}
-    <p class={muted}>{t('app.activity.event-not-found', EVENT_NOT_FOUND)}</p>
+    <p class={muted}>{notFoundMessage}</p>
     <a class={link} href={href()}>{t('app.activity.newest', 'Show the newest events')}</a>
   {:else if view.kind === 'hidden'}
-    <p class={muted}>{t('app.activity.hidden', 'You don’t have access to this App’s activity.')}</p>
+    <p class={muted}>{hiddenMessage}</p>
   {:else if view.kind === 'failed'}
-    <p class={muted}>{t('app.activity.failed', 'Activity could not be loaded; try again in a moment.')}</p>
+    <p class={muted}>{failedMessage}</p>
   {:else}
     <label class="flex items-center gap-2 text-sm">
       {t('app.activity.kind', 'Kind')}
