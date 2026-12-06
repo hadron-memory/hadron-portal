@@ -12,7 +12,7 @@ import { ClientError } from 'graphql-request';
 import { isLocalPath } from '$lib/safeRedirect';
 import { AGENT_TASK_REF_QUERY, PUBLIC_ORGANIZATION_ROUTE_QUERY, RESOLVE_URN_QUERY } from '$lib/server/queries';
 
-type UrnKind = 'memory' | 'node' | 'agent' | 'org' | 'app' | 'user' | 'worker' | 'action' | 'agenttask';
+type UrnKind = 'memory' | 'node' | 'agent' | 'org' | 'app' | 'user' | 'worker' | 'eventcode' | 'agenttask';
 
 const mockRequest = vi.fn();
 
@@ -225,17 +225,56 @@ describe('/app/u/[urn] — redirects each kind to its canonical page', () => {
     });
   });
 
-  // #1360 / hadron-server#2610. resolveUrn answers kind 'action' for
-  // `hrn:action:<root>:<agent-slug>:<code>`, with `id` the register entry's node
-  // and `memoryId` the Agent's system memory. Without a case here a copied
-  // action link landed on "No canonical portal page for "action" URNs".
-  it('redirects an action URN to its register entry node page (same as a node)', async () => {
+  // #1360 / #2654 (hadron-server#3669). resolveUrn answers kind 'eventcode' for
+  // `hrn:eventcode:<root>:<agent-slug>:<code>`, with `id` the register entry's
+  // node and `memoryId` the Agent's system memory.
+  it('redirects an event code URN to its register entry node page (same as a node)', async () => {
     mockRequest.mockResolvedValueOnce({
-      resolveUrn: { kind: 'action', id: 'reg-1', memoryId: 'sys-9', organizationId: null },
+      resolveUrn: { kind: 'eventcode', id: 'reg-1', memoryId: 'sys-9', organizationId: null },
     });
-    const r = await expectRedirect('hrn:action:hadronmemory.com:hadron-dev-team:gate-an-issue');
+    const r = await expectRedirect('hrn:eventcode:hadronmemory.com:hadron-dev-team:gate-an-issue');
     expect(r.status).toBe(307);
     expect(r.location).toBe('/app/memories/sys-9/nodes/reg-1');
+  });
+});
+
+// #2654, ruling 0251: the retired `hrn:action:` spelling names nothing. The
+// route neither translates the URN nor opens an `action` answer.
+describe('/app/u/[urn] — the retired hrn:action spelling (#2654)', () => {
+  const OLD = 'hrn:action:hadronmemory.com:hadron-dev-team:gate-an-issue';
+  const neutral =
+    `No resource found for "${OLD}", or you do not have access to it. ` +
+    `Possible causes: a typo in the identifier, a resource that was deleted or renamed, ` +
+    `one that is not visible to you, or a URN spelling this deployment does not resolve.`;
+
+  async function failure() {
+    const load = await importLoad();
+    try {
+      await load(ev(OLD));
+    } catch (err) {
+      return err as { status?: number; location?: string; body?: { message?: string } };
+    }
+    throw new Error('expected the load to throw');
+  }
+
+  it('reaches the server verbatim and shows the neutral not-found page', async () => {
+    mockRequest.mockResolvedValueOnce({ resolveUrn: null });
+    const e = await failure();
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(mockRequest).toHaveBeenCalledWith(expect.any(String), { urn: OLD });
+    expect(e.status).toBe(404);
+    expect(e.body?.message).toBe(neutral);
+  });
+
+  it.each([
+    ['with its ids', 'sys-9'],
+    ['without a memoryId', null],
+  ])('never opens a stray `action` answer %s: the same neutral page, not naming the kind', async (_n, memoryId) => {
+    mockRequest.mockResolvedValueOnce({ resolveUrn: { kind: 'action', id: 'reg-1', memoryId, organizationId: null } });
+    const e = await failure();
+    expect(e.location).toBeUndefined();
+    expect(e.status).toBe(404);
+    expect(e.body?.message).toBe(neutral);
   });
 });
 
@@ -345,7 +384,7 @@ describe('/app/u/[urn] — the redirect carries the query string', () => {
       ['user', { id: 'user-1' }, '/app/user/user-1'],
       ['app', { id: 'app-1' }, '/app/apps/app-1'],
       ['worker', { id: 'w-1' }, '/app/workers/w-1'],
-      ['action', { id: 'reg-1', memoryId: 'sys-9' }, '/app/memories/sys-9/nodes/reg-1'],
+      ['eventcode', { id: 'reg-1', memoryId: 'sys-9' }, '/app/memories/sys-9/nodes/reg-1'],
     ];
     for (const [kind, ids, path] of cases) {
       mockRequest.mockResolvedValueOnce({
@@ -439,15 +478,15 @@ describe('/app/u/[urn] — unresolvable and inaccessible URNs 404', () => {
     expect(r.status).toBe(500);
   });
 
-  // #1360: an unknown, foreign-tenant, unreadable or malformed action URN is
+  // #1360: an unknown, foreign-tenant, unreadable or malformed event code URN is
   // the server's null — the SAME neutral answer as any other unknown URN. The
-  // page draws no finer distinction, so none of these may leak "action" or a
+  // page draws no finer distinction, so none of these may leak a
   // kind-specific sentence, and each message must differ only by the URN echoed.
   it.each([
-    ['unknown code', 'hrn:action:hadronmemory.com:hadron-dev-team:no-such-code'],
-    ['foreign tenant', 'hrn:action:other-tenant.example:their-team:secret-code'],
-    ['malformed (missing code segment)', 'hrn:action:hadronmemory.com:hadron-dev-team'],
-  ])('404s a %s action URN with the neutral not-found text', async (_n, urn) => {
+    ['unknown code', 'hrn:eventcode:hadronmemory.com:hadron-dev-team:no-such-code'],
+    ['foreign tenant', 'hrn:eventcode:other-tenant.example:their-team:secret-code'],
+    ['malformed (missing code segment)', 'hrn:eventcode:hadronmemory.com:hadron-dev-team'],
+  ])('404s a %s event code URN with the neutral not-found text', async (_n, urn) => {
     mockRequest.mockResolvedValueOnce({ resolveUrn: null });
     const load = await importLoad();
     let e: { status?: number; body?: { message?: string } } = {};
@@ -465,11 +504,11 @@ describe('/app/u/[urn] — unresolvable and inaccessible URNs 404', () => {
     expect(e.body?.message).not.toContain('No canonical portal page');
   });
 
-  it('500s (not a broken redirect) when an action resolves without a memoryId', async () => {
+  it('500s (not a broken redirect) when an event code resolves without a memoryId', async () => {
     mockRequest.mockResolvedValueOnce({
-      resolveUrn: { kind: 'action', id: 'reg-1', memoryId: null, organizationId: null },
+      resolveUrn: { kind: 'eventcode', id: 'reg-1', memoryId: null, organizationId: null },
     });
-    const r = await expectError('hrn:action:hadronmemory.com:hadron-dev-team:gate-an-issue');
+    const r = await expectError('hrn:eventcode:hadronmemory.com:hadron-dev-team:gate-an-issue');
     expect(r.status).toBe(500);
   });
 

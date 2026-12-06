@@ -169,25 +169,31 @@ describe('Urn.svelte — linked chip (#826)', () => {
   });
 });
 
-// #1360 — an action URN (hrn:action:<root>:<agent-slug>:<code>, server#2610)
-// is labelled `action`, not the `unknown` fallback, and its resolver link and
-// copy-URL button are live now that /app/u/ opens the register entry.
-describe('Urn.svelte — action URN chip (#1360)', () => {
-  const ACTION = 'hrn:action:hadronmemory.com:hadron-dev-team:gate-an-issue';
+// #1360 / #2654 — an event code URN (hrn:eventcode:<root>:<agent-slug>:<code>,
+// hadron-server#3669) is labelled by the library's display type, not the
+// `unknown` fallback, and links to /app/u/. The retired `hrn:action:` spelling
+// is not labelled as one.
+describe('Urn.svelte — event code URN chip (#2654)', () => {
+  const REST = 'hadronmemory.com:hadron-dev-team:gate-an-issue';
+  const EVENT_CODE = `hrn:eventcode:${REST}`;
 
-  it('labels the chip `action` and shows the bare root:agent:code', () => {
-    const { body } = render(Urn, { props: { value: ACTION } });
-    expect(body).toContain('action:');
+  it('labels the chip `eventcode` and shows the bare root:agent:code', () => {
+    const { body } = render(Urn, { props: { value: EVENT_CODE } });
+    expect(body).toContain('eventcode:');
     expect(body).not.toContain('unknown');
-    expect(body).toContain('hadronmemory.com:hadron-dev-team:gate-an-issue');
+    expect(body).toContain(REST);
   });
 
   it('keeps the label and links to the resolver when given the bare form plus a type', () => {
-    const { body } = render(Urn, {
-      props: { value: 'hadronmemory.com:hadron-dev-team:gate-an-issue', type: 'action', linked: true },
-    });
-    expect(body).toContain('action:');
-    expect(body).toContain(`href="/app/u/${ACTION}"`);
+    const { body } = render(Urn, { props: { value: REST, type: 'eventcode', linked: true } });
+    expect(body).toContain('eventcode:');
+    expect(body).toContain(`href="/app/u/${EVENT_CODE}"`);
+  });
+
+  it('does not read or rewrite an old hrn:action value as an event code', () => {
+    const { body } = render(Urn, { props: { value: `hrn:action:${REST}`, linked: true } });
+    expect(body).not.toContain('eventcode');
+    expect(body).toContain('unknown');
   });
 });
 

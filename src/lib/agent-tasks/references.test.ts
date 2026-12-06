@@ -162,6 +162,12 @@ describe('referenceLink (acceptance 1, the one link rule)', () => {
     expect(referenceLink(ref('NODE', 'hrn:node:acme.com:team:x'), app)).toEqual({ kind: 'urn', urn: 'hrn:node:acme.com:team:x', linked: true });
   });
 
+  it('an event code URN is a resolver chip, and the retired hrn:action spelling is not linked (#2654)', () => {
+    const urn = 'hrn:eventcode:acme.com:team:gate-an-issue';
+    expect(referenceLink(ref('URL', urn), app)).toEqual({ kind: 'urn', urn, linked: true });
+    expect(referenceLink(ref('URL', 'hrn:action:acme.com:team:gate-an-issue'), app)).toEqual({ kind: 'text' });
+  });
+
   it('a URN carrying a format character is text, never a chip', () => {
     expect(referenceLink(ref('NODE', 'hrn:node:acme.com:team:‮x'), app)).toEqual({ kind: 'text' });
   });
