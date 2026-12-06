@@ -4,6 +4,7 @@
   // configs. The GitHub/Exchange markup moved here from the org dashboard
   // (+page.svelte); the AI section moved from the standalone /ai-configs route.
   import { page } from '$app/stores';
+  import { invalidateAll } from '$app/navigation';
   import { env } from '$env/dynamic/public';
   import { tick, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
@@ -209,12 +210,14 @@
     onUpdated: ({ form: updated }) => {
       if (!lastGoogleDelete) { afterIntegrationFormUpdate(); return; }
       googleOutcome = { ok: updated.message?.type === 'success', ...lastGoogleDelete };
+      // A refused disconnect leaves a stale row listed with its switch on; ask for the rows again (QA F2).
+      if (!googleOutcome.ok) void invalidateAll();
       lastGoogleDelete = null;
       finishGoogleDisconnect?.();
     },
     onError: (event) => {
       if (lastGoogleDelete) {
-        googleOutcome = { ok: false, ...lastGoogleDelete };
+        googleOutcome = { ok: false, unconfirmed: true, ...lastGoogleDelete };
         lastGoogleDelete = null;
         finishGoogleDisconnect?.();
       }
@@ -226,10 +229,13 @@
       if (!confirm(disconnectConfirmText(conn))) {
         setDeleteExchangeConnection('');
         cancel();
-        finishGoogleDisconnect?.();
+        finishGoogleDisconnect?.('declined');
         return;
       }
-      lastGoogleDelete = conn && isGoogleProvider(conn.provider) ? { provider: conn.provider as GoogleProvider, account: conn.mailboxEmail } : null;
+      const google = conn && isGoogleProvider(conn.provider) ? { provider: conn.provider as GoogleProvider, account: conn.mailboxEmail } : null;
+      // One delete at a time: both kinds share this form, so a second kind's answer would be read as the first's.
+      if (finishGoogleDisconnect && !google) { setDeleteExchangeConnection(''); cancel(); return; }
+      lastGoogleDelete = google;
       lastDeleteWasGoogle = lastGoogleDelete !== null;
       if (!lastDeleteWasGoogle) googleOutcome = null;
       setDeleteExchangeConnection(String(formData.get('connectionId') ?? ''));
@@ -241,13 +247,13 @@
   let lastGoogleDelete: { provider: GoogleProvider; account: string } | null = null;
   let lastDeleteWasGoogle = $state(false);
   let googleOutcome = $state<GoogleDisconnectOutcome | null>(null);
-  let finishGoogleDisconnect: (() => void) | null = null;
+  let finishGoogleDisconnect: ((how?: 'declined') => void) | null = null;
 
   let googleDisconnectForm = $state<HTMLFormElement>();
   /** Settles when the whole confirmed flow ends, so the hub can refuse a second switch until then. */
-  function disconnectGoogle(connectionId: string): Promise<void> {
+  function disconnectGoogle(connectionId: string): Promise<void | 'declined'> {
     if (finishGoogleDisconnect) return Promise.resolve();
-    const done = new Promise<void>((resolve) => { finishGoogleDisconnect = () => { finishGoogleDisconnect = null; resolve(); }; });
+    const done = new Promise<void | 'declined'>((resolve) => { finishGoogleDisconnect = (how) => { finishGoogleDisconnect = null; resolve(how); }; });
     setDeleteExchangeConnection(connectionId);
     void tick().then(() => googleDisconnectForm?.requestSubmit());
     return done;

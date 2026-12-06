@@ -6,8 +6,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { message, superValidate } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
+import { navigationCalls, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
-import { actionResultOf, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
+import { actionResultOf, submitEnhanced, submitEnhancedWithRawResult, submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
 import { setStubPage } from '$lib/test/stubs/app-stores';
 import Page from './+page.svelte';
 import { connectExchangeSchema, deleteExchangeConnectionSchema, githubAppCredentialsSchema, githubInstallationSchema, testExchangeConnectionSchema, unlinkGithubSchema } from './schema';
@@ -17,7 +18,7 @@ let mounted: Mounted<Record<string, unknown>> | undefined;
 let props: { data: unknown; form: unknown };
 let scrollTo: ReturnType<typeof vi.fn>;
 const noNavigation = (e: Event) => e.preventDefault();
-beforeEach(() => { scrollTo = vi.fn(); vi.spyOn(window, 'scrollTo').mockImplementation(scrollTo as never); document.addEventListener('submit', noNavigation, true); });
+beforeEach(() => { resetNavigationCalls(); scrollTo = vi.fn(); vi.spyOn(window, 'scrollTo').mockImplementation(scrollTo as never); document.addEventListener('submit', noNavigation, true); });
 afterEach(() => { document.removeEventListener('submit', noNavigation, true); mounted?.unmount(); mounted = undefined; vi.restoreAllMocks(); });
 
 async function mountPage() {
@@ -76,6 +77,8 @@ it('shows a refused Google disconnect once, as an alert in the hub', async () =>
   const root = await mountPage();
   await disconnectGoogle(root, await answered({ type: 'error', text: 'Not allowed.' }, 'g1', 403));
   expect(hubOf(root).textContent).toContain('Gmail for ada@example.com could not be disconnected. Try again.');
+  // QA F2: a refused disconnect leaves a stale row, so the rows are read again.
+  expect(navigationCalls.some((c) => c.fn === 'invalidateAll')).toBe(true);
   expect(root.textContent!.split('Not allowed.').length - 1).toBe(0);
   expect([...root.querySelectorAll('[role="alert"]')].filter((el) => !hubOf(root).contains(el) && el.textContent?.trim())).toHaveLength(0);
   expect(scrollTo).not.toHaveBeenCalled();
@@ -92,4 +95,29 @@ it('still reports a Microsoft delete in the page banner, and scrolls to it', asy
   expect(outside(root)).toContain('Connection removed.');
   expect(hubOf(root).textContent).not.toContain('disconnected');
   expect(scrollTo).toHaveBeenCalled();
+});
+
+// blind F1: a request that gets no answer may have succeeded, so the hub must not say it failed.
+it('says an unanswered Google disconnect may or may not have gone through, not that it failed', async () => {
+  const root = await mountPage();
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  root.querySelector<HTMLButtonElement>('[data-testid="google-toggle"][data-connected="true"]')!.click();
+  await tick(4);
+  await submitEnhancedWithRawResult(googleForm(root), { type: 'error', error: new Error('Failed to fetch') });
+  await tick(6);
+  const text = hubOf(root).textContent!;
+  expect(text).toContain('may or may not be disconnected');
+  expect(text).toContain('Reload the page and check before trying again.');
+  expect(text).not.toContain('could not be disconnected');
+  expect(scrollTo).not.toHaveBeenCalled();
+});
+
+// security F1: both kinds of delete share one form, so a Microsoft delete may not start while a Google one runs.
+it('refuses a Microsoft delete while a Google disconnect is in flight', async () => {
+  const root = await mountPage();
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  root.querySelector<HTMLButtonElement>('[data-testid="google-toggle"][data-connected="true"]')!.click();
+  await tick(4);
+  const msForm = root.querySelector<HTMLFormElement>('form[action="?/deleteExchangeConnection"]:not([hidden])')!;
+  expect((await submitEnhanced(msForm)).cancelled).toBe(true);
 });

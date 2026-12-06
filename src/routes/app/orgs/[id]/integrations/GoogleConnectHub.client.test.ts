@@ -185,6 +185,88 @@ describe('item 2: the disconnect outcome is the hub\'s own', () => {
   });
 });
 
+describe('review follow-ups at 415be329', () => {
+  // blind F2: a busy ancestor can hold back what a live region inside it says.
+  it('keeps the status region out of any aria-busy ancestor while a request runs', async () => {
+    never();
+    const { root } = mountHub();
+    toggle(root, 'ada@example.com', 'google-drive').click();
+    await tick(3);
+    expect(status(root)!.closest('[aria-busy="true"]')).toBeNull();
+  });
+
+  // blind F3: a declined confirm must not leave a focus plan behind for the next refresh.
+  it('does not move focus on a later refresh after the reader declined the confirm', async () => {
+    const { p, root } = mountHub({ ondisconnect: () => Promise.resolve('declined') });
+    const elsewhere = root.querySelector<HTMLButtonElement>('[data-testid="google-connect-new"]')!;
+    toggle(root, 'ada@example.com', 'gmail').click();
+    await tick(4);
+    elsewhere.focus();
+    p.connections = [...ADA, ...BOB]; // an unrelated refresh
+    await tick(4);
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  // UX F1: the refusal alert exists, empty, before it speaks.
+  it('mounts the refusal alert region before its text arrives', async () => {
+    const { p, root } = mountHub();
+    const region = root.querySelector('[data-testid="google-connect-refusal-region"]')!;
+    expect(region.getAttribute('role')).toBe('alert');
+    expect(region.textContent?.trim()).toBe('');
+    p.result = { state: 'start-failed', provider: 'gmail' };
+    await tick(2);
+    expect(root.querySelector('[data-testid="google-connect-refusal-region"]')).toBe(region);
+    expect(region.textContent).toContain('Failed to start Google sign-in.');
+  });
+
+  // UX F2: the sentence is decided when the reader acts, so it is spoken once and does not flip on the refresh.
+  it('says "no longer listed" when the last service goes, before and after the rows refresh', async () => {
+    let settle!: () => void;
+    const { p, root } = mountHub({ connections: BOB, ondisconnect: () => new Promise<void>((r) => (settle = r)) });
+    toggle(root, 'bob@example.com', 'gmail').click();
+    await tick(3);
+    p.disconnectOutcome = { ok: true, provider: 'gmail', account: 'bob@example.com' };
+    settle();
+    await tick(4);
+    const said = status(root)!.textContent?.trim();
+    expect(said).toBe('Gmail for bob@example.com disconnected. The account is no longer listed.');
+    p.connections = [];
+    await tick(3);
+    expect(status(root)!.textContent?.trim()).toBe(said);
+  });
+});
+
+describe('QA F1: focus survives the table re-render (real browser)', () => {
+  it('puts focus back again when it falls to <body> just after the restore', async () => {
+    let settle!: () => void;
+    const { p, root } = mountHub({ connections: [...ADA.slice(0, 1), ...BOB], ondisconnect: () => new Promise<void>((r) => (settle = r)) });
+    toggle(root, 'ada@example.com', 'gmail').click();
+    await tick(3);
+    p.connections = BOB;
+    settle();
+    await tick(4);
+    const aimed = document.activeElement as HTMLElement;
+    expect(aimed.closest('[data-account]')?.getAttribute('data-account')).toBe('bob@example.com');
+    aimed.blur(); // the re-render drops it
+    expect(document.activeElement).toBe(document.body);
+    await vi.waitFor(() => expect((document.activeElement as HTMLElement).closest('[data-account]')?.getAttribute('data-account')).toBe('bob@example.com'));
+  });
+});
+
+describe('local F2: the next action in the hub clears the last outcome', () => {
+  it('does not bring the old disconnect result back after a connect fails', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => failureResponse({ googleConnect: { state: 'start-failed', provider: 'google-drive' } }));
+    const { p, root } = mountHub();
+    p.disconnectOutcome = { ok: true, provider: 'gmail', account: 'ada@example.com' };
+    await tick(3);
+    expect(status(root)!.textContent).toContain('disconnected');
+    toggle(root, 'ada@example.com', 'google-drive').click();
+    await vi.waitFor(() => expect(navigationCalls.some((c) => c.fn === 'invalidateAll')).toBe(true));
+    await tick(4);
+    expect(status(root)!.textContent?.trim()).toBe('');
+  });
+});
+
 describe('item 3: a refused hint refreshes the page data', () => {
   it('re-reads the page after a failed connect, and not after a success', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => failureResponse({ googleConnect: { state: 'invalid-hint', provider: 'google-drive' } }));

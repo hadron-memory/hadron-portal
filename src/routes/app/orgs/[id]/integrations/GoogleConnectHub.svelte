@@ -43,7 +43,7 @@
     userId: string;
     result?: GoogleConnectResult | null;
     /** The page owns the confirmed disconnect flow; the hub only names the row. It settles when that flow ends. */
-    ondisconnect: (connectionId: string) => void | Promise<void>;
+    ondisconnect: (connectionId: string) => void | 'declined' | Promise<void | 'declined'>;
     disconnectOutcome?: DisconnectOutcome | null;
   } = $props();
 
@@ -57,6 +57,7 @@
     const provider = String(input.formData?.get?.('provider') ?? '') as GoogleProvider;
     const account = (input.formData?.get?.('account') as string | null | undefined) || null;
     pending = { verb: account ? 'on' : 'connect', provider, account };
+    dismissedOutcome = disconnectOutcome;
     return async ({ result, update }: { result?: { type?: string }; update: () => Promise<void> }) => {
       try {
         await update();
@@ -78,10 +79,22 @@
   // The same account's same switch; when that row is gone, the next account's first switch, else the
   // previous one's, else the first connect button. Never the page top.
   async function restoreFocus(plan: FocusPlan) {
+    const aim = () => {
+      const own = rowFor(plan.account)?.querySelector<HTMLElement>(`[data-testid="google-toggle"][data-provider="${plan.provider}"]`);
+      const first = (email: string | null) => rowFor(email)?.querySelector<HTMLElement>('[data-testid="google-toggle"]');
+      return own ?? first(plan.next) ?? first(plan.prev) ?? root?.querySelector<HTMLElement>('[data-testid="google-connect-new"]');
+    };
     await tick();
-    const own = rowFor(plan.account)?.querySelector<HTMLElement>(`[data-testid="google-toggle"][data-provider="${plan.provider}"]`);
-    const first = (email: string | null) => rowFor(email)?.querySelector<HTMLElement>('[data-testid="google-toggle"]');
-    (own ?? first(plan.next) ?? first(plan.prev) ?? root?.querySelector<HTMLElement>('[data-testid="google-connect-new"]'))?.focus();
+    aim()?.focus();
+    // The table re-renders its rows a moment after the data changes, which drops a focused switch to <body> (portal#3038
+    // QA, real browser). Re-assert while focus is still nowhere; stop as soon as it is anywhere.
+    for (const wait of [16, 50, 150]) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (!root?.isConnected) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement) return;
+      aim()?.focus();
+    }
   }
   $effect(() => {
     const current = connections;
@@ -91,15 +104,22 @@
   });
   // A refused disconnect changes no row, so nothing re-renders: the switch keeps its place and focus.
   let dismissedOutcome = $state<DisconnectOutcome | null>(null);
+  let rowGoes: { account: string; provider: GoogleProvider; gone: boolean } | null = null;
+  const accountGone = (o: DisconnectOutcome) => rowGoes && rowGoes.account === o.account && rowGoes.provider === o.provider ? rowGoes.gone : !accounts.some((a) => a.mailboxEmail === o.account);
   const outcome = $derived(disconnectOutcome && disconnectOutcome !== dismissedOutcome ? disconnectOutcome : null);
 
   function switchOff(row: GoogleAccountRow, provider: GoogleProvider, connectionId: string) {
     if (pending) return;
     const at = accounts.findIndex((a) => a.mailboxEmail === row.mailboxEmail);
     pending = { verb: 'off', provider, account: row.mailboxEmail };
+    // Known now, not after the refresh: the last service on in a row takes the row with it.
+    rowGoes = { account: row.mailboxEmail, provider, gone: Object.keys(row.services).length === 1 };
     dismissedOutcome = disconnectOutcome;
     focusPlan = { provider, account: row.mailboxEmail, next: accounts[at + 1]?.mailboxEmail ?? null, prev: accounts[at - 1]?.mailboxEmail ?? null, base: connections };
-    void Promise.resolve(ondisconnect(connectionId)).finally(() => {
+    void Promise.resolve(ondisconnect(connectionId)).then((how) => {
+      // A declined confirm changes nothing: drop the plan so a later, unrelated refresh cannot move focus.
+      if (how === 'declined') focusPlan = null;
+    }).finally(() => {
       pending = null;
       // Nothing to re-read after a refusal: put focus back where it was.
       if (focusPlan && disconnectOutcome && !disconnectOutcome.ok) { const plan = focusPlan; focusPlan = null; void restoreFocus(plan); }
@@ -138,7 +158,7 @@
   });
 </script>
 
-<section bind:this={root} aria-labelledby="google-hub-title" aria-busy={pending !== null} data-testid="google-connect-hub" class="mb-4 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+<section bind:this={root} aria-labelledby="google-hub-title" data-testid="google-connect-hub" class="mb-4 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
   <h3 id="google-hub-title" class="text-sm font-medium text-zinc-900 dark:text-white">{t('org.integrations.google.title', 'Google')}</h3>
   <p class="mt-1 mb-3 text-xs text-zinc-500 dark:text-zinc-400">{t('org.integrations.google.help', 'Turn a service on for an account you already connected and Google can skip the account picker.')}</p>
 
@@ -146,19 +166,22 @@
     {#if pending}
       <p class="mb-3 text-xs text-zinc-600 dark:text-zinc-400">{pendingText(pending)}</p>
     {:else if outcome?.ok}
-      <div class="mb-3 rounded-lg border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{accounts.some((a) => a.mailboxEmail === outcome.account)
-        ? t('org.integrations.google.disconnected', '{service} for {account} disconnected.', { service: label(outcome.provider), account: outcome.account })
-        : t('org.integrations.google.disconnectedGone', '{service} for {account} disconnected. The account is no longer listed.', { service: label(outcome.provider), account: outcome.account })}</div>
+      <div class="mb-3 rounded-lg border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{accountGone(outcome)
+        ? t('org.integrations.google.disconnectedGone', '{service} for {account} disconnected. The account is no longer listed.', { service: label(outcome.provider), account: outcome.account })
+        : t('org.integrations.google.disconnected', '{service} for {account} disconnected.', { service: label(outcome.provider), account: outcome.account })}</div>
     {/if}
   </LiveRegion>
   <div role="alert" data-testid="google-disconnect-alert">
     {#if outcome && !outcome.ok}
-      <div class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{t('org.integrations.google.disconnectFailed', '{service} for {account} could not be disconnected. Try again.', { service: label(outcome.provider), account: outcome.account })}</div>
+      <div class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">{outcome.unconfirmed
+        ? t('org.integrations.google.disconnectUnconfirmed', 'No answer came back for {service} for {account}, so it may or may not be disconnected. Reload the page and check before trying again.', { service: label(outcome.provider), account: outcome.account })
+        : t('org.integrations.google.disconnectFailed', '{service} for {account} could not be disconnected. Try again.', { service: label(outcome.provider), account: outcome.account })}</div>
     {/if}
   </div>
 
+  <div role="alert" data-testid="google-connect-refusal-region">
   {#if shown}
-    <div role="alert" data-testid="google-connect-refusal" data-state={shown.state} class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
+    <div data-testid="google-connect-refusal" data-state={shown.state} class="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
       {#if shown.state === 'invalid-hint'}
         <p>{noneEligible
           ? t('org.integrations.google.invalidHintNone', 'Google could not continue with that account for {service}. None of the accounts listed can be used for it, so continue without choosing one.', { service: label(shown.provider!) })
@@ -183,6 +206,7 @@
       {/if}
     </div>
   {/if}
+  </div>
 
   {#if accounts.length === 0}
     <p data-testid="google-hub-empty" class="mb-3 text-sm text-zinc-500 dark:text-zinc-400">{t('org.integrations.google.empty', 'No Google account is connected yet.')}</p>

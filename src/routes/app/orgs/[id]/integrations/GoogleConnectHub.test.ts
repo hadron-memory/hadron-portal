@@ -97,7 +97,7 @@ describe('GoogleConnectHub', () => {
     const out = html({ connections: [conn({ id: 'a' })] });
     expect(out).not.toMatch(/data-testid="google-toggle"[^>]*\sdisabled/);
     expect(out).not.toMatch(/aria-disabled="/);
-    expect(out).toMatch(/aria-busy="false"/);
+    expect(out).not.toMatch(/aria-busy="true"/);
   });
 
   it('keeps one accessible name per switch, whatever its state', () => {

@@ -97,6 +97,8 @@ export interface GoogleConnectResult {
 /** What the page learned from the confirmed disconnect it ran for the hub (portal#3028). */
 export interface GoogleDisconnectOutcome {
   ok: boolean;
+  /** The request got no answer, so the server may or may not have disconnected it (portal#3028 blind F1). */
+  unconfirmed?: boolean;
   provider: GoogleProvider;
   account: string;
 }
