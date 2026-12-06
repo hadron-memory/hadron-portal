@@ -302,7 +302,7 @@ export const actions: Actions = {
     };
     if (hint) body.accountHint = hint;
 
-    let nonce: string;
+    let encodedNonce: string;
     try {
       const res = await fetch(`${localUrl}/auth/${provider}/start`, {
         method: 'POST',
@@ -318,12 +318,18 @@ export const actions: Actions = {
       if (typeof started?.nonce !== 'string' || started.nonce === '') {
         return fail(500, { googleConnect: { state: 'start-failed' as const, provider } });
       }
-      nonce = started.nonce;
+      // portal#3028: a lone surrogate makes encodeURIComponent throw. It runs inside the guard, so a malformed
+      // nonce ends the attempt as start-failed; it is never repaired and no redirect is made.
+      try {
+        encodedNonce = encodeURIComponent(started.nonce);
+      } catch {
+        return fail(500, { googleConnect: { state: 'start-failed' as const, provider } });
+      }
     } catch {
       return fail(500, { googleConnect: { state: 'unreachable' as const, provider } });
     }
     // redirect() throws — must run outside the try so the catch can't swallow it.
-    redirect(303, `${publicUrl}/auth/${provider}?nonce=${encodeURIComponent(nonce)}`);
+    redirect(303, `${publicUrl}/auth/${provider}?nonce=${encodedNonce}`);
   },
 
   deleteExchangeConnection: async ({ request, locals }) => {

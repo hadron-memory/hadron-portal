@@ -16,7 +16,7 @@
   import { t } from '$lib/i18n/t';
   import type { PageData, ActionData } from './$types';
   import { exchangeReference } from '$lib/integrations/exchange-ref';
-  import { disconnectConfirmText, isGoogleProvider, type GoogleConnectResult } from '$lib/integrations/google-hub';
+  import { disconnectConfirmText, isGoogleProvider, type GoogleConnectResult, type GoogleDisconnectOutcome, type GoogleProvider } from '$lib/integrations/google-hub';
   import GoogleConnectHub from './GoogleConnectHub.svelte';
   import { orgRoleCanManage } from '$lib/ai-config-manage';
   import {
@@ -189,6 +189,8 @@
     clearOnSubmit: 'none',
     onUpdated: afterIntegrationFormUpdate,
   });
+  // portal#2751: the POST may have gone through, so say it is unconfirmed.
+  const deleteExchangeConnectionOnError = postFailureOnError((): MessageSink => deleteExchangeConnectionMessage, postFailureText({ kind: 'change', what: t('form.org-exchange-delete.unconfirmed', 'the connection was deleted') }));
   const initialDeleteExchangeConnectionForm = untrack(() => submittedForm<DeleteExchangeConnectionForm>(form, 'deleteExchangeConnection') as DeleteExchangeConnectionSuperform | null ?? data.deleteExchangeConnectionForm);
   const {
     form: deleteExchangeConnectionForm,
@@ -197,31 +199,58 @@
     submitting: deleteExchangeConnectionSubmitting,
     enhance: deleteExchangeConnectionEnhance,
   } = superForm<DeleteExchangeConnectionForm, App.Superforms.Message, DeleteExchangeConnectionForm>(initialDeleteExchangeConnectionForm, {
-    // portal#2751: the POST may have gone through, so say it is unconfirmed.
-    onError: postFailureOnError((): MessageSink => deleteExchangeConnectionMessage, postFailureText({ kind: 'change', what: t('form.org-exchange-delete.unconfirmed', 'the connection was deleted') })),
     validators: zod4Client(deleteExchangeConnectionSchema),
     validationMethod: 'oninput',
     scrollToError: 'smooth',
     autoFocusOnError: 'detect',
     clearOnSubmit: 'none',
-    onUpdated: afterIntegrationFormUpdate,
+    // portal#3028: a Google disconnect reports in the hub and leaves the page where it was; the banner and
+    // the scroll to it belong to the Microsoft cards.
+    onUpdated: ({ form: updated }) => {
+      if (!lastGoogleDelete) { afterIntegrationFormUpdate(); return; }
+      googleOutcome = { ok: updated.message?.type === 'success', ...lastGoogleDelete };
+      lastGoogleDelete = null;
+      finishGoogleDisconnect?.();
+    },
+    onError: (event) => {
+      if (lastGoogleDelete) {
+        googleOutcome = { ok: false, ...lastGoogleDelete };
+        lastGoogleDelete = null;
+        finishGoogleDisconnect?.();
+      }
+      return deleteExchangeConnectionOnError(event);
+    },
     onSubmit: ({ formData, cancel }) => {
       const id = String(formData.get('connectionId') ?? '');
       const conn = (data.org.exchangeConnections ?? []).find((c) => c.id === id);
       if (!confirm(disconnectConfirmText(conn))) {
         setDeleteExchangeConnection('');
         cancel();
+        finishGoogleDisconnect?.();
         return;
       }
+      lastGoogleDelete = conn && isGoogleProvider(conn.provider) ? { provider: conn.provider as GoogleProvider, account: conn.mailboxEmail } : null;
+      lastDeleteWasGoogle = lastGoogleDelete !== null;
+      if (!lastDeleteWasGoogle) googleOutcome = null;
       setDeleteExchangeConnection(String(formData.get('connectionId') ?? ''));
     },
   });
 
+  // The Google connection a confirmed disconnect was sent for, so its answer can be named in the hub. The
+  // shared delete action's result carries no provider.
+  let lastGoogleDelete: { provider: GoogleProvider; account: string } | null = null;
+  let lastDeleteWasGoogle = $state(false);
+  let googleOutcome = $state<GoogleDisconnectOutcome | null>(null);
+  let finishGoogleDisconnect: (() => void) | null = null;
+
   let googleDisconnectForm = $state<HTMLFormElement>();
-  async function disconnectGoogle(connectionId: string) {
+  /** Settles when the whole confirmed flow ends, so the hub can refuse a second switch until then. */
+  function disconnectGoogle(connectionId: string): Promise<void> {
+    if (finishGoogleDisconnect) return Promise.resolve();
+    const done = new Promise<void>((resolve) => { finishGoogleDisconnect = () => { finishGoogleDisconnect = null; resolve(); }; });
     setDeleteExchangeConnection(connectionId);
-    await tick();
-    googleDisconnectForm?.requestSubmit();
+    void tick().then(() => googleDisconnectForm?.requestSubmit());
+    return done;
   }
 
   function setTestExchangeConnection(connectionId: string) {
@@ -237,8 +266,8 @@
   const connectExchangeActionError = $derived(scopedActionError<ConnectExchangeForm>(form, 'connectExchange', $connectExchangeMessage, $connectExchangeErrors) ?? unconfirmedPostText($connectExchangeMessage));
   const testExchangeConnectionActionError = $derived(scopedActionError<TestExchangeConnectionForm>(form, 'testExchangeConnection', $testExchangeConnectionMessage, $testExchangeConnectionErrors, ['connectionId', '_kind']) ?? unconfirmedPostText($testExchangeConnectionMessage));
   const testExchangeConnectionActionSuccess = $derived(scopedActionSuccess<TestExchangeConnectionForm>(form, 'testExchangeConnection', $testExchangeConnectionMessage));
-  const deleteExchangeConnectionActionError = $derived(scopedActionError<DeleteExchangeConnectionForm>(form, 'deleteExchangeConnection', $deleteExchangeConnectionMessage, $deleteExchangeConnectionErrors, ['connectionId', '_kind']) ?? unconfirmedPostText($deleteExchangeConnectionMessage));
-  const deleteExchangeConnectionActionSuccess = $derived(scopedActionSuccess<DeleteExchangeConnectionForm>(form, 'deleteExchangeConnection', $deleteExchangeConnectionMessage));
+  const deleteExchangeConnectionActionError = $derived(lastDeleteWasGoogle ? null : scopedActionError<DeleteExchangeConnectionForm>(form, 'deleteExchangeConnection', $deleteExchangeConnectionMessage, $deleteExchangeConnectionErrors, ['connectionId', '_kind']) ?? unconfirmedPostText($deleteExchangeConnectionMessage));
+  const deleteExchangeConnectionActionSuccess = $derived(lastDeleteWasGoogle ? null : scopedActionSuccess<DeleteExchangeConnectionForm>(form, 'deleteExchangeConnection', $deleteExchangeConnectionMessage));
 </script>
 
 <svelte:head><title>Integrations · {org.name} · Hadron</title></svelte:head>
@@ -393,7 +422,7 @@
       userId={data.currentUserId ?? ''}
       result={(form as { googleConnect?: GoogleConnectResult } | null)?.googleConnect ?? null}
       ondisconnect={disconnectGoogle}
-      disconnecting={$deleteExchangeConnectionSubmitting}
+      disconnectOutcome={googleOutcome}
     />
     <form bind:this={googleDisconnectForm} method="POST" action="?/deleteExchangeConnection" use:deleteExchangeConnectionEnhance novalidate hidden>
       <input type="hidden" name="_kind" value={$deleteExchangeConnectionForm._kind} />
