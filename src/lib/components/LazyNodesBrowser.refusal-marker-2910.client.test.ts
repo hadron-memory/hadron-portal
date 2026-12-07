@@ -356,6 +356,28 @@ describe("the refusal marker's lifecycle (#2923)", () => {
     expect(await markerFor('Stored')).toBeNull();
   });
 
+  // BLIND on #3047: the refusal of a read that began before the save must not mark the saved record again.
+  it('a refusal arriving after an overwrite marks the other views of that read, not the saved one', async () => {
+    // The unknown type is not restored, so each view reads as modified and offers Save while its read is pending.
+    const modified = view([{ id: 'where', value: WHERE }, { id: 'types', value: ['bogus'] }]);
+    await stored(modified);
+    await localStorageViewStore.create(KEY, 'Twin', modified);
+    const pending = held();
+    answer = (p) => (p.has('where') ? pending.promise : { rows: [node(1)], hasMore: false });
+    const m = await mount(VIEWER);
+    await openStrip(m);
+    await choose(m, 'Twin');
+    await choose(m, 'Save');
+    expect(reads).toHaveLength(1);
+    pending.release({ refused: true });
+    await settle();
+    expect(await markerFor('Twin')).toBeNull();
+    expect(await markerFor('Stored')).toContain('seed');
+    answer = refusing;
+    await remount();
+    expect(reads.map(withQuery)).toEqual([true, false]);
+  });
+
   it('a retry still pending keeps the marker: reopening the view omits the value', async () => {
     await stored(view([{ id: 'where', value: WHERE }]));
     await localStorageViewStore.create(KEY, 'Plain', view([{ id: 'q', value: 'auth' }]));
