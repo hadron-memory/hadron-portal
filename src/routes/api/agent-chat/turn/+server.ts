@@ -1,5 +1,5 @@
 import { isClientKey, runChatTurn } from '$lib/server/llm/agentChatTurn.js';
-import { publicChatError } from '$lib/server/llm/chatError.js';
+import { CHAT_ERROR, publicChatError } from '$lib/server/llm/chatError.js';
 import type { RequestHandler } from './$types';
 
 /**
@@ -30,6 +30,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   }
   if (!body.agentId || !body.chatId || !body.userMessage) {
     return json({ error: 'agentId, chatId, and userMessage are required' }, 400);
+  }
+  // A page loaded before portal#2994 sends no key: tell its reader what to do, in words, rather than a field error.
+  if (body.clientKey === undefined) {
+    return json({ error: CHAT_ERROR.pageOutdated, code: 'pageOutdated' }, 400);
   }
   if (!isClientKey(body.clientKey)) {
     return json({ error: 'clientKey must be 1 to 200 characters' }, 400);

@@ -19,6 +19,7 @@ const CHOICES: ChatAiChoiceOption[] = [
   { value: 'cfg-fast', name: 'fast', provider: 'anthropic', model: 'haiku', isDefault: false, isAppChatbotConfig: true, unavailableReason: null },
 ];
 
+let resumeGate: Promise<void> | null = null;
 type Turn = (body: Record<string, unknown>) => Response | Promise<Response>;
 const bodies: Array<{ url: string; body: Record<string, unknown> }> = [];
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
@@ -33,6 +34,7 @@ function stub(turn: Turn) {
       return json({ chatId: 'chats:c1', conversationName: 'c', stageName: 's', welcomeMessage: null, welcomeError: null, scope: 'private' });
     }
     if (url.includes('/api/agent-chat/resume')) {
+      if (resumeGate) await resumeGate;
       return json({ chat: { title: 'c', conversationName: 'c', stageName: 's', scope: 'private', aiConfigChoice: null }, messages: [{ role: 'user', content: 'hello there', seq: 1, createdAt: '2026-12-07T00:00:00Z' }], hasOlder: false });
     }
     if (url.includes('/api/agent-chat/turn')) return turn(body);
@@ -71,6 +73,7 @@ afterEach(() => {
     try { m.unmount(); } catch { /* already unmounted */ }
   }
   live.clear();
+  resumeGate = null;
   vi.unstubAllGlobals();
 });
 
@@ -109,7 +112,53 @@ describe('AgentChat: the server-owned turn (#2994)', () => {
     await until(() => bodies.some((b) => b.url === '/api/agent-chat/resume'), 'the reload');
     expect(turns()).toHaveLength(2);
     expect(box().value).toBe('');
-    expect(text()).toMatch(/may have been sent/);
+    expect(text()).toMatch(/couldn't confirm your message was sent/);
+  });
+
+  // Review on #2994: an answer that doesn't prove what the server did is a lost answer, not a refusal.
+  it('a proxy page (non-JSON 504) is a lost answer: the same key once more, and the stored reply shows', async () => {
+    let n = 0;
+    stub(() => (++n === 1 ? new Response('<html>Gateway Timeout</html>', { status: 504 }) : json({ assistantMessage: 'stored reply', replayed: true })));
+    await openNewChat();
+    await send('hello there');
+    await until(() => text().includes('stored reply'), 'the replayed reply');
+    expect(turns()).toHaveLength(2);
+    expect(turns()[1].clientKey).toBe(turns()[0].clientKey);
+  });
+
+  it('a 5xx twice reloads and never refills: the turn may have run', async () => {
+    stub(() => json({ error: 'Chat request failed. Please try again.', code: 'failed' }, 500));
+    await openNewChat();
+    await send('hello there');
+    await until(() => bodies.some((b) => b.url === '/api/agent-chat/resume'), 'the reload');
+    expect(turns()).toHaveLength(2);
+    expect(box().value).toBe('');
+  });
+
+  it('busy on the same-key retry is this send\'s own turn still running: reload, never refill', async () => {
+    let n = 0;
+    stub(() => {
+      if (++n === 1) throw new TypeError('Failed to fetch');
+      return json({ error: 'Another reply in this chat is still being written. Wait for it to finish, then send again.', code: 'turnBusy', retryable: true }, 409);
+    });
+    await openNewChat();
+    await send('hello there');
+    await until(() => bodies.some((b) => b.url === '/api/agent-chat/resume'), 'the reload');
+    expect(box().value).toBe('');
+  });
+
+  it('the composer stays busy until the reload is done, so a new send cannot be overwritten by it', async () => {
+    let release!: () => void;
+    resumeGate = new Promise((r) => { release = r; });
+    stub(() => { throw new TypeError('Failed to fetch'); });
+    await openNewChat();
+    await send('hello there');
+    await until(() => bodies.some((b) => b.url === '/api/agent-chat/resume'), 'the reload to start');
+    await tick();
+    expect(box().disabled).toBe(true);
+    release();
+    await until(() => text().includes("couldn't confirm"), 'the notice');
+    expect(box().disabled).toBe(false);
   });
 
   it('a saved turn reloads with the route\'s copy and leaves the input empty', async () => {

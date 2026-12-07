@@ -62,6 +62,7 @@ export const CHAT_ERROR = {
   turnNotApplied: t('agent-chat.error.turn-not-applied', "Your message was saved, but the reply couldn't be added to the chat. Send another message to try again."),
   turnInFlight: t('agent-chat.error.turn-in-flight', 'Your message was saved and the reply is still being written. Reload the chat in a moment.'),
   turnReload: t('agent-chat.error.turn-reload', 'Your message was sent and the reply was saved. Reload the chat to see it.'),
+  pageOutdated: t('agent-chat.error.page-outdated', 'This page is out of date. Reload it, then send your message again.'),
   failed: t('agent-chat.error.failed', 'Chat request failed. Please try again.'),
 } as const;
 

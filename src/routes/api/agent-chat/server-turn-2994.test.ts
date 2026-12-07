@@ -126,6 +126,13 @@ describe('turn route: the server runs the turn', () => {
     expect(calls).toEqual([]);
   });
 
+  it('a body with no clientKey (a page loaded before #2994) is told to reload, in words', async () => {
+    const { res, body } = await turnRoute({ ...TURN, clientKey: undefined });
+    expect(res.status).toBe(400);
+    expect(body.code).toBe('pageOutdated');
+    expect(body.error).toMatch(/out of date\. Reload it/);
+  });
+
   it('a replay of the same key is one runChatTurn with that key; the stored reply is shown', async () => {
     handlers.runChatTurn = () => applied({ replayed: true });
     const first = await turnRoute(TURN);

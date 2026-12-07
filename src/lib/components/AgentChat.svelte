@@ -694,36 +694,46 @@
     // recovered by sending the SAME key once more: the server returns the stored turn and makes no second model call.
     // A new key is only ever a new send. The AI config is not sent: it is fixed when the chat starts (#2994 C1).
     const clientKey = crypto.randomUUID();
-    const sendTurn = () => fetch('/api/agent-chat/turn', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agentId, chatId, userMessage: text, appId, clientKey }),
-    });
-    let res: Response;
-    try {
+    // One attempt, read to the end. `unknown` is any answer that does not prove what the server did: no response, a
+    // body that isn't the route's JSON (a proxy's 502/504 page, a dropped read), or a 5xx. The route maps every
+    // refusal that comes before the write to a 4xx, so a 5xx may be a turn the server ran (review on #2994).
+    type TurnAnswer = { kind: 'answer'; ok: boolean; status: number; body: Record<string, unknown> } | { kind: 'unknown' };
+    const attempt = async (): Promise<TurnAnswer> => {
       try {
-        res = await sendTurn();
+        const res = await fetch('/api/agent-chat/turn', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ agentId, chatId, userMessage: text, appId, clientKey }),
+        });
+        const body: unknown = await res.json();
+        if (res.status >= 500 || body === null || typeof body !== 'object') return { kind: 'unknown' };
+        return { kind: 'answer', ok: res.ok, status: res.status, body: body as Record<string, unknown> };
       } catch {
-        res = await sendTurn();
+        return { kind: 'unknown' };
       }
-    } catch {
-      // Twice without an answer: the turn may have run. Never roll back and refill (a resend would be a second turn);
-      // reload what the server has, as a saved turn does.
+    };
+    let answer = await attempt();
+    const retried = answer.kind === 'unknown';
+    if (retried) answer = await attempt();
+    // Still unknown after the same-key retry, or the retry found THIS key's turn still running (busy): the turn may
+    // have run. Never roll back and refill (a resend would be a second turn); reload what the server has. `sending`
+    // stays true until the reload is done, so a new send can't be overwritten by it.
+    if (answer.kind === 'unknown' || (retried && answer.body.code === 'turnBusy')) {
+      await handlePartialTurn(chatId, issuedWindow, t('agent-chat.turn.unconfirmed', "We couldn't confirm your message was sent, so the chat has been reloaded to check. Look before you send it again."));
       sending = false;
-      await handlePartialTurn(chatId, issuedWindow, t('agent-chat.turn.connection-lost', 'The connection dropped while your message was being sent, so it may have been sent. The chat has been reloaded to check. Look before you send it again.'));
       return;
     }
+    const { ok, status, body } = answer;
     try {
-      const body = await res.json();
-      if (!res.ok) {
+      if (!ok) {
         // portal#916: the server saved both messages before refusing the extraction. A rollback plus refill would
         // invite a resend that duplicates the turn, so reload instead. The route sets the flag only for a
         // recognised structured marker; without it this is today's failure path, unchanged.
-        if (res.status === 409 && body.partialTurn === true) {
+        if (status === 409 && body.partialTurn === true) {
           await handlePartialTurn(chatId, issuedWindow, typeof body.error === 'string' && body.error.trim() !== '' ? body.error : t('agent-chat.partial-turn.generic', "Your message was sent and the reply was saved. You don't need to send it again."));
           return;
         }
-        throw new Error(body.error ?? 'Turn failed');
+        throw new Error(typeof body.error === 'string' ? body.error : 'Turn failed');
       }
 
       // Assistant bubble
@@ -731,21 +741,21 @@
         ...messages,
         {
           role: 'assistant',
-          content: body.assistantMessage ?? '',
+          content: typeof body.assistantMessage === 'string' ? body.assistantMessage : '',
           seq: nextOptimisticSeq(),
           createdAt: new Date().toISOString(),
         },
       ];
       scrollMessagesToBottom();
 
-      if (body.stageTransitioned && body.newStageName && activeChatMeta) {
+      const newStageName = typeof body.newStageName === 'string' ? body.newStageName : '';
+      const handoff = typeof body.conversationHandoff === 'string' ? body.conversationHandoff : '';
+      if (body.stageTransitioned && newStageName && activeChatMeta) {
         const from = activeChatMeta.stageName ?? '';
-        const toLabel = body.conversationHandoff
-          ? `${body.conversationHandoff}/${body.newStageName}`
-          : body.newStageName;
-        activeChatMeta = { ...activeChatMeta, stageName: body.newStageName };
-        if (body.conversationHandoff) {
-          activeChatMeta = { ...activeChatMeta, conversationName: body.conversationHandoff };
+        const toLabel = handoff ? `${handoff}/${newStageName}` : newStageName;
+        activeChatMeta = { ...activeChatMeta, stageName: newStageName };
+        if (handoff) {
+          activeChatMeta = { ...activeChatMeta, conversationName: handoff };
         }
         stageToast = { from, to: toLabel };
         setTimeout(() => {
