@@ -1,0 +1,52 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { mountComponent, type Mounted } from '$lib/test/mountComponent';
+import LazyNodesBrowser from './LazyNodesBrowser.svelte';
+
+const OWN = 'own-memory', BASE = 'private-base-one', OTHER = 'private-base-two';
+const segment = (memoryId: string, loc: string, sourceMemoryName: string | null) => ({
+  id: `segment:${memoryId}:${loc}`, memoryId, loc, name: loc, description: null, nodeType: '', tags: [], hasNode: false, sourceMemoryName,
+});
+const page = (rows: unknown[]) => new Response(JSON.stringify({ rows, hasMore: false, endCursor: null, shadows: [] }));
+const failure = () => new Response('unavailable', { status: 503 });
+let mounted: Mounted<Record<string, unknown>> | undefined;
+let rows: unknown[];
+let folderReply: () => Promise<Response>;
+const entries = (id: string) => [...mounted!.target.querySelectorAll(`[data-testid="${id}"] > span`)].map((s) => s.textContent);
+async function openAll() {
+  mounted = mountComponent(LazyNodesBrowser as never, { memoryId: OWN } as never) as Mounted<Record<string, unknown>>;
+  await vi.waitFor(() => expect(mounted!.target.querySelectorAll('button[aria-label="Expand"]')).toHaveLength(rows.length));
+  for (const button of mounted.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')) button.click();
+}
+beforeEach(() => {
+  rows = [segment(OWN, 'a', null), segment(BASE, 'a', 'Atlas'), segment(OTHER, 'a', 'Beacon')];
+  folderReply = async () => failure();
+  window.localStorage.clear();
+  window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
+  vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname !== `/app/memories/${OWN}/nodes/children`) throw new Error('unexpected endpoint');
+    return url.searchParams.get('parent') === '' ? Promise.resolve(page(rows)) : folderReply();
+  });
+});
+afterEach(() => { mounted?.unmount(); mounted = undefined; vi.unstubAllGlobals(); });
+
+it('names two readable inherited memories in failure announcements while own wording stays unchanged', async () => {
+  await openAll();
+  await vi.waitFor(() => expect(entries('tree-failed')).toEqual(['Could not load folder a.', 'Could not load folder a from Atlas.', 'Could not load folder a from Beacon.']));
+});
+it('names two readable inherited memories in loading announcements', async () => {
+  folderReply = () => new Promise<Response>(() => {});
+  await openAll();
+  await vi.waitFor(() => expect(entries('tree-loading')).toEqual(['Loading a…', 'Loading folder a from Atlas…', 'Loading folder a from Beacon…']));
+});
+it('falls back for an unreadable memory without displaying its ID', async () => {
+  rows = [segment(OWN, 'a', null), segment(BASE, 'a', null), segment(OTHER, 'a', 'Beacon')];
+  await openAll();
+  await vi.waitFor(() => expect(entries('tree-failed')).toEqual(['Could not load folder a.', 'Could not load inherited folder a.', 'Could not load folder a from Beacon.']));
+  expect(mounted!.target.innerHTML).not.toContain(BASE);
+});
+it('keeps unambiguous inherited wording even when its memory name is readable', async () => {
+  rows = [segment(BASE, 'solo', 'Atlas')];
+  await openAll();
+  await vi.waitFor(() => expect(entries('tree-failed')).toEqual(['Could not load folder solo.']));
+});
