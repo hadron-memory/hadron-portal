@@ -147,12 +147,12 @@ describe('/app/apps/new default action', () => {
 
   const coded = (code: string, message: string) => ({ response: { errors: [{ message, extensions: { code } }] } });
   const COLLISION = 'An app with URN "holger:my-app" already exists';
-  type R = { status: number; data: { form: { errors: { urn?: string[] }; message?: { text: string }; data: { name: string; urn: string } } } };
-  async function submit(rejection: unknown): Promise<R> {
+  type CreateAppActionResult = { status: number; data: { form: { errors: { urn?: string[] }; message?: { text: string }; data: { name: string; urn: string } } } };
+  async function submit(rejection: unknown): Promise<CreateAppActionResult> {
     routeFetch({ mine: [OWN], pub: [PUB] });
     mockRequest.mockRejectedValueOnce(rejection);
     const { actions } = await importMod();
-    return (await actions.default(actionEv({ agentId: 'a-own', name: 'My App', urn: 'my-app', appType: 'WORKSTATION' }))) as R;
+    return (await actions.default(actionEv({ agentId: 'a-own', name: 'My App', urn: 'my-app', appType: 'WORKSTATION' }))) as CreateAppActionResult;
   }
 
   it('maps a coded CONFLICT for a taken app URN to the URN field error, with no banner and the entered values kept', async () => {
@@ -167,7 +167,8 @@ describe('/app/apps/new default action', () => {
     'keeps a CONFLICT for something else off the URN field: %s', async (text) => {
       const result = await submit(coded('CONFLICT', text));
       expect(result.data.form.errors.urn).toBeUndefined();
-      expect(result.data.form.message?.text).toBeTruthy();
+      expect(result.status).toBe(500);
+      expect(result.data.form.message?.text).toBe('Something went wrong on our side.');
     },
   );
 
