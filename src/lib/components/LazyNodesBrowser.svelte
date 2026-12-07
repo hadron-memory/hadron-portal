@@ -187,6 +187,19 @@
   // windowed in and out of the DOM, so its own text cannot be the live region.
   const failedFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'failed' ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc) }] : [])));
 
+  // The visible verbs stay short; the accessible name identifies the folder
+  // and whether it comes from an inherited memory. TOP is not a folder loc.
+  const folderActionName = (action: 'retry' | 'more', memory: string, loc: string) => {
+    if (loc === TOP) return action === 'retry' ? t('nodes-tab.retry', 'Retry') : t('nodes-tab.more-nodes', 'Load more nodes');
+    const inherited = memory !== memoryId;
+    if (action === 'retry') return inherited
+      ? t('nodes-tab.retry-inherited-folder', 'Retry inherited folder {loc}', { loc })
+      : t('nodes-tab.retry-folder', 'Retry folder {loc}', { loc });
+    return inherited
+      ? t('nodes-tab.more-inherited-folder', 'Load more nodes in inherited folder {loc}', { loc })
+      : t('nodes-tab.more-folder', 'Load more nodes in folder {loc}', { loc });
+  };
+
   // Bounded window: only the rows in (and just around) the scroller's viewport are mounted.
   let scrollTop = $state(0);
   // The scroller is a fixed max-h-[28rem] (448px), so the fallback is exact until it scrolls.
@@ -741,11 +754,11 @@
               <span class="text-xs text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</span>
             {:else if row.status === 'failed'}
               <span class="text-xs text-red-600 dark:text-red-400">{t('nodes-tab.failed', 'Could not load this page.')}</span>
-              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.memory, row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
+              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" aria-label={folderActionName('retry', row.memory, row.loc)} onclick={() => loadFolder(row.memory, row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
             {:else if row.status === 'empty'}
               <span class="text-xs text-zinc-500">{row.loc === TOP ? noneText : t('nodes-tab.no-children', 'No child nodes.')}</span>
             {:else}
-              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => loadFolder(row.memory, row.loc)}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
+              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" aria-label={folderActionName('more', row.memory, row.loc)} onclick={() => loadFolder(row.memory, row.loc)}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
             {/if}
           </li>
         {/each}
