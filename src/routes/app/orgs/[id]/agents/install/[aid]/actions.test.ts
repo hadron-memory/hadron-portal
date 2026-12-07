@@ -177,6 +177,19 @@ describe('install agent action', () => {
     expect(fieldError(result, 'urn')).toBe(installStrings.errorUrnCollision());
   });
 
+  // portal#3040: hadron-server#6188 answers a taken App URN with APP_URN_TAKEN; the code alone decides, whatever the prose says.
+  it('puts a coded APP_URN_TAKEN on the URN field, judged on the code alone', async () => {
+    mockRequest.mockRejectedValueOnce({
+      response: { errors: [{ message: 'That handle is spoken for', extensions: { code: 'APP_URN_TAKEN' } }] },
+    });
+
+    const result = await runInstall(baseFields);
+
+    expect(result).toMatchObject({ status: 409 });
+    expect(fieldError(result, 'urn')).toBe(installStrings.errorUrnCollision());
+    expect(superFormFrom(result)?.message).toBeUndefined();
+  });
+
   it('keeps a CONFLICT that is not a taken URN off the URN field', async () => {
     mockRequest.mockRejectedValueOnce({
       response: { errors: [{ message: 'Another change won the race', extensions: { code: 'CONFLICT' } }] },
