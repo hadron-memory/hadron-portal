@@ -444,6 +444,8 @@
     // portal#2923: an overwritten view starts clean. A value it still holds that the server refuses is
     // sent once on the next reopen, and marked again.
     saved: (viewId: string) => {
+      // A read begun before the save must not mark the rewritten record again; its other views keep theirs.
+      readViews.delete(viewId);
       if (listKey) forgetRefusal(listKey, viewId, QUERY_KEYS);
     },
   };
