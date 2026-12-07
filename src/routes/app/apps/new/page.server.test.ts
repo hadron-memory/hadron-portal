@@ -158,7 +158,7 @@ describe('/app/apps/new default action', () => {
   it('maps a coded CONFLICT for a taken app URN to the URN field error, with no banner and the entered values kept', async () => {
     const result = await submit(coded('CONFLICT', COLLISION));
     expect(result.status).toBe(409);
-    expect(result.data.form.errors.urn).toEqual(['An app with that URN already exists.']);
+    expect(result.data.form.errors.urn).toEqual(['An app with that URN already exists. Choose a different URN.']);
     expect(result.data.form.message).toBeUndefined();
     expect(result.data.form.data).toMatchObject({ name: 'My App', urn: 'my-app' });
   });
