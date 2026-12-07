@@ -380,11 +380,11 @@
 
   {#if appId}
     <section class="rounded-md border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-      {#if llm?.status === 'ready'}
+      {#if llm?.status === 'configured'}
         <!-- #928: say WHERE the config came from — an inherited one is the case
              the old readiness check refused. -->
         <p class="mb-3 text-xs text-zinc-500 dark:text-zinc-400">
-          {t('agent-tester.llm-provider.using', 'Using the "{name}" config from {level}: {provider} · {model}', {
+          {t('agent-tester.llm-provider.found', 'Found the "{name}" config from {level}: {provider} · {model}. The server checks it when you run.', {
             name: llm.name,
             level: configLevelLabel(llm.ownerType),
             provider: llm.provider,

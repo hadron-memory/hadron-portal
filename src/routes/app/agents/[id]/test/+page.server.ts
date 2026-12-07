@@ -44,7 +44,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
   // Agent's own `default` config, so an Agent inheriting a valid Org or Host
   // config was blocked as "not configured" although every turn would have run.
   const llm = await llmReadiness(client, agent.id);
-  const llmProviderConfigured = llm.status === 'ready';
+  const llmProviderConfigured = llm.status === 'configured';
 
   // Fixtures live as system-type nodes at `fixtures:*` in the agent's
   // system memory (Q1 = B). Decode each and surface summaries.
@@ -113,13 +113,15 @@ async function loadTesterApps(client: ReturnType<typeof gqlClient>, agentId: str
  * endpoint refusal, the credential check) no longer apply. The server's refusal at run time is the authority: a chat
  * it will not run (a person's Agent or App, a platform-key or keyless config) is refused then, with its own message.
  *
- * - `ready`: a config resolves. Which level it came from is reported.
+ * - `configured`: a config resolves. Which level it came from is reported. This is NOT a promise the run will go
+ *   (blind review on #3052): the run uses the chosen App and the server's own eligibility rules, which the portal
+ *   can't ask ahead of time, so the page says which config it found and leaves the verdict to the run.
  * - `not-configured`: NoAiConfigAvailableError, in the server's words (they name the config and level when a nearer
  *   config exists without a key, spec 036).
  * - `unavailable`: any other refusal, shown verbatim.
  */
 export type LlmReadiness =
-  | { status: 'ready'; name: string; ownerType: string; provider: string; model: string }
+  | { status: 'configured'; name: string; ownerType: string; provider: string; model: string }
   | { status: 'not-configured'; detail: string | null }
   | { status: 'unavailable'; detail: string | null };
 
@@ -129,7 +131,7 @@ async function llmReadiness(client: ReturnType<typeof gqlClient>, agentId: strin
       resolveAIConfig: { name: string; ownerType: string; provider: string; model: string };
     }>(AI_CONFIG_READINESS_QUERY, { name: 'default', agentRef: agentId });
     const { name, ownerType, provider, model } = r.resolveAIConfig;
-    return { status: 'ready', name, ownerType, provider, model };
+    return { status: 'configured', name, ownerType, provider, model };
   } catch (e: unknown) {
     // Only the SERVER's answer is shown. A transport failure's message is not:
     // graphql-request packs the request into it (the #468 leak), so it gets

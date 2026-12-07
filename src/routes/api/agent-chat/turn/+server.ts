@@ -22,13 +22,19 @@ import type { RequestHandler } from './$types';
 export const POST: RequestHandler = async ({ request, locals }) => {
   if (!locals.token) return json({ error: 'Unauthorized' }, 401);
 
-  let body: { agentId?: string; chatId?: string; userMessage?: string; clientKey?: unknown };
+  let parsed: unknown;
   try {
-    body = await request.json();
+    parsed = await request.json();
   } catch {
     return json({ error: 'Invalid JSON body' }, 400);
   }
-  if (!body.agentId || !body.chatId || !body.userMessage) {
+  // Blind review on #3052: valid JSON is not yet a body. `null`, an array, or a field of the wrong type is refused
+  // here, before anything reaches the server.
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return json({ error: 'Invalid JSON body' }, 400);
+  }
+  const body = parsed as { agentId?: unknown; chatId?: unknown; userMessage?: unknown; clientKey?: unknown };
+  if (!isNonEmptyString(body.agentId) || !isNonEmptyString(body.chatId) || !isNonEmptyString(body.userMessage)) {
     return json({ error: 'agentId, chatId, and userMessage are required' }, 400);
   }
   // A page loaded before portal#2994 sends no key: tell its reader what to do, in words, rather than a field error.
@@ -60,6 +66,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     }, safe.status);
   }
 };
+
+function isNonEmptyString(v: unknown): v is string {
+  return typeof v === 'string' && v !== '';
+}
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });

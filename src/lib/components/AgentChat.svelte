@@ -238,6 +238,7 @@
   // Spec 016 — welcome turn is best-effort; surface its failure as a
   // soft hint rather than blocking the chat. Cleared on first send.
   let welcomeNotice = $state<string | null>(null);
+  const aiConfigKeptFull = t('agent-chat.ai-config.kept-full', 'A chat keeps the AI config it started with. Start a new chat to use another.');
 
   let messagesEl: HTMLDivElement | null = $state(null);
 
@@ -705,9 +706,15 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ agentId, chatId, userMessage: text, appId, clientKey }),
         });
-        const body: unknown = await res.json();
-        if (res.status >= 500 || body === null || typeof body !== 'object') return { kind: 'unknown' };
-        return { kind: 'answer', ok: res.ok, status: res.status, body: body as Record<string, unknown> };
+        const parsed: unknown = await res.json();
+        if (res.status >= 500 || parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { kind: 'unknown' };
+        const body = parsed as Record<string, unknown>;
+        // Blind review on #3052: an answer counts only in the route's own shape. A 2xx carries the reply; a 4xx carries
+        // its error (or the partial-turn flag). Anything else (`{}` from a proxy, say) proves nothing either way.
+        if (res.ok ? typeof body.assistantMessage !== 'string' : typeof body.error !== 'string' && body.partialTurn !== true) {
+          return { kind: 'unknown' };
+        }
+        return { kind: 'answer', ok: res.ok, status: res.status, body };
       } catch {
         return { kind: 'unknown' };
       }
@@ -715,10 +722,11 @@
     let answer = await attempt();
     const retried = answer.kind === 'unknown';
     if (retried) answer = await attempt();
-    // Still unknown after the same-key retry, or the retry found THIS key's turn still running (busy): the turn may
-    // have run. Never roll back and refill (a resend would be a second turn); reload what the server has. `sending`
-    // stays true until the reload is done, so a new send can't be overwritten by it.
-    if (answer.kind === 'unknown' || (retried && answer.body.code === 'turnBusy')) {
+    // Still unknown after the same-key retry, or the retry was refused at all: the first attempt may have run, and a
+    // refusal of the retry (busy, a rate limit, a lapsed session) says nothing about it (blind review on #3052). Never
+    // roll back and refill (a resend would be a second turn); reload what the server has. A partial turn keeps its own
+    // notice below. `sending` stays true until the reload is done, so a new send can't be overwritten by it.
+    if (answer.kind === 'unknown' || (retried && !answer.ok && answer.body.partialTurn !== true)) {
       await handlePartialTurn(chatId, issuedWindow, t('agent-chat.turn.unconfirmed', "We couldn't confirm your message was sent, so the chat has been reloaded to check. Look before you send it again."));
       sending = false;
       return;
@@ -1276,6 +1284,12 @@
              `nextOptimisticSeq`). Counterless legacy rows fall back to their
              index, which is stable for them specifically: they are the OLDEST
              part of a thread, so nothing is ever prepended in front of them. -->
+        <!-- UX review on #3052: with no welcome turn (#2994 W1) a new chat opens empty; say whose move it is. -->
+        {#if activeChatId && !loadingChat && !sending && messages.length === 0}
+          <p data-testid="chat-empty" class="text-center text-sm text-zinc-500 dark:text-zinc-400">
+            {t('agent-chat.empty', 'Send a message to start the chat.')}
+          </p>
+        {/if}
         {#each messages as msg, idx (msg.seq ?? `legacy-${idx}`)}
           <div class="flex {msg.role === 'user' ? 'justify-end' : 'justify-start'}">
             {#if msg.role === 'user'}
@@ -1400,7 +1414,7 @@
            its reason in the label: the server's list never carries a config's own disabled state.
            `min-w-0` lets a long label give way on a phone (#740). -->
       <div class="flex items-center gap-2 border-t border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
-        <label for="agent-chat-ai-config" class="shrink-0 text-zinc-500 dark:text-zinc-400">{t('agent-chat.ai-config.label', 'AI config')}</label>
+        <label for="agent-chat-ai-config" class="shrink-0 text-zinc-500 dark:text-zinc-400 {activeChatId !== null ? 'opacity-50' : ''}">{t('agent-chat.ai-config.label', 'AI config')}</label>
         <select
           id="agent-chat-ai-config"
           value={shownAiChoice ?? ''}
@@ -1416,7 +1430,11 @@
         {#if activeChatId !== null}
           <!-- portal#2994 C1: the server's turn takes no config choice, so a chat keeps the one it started with. One short
                line beside the picker: the select gives way (truncates), never the transcript on a short phone. -->
-          <span id="agent-chat-ai-config-help" data-testid="ai-config-help" class="shrink-0 whitespace-nowrap text-xs text-zinc-600 dark:text-zinc-400">{t('agent-chat.ai-config.kept', 'Set for this chat')}</span>
+          <!-- UX review on #3052: the short line alone named neither the reason nor the way out. The full sentence is
+               what a screen reader hears, and what a wide chat panel shows (its own width, @4xl, never the viewport: portal#2088); a narrow one keeps the short line. -->
+          <span id="agent-chat-ai-config-help" class="sr-only">{aiConfigKeptFull}</span>
+          <span data-testid="ai-config-help" aria-hidden="true" class="shrink-0 whitespace-nowrap text-xs text-zinc-600 @4xl:hidden dark:text-zinc-400">{t('agent-chat.ai-config.kept', 'Set for this chat')}</span>
+          <span data-testid="ai-config-help-full" aria-hidden="true" class="hidden min-w-0 text-xs text-zinc-600 @4xl:inline dark:text-zinc-400">{aiConfigKeptFull}</span>
         {/if}
       </div>
     {/if}
