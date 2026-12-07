@@ -427,3 +427,63 @@ describe('the notice gives each removed part its own cause (#2923)', () => {
     expect(text(m, DROPPED)).toBe("This view's saved property filter or sort is no longer valid, so it was removed.");
   });
 });
+
+// portal#3046: an accept clears the marker of every view applied while the read was in flight, not only
+// the current one, each only where what it stored is what was sent.
+describe('an accepted in-flight read clears its views’ markers (#3046)', () => {
+  // A marked view cannot be applied into a read still sending its refused value (the apply drops it and
+  // starts a new read), so the twin is the marked view the reader typed the value back into, then left.
+  it('every view applied while the accepted read was in flight loses its marker for the value sent', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    await localStorageViewStore.create(KEY, 'Twin', view([{ id: 'where', value: WHERE }]));
+    await localStorageViewStore.create(KEY, 'Plain', view([{ id: 'q', value: 'auth' }]));
+    const id = (await storedRecord('Stored')).id;
+    window.sessionStorage.setItem(`nodes-tab:refused:${KEY}:${id}`, JSON.stringify({ where: JSON.stringify(WHERE) }));
+    const m = await mount(VIEWER);
+    expect(reads.some(withQuery)).toBe(false);
+    const pending = held();
+    answer = (p) => (p.has('where') ? pending.promise : { rows: [node(1)], hasMore: false });
+    await applyRaw(m, WHERE);
+    expect(sent('where')).toEqual(WHERE);
+    reads = [];
+    await openStrip(m);
+    await choose(m, 'Twin');
+    // The twin holds exactly what is in flight: no new read.
+    expect(reads).toHaveLength(0);
+    pending.release({ rows: [node(1)], hasMore: false });
+    await settle();
+    expect(await markerFor('Stored')).toBeNull();
+    expect(await markerFor('Twin')).toBeNull();
+    await choose(m, 'Plain');
+    reads = [];
+    await choose(m, 'Stored');
+    expect(sent('where')).toEqual(WHERE);
+    expect(text(m, DROPPED)).toBe('');
+  });
+
+  it('a view applied in flight whose stored value is not the one sent keeps its marker', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    await localStorageViewStore.create(KEY, 'Twin', view([{ id: 'where', value: WHERE }]));
+    // Both are marked by one refusal, the twin applied while it was in flight (#2923).
+    const refusal = held();
+    const followUp = held();
+    answer = (p) => (p.has('where') ? refusal.promise : reads.length > 1 ? followUp.promise : { rows: [node(1)], hasMore: false });
+    const m = await mount(VIEWER);
+    await openStrip(m);
+    await choose(m, 'Twin');
+    refusal.release({ refused: true });
+    await settle();
+    expect(await markerFor('Stored')).toContain('seed');
+    expect(await markerFor('Twin')).toContain('seed');
+    // The read that follows the drop sends no filter. Stored, reopened while it is pending, joins it:
+    // both views stored the filter, the read did not send it, so the accept leaves both markers.
+    expect(last().has('where')).toBe(false);
+    const before = reads.length;
+    await choose(m, 'Stored');
+    expect(reads).toHaveLength(before);
+    followUp.release({ rows: [node(1)], hasMore: false });
+    await settle();
+    expect(await markerFor('Stored')).toContain('seed');
+    expect(await markerFor('Twin')).toContain('seed');
+  });
+});
