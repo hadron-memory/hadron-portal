@@ -19,6 +19,7 @@ vi.mock('$app/forms', async (importOriginal) => {
   return { ...original, enhance: realKitEnhance() };
 });
 import Hub from './GoogleConnectHub.svelte';
+import { viewRecordsKey, viewActiveKey } from '$lib/table/localStorageViewStore';
 
 const conn = (over: Record<string, unknown>) => ({
   id: 'c', organizationId: 'o1', userId: 'u1', provider: 'gmail', mailboxEmail: 'ada@example.com',
@@ -339,5 +340,28 @@ describe('item 5: the Services column cannot be hidden', () => {
     expect(root.querySelector('[data-testid="table-header"]')).not.toBeNull();
     expect(root.querySelector('details')).toBeNull();
     expect(root.textContent).not.toContain('Columns');
+  });
+});
+
+// portal#3039: a view saved while Services could still be hidden restores it visible. The stored sort is the
+// positive control that the restore ran (both accounts would otherwise list Ada first), and tick(10) awaits
+// ViewTabs' init chain (view list, active id, then applyView).
+describe('portal#3039: a saved view never hides Services', () => {
+  const KEY = 'org:integrations:google';
+  afterEach(() => window.localStorage.clear());
+
+  it('restores a stored services:false with Services visible, the sort applied, and nothing unsaved', async () => {
+    const view = { sorting: [{ id: 'mailboxEmail', desc: true }], columnFilters: [], globalFilter: '', columnVisibility: { services: false }, columnOrder: [], columnSizing: {}, pagination: { pageIndex: 0, pageSize: 25 } };
+    window.localStorage.setItem(viewRecordsKey(KEY), JSON.stringify([{ id: 'v1', listKey: KEY, name: 'Old', isDefault: true, createdAt: 't', updatedAt: 't', view }]));
+    window.localStorage.setItem(viewActiveKey(KEY), 'v1');
+    const { root } = mountHub({ connections: [...ADA, ...BOB] });
+    await tick(10);
+    const rows = [...root.querySelectorAll<HTMLElement>('[data-account]')].map((r) => r.dataset.account);
+    expect(rows[0]).toBe('bob@example.com');
+    expect([...root.querySelectorAll('thead th')].map((th) => th.textContent?.replace(/[▲▼]/g, '').trim())).toEqual(['Account', 'Services']);
+    expect(toggle(root, 'ada@example.com', 'gmail')).not.toBeNull();
+    expect(root.querySelector('[title="Unsaved changes"]')).toBeNull();
+    // Nothing is written back: the stored view still says what it said.
+    expect(JSON.parse(window.localStorage.getItem(viewRecordsKey(KEY))!)[0].view.columnVisibility).toEqual({ services: false });
   });
 });

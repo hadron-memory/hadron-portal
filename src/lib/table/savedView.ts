@@ -65,6 +65,22 @@ export function extractTableView<T extends RowData>(table: PortalTable<T>): Save
 }
 
 /**
+ * The visibility a saved view may restore (portal#3039): the stored map minus a
+ * `false` for any known leaf column that cannot hide. table-core's
+ * setColumnVisibility does not consult `getCanHide()`, so a view saved before a
+ * column declared `enableHiding: false` would otherwise hide it with no control
+ * left to bring it back. Hideable and unknown ids pass through as stored. Always
+ * a fresh object: the stored view is never mutated or written back.
+ */
+export function restorableVisibility<T extends RowData>(table: PortalTable<T>, stored: ColumnVisibilityState | undefined): ColumnVisibilityState {
+  const out: ColumnVisibilityState = { ...(stored ?? {}) };
+  for (const column of table.getAllLeafColumns()) {
+    if (out[column.id] === false && !column.getCanHide()) delete out[column.id];
+  }
+  return out;
+}
+
+/**
  * Apply a saved view to a live table. Each slice is set independently; table-core
  * ignores ids that no longer exist (removed/renamed columns), so a stale view
  * never breaks the list (spec FR-013 / SC-005). Requires the table to have the
@@ -85,7 +101,7 @@ export function applyView<T extends RowData>(table: PortalTable<T>, view: SavedV
       table.setGlobalFilter(view.globalFilter ?? '');
     }
   }
-  table.setColumnVisibility(view.columnVisibility ?? {});
+  table.setColumnVisibility(restorableVisibility(table, view.columnVisibility));
   table.setColumnOrder(view.columnOrder ?? []);
   table.setColumnSizing(view.columnSizing ?? {});
   // Land on the first page, keeping the view's page SIZE — see extractView.
