@@ -9,7 +9,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClientError } from 'graphql-request';
-import { AGENT_APPS_QUERY, AGENT_OWNED_APPS_QUERY, FIXTURE_NODES_QUERY, AI_CONFIG_READINESS_QUERY, MY_AGENTS_QUERY, ORGANIZATIONS_QUERY, RESOLVE_AI_CONFIG_QUERY } from '$lib/server/queries';
+import { AGENT_APPS_QUERY, AGENT_OWNED_APPS_QUERY, FIXTURE_NODES_QUERY, AI_CONFIG_READINESS_QUERY, MY_AGENTS_QUERY, ORGANIZATIONS_QUERY } from '$lib/server/queries';
 import { asTesterManager } from '$lib/test/tester-manage';
 
 const mockRequest = vi.fn();
@@ -360,43 +360,12 @@ describe('/app/agents/[id]/test loader', () => {
       warn.mockRestore();
     });
 
-    it('#958 — a config the runtime would refuse is NOT ready, in the runtime\'s own words', async () => {
-      routeMyOrgs(
-        { organizations: [{ ...orgA, agents: [agentConfigured] }] },
-        { ownerType: 'ORGANIZATION', provider: 'openai', effectiveEndpoint: 'https://proxy.example.com/v1' },
-      );
-      const load = await importLoad();
-      const result = (await load(ev({ agentId: 'agent-aaa' }))) as { llmProviderConfigured: boolean; llm: { status: string; detail: string } };
-      expect(result.llmProviderConfigured).toBe(false);
-      expect(result.llm.status).toBe('unavailable');
-      expect(result.llm.detail).toMatch(/custom endpoint \(proxy\.example\.com\)/);
-    });
-
-    it('#958 — openai-compatible is not ready either; an openai config at its default host still is', async () => {
-      routeMyOrgs({ organizations: [{ ...orgA, agents: [agentConfigured] }] }, { ownerType: 'AGENT', provider: 'openai-compatible', effectiveEndpoint: 'https://llm.example.com/v1' });
-      const load = await importLoad();
-      let result = (await load(ev({ agentId: 'agent-aaa' }))) as { llm: { status: string; detail?: string } };
-      expect(result.llm.status).toBe('unavailable');
-      expect(result.llm.detail).toMatch(/"openai-compatible" provider/);
-      routeMyOrgs({ organizations: [{ ...orgA, agents: [agentConfigured] }] }, { ownerType: 'AGENT', provider: 'openai' });
-      result = (await load(ev({ agentId: 'agent-aaa' }))) as { llm: { status: string } };
-      expect(result.llm.status).toBe('ready');
-    });
-
-    it('#958 — a server without effectiveEndpoint is `unavailable` in words, not a raw GraphQL error', async () => {
-      routeMyOrgs(
-        { organizations: [{ ...orgA, agents: [agentConfigured] }] },
-        gqlRefusal('Cannot query field "effectiveEndpoint" on type "ResolvedAiConfig".', 'GRAPHQL_VALIDATION_FAILED'),
-      );
-      const load = await importLoad();
-      const result = (await load(ev({ agentId: 'agent-aaa' }))) as { llm: { status: string; detail: string } };
-      expect(result.llm.status).toBe('unavailable');
-      expect(result.llm.detail).toMatch(/may be older than this portal/);
-    });
-
-    it('reads presence server-side but never returns credential-bearing fields', async () => {
-      expect(AI_CONFIG_READINESS_QUERY).toMatch(/\bapiKey\b/);
-      expect(AI_CONFIG_READINESS_QUERY).not.toMatch(/\bparams\b/);
+    // portal#2994: the server runs the turn with its own stored key, so the portal's runtime rules (#958's endpoint and
+    // provider refusals, the identity-only credential check) no longer decide readiness. Readiness is identity only.
+    it('portal#2994: the readiness read selects identity only: no key, no params, no endpoint', async () => {
+      for (const field of ['apiKey', 'params', 'effectiveEndpoint']) {
+        expect(AI_CONFIG_READINESS_QUERY).not.toMatch(new RegExp(`\\b${field}\\b`));
+      }
       routeMyOrgs({ organizations: [{ ...orgA, agents: [agentConfigured] }] }, {
         ownerType: 'AGENT', apiKey: 'synthetic-key-must-not-serialize', params: { key: 'synthetic-param-must-not-serialize' },
       });
@@ -406,12 +375,22 @@ describe('/app/agents/[id]/test loader', () => {
       expect((result as { llm: unknown }).llm).toEqual({ status: 'ready', name: 'default', ownerType: 'AGENT', provider: 'anthropic', model: 'claude-x' });
     });
 
-    it.each(['anthropic', 'openai', 'glm', 'bedrock'])('identity-only %s is unavailable', async (provider) => {
-      routeMyOrgs({ organizations: [{ ...orgA, agents: [agentConfigured] }] }, { ownerType: 'HADRON_SERVER', provider, apiKey: null });
-      const result = await (await importLoad())(ev({ agentId: 'agent-aaa' }));
-      expect((result as { llm: unknown }).llm).toEqual({ status: 'unavailable', detail: expect.stringMatching(/credential.*not available/i) });
-      expect((result as { llmProviderConfigured: boolean }).llmProviderConfigured).toBe(false);
+    it('portal#2994: no portal operation reads the resolved key any more', async () => {
+      const queries = await import('$lib/server/queries');
+      const readers = Object.entries(queries).filter(([, v]) => typeof v === 'string' && /\bresolveAIConfig\s*\(/.test(v));
+      expect(readers.map(([k]) => k)).toEqual(['AI_CONFIG_READINESS_QUERY']);
+      for (const [, doc] of readers) expect(doc as string).not.toMatch(/\b(apiKey|params|effectiveEndpoint)\b/);
     });
+
+    it.each(['anthropic', 'openai', 'openai-compatible', 'glm', 'bedrock'])(
+      'portal#2994: a %s config is ready whoever holds the key, at any endpoint: the server decides at the turn',
+      async (provider) => {
+        routeMyOrgs({ organizations: [{ ...orgA, agents: [agentConfigured] }] }, { ownerType: 'HADRON_SERVER', provider, apiKey: null, effectiveEndpoint: 'https://proxy.example.com/v1' });
+        const result = await (await importLoad())(ev({ agentId: 'agent-aaa' }));
+        expect((result as { llm: { status: string } }).llm.status).toBe('ready');
+        expect((result as { llmProviderConfigured: boolean }).llmProviderConfigured).toBe(true);
+      },
+    );
   });
 
   it('404s when the agent is not in any of the user member orgs (FR-005 no-leak)', async () => {

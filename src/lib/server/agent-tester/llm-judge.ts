@@ -1,25 +1,19 @@
 /**
  * Spec 019 — LLM-judge evaluator for the Tester's `llm-judge` assertion mode.
  *
- * Given a chatbot reply + a criterion, asks the agent's configured LLM
- * to return a JSON `{ score: 0..1, rationale: string }` verdict. The
- * caller compares `score` against a user-supplied threshold.
+ * portal#2994: the judge runs on the SERVER (`judgeChatReply`, hadron-server#1418) with the chat's own AI config,
+ * against the stored assistant message the turn wrote, by its id. The server runs these same instructions and parsing
+ * (its `JUDGE_SYSTEM` / `parseJudgeAnswer`); the portal resolves no key and calls no provider. `parseJudgeResponse`
+ * stays as the reference the server's parser was copied from.
  *
- * Provider-agnostic: reuses the agent's LLM config (no separate judge
- * model column in v1, per spec 019 A-3). Uses `generateText` directly
- * rather than `callAgentChatLlm` — the judge wants free-form text, not
- * a `respond` tool call.
- *
- * Single-shot, no retry: if the model returns non-JSON, the verdict
- * surfaces as `{ score: null, rationale: "judge unreachable …" }`, which
- * `judgeVerdict` maps to `unevaluated` — the judge produced no score, so
- * there is nothing to compare against the threshold (#808).
+ * `evaluated: false` (no numeric score), a FAILED / UNKNOWN judge and a refusal are all `{ score: null }`, which
+ * `judgeVerdict` maps to `unevaluated`: the judge produced no score, so there is nothing to compare (#808).
  */
-import { generateText } from 'ai';
 import type { Verdict } from '$lib/server/agent-tester/verdict';
-import { fetchAgentAIConfig } from '$lib/server/llm/agentChatTurn.js';
-import { createLanguageModel } from '$lib/server/llm/agentChatLlm.js';
-import { publicChatError } from '$lib/server/llm/chatError.js';
+import { gqlClient } from '$lib/server/api';
+import { JUDGE_CHAT_REPLY_MUTATION } from '$lib/server/queries';
+import { newClientKey } from '$lib/server/llm/agentChatTurn.js';
+import { publicChatError, returnedTurnCode } from '$lib/server/llm/chatError.js';
 import { t } from '$lib/i18n/t';
 
 export interface JudgeResult {
@@ -27,17 +21,6 @@ export interface JudgeResult {
   score: number | null;
   /** One-sentence rationale; "judge unreachable …" if the call failed. */
   rationale: string;
-}
-
-const JUDGE_SYSTEM = `You are a strict evaluator. Given a chatbot reply and a criterion, respond with ONLY a JSON object of the form:
-{"score": <number 0..1>, "rationale": "<one short sentence>"}
-- score 1.0 = the reply clearly satisfies the criterion
-- score 0.0 = the reply clearly fails the criterion
-- intermediate values for ambiguous cases
-Return nothing else — no preamble, no markdown.`;
-
-function buildJudgeUserMessage(reply: string, criterion: string): string {
-  return `Reply:\n<<<\n${reply}\n>>>\n\nCriterion:\n<<<\n${criterion}\n>>>`;
 }
 
 /**
@@ -110,35 +93,51 @@ export function parseJudgeResponse(raw: string): JudgeResult {
 
 export interface JudgeAgentReplyArgs {
   token: string | null;
-  agentId: string;
-  reply: string;
+  /** The chat the judged reply belongs to. */
+  chatId: string;
+  /** The turn's `assistantMessageId`: the stored reply the server loads and judges. */
+  messageId: string | null;
   criterion: string;
 }
 
+interface ServerJudge {
+  judgeId: string;
+  state: string;
+  replayed: boolean;
+  evaluated: boolean;
+  score: number | null;
+  rationale: string | null;
+  errorCode: string | null;
+}
+
+const unreachable = (code: string): JudgeResult => ({
+  score: null,
+  rationale: t('agent-chat.judge.unreachable', 'judge unreachable ({code})', { code }),
+});
+
 /**
- * Run the LLM-judge against a captured reply.
- *
- * Returns a JudgeResult. Never throws — provider/network failures
- * surface as `{ score: null, rationale: "judge unreachable …" }`, which the
- * caller renders as `unevaluated` rather than as a verdict about the reply.
+ * Judge a stored reply on the server. Never throws: a refusal, a FAILED / UNKNOWN judge and an answer with no numeric
+ * score are all `score: null`, named by a fixed portal code (never the server's prose), so the caller renders
+ * `unevaluated` rather than a verdict about the reply. One fresh key per judge; a judge is never re-sent.
  */
 export async function judgeAgentReply(args: JudgeAgentReplyArgs): Promise<JudgeResult> {
-  const { token, agentId, reply, criterion } = args;
+  const { token, chatId, messageId, criterion } = args;
+  if (!messageId) return unreachable('no-reply-id');
   try {
-    const ai = await fetchAgentAIConfig(token, agentId);
-    const model = createLanguageModel(ai.provider, ai.apiKey, ai.model);
-    if (!model) {
-      return { score: null, rationale: t('agent-chat.judge.unsupported-provider', 'judge unreachable (unsupported provider)') };
-    }
-    const result = await generateText({
-      model,
-      system: JUDGE_SYSTEM,
-      prompt: buildJudgeUserMessage(reply, criterion),
+    const { judgeChatReply: j } = await gqlClient(token).request<{ judgeChatReply: ServerJudge }>(JUDGE_CHAT_REPLY_MUTATION, {
+      chatId,
+      messageId,
+      criterion,
+      clientKey: newClientKey(),
     });
-    return parseJudgeResponse(result.text);
+    if (j.state !== 'APPLIED') return unreachable(returnedTurnCode({ state: j.state, errorCode: j.errorCode, assistantMessageId: null }));
+    if (!j.evaluated || typeof j.score !== 'number' || !Number.isFinite(j.score)) {
+      return { score: null, rationale: t('agent-chat.judge.no-score', 'judge unreachable (no numeric score)') };
+    }
+    const rationale = typeof j.rationale === 'string' && j.rationale.trim() ? j.rationale.trim() : '(no rationale)';
+    return { score: Math.min(1, Math.max(0, j.score)), rationale };
   } catch (e) {
-    const safe = publicChatError(e);
-    return { score: null, rationale: t('agent-chat.judge.unreachable', 'judge unreachable ({code})', { code: safe.code }) };
+    return unreachable(publicChatError(e).code);
   }
 }
 

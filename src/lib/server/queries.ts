@@ -2580,39 +2580,16 @@ export const DELETE_AI_SERVICE_CONFIG_MUTATION = /* GraphQL */ `
   }
 `;
 
-// Resolution identity can exist without credentials. Only the source manager
-// receives credential material; consumers must refuse withheld/null keys.
-// Used only server-side (runtime chat path + Test); never sent to the browser.
-export const RESOLVE_AI_CONFIG_QUERY = /* GraphQL */ `
-  query ResolveAIConfig($name: String, $appRef: ID, $agentRef: ID, $chatId: ID) {
-    # portal#1963: chatId (hadron-server#3957) lets the server apply the chat's stored choice.
-    resolveAIConfig(name: $name, appRef: $appRef, agentRef: $agentRef, chatId: $chatId) {
-      provider
-      model
-      apiKey
-      params
-      # #1373: where a request for this config is meant to go. The portal
-      # runtime refuses a config whose endpoint isn't a host it calls
-      # (portalRuntimeRefusal) rather than run it elsewhere with its key.
-      effectiveEndpoint
-    }
-  }
-`;
-
-// Server-only tester readiness: request credential presence under the same
-// resolution contract as the runtime. The loader projects identity fields
-// explicitly and never returns the key or credential-bearing params.
+// Server-only tester readiness (portal#2994): which config a chat with this Agent would run, by identity. The portal
+// runs no turn itself any more, so it never selects the key, params or endpoint; the server decides at the turn.
 export const AI_CONFIG_READINESS_QUERY = /* GraphQL */ `
   query AiConfigReadiness($name: String, $agentRef: ID) {
     resolveAIConfig(name: $name, agentRef: $agentRef) {
-      apiKey
+      # portal#2994: identity only. The server runs the turn, so the portal never selects the key.
       name
       ownerType
       provider
       model
-      # #958: the runtime also refuses a config by where it sends requests
-      # (portalRuntimeRefusal), so readiness asks the same question.
-      effectiveEndpoint
     }
   }
 `;
@@ -2743,42 +2720,48 @@ export const START_CHAT_MUTATION = /* GraphQL */ `
   }
 `;
 
-export const SEND_CHAT_MESSAGE_MUTATION = /* GraphQL */ `
-  mutation SendChatMessage($chatId: String!, $userMessage: String!, $llmModel: String, $aiConfigChoice: String) {
-    sendChatMessage(chatId: $chatId, userMessage: $userMessage, llmModel: $llmModel, aiConfigChoice: $aiConfigChoice) {
-      systemMessage
-      tools
-      messageHistory
-      summarizationNeeded {
-        messageCount
-        prompt
+/**
+ * portal#2994 (hadron-server#1418, hrn:node:hadronmemory.com:specs:cor:cht:020:01): the server-owned turn. The server
+ * writes the user message, makes the one model call with the chat's own stored-key config and applies the reply; the
+ * key never reaches the portal. FAILED and UNKNOWN are returned, not thrown.
+ */
+export const RUN_CHAT_TURN_MUTATION = /* GraphQL */ `
+  mutation RunChatTurn($chatId: String!, $userMessage: String!, $clientKey: String!) {
+    runChatTurn(chatId: $chatId, userMessage: $userMessage, clientKey: $clientKey) {
+      turnId
+      state
+      replayed
+      errorCode
+      assistantMessageId
+      response {
+        displayMessage
+        stageTransitioned
+        newStageName
+        conversationHandoff
+        chatEnded
+        onTrack
+        offTrackReason
+        conversationCompleted
+        detourReturned
+        rejectedNextStage
+        routingSkipped
       }
     }
   }
 `;
 
-export const PROCESS_CHAT_RESPONSE_MUTATION = /* GraphQL */ `
-  mutation ProcessChatResponse($chatId: String!, $toolResponse: JSON!) {
-    processChatResponse(chatId: $chatId, toolResponse: $toolResponse) {
-      displayMessage
-      stageTransitioned
-      newStageName
-      conversationHandoff
-      chatEnded
-      onTrack
-      offTrackReason
-      # portal#2065 (hadron-server S2/S3/S4): additive result fields, hrn:node:hadronmemory.com:specs:cor:cht:030:02.
-      conversationCompleted
-      detourReturned
-      rejectedNextStage
-      routingSkipped
+/** portal#2994: the Tester's judge, run on the server against a stored assistant message (hadron-server#1418). */
+export const JUDGE_CHAT_REPLY_MUTATION = /* GraphQL */ `
+  mutation JudgeChatReply($chatId: String!, $messageId: ID!, $criterion: String!, $clientKey: String!) {
+    judgeChatReply(chatId: $chatId, messageId: $messageId, criterion: $criterion, clientKey: $clientKey) {
+      judgeId
+      state
+      replayed
+      evaluated
+      score
+      rationale
+      errorCode
     }
-  }
-`;
-
-export const SAVE_CHAT_SUMMARY_MUTATION = /* GraphQL */ `
-  mutation SaveChatSummary($chatId: String!, $summary: String!) {
-    saveChatSummary(chatId: $chatId, summary: $summary)
   }
 `;
 
@@ -5356,12 +5339,6 @@ export const SKILL_PLAN_EXPORT_QUERY = /* GraphQL */ `
 `;
 
 // #2043 / server#4042: server-owned decisions; no model policy lives in the portal.
-export const CHAT_EFFECTIVE_TOOL_CHOICE_QUERY = /* GraphQL */ `
-  query ChatEffectiveToolChoice($chatId: String!) {
-    chatEffectiveToolChoice(chatId: $chatId)
-  }
-`;
-
 export const CHAT_TOOL_CHOICE_FOR_QUERY = /* GraphQL */ `
   query ChatToolChoiceFor($provider: String!, $model: String!) {
     chatToolChoiceFor(provider: $provider, model: $model)

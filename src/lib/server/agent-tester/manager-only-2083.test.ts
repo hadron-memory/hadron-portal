@@ -30,18 +30,13 @@ import { __resetRateLimit } from '$lib/server/rate-limit';
 import { CHAT_ERROR } from '$lib/server/llm/chatError';
 
 const mockRequest = vi.fn();
-const mockResolveChatAi = vi.fn();
 const mockRunChatTurn = vi.fn();
 
 vi.mock('$lib/server/api', () => ({
   gqlClient: () => ({ request: mockRequest }),
 }));
-vi.mock('$lib/server/llm/chatAi.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('$lib/server/llm/chatAi.js')>()),
-  resolveChatAi: (...args: unknown[]) => mockResolveChatAi(...args),
-}));
 vi.mock('$lib/server/llm/agentChatTurn.js', () => ({
-  runChatTurn: (...args: unknown[]) => mockRunChatTurn(...args),
+  runTesterTurn: (...args: unknown[]) => mockRunChatTurn(...args),
 }));
 
 const AGENT_ID = 'agent-aaa';
@@ -164,7 +159,8 @@ const surfaces: Array<{ name: string; failure: FailureShape; call: (l: ReturnTyp
       const url = new URL('http://test/api/agent-chat/test-run');
       return POST({ url, request: jsonReq(url.href, 'POST', { agentId: AGENT_ID, message: 'hello' }), locals: l } as never);
     },
-    admitted: async () => { expect(mockResolveChatAi).toHaveBeenCalledTimes(1) },
+    // portal#2994: past the gate the first call is startChat (the portal resolves no config any more).
+    admitted: async () => { expect(startChatCalls()).toBe(1) },
   },
   {
     name: 'scripted persona run (test-persona)',
@@ -174,15 +170,13 @@ const surfaces: Array<{ name: string; failure: FailureShape; call: (l: ReturnTyp
       const url = new URL('http://test/api/agent-chat/test-persona');
       return POST({ url, request: jsonReq(url.href, 'POST', { agentId: AGENT_ID, personaName: 'P', openingMessage: 'hi', followUpMessages: [] }), locals: l } as never);
     },
-    admitted: async () => { expect(mockResolveChatAi).toHaveBeenCalledTimes(1); },
+    admitted: async () => { expect(startChatCalls()).toBe(1) },
   },
 ];
 
 beforeEach(() => {
   mockRequest.mockReset();
-  mockResolveChatAi.mockReset();
   mockRunChatTurn.mockReset();
-  mockResolveChatAi.mockResolvedValue({ provider: 'anthropic', apiKey: 'sk', model: 'm' });
   __resetRateLimit();
 });
 
@@ -190,7 +184,6 @@ describe.each(surfaces)('$name', ({ call, admitted, failure }) => {
   it('conceals the Tester from a non-manager (READER/CONTRIBUTOR) and never starts a chat', async () => {
     route('non-manager');
     await expectConcealedMiss(() => call(locals()));
-    expect(mockResolveChatAi).not.toHaveBeenCalled();
     expect(mockRunChatTurn).not.toHaveBeenCalled();
     expect(startChatCalls()).toBe(0);
   });
@@ -198,21 +191,19 @@ describe.each(surfaces)('$name', ({ call, admitted, failure }) => {
   it('fails closed on a null effectiveAccess answer: concealed, never admitted', async () => {
     route('null-answer');
     await expectConcealedMiss(() => call(locals()));
-    expect(mockResolveChatAi).not.toHaveBeenCalled();
     expect(startChatCalls()).toBe(0);
   });
 
   it('conceals it from a non-manager on a user-owned Agent path too', async () => {
     route('non-manager', 'personal');
     await expectConcealedMiss(() => call(locals()));
-    expect(mockResolveChatAi).not.toHaveBeenCalled();
     expect(startChatCalls()).toBe(0);
   });
 
   it('treats a missing user as not-found, not as admission', async () => {
     route('manager');
     await expectConcealedMiss(() => call(locals(null)));
-    expect(mockResolveChatAi).not.toHaveBeenCalled();
+    expect(startChatCalls()).toBe(0);
   });
 
   it('turns a failed manage read into an error: never a 404, never admission', async () => {
@@ -220,7 +211,6 @@ describe.each(surfaces)('$name', ({ call, admitted, failure }) => {
     const s = await status(() => call(locals()));
     expect(s).not.toBe(404);
     expect(s === 'threw' || s >= 500).toBe(true);
-    expect(mockResolveChatAi).not.toHaveBeenCalled();
     expect(startChatCalls()).toBe(0);
   });
 
@@ -237,7 +227,7 @@ describe.each(surfaces)('$name', ({ call, admitted, failure }) => {
 
   it.each([['org' as const], ['personal' as const]])('admits a manager (%s placement): not concealed', async (placement) => {
     route('manager', placement);
-    mockResolveChatAi.mockRejectedValue(new Error('stop after admission'));
+    // route() throws at startChat, which stops the handler right after admission.
     await admitted(await call(locals()));
     // Admission means the manage check ran and said yes, not that it was skipped.
     expect(mockRequest.mock.calls.some(([q]) => q === SELF_CAN_MANAGE_QUERY)).toBe(true);
@@ -292,7 +282,6 @@ describe('Tester page load', () => {
     expect(err!.status).toBe(500);
     expect(err!.body?.message).toBe('The Agent Tester could not be loaded. Please try again.');
     expect(JSON.stringify(err)).not.toContain('upstream 503');
-    expect(mockResolveChatAi).not.toHaveBeenCalled();
     expect(startChatCalls()).toBe(0);
   });
 

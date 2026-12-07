@@ -23,20 +23,10 @@ vi.mock('$lib/server/api', () => ({
   gqlClient: () => ({ request: (q: string, v?: unknown) => asTesterManager(mockRequest)(q, v) }),
 }));
 
+// portal#2994: a fixture replay is one server turn (`runTesterTurn` -> runChatTurn, wire pinned in
+// ../server-turn-2994.test.ts). No config resolution and no welcome turn (W1).
 vi.mock('$lib/server/llm/agentChatTurn.js', () => ({
-  runChatTurn: (...args: unknown[]) => mockRunChatTurn(...args),
-  fetchAgentAIConfig: vi.fn().mockResolvedValue({
-    provider: 'anthropic', apiKey: 'sk-test', model: 'claude-sonnet-4-6',
-  }),
-}));
-
-// portal#1611: one config resolution per fixture chat, before startChat. The
-// real resolution is pinned in ../llm-model-1611.test.ts; here it is fixed so the
-// fixture runner's WIRING (start variables, reuse across both turns) is what is tested.
-const mockResolveChatAi = vi.fn();
-vi.mock('$lib/server/llm/chatAi.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('$lib/server/llm/chatAi.js')>()),
-  resolveChatAi: (...args: unknown[]) => mockResolveChatAi(...args),
+  runTesterTurn: (token: string, chatId: string, userMessage: string) => mockRunChatTurn({ token, chatId, userMessage }),
 }));
 
 vi.mock('$lib/server/agent-tester/llm-judge', async () => {
@@ -52,8 +42,6 @@ vi.mock('$lib/server/agent-tester/llm-judge', async () => {
 beforeEach(() => {
   mockRequest.mockReset();
   mockRunChatTurn.mockReset();
-  mockResolveChatAi.mockReset();
-  mockResolveChatAi.mockResolvedValue({ ok: true, ai: { provider: 'anthropic', apiKey: 'sk-test', model: 'model-X' } });
   mockJudgeAgentReply.mockReset();
   // #441's limiter is a process-local Map keyed on the caller's token, and
   // every case here uses the same one — so its budget (10/min) was being spent
@@ -137,41 +125,33 @@ function setupChat(opts: {
     if (query === UPDATE_NODE_MUTATION) return { updateNode: { id: 'n', loc: 'fixtures:abc' } };
     throw new Error(`Unexpected query: ${query.slice(0, 40)}`);
   });
-  // Welcome + user turn.
+  // The fixture's one turn.
   mockRunChatTurn
     .mockResolvedValueOnce({
-      assistantMessage: 'welcome turn discarded',
-      stageTransitioned: false, newStageName: null, conversationHandoff: null,
-      chatEnded: false, onTrack: true, offTrackReason: null,
-    })
-    .mockResolvedValueOnce({
       assistantMessage: opts.replyText ?? 'Hi! Welcome.',
+      assistantMessageId: 'msg-1',
       stageTransitioned: false, newStageName: null, conversationHandoff: null,
       chatEnded: false, onTrack: true, offTrackReason: null,
     });
 }
 
 describe('POST /api/agent-chat/fixtures/run', () => {
-  it('portal#1611 A5: startChat carries the model; both turns reuse the one resolution made before it', async () => {
+  it('portal#2994: startChat carries no model; one server turn sends the fixture message', async () => {
     setupChat({ nodes: [fixtureNode('fixtures:abc')] });
     const POST = await importPOST();
     const res = await POST(ev({ body: { agentId: 'agent-aaa', fixtureLoc: 'fixtures:abc' } }));
     expect(res.status).toBe(200);
-    expect(mockResolveChatAi).toHaveBeenCalledTimes(1);
     const startVars = mockRequest.mock.calls.find((c) => c[0] === START_CHAT_MUTATION)![1];
-    expect(startVars).toEqual({ agentRef: 'agent-aaa', appRef: 'app-1', conversationName: null, scope: 'private', isTestRun: true, llmModel: 'model-X' });
-    const resolution = await mockResolveChatAi.mock.results[0].value;
-    expect(mockRunChatTurn).toHaveBeenCalledTimes(2);
-    expect(mockRunChatTurn.mock.calls.map((c) => c[0].ai)).toEqual([resolution, resolution]);
+    expect(startVars).toEqual({ agentRef: 'agent-aaa', appRef: 'app-1', conversationName: null, scope: 'private', isTestRun: true });
+    expect(mockRunChatTurn.mock.calls.map((c) => c[0])).toEqual([{ token: 'test-token', chatId: 'c1', userMessage: 'hello' }]);
   });
 
-  it('portal#1611 A4: with no resolved config the chat still starts and the key is omitted', async () => {
-    mockResolveChatAi.mockResolvedValue({ ok: false, error: new Error('none') });
-    setupChat({ nodes: [fixtureNode('fixtures:abc')] });
+  it('portal#2994 E: the judge scores the reply by the turn\'s assistant message id', async () => {
+    setupChat({ nodes: [fixtureNode('fixtures:abc', { assertionMode: 'llm-judge' })] });
+    mockJudgeAgentReply.mockResolvedValueOnce({ score: 0.9, rationale: 'good' });
     const POST = await importPOST();
     await POST(ev({ body: { agentId: 'agent-aaa', fixtureLoc: 'fixtures:abc' } }));
-    const startVars = mockRequest.mock.calls.find((c) => c[0] === START_CHAT_MUTATION)![1];
-    expect('llmModel' in startVars).toBe(false);
+    expect(mockJudgeAgentReply).toHaveBeenCalledWith({ token: 'test-token', chatId: 'c1', messageId: 'msg-1', criterion: 'be welcoming' });
   });
 
   it('portal#2683: a CHAT_APP_NOT_IDENTIFIED refusal is that fixture\'s fixed message, never server text', async () => {
@@ -201,16 +181,6 @@ describe('POST /api/agent-chat/fixtures/run', () => {
     expect(body.results[0].error).toBe('Chat request failed. Please try again.');
     expect(JSON.stringify(body)).not.toContain('sk-synthetic-966');
   });
-  it('does not trust a provider error that repeats the ended-welcome reason', async () => {
-    setupChat({ nodes: [fixtureNode('fixtures:abc')] });
-    mockRunChatTurn.mockReset().mockRejectedValueOnce(
-      new Error('Chat ended during the welcome turn before the fixture message was sent.'),
-    );
-    const POST = await importPOST();
-    const res = await POST(ev({ body: { agentId: 'agent-aaa', fixtureLoc: 'fixtures:abc' } }));
-    const body = await res.json();
-    expect(body.results[0].error).toBe('Chat request failed. Please try again.');
-  });
   it('replays a fixture for the caller\'s personal agent', async () => {
     setupChat({ nodes: [fixtureNode('fixtures:abc')], agentScope: 'personal' });
     const POST = await importPOST();
@@ -219,31 +189,6 @@ describe('POST /api/agent-chat/fixtures/run', () => {
     expect((await res.json()).summary.totalRuns).toBe(1);
     expect(mockRequest).toHaveBeenCalledWith(FIXTURE_NODES_QUERY, { limit: 500, offset: 0, memoryIds: ['sys-mem-a'] });
     expect(mockRequest).toHaveBeenCalledWith(START_CHAT_MUTATION, expect.objectContaining({ agentRef: 'agent-personal' }));
-  });
-
-  it('does not send a fixture message or accept a baseline after an ended welcome', async () => {
-    setupChat({ nodes: [fixtureNode('fixtures:abc', { assertionMode: 'literal-contains' })] });
-    mockRunChatTurn.mockReset().mockResolvedValueOnce({
-      assistantMessage: 'Goodbye.',
-      stageTransitioned: false, newStageName: null, conversationHandoff: null,
-      chatEnded: true, onTrack: true, offTrackReason: null,
-    });
-    const POST = await importPOST();
-    const res = await POST(ev({ body: {
-      agentId: 'agent-aaa', fixtureLoc: 'fixtures:abc', acceptNewBaseline: true,
-    } }));
-    const report = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(mockRunChatTurn).toHaveBeenCalledTimes(1);
-    expect(mockRunChatTurn.mock.calls[0][0].userMessage).toBeNull();
-    expect(report.results[0]).toEqual({
-      fixtureLoc: 'fixtures:abc',
-      error: 'Chat ended during the welcome turn before the fixture message was sent.',
-    });
-    expect(report.summary).toMatchObject({ passed: 0, failed: 0, errored: 1 });
-    expect(mockJudgeAgentReply).not.toHaveBeenCalled();
-    expect(mockRequest.mock.calls.some((c) => c[0] === UPDATE_NODE_MUTATION)).toBe(false);
   });
 
   it('single fixture replay: reports still-passing when reply matches baseline', async () => {
@@ -396,9 +341,8 @@ describe('POST /api/agent-chat/fixtures/run', () => {
       fixtureNode('fixtures:abc', { assertionMode: 'literal-contains' }),
       fixtureNode('fixtures:def', { assertionMode: 'literal-contains' }),
     ] });
-    // setupChat mocked 2 runChatTurn calls; for 2 fixtures we need 4.
+    // setupChat mocked one turn; the second fixture needs its own.
     mockRunChatTurn
-      .mockResolvedValueOnce({ assistantMessage: 'welcome 2', stageTransitioned: false, newStageName: null, conversationHandoff: null, chatEnded: false, onTrack: true, offTrackReason: null })
       .mockResolvedValueOnce({ assistantMessage: 'Hi! Welcome.', stageTransitioned: false, newStageName: null, conversationHandoff: null, chatEnded: false, onTrack: true, offTrackReason: null });
     const POST = await importPOST();
     const res = await POST(ev({ body: { agentId: 'agent-aaa' } })); // no fixtureLoc → all
@@ -407,9 +351,9 @@ describe('POST /api/agent-chat/fixtures/run', () => {
   });
 
   it('cost-cap exceeded: returns 409 with the estimate when batch cost exceeds the cap', async () => {
-    // 25 fixtures × 2 agent-turns × $0.01 = $0.50 agent cost,
+    // 25 fixtures × 1 agent-turn × $0.01 = $0.25 agent cost,
     // + 25 llm-judge × $0.005 = $0.125 judge cost
-    // = $0.625 total > $0.10 default cap.
+    // = $0.375 total > $0.10 default cap.
     const nodes = Array.from({ length: 25 }, (_, i) =>
       fixtureNode(`fixtures:${i.toString().padStart(3, '0')}`, { assertionMode: 'llm-judge' }),
     );
@@ -428,9 +372,8 @@ describe('POST /api/agent-chat/fixtures/run', () => {
       fixtureNode(`fixtures:${i.toString().padStart(3, '0')}`, { assertionMode: 'llm-judge' }),
     );
     setupChat({ nodes });
-    // Mock 25 turn pairs.
+    // Mock 25 turns.
     for (let i = 0; i < 25; i++) {
-      mockRunChatTurn.mockResolvedValueOnce({ assistantMessage: 'welcome', stageTransitioned: false, newStageName: null, conversationHandoff: null, chatEnded: false, onTrack: true, offTrackReason: null });
       mockRunChatTurn.mockResolvedValueOnce({ assistantMessage: 'reply', stageTransitioned: false, newStageName: null, conversationHandoff: null, chatEnded: false, onTrack: true, offTrackReason: null });
       mockJudgeAgentReply.mockResolvedValueOnce({ score: 0.9, rationale: 'good' });
     }

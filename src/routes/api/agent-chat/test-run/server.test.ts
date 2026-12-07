@@ -2,7 +2,7 @@
  * Spec 019 T006 + T007 + T015 — /api/agent-chat/test-run endpoint tests.
  *
  * Covers:
- * - Single-message mode happy path: drives START → SEND → PROCESS,
+ * - Single-message mode happy path: drives startChat → the server turn,
  *   returns reply + routeTrace.
  * - Auth gate (401), input validation (400), unconfigured-LLM gate
  *   (409).
@@ -31,11 +31,10 @@ vi.mock('$lib/server/api', () => ({
   gqlClient: () => ({ request: (q: string, v?: unknown) => asTesterManager(mockRequest, { visibleAgentIds: ['a'] })(q, v) }),
 }));
 
+// portal#2994: the Tester's turn is the server's (`runTesterTurn` -> runChatTurn); its wire is pinned in
+// server-turn-2994.test.ts. These suites are about the route around it.
 vi.mock('$lib/server/llm/agentChatTurn.js', () => ({
-  runChatTurn: (...args: unknown[]) => mockRunChatTurn(...args),
-  fetchAgentAIConfig: vi.fn().mockResolvedValue({
-    provider: 'anthropic', apiKey: 'sk-test', model: 'claude-sonnet-4-6',
-  }),
+  runTesterTurn: (...args: unknown[]) => mockRunChatTurn(...args),
 }));
 
 vi.mock('$lib/server/agent-tester/llm-judge', async () => {
@@ -114,18 +113,10 @@ function mockHappyPath() {
     // Any other GraphQL call is unexpected for the happy path.
     throw new Error(`Unexpected query: ${query.slice(0, 40)}`);
   });
-  // Two runChatTurn calls — welcome then user message.
+  // One server turn: the user message (portal#2994 runs no welcome turn).
   mockRunChatTurn
     .mockResolvedValueOnce({
-      assistantMessage: 'Welcome! What\'s your name?',
-      stageTransitioned: false,
-      newStageName: null,
-      conversationHandoff: null,
-      chatEnded: false,
-      onTrack: true,
-      offTrackReason: null,
-    })
-    .mockResolvedValueOnce({
+      assistantMessageId: 'msg-1',
       assistantMessage: 'Hi there!',
       stageTransitioned: false,
       newStageName: null,
@@ -137,7 +128,7 @@ function mockHappyPath() {
 }
 
 describe('POST /api/agent-chat/test-run', () => {
-  it('does not echo a provider error from the welcome turn', async () => {
+  it('does not echo an unexpected error from the turn', async () => {
     mockRequest.mockResolvedValueOnce({ startChat: {
       chatId: 'c', systemMessage: '', tools: null, conversationName: null, stageName: null,
     } });
@@ -370,11 +361,6 @@ describe('POST /api/agent-chat/test-run', () => {
       throw new Error(`Unexpected query: ${query.slice(0, 40)}`);
     });
     mockRunChatTurn
-      .mockResolvedValueOnce({
-        assistantMessage: 'Welcome',
-        stageTransitioned: false, newStageName: null, conversationHandoff: null,
-        chatEnded: false, onTrack: true, offTrackReason: null,
-      })
       .mockResolvedValueOnce({
         assistantMessage: 'Done.',
         stageTransitioned: true,

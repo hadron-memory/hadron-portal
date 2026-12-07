@@ -128,8 +128,8 @@ export const aiConfigStrings = {
    * Both resolve a config by NAME with `default` as the fallback name (spec
    * 036, `resolveAIConfig`), but not along the same walk: App chat passes the
    * App, so it walks App → Agent → Org → Host and an App config of the same
-   * name wins; the Tester passes no App (`fetchAgentAIConfig` without
-   * `appId`), so it walks Agent → Org → Host. The copy must not claim every
+   * name wins; the Tester's readiness check passes no App (`resolveAIConfig` without
+   * `appRef`), so it walks Agent → Org → Host. The copy must not claim every
    * App uses the agent's `default`.
    */
   agentDefaultHint: (): string =>

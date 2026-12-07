@@ -690,12 +690,30 @@
     ];
     scrollMessagesToBottom();
 
+    // portal#2994: the server runs the turn, keyed by this send's own key (hadron-server#1418). A lost answer is
+    // recovered by sending the SAME key once more: the server returns the stored turn and makes no second model call.
+    // A new key is only ever a new send. The AI config is not sent: it is fixed when the chat starts (#2994 C1).
+    const clientKey = crypto.randomUUID();
+    const sendTurn = () => fetch('/api/agent-chat/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentId, chatId, userMessage: text, appId, clientKey }),
+    });
+    let res: Response;
     try {
-      const res = await fetch('/api/agent-chat/turn', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ agentId, chatId, userMessage: text, appId, ...aiConfigFields() }),
-      });
+      try {
+        res = await sendTurn();
+      } catch {
+        res = await sendTurn();
+      }
+    } catch {
+      // Twice without an answer: the turn may have run. Never roll back and refill (a resend would be a second turn);
+      // reload what the server has, as a saved turn does.
+      sending = false;
+      await handlePartialTurn(chatId, issuedWindow, t('agent-chat.turn.connection-lost', 'The connection dropped while your message was being sent, so it may have been sent. The chat has been reloaded to check. Look before you send it again.'));
+      return;
+    }
+    try {
       const body = await res.json();
       if (!res.ok) {
         // portal#916: the server saved both messages before refusing the extraction. A rollback plus refill would
@@ -1371,12 +1389,13 @@
            model pickers sit in most chat apps. A config the portal can't run yet stays listed, disabled, with
            its reason in the label: the server's list never carries a config's own disabled state.
            `min-w-0` lets a long label give way on a phone (#740). -->
-      <div class="flex items-center gap-2 border-t border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
         <label for="agent-chat-ai-config" class="shrink-0 text-zinc-500 dark:text-zinc-400">{t('agent-chat.ai-config.label', 'AI config')}</label>
         <select
           id="agent-chat-ai-config"
           value={shownAiChoice ?? ''}
-          disabled={sending || loadingChat}
+          disabled={sending || loadingChat || activeChatId !== null}
+          aria-describedby={activeChatId !== null ? 'agent-chat-ai-config-help' : undefined}
           onchange={(e) => (pickedAiChoice = e.currentTarget.value)}
           class="min-w-0 truncate rounded-lg border border-zinc-300 bg-white px-2 py-1 text-sm text-zinc-900 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white"
         >
@@ -1384,6 +1403,10 @@
             <option value={choice.value} disabled={choice.unavailableReason !== null}>{chatAiChoiceLabel(choice)}</option>
           {/each}
         </select>
+        {#if activeChatId !== null}
+          <!-- portal#2994 C1: the server's turn takes no config choice, so a chat keeps the one it started with. -->
+          <p id="agent-chat-ai-config-help" data-testid="ai-config-help" class="basis-full text-xs text-zinc-600 dark:text-zinc-400">{t('agent-chat.ai-config.kept', 'A chat keeps the AI config it started with. Start a new chat to use another.')}</p>
+        {/if}
       </div>
     {/if}
   </main>

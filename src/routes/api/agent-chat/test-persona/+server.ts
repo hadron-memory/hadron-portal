@@ -1,15 +1,9 @@
 import { gqlClient } from '$lib/server/api';
 import { appRefVariable, appRequiredResponse, cleanChatAppRef } from '$lib/server/llm/chatApp.js';
 import { requireTesterAgent } from '$lib/server/agent-tester/resolve-agent';
-import {
-  START_CHAT_MUTATION,
-  SEND_CHAT_MESSAGE_MUTATION,
-  PROCESS_CHAT_RESPONSE_MUTATION,
-} from '$lib/server/queries';
-import { runChatTurn } from '$lib/server/llm/agentChatTurn.js';
-import { llmModelVariable, resolveChatAi } from '$lib/server/llm/chatAi.js';
+import { START_CHAT_MUTATION } from '$lib/server/queries';
+import { runTesterTurn } from '$lib/server/llm/agentChatTurn.js';
 import { publicChatError } from '$lib/server/llm/chatError.js';
-import type { HadronTool } from '$lib/server/llm/agentChatLlm.js';
 import { rateLimitResponse } from '$lib/server/rate-limit';
 import type { RequestHandler } from './$types';
 
@@ -23,10 +17,11 @@ const MAX_TOTAL_MESSAGE_BYTES = 100_000;
  * POST /api/agent-chat/test-persona
  *
  * Backs the Tester's "Scripted persona (multi-turn)" section. Runs a
- * scripted conversation against the agent's chatbot with the agent's
- * configured LLM: a welcome turn, then one turn per scripted message,
- * until the script runs out or the bot ends the chat, including on the
- * welcome turn before any scripted message is sent.
+ * scripted conversation against the agent's chatbot: one server-run turn
+ * (`runChatTurn`, portal#2994) per scripted message, each with its own key,
+ * until the script runs out or the bot ends the chat. Every message is
+ * scripted (hrn:node:hadronmemory.com:specs:cor:cht:040:01); nothing here
+ * generates a persona message with a model. No welcome turn runs (W1).
  *
  * The report is built from startChat's result and what each turn
  * returns: the turns themselves, the stage transitions and conversation
@@ -115,9 +110,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         headers: { 'Content-Type': 'application/json' },
       });
     }
-    // portal#1611: resolve the AI config once, before startChat; the welcome
-    // turn and every scripted turn run it, and startChat reports its model.
-    const ai = await resolveChatAi(locals.token, body.agentId);
 
     const turns: Array<{
       step: number;
@@ -138,8 +130,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     const startResult = await client.request<{
       startChat: {
         chatId: string;
-        systemMessage: string;
-        tools: HadronTool[] | null;
         conversationName: string | null;
         stageName: string | null;
       };
@@ -149,49 +139,19 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       conversationName: body.conversationName ?? null,
       scope: 'private',
       isTestRun: true,
-      ...llmModelVariable(ai),
     });
 
     const { chatId } = startResult.startChat;
 
-    // 2. Run the welcome turn (agent greets the persona)
-    const welcomeTurn = await runChatTurn({
-      token: locals.token,
-      agentId: body.agentId,
-      chatId,
-      userMessage: null,
-      ai,
-      startPayload: {
-        systemMessage: startResult.startChat.systemMessage,
-        tools: startResult.startChat.tools,
-      },
-    });
-
-    turns.push({
-      step: 0,
-      role: 'assistant',
-      message: welcomeTurn.assistantMessage,
-      stageTransitioned: welcomeTurn.stageTransitioned,
-      newStageName: welcomeTurn.newStageName,
-      conversationHandoff: welcomeTurn.conversationHandoff,
-      onTrack: welcomeTurn.onTrack,
-    });
-
-    // 3. Send the opening message
+    // 2. One server turn per scripted message, opening message first.
     const allMessages = [body.openingMessage, ...(body.followUpMessages ?? [])];
-    let endedAtStep: number | null = welcomeTurn.chatEnded ? 0 : null;
+    let endedAtStep: number | null = null;
 
-    for (let i = 0; !welcomeTurn.chatEnded && i < allMessages.length; i++) {
+    for (let i = 0; i < allMessages.length; i++) {
       const userMessage = allMessages[i];
       turns.push({ step: i + 1, role: 'user', message: userMessage });
 
-      const turnResult = await runChatTurn({
-        token: locals.token,
-        agentId: body.agentId,
-        chatId,
-        userMessage,
-        ai,
-      });
+      const turnResult = await runTesterTurn(locals.token, chatId, userMessage);
 
       turns.push({
         step: i + 1,

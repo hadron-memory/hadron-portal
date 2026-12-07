@@ -11,7 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const request = vi.fn();
 vi.mock('$lib/server/api', () => ({ gqlClient: () => ({ request }) }));
 const runChatTurn = vi.fn();
-vi.mock('$lib/server/llm/agentChatTurn.js', () => ({ runChatTurn: (...a: unknown[]) => runChatTurn(...a) }));
+vi.mock('$lib/server/llm/agentChatTurn.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/llm/agentChatTurn.js')>()),
+  runChatTurn: (...a: unknown[]) => runChatTurn(...a),
+}));
 
 const SENTINELS = ['sentinel-node-01HZZ', '/srv/sentinel/loc', 'sentinel-agent-name', 'sentinel-surface', 'sentinel-rev-99', '<script>sentinel</script>'];
 
@@ -71,11 +74,11 @@ describe.each(REFUSALS)('%s', (serverCode, portalCode, message) => {
     expect(runChatTurn).not.toHaveBeenCalled();
   });
 
-  it('turn: a sendChatMessage refusal is a fixed 409 {error, code}, no retry, nothing leaked', async () => {
+  it('turn: a runChatTurn refusal (its sendChatMessage step, portal#2994) is a fixed 409 {error, code}, no retry, nothing leaked', async () => {
     const spies = consoleSpies();
     runChatTurn.mockRejectedValue(refusal(serverCode));
     const { POST } = await import('./turn/+server');
-    const res = await POST({ request: post('/api/agent-chat/turn', { agentId: 'a', chatId: 'c', userMessage: 'hi' }), locals: { token: 't' } } as never);
+    const res = await POST({ request: post('/api/agent-chat/turn', { agentId: 'a', chatId: 'c', userMessage: 'hi', clientKey: 'k' }), locals: { token: 't' } } as never);
     expect(res.status).toBe(409);
     const text = await res.text();
     expect(JSON.parse(text)).toEqual({ error: message, code: portalCode });
@@ -100,20 +103,19 @@ describe('everything else is unchanged', () => {
     const { POST } = await import('./turn/+server');
     for (const code of ['SOMETHING_NEW', 'INTERNAL_SERVER_ERROR']) {
       runChatTurn.mockRejectedValue({ response: { errors: [{ message: SENTINELS[0], extensions: { code } }] } });
-      const res = await POST({ request: post('/api/agent-chat/turn', { agentId: 'a', chatId: 'c', userMessage: 'hi' }), locals: { token: 't' } } as never);
+      const res = await POST({ request: post('/api/agent-chat/turn', { agentId: 'a', chatId: 'c', userMessage: 'hi', clientKey: 'k' }), locals: { token: 't' } } as never);
       expect(res.status).toBe(500);
       const body = await res.json();
       expect(body).toEqual({ error: 'Chat request failed. Please try again.', code: 'failed' });
     }
   });
 
-  it('turn: the no-LLM-config 409 is untouched', async () => {
-    const { ChatError } = await import('$lib/server/llm/chatError');
-    runChatTurn.mockRejectedValue(new ChatError('noConfig'));
+  it('turn: the server\'s no-config refusal is its own 409 (portal#2994 Decision A)', async () => {
+    runChatTurn.mockRejectedValue({ response: { errors: [{ message: SENTINELS[0], extensions: { code: 'NoAiConfigAvailableError' } }] } });
     const { POST } = await import('./turn/+server');
-    const res = await POST({ request: post('/api/agent-chat/turn', { agentId: 'a', chatId: 'c', userMessage: 'hi' }), locals: { token: 't' } } as never);
+    const res = await POST({ request: post('/api/agent-chat/turn', { agentId: 'a', chatId: 'c', userMessage: 'hi', clientKey: 'k' }), locals: { token: 't' } } as never);
     expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe('noConfig');
+    expect((await res.json()).code).toBe('noServerConfig');
   });
 });
 

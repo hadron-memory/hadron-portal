@@ -6,34 +6,30 @@
  * a live LLM and is exercised by the eval fixture set in
  * `llm-judge-eval.fixtures.ts` (T017) under an integration suite.
  *
- * Importing `./llm-judge` transitively pulls in SvelteKit's
- * `$env/dynamic/private` (via `agentChatTurn.ts → api.ts`). Vitest
- * can't resolve that outside the SvelteKit runtime, so we stub the
- * intermediate modules even though the tests below only exercise the
- * pure helpers.
+ * portal#2994: `judgeAgentReply` now asks the server (`judgeChatReply`); its outcomes are pinned in
+ * `src/routes/api/agent-chat/server-turn-2994.test.ts`. The one case kept here is the leak guard.
  */
 import { describe, expect, it, vi } from 'vitest';
 
+const request = vi.fn();
 vi.mock('$lib/server/api', () => ({
-  gqlClient: () => ({ request: vi.fn() }),
-}));
-
-vi.mock('$lib/server/llm/agentChatTurn.js', () => ({
-  fetchAgentAIConfig: vi.fn(),
-}));
-
-vi.mock('$lib/server/llm/agentChatLlm.js', () => ({
-  createLanguageModel: vi.fn(),
+  gqlClient: () => ({ request: (...a: unknown[]) => request(...a) }),
 }));
 
 const { parseJudgeResponse, judgeVerdict, extractFirstJsonObject, judgeAgentReply } = await import('./llm-judge');
 
-it('keeps config/provider errors out of judge rationale', async () => {
-  const { fetchAgentAIConfig } = await import('$lib/server/llm/agentChatTurn.js');
-  vi.mocked(fetchAgentAIConfig).mockRejectedValueOnce(new Error('Authorization: Bearer sk-synthetic-966'));
-  const result = await judgeAgentReply({ token: 'test', agentId: 'agent', reply: 'hello', criterion: 'greet' });
+it('keeps the server\'s and the transport\'s error text out of the judge rationale', async () => {
+  request.mockRejectedValueOnce(new Error('Authorization: Bearer sk-synthetic-966'));
+  const result = await judgeAgentReply({ token: 'test', chatId: 'chat', messageId: 'msg', criterion: 'greet' });
   expect(result.score).toBeNull();
   expect(result.rationale).toBe('judge unreachable (failed)');
+});
+
+it('a reply with no message id is not sent to the judge', async () => {
+  request.mockClear();
+  const result = await judgeAgentReply({ token: 'test', chatId: 'chat', messageId: null, criterion: 'greet' });
+  expect(result.score).toBeNull();
+  expect(request).not.toHaveBeenCalled();
 });
 
 describe('extractFirstJsonObject — bracket-balanced extraction', () => {

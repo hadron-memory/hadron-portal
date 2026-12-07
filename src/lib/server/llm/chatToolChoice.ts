@@ -1,14 +1,14 @@
 import type { GraphQLClient } from 'graphql-request';
-import { CHAT_EFFECTIVE_TOOL_CHOICE_QUERY, CHAT_TOOL_CHOICE_FOR_QUERY } from '$lib/server/queries';
+import { CHAT_TOOL_CHOICE_FOR_QUERY } from '$lib/server/queries';
 
 export type ChatToolChoice = 'AUTO' | 'FORCED';
-type DecisionField = 'chatEffectiveToolChoice' | 'chatToolChoiceFor';
+type DecisionField = 'chatToolChoiceFor';
 
 /**
  * Only the old server's unknown ROOT FIELD is absence; read refusals/transport errors still fail.
  *
  * The text match is graphql-js's own validation message, `Cannot query field "<f>" on type "Query".`
- * It is pinned on purpose (agentChatTurn.toolChoice.test.ts): if graphql-js rewords it, an old server
+ * It is pinned on purpose: if graphql-js rewords it, an old server
  * stops reading as absent and the turn fails closed, never open. The structural guards (no `path`,
  * validation code or none) keep an ordinary resolver error from ever matching.
  */
@@ -31,9 +31,6 @@ async function decision(client: Pick<GraphQLClient, 'request'>, query: string, v
     throw error;
   }
 }
-
-export const chatEffectiveToolChoice = (client: Pick<GraphQLClient, 'request'>, chatId: string) =>
-  decision(client, CHAT_EFFECTIVE_TOOL_CHOICE_QUERY, { chatId }, 'chatEffectiveToolChoice');
 
 export const chatToolChoiceFor = (client: Pick<GraphQLClient, 'request'>, provider: string, model: string) =>
   decision(client, CHAT_TOOL_CHOICE_FOR_QUERY, { provider, model }, 'chatToolChoiceFor');
