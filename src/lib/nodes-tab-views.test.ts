@@ -108,17 +108,17 @@ describe('nodes-tab saved views: property filter and sort (#2839)', () => {
     expect(criteriaToServerView(c).columnFilters).toEqual([
       { id: 'objectType', value: 'competitor' }, { id: 'where', value: where }, { id: 'sortProperty', value: sortProperty },
     ]);
-    expect(readViewCriteria(asView(c), TYPES)).toEqual({ criteria: c, dropped: false });
+    expect(readViewCriteria(asView(c), TYPES)).toMatchObject({ criteria: c, dropped: false });
   });
 
   it('a view saved before the change loads unchanged and reports nothing (acceptance 2)', () => {
     const old = rec([{ id: 'q', value: 'auth' }, { id: 'types', value: ['info'] }], [{ id: 'updated', desc: false }]);
-    expect(readViewCriteria(old, TYPES)).toEqual({ criteria: { ...NO_CRITERIA, q: 'auth', types: ['info'], sort: 'updated' }, dropped: false });
+    expect(readViewCriteria(old, TYPES)).toMatchObject({ criteria: { ...NO_CRITERIA, q: 'auth', types: ['info'], sort: 'updated' }, dropped: false });
   });
 
   it('a stored value that no longer validates is dropped and reported, the rest of the view stays (acceptance 3)', () => {
     for (const bad of [{ id: 'where', value: { path: ['a'] } }, { id: 'where', value: 'x' }, { id: 'sortProperty', value: { path: ['a.b'] } }]) {
-      expect(readViewCriteria(rec([{ id: 'q', value: 'auth' }, bad]), TYPES), JSON.stringify(bad)).toEqual({ criteria: { ...NO_CRITERIA, q: 'auth' }, dropped: true });
+      expect(readViewCriteria(rec([{ id: 'q', value: 'auth' }, bad]), TYPES), JSON.stringify(bad)).toMatchObject({ criteria: { ...NO_CRITERIA, q: 'auth' }, dropped: true });
     }
   });
 

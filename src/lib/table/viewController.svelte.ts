@@ -101,7 +101,10 @@ export function createViewController<T extends RowData>(args: {
 
   async function save() {
     if (!activeView) return;
-    await overwriteView(store, table, listKey, activeView.id);
+    const { id } = activeView;
+    await overwriteView(store, table, listKey, id);
+    // portal#2923: only a save that resolved tells a server list its record was rewritten.
+    (table.options?.meta as { serverViewSaved?: (viewId: string) => void } | undefined)?.serverViewSaved?.(id);
     await refresh();
   }
 

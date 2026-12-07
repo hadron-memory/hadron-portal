@@ -342,18 +342,18 @@ describe("the refusal marker's lifecycle (#2923)", () => {
     expect(reads.some(withQuery)).toBe(false);
   });
 
-  it('a view applied after the refused read ended, or during an abandoned one, is not marked', async () => {
-    await stored(view([{ id: 'where', value: WHERE }]));
-    await localStorageViewStore.create(KEY, 'Other', view([{ id: 'where', value: { path: ['stage'], eq: 'other' } }]));
+  it('a view whose read was abandoned is not marked by the next refusal, though it holds the same filter', async () => {
+    await stored(view([{ id: 'where', value: WHERE }, { id: 'q', value: 'first' }]));
+    await localStorageViewStore.create(KEY, 'Other', view([{ id: 'where', value: WHERE }, { id: 'q', value: 'second' }]));
     const pending = held();
-    answer = (p) => (p.get('where')?.includes('seed') ? pending.promise : p.has('where') ? { refused: true } : { rows: [node(1)], hasMore: false });
+    answer = (p) => (p.get('q') === 'first' && p.has('where') ? pending.promise : p.has('where') ? { refused: true } : { rows: [node(1)], hasMore: false });
     const m = await mount(VIEWER);
     await openStrip(m);
     await choose(m, 'Other');
     pending.release({ refused: true });
     await settle();
+    expect(await markerFor('Other')).toContain('seed');
     expect(await markerFor('Stored')).toBeNull();
-    expect(await markerFor('Other')).toContain('other');
   });
 
   it('a retry still pending keeps the marker: reopening the view omits the value', async () => {

@@ -43,7 +43,7 @@ export function rememberRefusal(listKey: string, viewId: string, refused: Refuse
   write(listKey, viewId, { ...readRefusal(listKey, viewId), ...refused });
 }
 
-/** The reader typed or applied a value in these: whatever was remembered for them no longer stands. */
+/** What was remembered for these no longer stands: the server accepted the value, or the view was saved. */
 export function forgetRefusal(listKey: string, viewId: string, keys: readonly Key[]): void {
   const held = readRefusal(listKey, viewId);
   if (!keys.some((k) => held[k] !== undefined)) return;
