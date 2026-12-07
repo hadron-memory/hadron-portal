@@ -130,3 +130,14 @@ it('a late source-name answer from the previous memory cannot enter the new view
   await vi.waitFor(() => expect(entries('tree-failed')).not.toContain('Could not load folder a from Old source.'));
   expect(entries('tree-failed')).toContain('Could not load folder a from New source.');
 });
+it('adds no unreadable source metadata to announcements or controls, preserving the existing node href', async () => {
+  rows = [segment(OWN, 'a', null), { ...segment(BASE, 'a', null), id: 'existing-node', hasNode: true }, segment(OTHER, 'a', 'Beacon')];
+  await openAll();
+  await vi.waitFor(() => expect(entries('tree-failed')).toEqual(['Could not load folder a.', 'Could not load inherited folder a.', 'Could not load folder a from Beacon.']));
+  expect(mounted!.target.textContent).not.toContain(BASE);
+  const link = mounted!.target.querySelector<HTMLAnchorElement>('[data-testid="tree-node"]')!;
+  expect(link.getAttribute('href')).toBe(`/app/memories/${BASE}/nodes/existing-node`);
+  const occurrences = [...mounted!.target.querySelectorAll('*')].flatMap((element) =>
+    [...element.attributes].filter((attr) => attr.value.includes(BASE)).map((attr) => ({ element, name: attr.name })));
+  expect(occurrences).toEqual([{ element: link, name: 'href' }]);
+});
