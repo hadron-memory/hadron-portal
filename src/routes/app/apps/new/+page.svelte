@@ -78,7 +78,7 @@
   const inputClass =
     'w-full rounded-lg border bg-white px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:border-indigo-500 focus:outline-none dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500';
   const okBorder = 'border-zinc-300 dark:border-zinc-700';
-  const errBorder = 'border-red-500 focus:border-red-500';
+  const errBorder = 'border-red-500! focus:border-red-500!';
 
   const selectedAgent = $derived<InstallableAgent | null>(
     agents.find((a) => a.id === $appForm.agentId) ?? null,

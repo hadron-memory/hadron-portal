@@ -41,8 +41,8 @@ it('portal#3036: with no Name or App type error the inputs carry no aria-describ
 it.each(FIELDS)('portal#3036: an errored $id field has one border colour, red, also on focus', async ({ id }) => {
   const target = await mountWith((sv) => { sv.valid = false; sv.errors = ERRORS; });
   const cls = (target.querySelector('#' + id) as HTMLElement).className.split(/\s+/);
-  expect(cls).toContain('border-red-500');
-  expect(cls).toContain('focus:border-red-500');
+  expect(cls).toContain('border-red-500!');
+  expect(cls).toContain('focus:border-red-500!');
   expect(cls).not.toContain('border-zinc-300');
   expect(cls).not.toContain('dark:border-zinc-700');
 });
@@ -52,7 +52,7 @@ it.each(FIELDS)('portal#3036: a valid $id field keeps its neutral border', async
   const cls = (target.querySelector('#' + id) as HTMLElement).className.split(/\s+/);
   expect(cls).toContain('border-zinc-300');
   expect(cls).toContain('dark:border-zinc-700');
-  expect(cls).not.toContain('border-red-500');
+  expect(cls).not.toContain('border-red-500!');
 });
 
 it('portal#3036: the URN help text is text-zinc-500 with a dark:text-zinc-400 variant', async () => {
