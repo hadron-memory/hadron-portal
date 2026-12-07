@@ -39,8 +39,16 @@ it('names both same-loc Retry controls and each retries its own folder', async (
   expect(inherited.getAttribute('aria-label')).toBe('Retry inherited folder shared');
   inherited.click();
   await vi.waitFor(() => expect(controls('Retry')).toHaveLength(1));
+  expect(controls('Retry')[0].getAttribute('aria-label')).toBe('Retry folder shared');
   expect(mounted!.target.textContent).toContain('shared:base');
   expect(mounted!.target.textContent).not.toContain('shared:own');
+  const treeRows = [...mounted!.target.querySelectorAll<HTMLElement>('[data-testid="tree-list"] > li')];
+  const ownRetryRow = controls('Retry')[0].closest('li')!;
+  const baseChildRow = [...mounted!.target.querySelectorAll<HTMLElement>('[data-testid="tree-branch"]')]
+    .find((el) => el.textContent?.trim() === 'shared:base')!.closest('li')!;
+  const inheritedParentRow = treeRows.find((row) => row.querySelector('[data-testid="tree-branch"]')?.textContent?.trim() === 'shared' && row.textContent?.includes('inherited'))!;
+  expect(treeRows.indexOf(ownRetryRow)).toBeLessThan(treeRows.indexOf(inheritedParentRow));
+  expect(treeRows.indexOf(baseChildRow)).toBe(treeRows.indexOf(inheritedParentRow) + 1);
   own.click();
   await vi.waitFor(() => expect(controls('Retry')).toHaveLength(0));
   expect(mounted!.target.textContent).toContain('shared:own');
