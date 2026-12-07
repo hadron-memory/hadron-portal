@@ -368,15 +368,18 @@ describe('Tree', () => {
       shared();
       const errors: unknown[] = [];
       const spy = vi.spyOn(console, 'error').mockImplementation((...a) => { errors.push(a); });
-      const m = await mountTree();
-      expect(expanders(m)).toHaveLength(2);
-      const before = labels(m).length;
-      await click(expanders(m)[0]);
-      expect(errors.map(String).join()).not.toMatch(/each_key_duplicate/);
-      spy.mockRestore();
-      expect(labels(m).length).toBe(before + 1);
-      expect(text(m)).toContain('Own kid');
-      expect(text(m)).not.toContain('Base kid');
+      try {
+        const m = await mountTree();
+        expect(expanders(m)).toHaveLength(2);
+        const before = labels(m).length;
+        await click(expanders(m)[0]);
+        expect(errors.map(String).join()).not.toMatch(/each_key_duplicate/);
+        expect(labels(m).length).toBe(before + 1);
+        expect(text(m)).toContain('Own kid');
+        expect(text(m)).not.toContain('Base kid');
+      } finally {
+        spy.mockRestore();
+      }
     });
 
     it('load more uses the cursor and keeps the next child under the own folder', async () => {
