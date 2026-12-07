@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
 import { mountComponent, type Mounted } from '$lib/test/mountComponent';
 import LazyNodesBrowser from './LazyNodesBrowser.svelte';
 
@@ -96,4 +97,36 @@ it('aborts an in-flight branch lookup when the view is destroyed', async () => {
   await vi.waitFor(() => expect(lookupSignal).toBeDefined());
   mounted.unmount(); mounted = undefined;
   expect(lookupSignal!.aborted).toBe(true);
+});
+it('a late source-name answer from the previous memory cannot enter the new view', async () => {
+  let releaseOld!: (response: Response) => void;
+  let markOldRead!: () => void;
+  const oldRead = new Promise<void>((resolve) => { markOldRead = resolve; });
+  const oldName = new Promise<Response>((resolve) => { releaseOld = resolve; });
+  vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+    const url = new URL(String(input), 'http://localhost');
+    const isOld = url.pathname.includes(`/memories/${OWN}/`);
+    if (url.pathname.endsWith('/nodes/memory-name')) return isOld ? oldName : Promise.resolve(new Response(JSON.stringify({ name: 'New source' })));
+    if (url.pathname.endsWith('/nodes/children')) {
+      if (url.searchParams.get('parent') === '') return Promise.resolve(page([segment(isOld ? OWN : 'new-own', 'a', null), segment(BASE, 'a', null)]));
+      return Promise.resolve(failure());
+    }
+    throw new Error('unexpected endpoint');
+  });
+  mounted = mountComponent(LazyNodesBrowser as never, { memoryId: OWN } as never) as Mounted<Record<string, unknown>>;
+  await vi.waitFor(() => expect(mounted!.target.querySelectorAll('button[aria-label="Expand"]')).toHaveLength(2));
+  mounted.unmount();
+  mounted = mountComponent(LazyNodesBrowser as never, { memoryId: 'new-own' } as never) as Mounted<Record<string, unknown>>;
+  await vi.waitFor(() => expect(mounted!.target.querySelectorAll('button[aria-label="Expand"]')).toHaveLength(2));
+  for (const button of mounted.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')) button.click();
+  await vi.waitFor(() => expect(entries('tree-failed')).toContain('Could not load folder a from New source.'));
+  const oldResponse = new Response(JSON.stringify({ name: 'Old source' }));
+  const readJson = oldResponse.json.bind(oldResponse);
+  oldResponse.json = async () => { const body = await readJson(); markOldRead(); return body; };
+  releaseOld(oldResponse);
+  await oldRead;
+  await tick();
+  await tick();
+  await vi.waitFor(() => expect(entries('tree-failed')).not.toContain('Could not load folder a from Old source.'));
+  expect(entries('tree-failed')).toContain('Could not load folder a from New source.');
 });
