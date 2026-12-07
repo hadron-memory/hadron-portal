@@ -22,6 +22,7 @@ beforeEach(() => {
   window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost');
+    expect(url.pathname).toBe(`/app/memories/${OWN}/nodes/children`);
     requests.push(url.search);
     if (url.searchParams.get('parent') === '') return page([segment(OWN), segment(BASE)]);
     return replies.shift() ?? failure();
@@ -56,4 +57,39 @@ it('names same-loc Load more controls and preserves their cursors', async () => 
   inherited.click(); own.click();
   await vi.waitFor(() => expect(requests.filter((s) => s.includes('after=')).length).toBe(2));
   expect(requests.filter((s) => s.includes('after='))).toEqual(['?parent=shared&after=base-cursor', '?parent=shared&after=own-cursor']);
+});
+
+it('keeps unambiguous inherited controls useful', async () => {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), 'http://localhost');
+    expect(url.pathname).toBe(`/app/memories/${OWN}/nodes/children`);
+    return url.searchParams.get('parent') === '' ? page([segment(BASE)]) : failure();
+  });
+  mounted = mountComponent(LazyNodesBrowser as never, { memoryId: OWN } as never) as Mounted<Record<string, unknown>>;
+  await vi.waitFor(() => expect(expand()).toHaveLength(1));
+  expand()[0].click();
+  await vi.waitFor(() => expect(controls('Retry')).toHaveLength(1));
+  expect(controls('Retry')[0].getAttribute('aria-label')).toBe('Retry inherited folder shared');
+});
+
+it('keeps top-level Retry and Load more meaningful and working', async () => {
+  let calls = 0;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), 'http://localhost');
+    expect(url.pathname).toBe(`/app/memories/${OWN}/nodes/children`);
+    expect(url.searchParams.get('parent')).toBe('');
+    calls++;
+    if (calls === 1) return failure();
+    if (calls === 3) expect(url.searchParams.get('after')).toBe('top-next');
+    return calls === 2 ? page([segment(OWN)], 'top-next') : page([segment(OWN, 'another')]);
+  });
+  mounted = mountComponent(LazyNodesBrowser as never, { memoryId: OWN } as never) as Mounted<Record<string, unknown>>;
+  await vi.waitFor(() => expect(controls('Retry')).toHaveLength(1));
+  expect(controls('Retry')[0].getAttribute('aria-label')).toBe('Retry');
+  controls('Retry')[0].click();
+  await vi.waitFor(() => expect(controls('Load more nodes')).toHaveLength(1));
+  expect(controls('Load more nodes')[0].getAttribute('aria-label')).toBe('Load more nodes');
+  controls('Load more nodes')[0].click();
+  await vi.waitFor(() => expect(expand()).toHaveLength(2));
+  expect(calls).toBe(3);
 });

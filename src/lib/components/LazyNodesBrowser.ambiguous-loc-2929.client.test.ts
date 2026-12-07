@@ -28,6 +28,7 @@ beforeEach(() => {
   window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
   vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost');
+    expect(url.pathname).toBe(`/app/memories/${OWN}/nodes/children`);
     return url.searchParams.get('parent') === '' ? (topReply?.() ?? Promise.resolve(page(topRows))) : folderReply();
   });
 });
