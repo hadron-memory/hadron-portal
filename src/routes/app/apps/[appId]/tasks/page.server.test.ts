@@ -313,7 +313,7 @@ describe('task loader: handles', () => {
   it('a bare handle is qualified with THIS route’s App and forwarded to the server resolver', async () => {
     request.mockImplementation(async (q: string) => asked(q, detail({ handle: 'AT3.405' })));
     const r = await loadDetail('AT3.405');
-    expect(request).toHaveBeenCalledWith(AGENT_TASK_DETAIL_QUERY, { ref: 'hrn:agenttask:acme.com:team:AT3.405' });
+    expect(request).toHaveBeenCalledWith(AGENT_TASK_DETAIL_QUERY, { ref: 'hrn:agenttask:acme.com:team:at3.405' });
     expect(r.task).toMatchObject({ id: 't1', handle: 'AT3.405' });
   });
 
@@ -324,7 +324,7 @@ describe('task loader: handles', () => {
       return asked(q, detail({ handle: 'AT3.405' }));
     });
     await loadDetail('AT3.405');
-    expect(request).toHaveBeenCalledWith(AGENT_TASK_DETAIL_QUERY, { ref: 'hrn:agenttask:acme.com:team:AT3.405' });
+    expect(request).toHaveBeenCalledWith(AGENT_TASK_DETAIL_QUERY, { ref: 'hrn:agenttask:acme.com:team:at3.405' });
     // The first load asks no relations; the section does, by the canonical id.
     expect(request.mock.calls.some((c) => c[0] === TASK_DEPENDENCIES_QUERY)).toBe(false);
     expect(await loadSection('dependencies', 'AT3.405')).toEqual({ kind: 'ok', value: { blockedBy: page, blocks: page } });
@@ -343,10 +343,10 @@ describe('task loader: handles', () => {
     expect(request.mock.calls.map((c) => c[0])).not.toContain(AGENT_TASK_DETAIL_QUERY);
   });
 
-  it('this App’s qualified handle is forwarded as written', async () => {
+  it('this App’s qualified handle is forwarded with the handle in lower case (ruling 0278)', async () => {
     request.mockImplementation(async (q: string) => asked(q, detail({ handle: 'AT3' })));
     await loadDetail('hrn:agenttask:acme.com:team:AT3');
-    expect(request).toHaveBeenCalledWith(AGENT_TASK_DETAIL_QUERY, { ref: 'hrn:agenttask:acme.com:team:AT3' });
+    expect(request).toHaveBeenCalledWith(AGENT_TASK_DETAIL_QUERY, { ref: 'hrn:agenttask:acme.com:team:at3' });
   });
 
   it('an unknown, malformed or unreadable handle answers exactly like an unknown id', async () => {

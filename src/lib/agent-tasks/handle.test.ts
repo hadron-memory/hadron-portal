@@ -30,12 +30,12 @@ describe('resolveSegment', () => {
     expect(resolveSegment('01a183bf0909786da0956d67ca469650', APP)).toEqual({ kind: 'ref', ref: '01a183bf0909786da0956d67ca469650' });
   });
   it('a bare handle is qualified with the ROUTE App, canonical case', () => {
-    expect(resolveSegment('at3.405', APP)).toEqual({ kind: 'ref', ref: Q('hadronmemory.com:hadron-dev-team', 'AT3.405') });
+    expect(resolveSegment('at3.405', APP)).toEqual({ kind: 'ref', ref: Q('hadronmemory.com:hadron-dev-team', 'at3.405') });
   });
   it('a qualified handle of this App is forwarded', () => {
     expect(resolveSegment(Q('hadronmemory.com:hadron-dev-team', 'AT3'), APP)).toEqual({
       kind: 'ref',
-      ref: Q('hadronmemory.com:hadron-dev-team', 'AT3'),
+      ref: Q('hadronmemory.com:hadron-dev-team', 'at3'),
     });
   });
   it('a qualified handle of ANOTHER App is unknown, never forwarded', () => {

@@ -104,7 +104,7 @@ describe('non-Cf blank characters (portal#1580)', () => {
 
 describe('taskReferenceTarget (acceptance 3)', () => {
   it('builds hrn:agenttask:<app key>:<handle> from the App’s own URN', () => {
-    expect(taskReferenceTarget(app.urn, 'AT1.2')).toBe('hrn:agenttask:acme.com:team:AT1.2');
+    expect(taskReferenceTarget(app.urn, 'AT1.2')).toBe('hrn:agenttask:acme.com:team:at1.2');
   });
 
   it('round-trips through parseHandle: same handle, same App key', () => {
@@ -160,6 +160,12 @@ describe('referenceLink (acceptance 1, the one link rule)', () => {
 
   it('a node URN is a resolver chip', () => {
     expect(referenceLink(ref('NODE', 'hrn:node:acme.com:team:x'), app)).toEqual({ kind: 'urn', urn: 'hrn:node:acme.com:team:x', linked: true });
+  });
+
+  it('an event code URN is a resolver chip, and the retired hrn:action spelling is not linked (#2654)', () => {
+    const urn = 'hrn:eventcode:acme.com:team:gate-an-issue';
+    expect(referenceLink(ref('URL', urn), app)).toEqual({ kind: 'urn', urn, linked: true });
+    expect(referenceLink(ref('URL', 'hrn:action:acme.com:team:gate-an-issue'), app)).toEqual({ kind: 'text' });
   });
 
   it('a URN carrying a format character is text, never a chip', () => {

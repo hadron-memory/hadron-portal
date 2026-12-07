@@ -21,7 +21,7 @@ export interface RegisterEntry {
   taskUrn: string | null;
   definedBy?: string | null;
   entryUrn?: string | null;
-  actionUrn?: string | null;
+  eventCodeUrn?: string | null;
 }
 
 export interface RegisterPage {

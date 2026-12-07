@@ -16,7 +16,7 @@ import {
 const request = vi.fn();
 const client = { request } as never;
 const gqlError = (code: string) => ({ response: { errors: [{ message: 'server words', extensions: { code } }] } });
-const page = { entries: [{ code: 'a', state: 'MAPPED', taskLoc: 'x', taskUrn: 'u', definedBy: null, entryUrn: null, actionUrn: null }], total: 1, hasMore: false };
+const page = { entries: [{ code: 'a', state: 'MAPPED', taskLoc: 'x', taskUrn: 'u', definedBy: null, entryUrn: null, eventCodeUrn: null }], total: 1, hasMore: false };
 
 beforeEach(() => {
   request.mockReset();
@@ -31,6 +31,13 @@ describe('actionRegisterIndex', () => {
     expect(request.mock.calls[0][0]).toBe(ACTION_REGISTER_INDEX_QUERY);
     expect(request.mock.calls[0][1]).toEqual({ appRef: 'app-1', agentRef: 'agent-1', taskLoc: 'tasks:build', code: null, limit: 500, offset: 40 });
     expect(r).toEqual({ kind: 'ok', page });
+  });
+  // #2654: `actionUrn` stays on the server as a deprecated alias, so gql:validate
+  // cannot catch a stale selection. Read the field names inside `entries`.
+  it('selects each entry’s eventCodeUrn, not the deprecated actionUrn', () => {
+    const fields = /\bentries\s*\{([^{}]*)\}/.exec(ACTION_REGISTER_INDEX_QUERY)?.[1].trim().split(/\s+/);
+    expect(fields).toContain('eventCodeUrn');
+    expect(fields).not.toContain('actionUrn');
   });
   it('refuses to send without an asking Agent', async () => {
     await expect(loadActionRegisterIndex(client, { appRef: 'app-1', agentRef: '', limit: 20, offset: 0 })).rejects.toThrow(/agentRef/);

@@ -26,7 +26,7 @@ const delegate = async (q: string, v: unknown) => ({ data: await request(q, v), 
 // portal#1349: a write first resolves the route's task to its canonical id (the App
 // read, then the readable-task gate). That resolution answers here; everything else
 // reaches `request`, so the assertions about mutations are unchanged.
-const resolver = vi.fn(async (_q: string, v: { ref: string }) => ({ agentTask: { id: v.ref === 'AT3.405' || v.ref.endsWith(':AT3.405') ? 'canon-1' : v.ref, appId: 'app-1' } }));
+const resolver = vi.fn(async (_q: string, v: { ref: string }) => ({ agentTask: { id: v.ref === 'AT3.405' || v.ref.endsWith(':at3.405') ? 'canon-1' : v.ref, appId: 'app-1' } }));
 const gated = async (q: string, v?: unknown) => {
   if (q === AGENT_TASKS_APP_QUERY) return { app };
   if (q === AGENT_TASK_REF_QUERY) return resolver(q, v as { ref: string });
@@ -494,7 +494,7 @@ describe('task page actions: handle routes', () => {
     request.mockResolvedValue({});
     await (await taskActions()).park(at('AT3.405'));
     expect(request).toHaveBeenLastCalledWith(PARK_AGENT_TASK_MUTATION, { taskRef: 'canon-1' });
-    expect(resolver).toHaveBeenLastCalledWith(AGENT_TASK_REF_QUERY, { ref: 'hrn:agenttask:acme.com:team:AT3.405' });
+    expect(resolver).toHaveBeenLastCalledWith(AGENT_TASK_REF_QUERY, { ref: 'hrn:agenttask:acme.com:team:at3.405' });
   });
 
   it('a planning write from a handle URL sends the canonical id as its taskRef', async () => {

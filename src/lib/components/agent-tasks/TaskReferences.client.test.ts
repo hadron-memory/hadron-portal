@@ -277,7 +277,7 @@ describe('the TASK pick (acceptance 3 in the form)', () => {
     expect(form.textContent).toContain('Old work');
     buttonText(form, 'Add reference')!.click();
     await tick(2);
-    expect(posted(form)).toEqual([{ kind: 'TASK', target: 'hrn:agenttask:acme.com:team:AT0.3898', label: null }]);
+    expect(posted(form)).toEqual([{ kind: 'TASK', target: 'hrn:agenttask:acme.com:team:at0.3898', label: null }]);
   });
 
   // #1578 BLIND P2 (Gizelle): a picked task not yet added was dropped by the outer Save.
@@ -298,7 +298,7 @@ describe('the TASK pick (acceptance 3 in the form)', () => {
     buttonText(form, 'Add reference')!.click();
     await tick(2);
     expect(form.checkValidity()).toBe(true);
-    expect(posted(form)).toEqual([{ kind: 'TASK', target: 'hrn:agenttask:acme.com:team:AT0.3898', label: null }]);
+    expect(posted(form)).toEqual([{ kind: 'TASK', target: 'hrn:agenttask:acme.com:team:at0.3898', label: null }]);
   });
 
   it('Clear selection drops the pick and unblocks submit, posting nothing for it', async () => {

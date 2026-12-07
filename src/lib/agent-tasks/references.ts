@@ -96,7 +96,7 @@ function canonicalUrnType(value: string): string | null {
 }
 
 /** The URN types `/app/u` resolves (see `Urn.svelte`'s `linked`). `agenttask` is NOT one (Patrick's ruling on #1575). */
-const RESOLVABLE = new Set(['mem', 'node', 'org', 'agent', 'app', 'user', 'worker', 'action']);
+const RESOLVABLE = new Set(['mem', 'node', 'org', 'agent', 'app', 'user', 'worker', 'eventcode']);
 
 export type ReferenceLink =
   | { kind: 'href'; href: string; external: boolean }
