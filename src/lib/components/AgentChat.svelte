@@ -1389,7 +1389,7 @@
            model pickers sit in most chat apps. A config the portal can't run yet stays listed, disabled, with
            its reason in the label: the server's list never carries a config's own disabled state.
            `min-w-0` lets a long label give way on a phone (#740). -->
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
+      <div class="flex items-center gap-2 border-t border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
         <label for="agent-chat-ai-config" class="shrink-0 text-zinc-500 dark:text-zinc-400">{t('agent-chat.ai-config.label', 'AI config')}</label>
         <select
           id="agent-chat-ai-config"
@@ -1404,8 +1404,9 @@
           {/each}
         </select>
         {#if activeChatId !== null}
-          <!-- portal#2994 C1: the server's turn takes no config choice, so a chat keeps the one it started with. -->
-          <p id="agent-chat-ai-config-help" data-testid="ai-config-help" class="basis-full text-xs text-zinc-600 dark:text-zinc-400">{t('agent-chat.ai-config.kept', 'A chat keeps the AI config it started with. Start a new chat to use another.')}</p>
+          <!-- portal#2994 C1: the server's turn takes no config choice, so a chat keeps the one it started with. One short
+               line beside the picker: the select gives way (truncates), never the transcript on a short phone. -->
+          <span id="agent-chat-ai-config-help" data-testid="ai-config-help" class="shrink-0 whitespace-nowrap text-xs text-zinc-600 dark:text-zinc-400">{t('agent-chat.ai-config.kept', 'Set for this chat')}</span>
         {/if}
       </div>
     {/if}

@@ -495,6 +495,7 @@ try {
       // three failure shapes at 1024 light.
       const kinds = width === 1024 && !touch && !dark ? ['network', 'json', 'text'] : ['network'];
       const MESSAGE = { network: 'Failed to fetch', json: 'Delete refused', text: 'Failed' };
+      const TURN_REFUSAL = 'Another reply in this chat is still being written. Wait for it to finish, then send again.';
       for (const kind of kinds) {
         const f = await open(width, dark, touch);
         const p = f.page;
@@ -579,23 +580,25 @@ try {
         assert(await p.getByRole('alert').evaluate((el) => !!el.closest('aside')), `${leg} after Back: the error should show in the list`);
         // A chat's own error keeps to its pane, even with the same text as the
         // list's earlier one (Gene's and Gloria's deltas on #2110): open B, a
-        // send fails with "Failed to fetch", Back shows the list with no alert.
+        // send is refused, Back shows the list with no alert. (portal#2994: a
+        // dropped connection now recovers by a same-key retry, so the harness
+        // refuses the turn instead; TURN_REFUSAL mirrors the harness.)
         await p.locator('[data-chat-row="chats:b"]').click();
         const composer = p.locator("#panel main textarea:enabled");
         await composer.waitFor();
         await p.evaluate(() => window.__chat.failTurn());
         await composer.fill('hello');
         await composer.press('Enter');
-        await p.locator('main').getByText(MESSAGE.network, { exact: true }).waitFor();
+        await p.locator('main').getByText(TURN_REFUSAL, { exact: true }).waitFor();
         await p.getByRole('button', { name: 'Back to chats' }).click();
         await p.getByRole('button', { name: `Delete chat ${A}`, exact: true }).waitFor();
         assert.equal(await p.getByRole('alert').count(), 0, `${leg} after Back: a chat's own error showed in the list`);
         // The error was hidden, not dropped (portal#2165): reopening B shows it
         // again, once, in its pane, and the list still carries no alert for it.
         await p.locator('[data-chat-row="chats:b"]').click();
-        await p.locator('main').getByText(MESSAGE.network, { exact: true }).waitFor({ timeout: 2000 })
+        await p.locator('main').getByText(TURN_REFUSAL, { exact: true }).waitFor({ timeout: 2000 })
           .catch(() => assert.fail(`${leg} after Back: reopening the chat lost its own error`));
-        assert.equal(await p.locator('main').getByText(MESSAGE.network, { exact: true }).count(), 1, `${leg} after Back: the chat's error should show once on reopen`);
+        assert.equal(await p.locator('main').getByText(TURN_REFUSAL, { exact: true }).count(), 1, `${leg} after Back: the chat's error should show once on reopen`);
         assert.equal(await p.locator('aside').getByRole('alert').count(), 0, `${leg} after Back: the reopened chat's error leaked into the list`);
         assert.deepEqual(f.errors, [], `${leg}: page errors (failed delete after Back)`);
         await f.context.close();

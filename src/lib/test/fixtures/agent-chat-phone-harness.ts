@@ -73,6 +73,7 @@ export type AgentChatFixture = {
 
 export type DeleteFailure = 'network' | 'json' | 'text';
 export const DELETE_REFUSAL = 'Delete refused';
+export const TURN_REFUSAL = 'Another reply in this chat is still being written. Wait for it to finish, then send again.';
 export const TITLE_REFUSAL = 'Rename refused';
 
 const json = (body: unknown, status = 200) =>
@@ -197,11 +198,12 @@ export function mountAgentChat(target: HTMLElement, options: { refuseStart?: boo
       chats.splice(at, 1);
       return json({ ok: true });
     }
-    // Turns are not modelled; only a failed one is (#2110).
+    // Turns are not modelled; only a failed one is (#2110). Since portal#2994 a dropped connection is retried with the
+    // same key and recovers, so a chat's own error is a refusal the route threw before anything was written.
     if (turnFailure && url.includes('/api/agent-chat/turn')) {
       turnFailure = false;
       calls.writes++;
-      throw new TypeError('Failed to fetch');
+      return json({ error: TURN_REFUSAL, code: 'turnBusy', retryable: true }, 409);
     }
     // The served-prompt strip reads its records for the open chat: none here.
     if (url.includes('/api/served-prompts')) return json({ items: [], total: 0, offset: 0 });

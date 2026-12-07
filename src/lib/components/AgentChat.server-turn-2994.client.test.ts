@@ -137,7 +137,7 @@ describe('AgentChat: the server-owned turn (#2994)', () => {
     const select = document.querySelector('select#agent-chat-ai-config') as HTMLSelectElement;
     expect(select.disabled).toBe(true);
     const help = document.querySelector('[data-testid="ai-config-help"]')!;
-    expect(help.textContent).toMatch(/keeps the AI config it started with/);
+    expect(help.textContent).toMatch(/Set for this chat/);
     expect(select.getAttribute('aria-describedby')).toBe(help.id);
     await send('hi');
     await until(() => turns().length === 1, 'the send');
