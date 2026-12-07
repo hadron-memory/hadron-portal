@@ -141,3 +141,28 @@ it('adds no unreadable source metadata to announcements or controls, preserving 
     [...element.attributes].filter((attr) => attr.value.includes(BASE)).map((attr) => ({ element, name: attr.name })));
   expect(occurrences).toEqual([{ element: link, name: 'href' }]);
 });
+it('a re-mounted view does not reuse a previous viewer’s readable memory name', async () => {
+  let viewer = 1;
+  const requests: number[] = [];
+  vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/nodes/memory-name')) {
+      requests.push(viewer);
+      return Promise.resolve(new Response(JSON.stringify({ name: viewer === 1 ? 'Readable before' : null })));
+    }
+    if (url.pathname.endsWith('/nodes/children')) return Promise.resolve(url.searchParams.get('parent') === '' ? page([segment(OWN, 'a', null), segment(BASE, 'a', null)]) : failure());
+    throw new Error('unexpected endpoint');
+  });
+  mounted = mountComponent(LazyNodesBrowser as never, { memoryId: OWN, viewerId: 'viewer-1' } as never) as Mounted<Record<string, unknown>>;
+  await vi.waitFor(() => expect(mounted!.target.querySelectorAll('button[aria-label="Expand"]')).toHaveLength(2));
+  for (const button of mounted.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')) button.click();
+  await vi.waitFor(() => expect(entries('tree-failed')).toContain('Could not load folder a from Readable before.'));
+  mounted.unmount();
+  viewer = 2;
+  mounted = mountComponent(LazyNodesBrowser as never, { memoryId: OWN, viewerId: 'viewer-2' } as never) as Mounted<Record<string, unknown>>;
+  await vi.waitFor(() => expect(mounted!.target.querySelectorAll('button[aria-label="Expand"]')).toHaveLength(2));
+  for (const button of mounted.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')) button.click();
+  await vi.waitFor(() => expect(entries('tree-failed')).toEqual(['Could not load folder a.', 'Could not load inherited folder a.']));
+  expect(mounted.target.textContent).not.toContain('Readable before');
+  expect(requests).toEqual([1, 2]);
+});

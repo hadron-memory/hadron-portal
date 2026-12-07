@@ -369,8 +369,8 @@
        MemoryBrowser is not rendered here (it takes a loaded array). -->
   {#if !isNodeDetail && activeTab === 'nodes'}
     <NodeClassSwitch class="mb-3" value={classView} onselect={pickClassView} />
-    <!-- portal#2695: a change of view re-keys the browser, so its folders, table and late answers belong to one view. -->
-    {#key `${g.id}:${classView}`}
+    <!-- A memory, class or viewer change re-keys the browser: cached gated names and late answers belong to that view and viewer. -->
+    {#key JSON.stringify([g.id, classView, data.user?.id ?? ''])}
       <div class="pb-14"><LazyNodesBrowser memoryId={g.id} viewerId={data.user?.id ?? ''} schema={g.schema} view={classView} /></div>
     {/key}
     <!-- The same destination as the ⋯ menu's Add node, offered where the nodes are listed. -->
