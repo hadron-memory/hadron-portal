@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string) => {
     const p = new URL(url, 'http://portal.test').searchParams;
     reads.push(p);
-    return new Response(JSON.stringify(answer(p)), { status: 200 });
+    return new Response(JSON.stringify(await answer(p)), { status: 200 });
   });
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -223,13 +223,14 @@ describe('a refused saved-view filter or sort stays dropped (#2910)', () => {
   });
 
   // LOCAL F2: a refused filter and a sort that is no longer valid go together, and the notice names both.
+  // portal#2923 gives each its own cause, so the sort is not said to be refused.
   it('a remembered filter and a malformed sort dropped together name both', async () => {
     await stored(view([{ id: 'where', value: WHERE }, { id: 'sortProperty', value: { path: ['a..b'], field: 'properties', as: 'text', direction: 'asc' } }]));
     answer = refusing;
     await mount(VIEWER);
     const m = await remount();
     expect(reads.some(withQuery)).toBe(false);
-    expect(text(m, DROPPED)).toContain('property filter and its sort');
+    expect(text(m, DROPPED)).toContain('property filter, and its saved sort by property is no longer valid');
   });
 
   // LOCAL F3: saving the view after the drop leaves the marker inert, and entering the value again sends it.
@@ -261,5 +262,146 @@ describe('a refused saved-view filter or sort stays dropped (#2910)', () => {
     const again = await remount();
     expect(reads.map(withQuery)).toEqual([true, false]);
     expect(text(again, DROPPED)).toContain('refused');
+  });
+});
+
+// portal#2923: the marker's lifecycle (save, twin views, a pending retry) and the mixed notice.
+const KEY = nodesListKey(VIEWER, MEM);
+const BAD_SORT = { path: ['a..b'], field: 'properties', as: 'text', direction: 'asc' };
+const BAD_WHERE = { nonsense: true };
+const FILTER_REFUSED_SORT_INVALID = "The server refused this view's property filter, and its saved sort by property is no longer valid, so both were removed.";
+const SORT_REFUSED_FILTER_INVALID = "The server refused this view's sort by property, and its saved property filter is no longer valid, so both were removed.";
+const viewButton = (m: M, label: string) => [...m.target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label);
+async function openStrip(m: M) {
+  [...m.target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Views & columns'))?.click();
+  await settle();
+}
+async function choose(m: M, label: string) {
+  const b = viewButton(m, label);
+  expect(b, `no view button ${label}`).toBeTruthy();
+  b!.click();
+  await settle();
+}
+const storedRecord = async (name: string) => (await localStorageViewStore.list(KEY)).find((v) => v.name === name)!;
+const markerFor = async (name: string) => window.sessionStorage.getItem(`nodes-tab:refused:${KEY}:${(await storedRecord(name)).id}`);
+function held() {
+  let release!: (v: unknown) => void;
+  const promise = new Promise((resolve) => (release = resolve));
+  return { promise, release };
+}
+
+describe("the refusal marker's lifecycle (#2923)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('an overwrite clears the view marker, so a value written back later is sent', async () => {
+    await stored(view([{ id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }]));
+    answer = refusing;
+    const m = await mount(VIEWER);
+    expect(markerKeys()).toHaveLength(1);
+    await choose(m, 'Save');
+    expect(markerKeys()).toEqual([]);
+    await localStorageViewStore.update(KEY, (await storedRecord('Stored')).id, {
+      view: view([{ id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }]),
+    });
+    answer = () => ({ rows: [node(1)], hasMore: false });
+    await remount();
+    expect(sent('where')).toEqual(WHERE);
+    expect(sent('sortProperty')).toEqual(SORT);
+  });
+
+  it('an overwrite that fails keeps the marker, and a reopen still omits the value', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    answer = refusing;
+    const m = await mount(VIEWER);
+    const update = vi.spyOn(localStorageViewStore, 'update').mockRejectedValue(new Error('quota'));
+    await choose(m, 'Save');
+    expect(update).toHaveBeenCalled();
+    expect(markerKeys()).toHaveLength(1);
+    await remount();
+    expect(reads.some(withQuery)).toBe(false);
+  });
+
+  it('a refusal marks every view applied while the read was in flight', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    await localStorageViewStore.create(KEY, 'Twin', view([{ id: 'where', value: WHERE }]));
+    await localStorageViewStore.create(KEY, 'Plain', view([{ id: 'q', value: 'auth' }]));
+    const pending = held();
+    answer = (p) => (p.has('where') ? pending.promise : { rows: [node(1)], hasMore: false });
+    const m = await mount(VIEWER);
+    await openStrip(m);
+    await choose(m, 'Twin');
+    expect(reads).toHaveLength(1);
+    pending.release({ refused: true });
+    await settle();
+    expect(await markerFor('Stored')).toContain('seed');
+    expect(await markerFor('Twin')).toContain('seed');
+    expect(await markerFor('Plain')).toBeNull();
+    reads = [];
+    await choose(m, 'Stored');
+    await choose(m, 'Twin');
+    expect(reads.some(withQuery)).toBe(false);
+  });
+
+  it('a view applied after the refused read ended, or during an abandoned one, is not marked', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    await localStorageViewStore.create(KEY, 'Other', view([{ id: 'where', value: { path: ['stage'], eq: 'other' } }]));
+    const pending = held();
+    answer = (p) => (p.get('where')?.includes('seed') ? pending.promise : p.has('where') ? { refused: true } : { rows: [node(1)], hasMore: false });
+    const m = await mount(VIEWER);
+    await openStrip(m);
+    await choose(m, 'Other');
+    pending.release({ refused: true });
+    await settle();
+    expect(await markerFor('Stored')).toBeNull();
+    expect(await markerFor('Other')).toContain('other');
+  });
+
+  it('a retry still pending keeps the marker: reopening the view omits the value', async () => {
+    await stored(view([{ id: 'where', value: WHERE }]));
+    await localStorageViewStore.create(KEY, 'Plain', view([{ id: 'q', value: 'auth' }]));
+    answer = refusing;
+    await mount(VIEWER);
+    const m = await remount();
+    const pending = held();
+    answer = (p) => (p.has('where') ? pending.promise : { rows: [node(1)], hasMore: false });
+    await applyRaw(m, WHERE);
+    expect(sent('where')).toEqual(WHERE);
+    reads = [];
+    await openStrip(m);
+    await choose(m, 'Plain');
+    await choose(m, 'Stored');
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.some(withQuery)).toBe(false);
+    pending.release({ rows: [], hasMore: false });
+  });
+});
+
+describe('the notice gives each removed part its own cause (#2923)', () => {
+  it.each([
+    ['filter', [{ id: 'where', value: WHERE }, { id: 'sortProperty', value: BAD_SORT }], FILTER_REFUSED_SORT_INVALID],
+    ['sort', [{ id: 'where', value: BAD_WHERE }, { id: 'sortProperty', value: SORT }], SORT_REFUSED_FILTER_INVALID],
+  ])('a refused %s with the other part invalid says so on a first load and on a restore', async (_part, filters, expected) => {
+    await stored(view(filters));
+    answer = refusing;
+    const first = await mount(VIEWER);
+    expect(text(first, DROPPED)).toBe(expected);
+    const again = await remount();
+    expect(reads.some(withQuery)).toBe(false);
+    expect(text(again, DROPPED)).toBe(expected);
+  });
+
+  it('a part refused earlier and another refused now are both named as refused', async () => {
+    await stored(view([{ id: 'where', value: WHERE }, { id: 'sortProperty', value: SORT }]));
+    const id = (await storedRecord('Stored')).id;
+    window.sessionStorage.setItem(`nodes-tab:refused:${KEY}:${id}`, JSON.stringify({ where: JSON.stringify(WHERE) }));
+    answer = refusing;
+    const m = await mount(VIEWER);
+    expect(text(m, DROPPED)).toContain('both its property filter and its sort');
+  });
+
+  it('two invalid parts keep the invalid notice', async () => {
+    await stored(view([{ id: 'where', value: BAD_WHERE }, { id: 'sortProperty', value: BAD_SORT }]));
+    const m = await mount(VIEWER);
+    expect(text(m, DROPPED)).toBe("This view's saved property filter or sort is no longer valid, so it was removed.");
   });
 });
