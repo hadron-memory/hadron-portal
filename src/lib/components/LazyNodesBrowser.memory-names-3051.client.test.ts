@@ -80,3 +80,20 @@ it('caches a failed name lookup and keeps the folder usable with the fallback', 
   expect(lookups).toBe(1);
   expect(mounted!.target.innerHTML).not.toContain(BASE);
 });
+it('aborts an in-flight branch lookup when the view is destroyed', async () => {
+  rows = [segment(BASE, 'a', null)];
+  let lookupSignal: AbortSignal | undefined;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/nodes/memory-name')) {
+      lookupSignal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => lookupSignal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true }));
+    }
+    if (url.pathname.endsWith('/nodes/children')) return Promise.resolve(page(rows));
+    throw new Error('unexpected endpoint');
+  });
+  mounted = mountComponent(LazyNodesBrowser as never, { memoryId: OWN } as never) as Mounted<Record<string, unknown>>;
+  await vi.waitFor(() => expect(lookupSignal).toBeDefined());
+  mounted.unmount(); mounted = undefined;
+  expect(lookupSignal!.aborted).toBe(true);
+});

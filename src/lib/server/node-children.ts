@@ -23,7 +23,7 @@ import { INSTRUCTION_NODE_TYPE } from '$lib/definition-nodes';
 export const CHILDREN_PAGE_SIZE = 20;
 
 export type ChildRow = Pick<MemoryNode, 'id' | 'loc' | 'name' | 'description' | 'nodeType' | 'tags' | 'seq' | 'isRunnable' | 'openThreads' | 'memoryId'>;
-type ChildHit = Omit<ChildRow, 'openThreads'> & { commentSummary: { openThreads: number } | null };
+type ChildHit = Omit<ChildRow, 'openThreads'> & { commentSummary: { openThreads: number } | null; memory?: { name: string | null } | null };
 
 export async function readChildrenPage(
   client: ReturnType<typeof gqlClient>,
@@ -63,7 +63,7 @@ export async function readChildrenPage(
  * $lib/node-class-view. Knowledge reads the locs of a node-backed segment it could not join once more by name, to
  * hide the instruction nodes the unqualified read leaves out instead of showing them as branches.
  */
-export type TreeRow = ChildRow & { hasNode: boolean };
+export type TreeRow = ChildRow & { hasNode: boolean; sourceMemoryName?: string | null };
 
 /** The server's cap on `NodeFilter.locs` entries and on a findNodes page. */
 const LOCS_PAGE = 200;
@@ -90,7 +90,7 @@ export async function readSegmentsPage(
   // branch is never shadowed, so a page of own branches still reads no nodes.
   const branchLocs = page.items.filter((i) => !i.hasNode && i.memoryId !== memoryId).map((i) => locOf(i.segment));
   const locs = [...new Set([...nodeBacked.map((i) => locOf(i.segment)), ...branchLocs])];
-  const nodes = new Map<string, ChildRow>();
+  const nodes = new Map<string, ChildRow & { sourceMemoryName?: string | null }>();
   // The node the locs read returned for each loc: the one that wins there. The read is for the viewed memory, so every
   // node it returns is in that memory's readable chain; a winner need not have a segment on this page (its memory's
   // segments can be on an earlier one).
@@ -98,7 +98,7 @@ export async function readSegmentsPage(
   // portal#2695: the pairs whose node is an instruction while the view is Knowledge: the segment read lists every
   // type, the unqualified locs read leaves system nodes out, so such a segment is read once more by name and hidden.
   const instructionPairs = new Set<string>();
-  const readLocs = async (names: string[], nodeTypes: string[] | null, onNode: (row: ChildRow) => void, done: () => boolean = () => false) => {
+  const readLocs = async (names: string[], nodeTypes: string[] | null, onNode: (row: ChildRow & { sourceMemoryName?: string | null }) => void, done: () => boolean = () => false) => {
     for (let offset = 0; ; offset += LOCS_PAGE) {
       const c = await client.request<{ findNodes: { hits: Array<{ node: ChildHit }> } }>(NODE_LOCS_QUERY, {
         memoryId,
@@ -108,7 +108,7 @@ export async function readSegmentsPage(
         limit: LOCS_PAGE,
         offset,
       });
-      for (const { node: { commentSummary, ...n } } of c.findNodes.hits) onNode({ ...n, openThreads: commentSummary?.openThreads ?? 0 });
+      for (const { node: { commentSummary, memory, ...n } } of c.findNodes.hits) onNode({ ...n, openThreads: commentSummary?.openThreads ?? 0, sourceMemoryName: memory?.name ?? null });
       if (c.findNodes.hits.length < LOCS_PAGE || done()) break;
     }
   };
