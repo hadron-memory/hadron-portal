@@ -147,6 +147,50 @@ describe('AgentChat: the server-owned turn (#2994)', () => {
     expect(box().value).toBe('');
   });
 
+  // Blind review on #3052 (B1): a refusal of the retry says nothing about the first attempt, which may have run.
+  it.each([
+    ['a rate limit (429)', 429, { error: 'Too many messages. Wait 17 seconds, then send again.', code: 'rateLimited', retryAfterSeconds: 17 }],
+    ['a lapsed session (401)', 401, { error: 'Unauthorized' }],
+  ])('a lost answer then %s on the same-key retry: reload, never refill', async (_label, status, refusal) => {
+    let n = 0;
+    stub(() => {
+      if (++n === 1) throw new TypeError('Failed to fetch');
+      return json(refusal, status as number);
+    });
+    await openNewChat();
+    await send('hello there');
+    await until(() => bodies.some((b) => b.url === '/api/agent-chat/resume'), 'the reload');
+    expect(turns()).toHaveLength(2);
+    expect(box().value).toBe('');
+    expect(text()).toMatch(/couldn't confirm your message was sent/);
+  });
+
+  // Blind review on #3052 (B2): valid JSON in the wrong shape proves nothing, either way.
+  it('a 200 without a reply ({}) is a lost answer: the same key once more, and the stored reply shows', async () => {
+    let n = 0;
+    stub(() => (++n === 1 ? json({}) : json({ assistantMessage: 'stored reply', replayed: true })));
+    await openNewChat();
+    await send('hello there');
+    await until(() => text().includes('stored reply'), 'the replayed reply');
+    expect(turns()).toHaveLength(2);
+    expect(turns()[1].clientKey).toBe(turns()[0].clientKey);
+  });
+
+  it.each([
+    ['a 200 of {}', () => json({})],
+    ['a 200 array', () => json([{ assistantMessage: 'x' }])],
+    ['a 4xx of {}', () => json({}, 409)],
+    ['a 4xx array', () => json([], 400)],
+  ])('%s twice: reload, never an empty bubble and never a refill', async (_label, answer) => {
+    stub(answer);
+    await openNewChat();
+    await send('hello there');
+    await until(() => bodies.some((b) => b.url === '/api/agent-chat/resume'), 'the reload');
+    expect(turns()).toHaveLength(2);
+    expect(box().value).toBe('');
+    expect(text()).toMatch(/couldn't confirm your message was sent/);
+  });
+
   it('the composer stays busy until the reload is done, so a new send cannot be overwritten by it', async () => {
     let release!: () => void;
     resumeGate = new Promise((r) => { release = r; });
@@ -171,7 +215,7 @@ describe('AgentChat: the server-owned turn (#2994)', () => {
     expect(box().value).toBe('');
   });
 
-  it('a thrown refusal (nothing written) rolls back and refills, as before', async () => {
+  it('a definitive 409 on the first attempt (nothing written) rolls back and refills, as before', async () => {
     stub(() => json({ error: 'Another reply in this chat is still being written. Wait for it to finish, then send again.', code: 'turnBusy', retryable: true }, 409));
     await openNewChat();
     await send('hello there');
@@ -185,11 +229,23 @@ describe('AgentChat: the server-owned turn (#2994)', () => {
     await openNewChat({ aiChoices: CHOICES });
     const select = document.querySelector('select#agent-chat-ai-config') as HTMLSelectElement;
     expect(select.disabled).toBe(true);
-    const help = document.querySelector('[data-testid="ai-config-help"]')!;
-    expect(help.textContent).toMatch(/Set for this chat/);
-    expect(select.getAttribute('aria-describedby')).toBe(help.id);
+    expect(document.querySelector('[data-testid="ai-config-help"]')!.textContent).toMatch(/Set for this chat/);
+    // UX review on #3052: the reader hears the reason and the way out, not only the short line.
+    const described = document.getElementById(select.getAttribute('aria-describedby')!)!;
+    expect(described.textContent).toBe('A chat keeps the AI config it started with. Start a new chat to use another.');
+    expect(document.querySelector('[data-testid="ai-config-help-full"]')!.textContent).toBe(described.textContent);
     await send('hi');
     await until(() => turns().length === 1, 'the send');
     expect('aiConfigChoice' in turns()[0]).toBe(false);
+  });
+
+  // UX review on #3052: with no welcome turn a new chat opens empty, so it says whose move it is, and only until then.
+  it('W1: a new chat with no messages says to send one; the line goes once a message is in', async () => {
+    stub(() => json({ assistantMessage: 'ok' }));
+    await openNewChat();
+    expect(document.querySelector('[data-testid="chat-empty"]')?.textContent?.trim()).toBe('Send a message to start the chat.');
+    await send('hi');
+    await until(() => text().includes('ok'), 'the reply');
+    expect(document.querySelector('[data-testid="chat-empty"]')).toBeNull();
   });
 });

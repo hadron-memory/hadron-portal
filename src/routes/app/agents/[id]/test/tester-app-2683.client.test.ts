@@ -18,7 +18,7 @@ function mountPage(over: Record<string, unknown> = {}) {
     agent: { id: 'agent-1', name: 'Tester Agent', urn: 'hrn:agent:hadronmemory.com:a', organizationId: 'o1', systemMemoryId: null },
     org: null,
     llmProviderConfigured: true,
-    llm: { status: 'ready', name: 'default', ownerType: 'AGENT', provider: 'anthropic', model: 'm' },
+    llm: { status: 'configured', name: 'default', ownerType: 'AGENT', provider: 'anthropic', model: 'm' },
     fixtures: [],
     fixturesError: false,
     apps: [],

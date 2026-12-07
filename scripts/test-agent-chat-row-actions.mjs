@@ -567,14 +567,16 @@ try {
         await p.getByRole('button', { name: 'Back to chats' }).click();
         const del = p.getByRole('button', { name: `Delete chat ${A}`, exact: true });
         await del.waitFor();
-        await p.evaluate(() => window.__chat.failDelete('network'));
+        // The list's error carries the SAME words as the chat's own below (blind review on #3052), so a regression
+        // that tells the two apart by text can't pass.
+        await p.evaluate((message) => window.__chat.failDelete('json', message), TURN_REFUSAL);
         if (touch) await del.tap();
         else await del.click();
         await p.getByRole('heading', { name: 'Delete this chat?' }).waitFor();
         await p.getByRole('button', { name: 'Delete', exact: true }).click();
         await p.waitForFunction((name) => document.activeElement?.getAttribute('aria-label') === name, `Delete chat ${A}`, { timeout: 2000 })
           .catch(async () => assert.fail(`${leg} after Back: focus is on ${JSON.stringify(await focused(p))} after a failed delete`));
-        await p.getByRole('alert').filter({ hasText: MESSAGE.network }).waitFor({ timeout: 2000 })
+        await p.getByRole('alert').filter({ hasText: TURN_REFUSAL }).waitFor({ timeout: 2000 })
           .catch(() => assert.fail(`${leg} after Back: the failed delete's error is not shown in the list`));
         assert.equal(await p.getByRole('alert').count(), 1, `${leg} after Back: one error copy should show`);
         assert(await p.getByRole('alert').evaluate((el) => !!el.closest('aside')), `${leg} after Back: the error should show in the list`);
@@ -582,7 +584,7 @@ try {
         // list's earlier one (Gene's and Gloria's deltas on #2110): open B, a
         // send is refused, Back shows the list with no alert. (portal#2994: a
         // dropped connection now recovers by a same-key retry, so the harness
-        // refuses the turn instead; TURN_REFUSAL mirrors the harness.)
+        // refuses the turn instead, and the delete above used the same words.)
         await p.locator('[data-chat-row="chats:b"]').click();
         const composer = p.locator("#panel main textarea:enabled");
         await composer.waitFor();

@@ -54,9 +54,10 @@ export type AgentChatFixture = {
   /**
    * Make the next delete fail (portal#2104), once: `network` rejects as a
    * dropped connection does, `json` answers 500 with `{error}`, `text` answers
-   * 500 with a body that isn't JSON. The chat stays listed.
+   * 500 with a body that isn't JSON. The chat stays listed. `message` replaces the `json` refusal's text, so a test
+   * can give the list's error the same words as a chat's own (blind review on #3052).
    */
-  failDelete: (kind: DeleteFailure) => void;
+  failDelete: (kind: DeleteFailure, message?: string) => void;
   /** Make the next turn reject as a dropped connection does, once (#2110). */
   failTurn: () => void;
   /**
@@ -131,8 +132,10 @@ export function mountAgentChat(target: HTMLElement, options: { refuseStart?: boo
     return hold.release;
   };
   let deleteFailure: DeleteFailure | null = null;
-  const failDelete = (kind: DeleteFailure) => {
+  let deleteRefusal = DELETE_REFUSAL;
+  const failDelete = (kind: DeleteFailure, message = DELETE_REFUSAL) => {
     deleteFailure = kind;
+    deleteRefusal = message;
   };
   let turnFailure = false;
   const failTurn = () => {
@@ -190,7 +193,7 @@ export function mountAgentChat(target: HTMLElement, options: { refuseStart?: boo
       const failure = deleteFailure;
       deleteFailure = null;
       if (failure === 'network') throw new TypeError('Failed to fetch');
-      if (failure === 'json') return json({ error: DELETE_REFUSAL }, 500);
+      if (failure === 'json') return json({ error: deleteRefusal }, 500);
       if (failure === 'text') return new Response('Internal Server Error', { status: 500, headers: { 'Content-Type': 'text/plain' } });
       const { chatId } = JSON.parse(String(init?.body ?? '{}'));
       const at = chats.findIndex((c) => c.loc === chatId);

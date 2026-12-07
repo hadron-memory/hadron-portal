@@ -299,7 +299,7 @@ describe('/app/agents/[id]/test loader', () => {
       const result = (await load(ev({ agentId: 'agent-bbb' }))) as { llmProviderConfigured: boolean; llm: unknown };
       expect(result.llmProviderConfigured).toBe(true);
       expect(result.llm).toEqual({
-        status: 'ready',
+        status: 'configured',
         name: 'default',
         ownerType: 'ORGANIZATION',
         provider: 'anthropic',
@@ -372,7 +372,7 @@ describe('/app/agents/[id]/test loader', () => {
       const result = await (await importLoad())(ev({ agentId: 'agent-aaa' }));
       expect(JSON.stringify(result)).not.toContain('synthetic-key-must-not-serialize');
       expect(JSON.stringify(result)).not.toContain('synthetic-param-must-not-serialize');
-      expect((result as { llm: unknown }).llm).toEqual({ status: 'ready', name: 'default', ownerType: 'AGENT', provider: 'anthropic', model: 'claude-x' });
+      expect((result as { llm: unknown }).llm).toEqual({ status: 'configured', name: 'default', ownerType: 'AGENT', provider: 'anthropic', model: 'claude-x' });
     });
 
     it('portal#2994: no portal operation reads the resolved key any more', async () => {
@@ -383,11 +383,11 @@ describe('/app/agents/[id]/test loader', () => {
     });
 
     it.each(['anthropic', 'openai', 'openai-compatible', 'glm', 'bedrock'])(
-      'portal#2994: a %s config is ready whoever holds the key, at any endpoint: the server decides at the turn',
+      'portal#2994: a %s config is found (not promised to run) whoever holds the key, at any endpoint: the server decides at the turn',
       async (provider) => {
         routeMyOrgs({ organizations: [{ ...orgA, agents: [agentConfigured] }] }, { ownerType: 'HADRON_SERVER', provider, apiKey: null, effectiveEndpoint: 'https://proxy.example.com/v1' });
         const result = await (await importLoad())(ev({ agentId: 'agent-aaa' }));
-        expect((result as { llm: { status: string } }).llm.status).toBe('ready');
+        expect((result as { llm: { status: string } }).llm.status).toBe('configured');
         expect((result as { llmProviderConfigured: boolean }).llmProviderConfigured).toBe(true);
       },
     );

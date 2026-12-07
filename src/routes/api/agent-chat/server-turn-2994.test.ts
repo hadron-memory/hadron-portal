@@ -126,6 +126,32 @@ describe('turn route: the server runs the turn', () => {
     expect(calls).toEqual([]);
   });
 
+  // Blind review on #3052 (B4): valid JSON that isn't a body, or a field of the wrong type, never reaches GraphQL.
+  it.each([
+    ['null', null],
+    ['an array', [TURN]],
+    ['a string', 'hi'],
+  ])('a JSON body that is %s is refused 400 before anything is sent', async (_n, raw) => {
+    handlers.runChatTurn = () => applied();
+    const { POST } = await import('./turn/+server');
+    const res = await POST({ request: post('turn', raw), locals: { token: 't' } } as never);
+    expect(res.status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ['chatId', { chatId: { id: 'chat-1' } }],
+    ['chatId', { chatId: 7 }],
+    ['userMessage', { userMessage: ['hi'] }],
+    ['userMessage', { userMessage: true }],
+    ['agentId', { agentId: 1 }],
+  ])('the field %s with a value of the wrong type is refused 400 before anything is sent', async (_field, over) => {
+    handlers.runChatTurn = () => applied();
+    const { res } = await turnRoute({ ...TURN, ...over });
+    expect(res.status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
   it('a body with no clientKey (a page loaded before #2994) is told to reload, in words', async () => {
     const { res, body } = await turnRoute({ ...TURN, clientKey: undefined });
     expect(res.status).toBe(400);
