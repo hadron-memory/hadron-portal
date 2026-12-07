@@ -76,7 +76,9 @@
   }
 
   const inputClass =
-    'w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500';
+    'w-full rounded-lg border bg-white px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:border-indigo-500 focus:outline-none dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500';
+  const okBorder = 'border-zinc-300 dark:border-zinc-700';
+  const errBorder = 'border-red-500 focus:border-red-500';
 
   const selectedAgent = $derived<InstallableAgent | null>(
     agents.find((a) => a.id === $appForm.agentId) ?? null,
@@ -138,7 +140,7 @@
             onchange={(e) => onAgentChange((e.currentTarget as HTMLSelectElement).value)}
             aria-invalid={!!agentIdError}
             aria-describedby={agentIdError ? 'agentIdError' : undefined}
-            class="{inputClass} {agentIdError ? 'border-red-500 focus:border-red-500' : ''}"
+            class="{inputClass} {agentIdError ? errBorder : okBorder}"
           >
             {#each agents as a (a.id)}
               <option value={a.id}>{a.name} ({a.urn})</option>
@@ -165,11 +167,12 @@
             name="name"
             bind:value={$appForm.name}
             aria-invalid={!!nameError}
+            aria-describedby={nameError ? 'nameError' : undefined}
             {...$constraints.name}
-            class="{inputClass} {nameError ? 'border-red-500 focus:border-red-500' : ''}"
+            class="{inputClass} {nameError ? errBorder : okBorder}"
           />
           {#if nameError}
-            <p role="alert" class="mt-1 text-xs text-red-600 dark:text-red-400">{nameError}</p>
+            <p id="nameError" role="alert" class="mt-1 text-xs text-red-600 dark:text-red-400">{nameError}</p>
           {/if}
         </div>
 
@@ -187,10 +190,10 @@
               aria-invalid={!!urnError}
               aria-describedby={urnError ? 'urnError urnHelp' : 'urnHelp'}
               {...$constraints.urn}
-              class="w-full rounded-r-lg border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 placeholder-zinc-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500 {urnError ? 'border-red-500 focus:border-red-500' : ''}"
+              class="w-full rounded-r-lg border bg-white px-3 py-2 font-mono text-sm text-zinc-900 placeholder-zinc-400 focus:border-indigo-500 focus:outline-none dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500 {urnError ? errBorder : okBorder}"
             />
           </div>
-          <p id="urnHelp" class="mt-1 text-xs text-zinc-400">{t('my-apps.new.field.urn.help', 'Must be unique among your apps.')}</p>
+          <p id="urnHelp" class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{t('my-apps.new.field.urn.help', 'Must be unique among your apps.')}</p>
           {#if urnError}
             <p id="urnError" role="alert" class="mt-1 text-xs text-red-600 dark:text-red-400">{urnError}</p>
           {/if}
@@ -205,7 +208,8 @@
             name="appType"
             bind:value={$appForm.appType}
             aria-invalid={!!appTypeError}
-            class="{inputClass} {appTypeError ? 'border-red-500 focus:border-red-500' : ''}"
+            aria-describedby={appTypeError ? 'appTypeError' : undefined}
+            class="{inputClass} {appTypeError ? errBorder : okBorder}"
           >
             <option value="WORKSTATION">💻 Workstation</option>
             <option value="CHATBOT">💬 Chatbot</option>
@@ -215,7 +219,7 @@
             <option value="IOT">📡 IoT</option>
           </select>
           {#if appTypeError}
-            <p role="alert" class="mt-1 text-xs text-red-600 dark:text-red-400">{appTypeError}</p>
+            <p id="appTypeError" role="alert" class="mt-1 text-xs text-red-600 dark:text-red-400">{appTypeError}</p>
           {/if}
         </div>
 
