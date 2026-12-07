@@ -392,6 +392,18 @@ describe('Tree', () => {
       expect(fetched).toContain(`${under('a')}&after=c1`);
       expect(text(m)).toContain('Own next');
       expect(text(m)).not.toContain('Base next');
+      // The tree is a flat, indented list: the paged child must appear between
+      // its own parent and the inherited sibling, at the child indentation.
+      const rows = [...m.target.querySelectorAll<HTMLElement>('[data-testid="tree-list"] > li')];
+      expect(rows.map((row) => ({
+        label: row.querySelector('[data-testid="tree-node"], [data-testid="tree-branch"]')?.textContent?.trim(),
+        inherited: row.textContent?.includes('inherited') ?? false,
+        indent: row.style.paddingLeft,
+      }))).toEqual([
+        { label: 'a', inherited: false, indent: '8px' },
+        { label: 'Own next', inherited: false, indent: '24px' },
+        { label: 'a', inherited: true, indent: '8px' },
+      ]);
     });
 
     it('retries a failed shared folder and clears its alert', async () => {
