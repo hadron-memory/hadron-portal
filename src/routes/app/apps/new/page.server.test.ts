@@ -163,6 +163,15 @@ describe('/app/apps/new default action', () => {
     expect(result.data.form.data).toMatchObject({ name: 'My App', urn: 'my-app' });
   });
 
+  // portal#3040: hadron-server#6188 answers a taken App URN with APP_URN_TAKEN; the code alone decides, whatever the prose says.
+  it('maps a coded APP_URN_TAKEN to the URN field error, judged on the code alone, with no banner and the entered values kept', async () => {
+    const result = await submit(coded('APP_URN_TAKEN', 'That handle is spoken for'));
+    expect(result.status).toBe(409);
+    expect(result.data.form.errors.urn).toEqual(['An app with that URN already exists. Choose a different URN.']);
+    expect(result.data.form.message).toBeUndefined();
+    expect(result.data.form.data).toMatchObject({ name: 'My App', urn: 'my-app' });
+  });
+
   it.each(['Another change won the race', 'A grant for this agent already exists'])(
     'keeps a CONFLICT for something else off the URN field: %s', async (text) => {
       const result = await submit(coded('CONFLICT', text));

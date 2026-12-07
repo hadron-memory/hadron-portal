@@ -17,7 +17,8 @@ import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { gqlClient } from '$lib/server/api';
 import { fetchAllItems } from '$lib/server/paginate';
-import { classifyGqlError, extractGqlErrorCode, gqlErrorTextForBranching, extractGqlError } from '$lib/server/gqlError';
+import { isTakenAppUrn } from '$lib/server/app-urn-taken';
+import { classifyGqlError, extractGqlErrorCode, extractGqlError } from '$lib/server/gqlError';
 import { CREATE_APP_REFUSALS } from '$lib/server/create-app-refusals';
 import { federationNotSupportedCopy, isFederationRefusal } from '$lib/federation-refusal';
 import {
@@ -175,8 +176,9 @@ export const actions: Actions = {
       // portal#2967: judged on the typed code alone, before any error text is read (a collision phrase in the prose must not win).
       if (isFederationRefusal(extractGqlErrorCode(e))) return message(form, { type: 'error', text: federationNotSupportedCopy() }, { status: 400 });
       const msg = extractGqlError(e, 'Failed to create app.', CREATE_APP_REFUSALS);
+      // portal#3040: APP_URN_TAKEN (hadron-server#6188) is judged on the code alone; the CONFLICT plus sentence branch stays until the server ships it, then goes.
       // portal#3026: a taken URN is the coded CONFLICT. CONFLICT is not specific to the URN, so the server's own app-URN sentence is still required; an uncoded Error quoting the phrase is not a collision.
-      if (extractGqlErrorCode(e) === 'CONFLICT' && /\bapp with URN\b.*already exists/i.test(gqlErrorTextForBranching(e, ['CONFLICT']))) {
+      if (isTakenAppUrn(e)) {
         return setError(form, 'urn', t('my-apps.new.error.urn-collision', 'An app with that URN already exists. Choose a different URN.'), { status: 409 });
       }
       // Handle-less account / agent-not-found / other → surface as a form error.
