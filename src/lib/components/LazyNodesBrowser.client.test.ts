@@ -368,15 +368,64 @@ describe('Tree', () => {
       shared();
       const errors: unknown[] = [];
       const spy = vi.spyOn(console, 'error').mockImplementation((...a) => { errors.push(a); });
+      try {
+        const m = await mountTree();
+        expect(expanders(m)).toHaveLength(2);
+        const before = labels(m).length;
+        await click(expanders(m)[0]);
+        expect(errors.map(String).join()).not.toMatch(/each_key_duplicate/);
+        expect(labels(m).length).toBe(before + 1);
+        expect(text(m)).toContain('Own kid');
+        expect(text(m)).not.toContain('Base kid');
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('load more uses the cursor and keeps the next child under the own folder', async () => {
+      shared();
+      replies[under('a')] = [page([node(2, { loc: 'a:base', name: 'Base kid', memoryId: OTHER })], 'c1')];
+      replies[`${under('a')}&after=c1`] = [page([node(3, { loc: 'a:own', name: 'Own next', memoryId: MEM }), node(4, { loc: 'a:other', name: 'Base next', memoryId: OTHER })])];
       const m = await mountTree();
-      expect(expanders(m)).toHaveLength(2);
-      const before = labels(m).length;
       await click(expanders(m)[0]);
-      expect(errors.map(String).join()).not.toMatch(/each_key_duplicate/);
-      spy.mockRestore();
-      expect(labels(m).length).toBe(before + 1);
-      expect(text(m)).toContain('Own kid');
-      expect(text(m)).not.toContain('Base kid');
+      await click(btn(m, /Load more nodes/));
+      expect(fetched).toContain(`${under('a')}&after=c1`);
+      expect(text(m)).toContain('Own next');
+      expect(text(m)).not.toContain('Base next');
+      // The tree is a flat, indented list: the paged child must appear between
+      // its own parent and the inherited sibling, at the child indentation.
+      const rows = [...m.target.querySelectorAll<HTMLElement>('[data-testid="tree-list"] > li')];
+      expect(rows.map((row) => ({
+        label: row.querySelector('[data-testid="tree-node"], [data-testid="tree-branch"]')?.textContent?.trim(),
+        inherited: row.textContent?.includes('inherited') ?? false,
+        indent: row.style.paddingLeft,
+      }))).toEqual([
+        { label: 'a', inherited: false, indent: '8px' },
+        { label: 'Own next', inherited: false, indent: '24px' },
+        { label: 'a', inherited: true, indent: '8px' },
+      ]);
+    });
+
+    it('retries a failed shared folder and clears its alert', async () => {
+      shared();
+      replies[under('a')] = ['fail', page([node(1, { loc: 'a:k', name: 'Recovered', memoryId: MEM })])];
+      const m = await mountTree();
+      await click(expanders(m)[0]);
+      expect(m.target.querySelector('[data-testid="tree-failed"]')?.textContent).toContain('Could not load folder a.');
+      await click(btn(m, /Retry/));
+      expect(text(m)).toContain('Recovered');
+      expect(m.target.querySelector('[data-testid="tree-failed"]')?.textContent).toBe('');
+    });
+
+    it('starts both same-loc requests while neither has answered', async () => {
+      shared();
+      replies[under('a')] = [new Promise<Response>(() => {}), new Promise<Response>(() => {})];
+      const m = await mountTree();
+      const buttons = expanders(m);
+      buttons[0].click(); buttons[1].click();
+      await wait(5); flushSync();
+      expect(fetched.filter((f) => f === under('a'))).toHaveLength(2);
+      expect(m.target.querySelectorAll('[data-testid="tree-loading"] > span')).toHaveLength(2);
     });
 
     it('a page with only the other memory\'s children and more to come offers Load more, not "No child nodes"', async () => {
