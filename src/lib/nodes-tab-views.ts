@@ -76,7 +76,7 @@ export const viewToCriteria = (view: SavedView, allowedTypes: readonly string[])
  * The same, and whether a stored property filter or sort could not be used (portal#2839): the reader
  * is told about those two, because losing one silently changes which rows they believe they see.
  */
-export function readViewCriteria(view: SavedView, allowedTypes: readonly string[]): { criteria: TableCriteria; dropped: boolean } {
+export function readViewCriteria(view: SavedView, allowedTypes: readonly string[]): { criteria: TableCriteria; dropped: boolean; invalid: { where: boolean; sortProperty: boolean } } {
   // A stored record is untrusted JSON: a non-array slice or a null entry is "absent", never a throw.
   const filters = Array.isArray(view?.columnFilters) ? view.columnFilters : [];
   const get = (id: string) => filters.find((f) => typeof f === 'object' && f !== null && f.id === id)?.value;
@@ -106,5 +106,5 @@ export function readViewCriteria(view: SavedView, allowedTypes: readonly string[
   // Relevance only means something for words: setCriteria clears it for a pattern as well.
   if (out.sort === 'relevance' && (out.q === '' || out.regex)) out.sort = '';
   if (out.sortProperty) out.sort = '';
-  return { criteria: out, dropped: where.dropped || sortProperty.dropped };
+  return { criteria: out, dropped: where.dropped || sortProperty.dropped, invalid: { where: where.dropped, sortProperty: sortProperty.dropped } };
 }
