@@ -63,6 +63,12 @@ it('keeps the existing inherited wording for two inherited memories at one loc',
   await openAll(2);
   await vi.waitFor(() => expect(entries('tree-failed')).toEqual(['Could not load inherited folder a.', 'Could not load inherited folder a.']));
 });
+it('keeps the existing inherited loading wording for two inherited memories at one loc', async () => {
+  topRows = [segment(BASE), segment(OTHER)];
+  folderReply = () => new Promise<Response>(() => {});
+  await openAll(2);
+  await vi.waitFor(() => expect(entries('tree-loading')).toEqual(['Loading inherited folder a…', 'Loading inherited folder a…']));
+});
 it('retries the top-level read under the same top key', async () => {
   let calls = 0;
   topReply = async () => ++calls === 1 ? failure() : page([segment(OWN)]);
