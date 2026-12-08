@@ -1,6 +1,6 @@
 /**
- * #992 — the node list's approval and minting filters are SERVER filters:
- * picking one posts `filter.approvalState` / `filter.minted` to
+ * #992 — the node list's approval filter is a SERVER filter: picking one
+ * posts `filter.approvalState` to
  * /api/nodes/search (findNodes), and the list shows what comes back. It never
  * reads approval per row.
  */
@@ -51,7 +51,7 @@ async function searchBodies() {
     .map(([, init]) => JSON.parse((init as RequestInit).body as string));
 }
 
-describe('MemoryBrowser approval and minting filters (#992)', () => {
+describe('MemoryBrowser approval filter (#992); no minting filter (portal#3060)', () => {
   it('a bare browse sends no search', async () => {
     mountBrowser();
     expect(await searchBodies()).toEqual([]);
@@ -62,17 +62,17 @@ describe('MemoryBrowser approval and minting filters (#992)', () => {
     pick(target, 'approval-filter', 'SUPERSEDED');
     const bodies = await searchBodies();
     expect(bodies).toHaveLength(1);
-    expect(bodies[0].filter).toMatchObject({ approvalState: 'SUPERSEDED', minted: null });
+    expect(bodies[0].filter).toMatchObject({ approvalState: 'SUPERSEDED' });
+    expect('minted' in bodies[0].filter).toBe(false);
     expect(bodies[0].memoryIds).toEqual(['mem-1']);
     expect(target.textContent).toContain('Beta');
     expect(target.textContent).not.toContain('Alpha');
   });
 
-  it('the minting filter posts filter.minted as a boolean', async () => {
+  it('offers no minting filter', () => {
     const { target } = mountBrowser();
-    pick(target, 'minted-filter', 'unminted');
-    const bodies = await searchBodies();
-    expect(bodies[0].filter).toMatchObject({ approvalState: null, minted: false });
+    expect(target.querySelector('[data-testid="minted-filter"]')).toBeNull();
+    expect(target.textContent).not.toMatch(/minted|minting/i);
   });
 
   // Gene on #994: Approve all under "Not approved" changes what the filter

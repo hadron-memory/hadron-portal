@@ -243,25 +243,22 @@ describe('verifyNode action', () => {
   });
 });
 
-describe('node page — mint status rides the same read (#992 slice C)', () => {
-  const MINT = { minted: true, mintedAt: '2026-10-02T10:00:00Z', mintedBy: null, mintedByInfo: 'backfill', revision: null, hash: null };
-  async function loadBoth() {
+describe('node page — no mint status (portal#3060)', () => {
+  it('the approval read selects no mint field, and the load streams no mint result', async () => {
+    expect(NODE_APPROVAL_QUERY).not.toMatch(/\bmint/i);
+    serve(new Map([[NODE_APPROVAL_QUERY, () => ({ node: { id: 'leaf-pk', revision: 4, approvalStatus: APPROVED } })]]));
     const { load } = await import('./+page.server');
-    const data = (await load(loadEvent())) as unknown as { approval: Promise<unknown>; mint: Promise<unknown> };
-    return { approval: await data.approval, mint: await data.mint };
-  }
-
-  it('one request answers both, each bound to the rendered revision', async () => {
-    serve(new Map([[NODE_APPROVAL_QUERY, () => ({ node: { id: 'leaf-pk', revision: 4, approvalStatus: APPROVED, mintStatus: MINT } })]]));
-    expect(await loadBoth()).toEqual({ approval: { ok: true, value: APPROVED }, mint: { ok: true, value: MINT } });
-    expect(mockRequest.mock.calls.filter(([q]) => q === NODE_APPROVAL_QUERY)).toHaveLength(1);
+    const data = (await load(loadEvent())) as unknown as Record<string, unknown>;
+    expect('mint' in data).toBe(false);
+    expect(await data.approval).toEqual({ ok: true, value: APPROVED });
   });
 
-  it('a newer revision withholds both; a failed read fails both', async () => {
-    serve(new Map([[NODE_APPROVAL_QUERY, () => ({ node: { id: 'leaf-pk', revision: 5, approvalStatus: APPROVED, mintStatus: MINT } })]]));
-    expect(await loadBoth()).toEqual({ approval: { ok: false, changed: true }, mint: { ok: false, changed: true } });
-    serve(new Map([[NODE_APPROVAL_QUERY, () => { throw new Error('boom'); }]]));
-    expect(await loadBoth()).toEqual({ approval: { ok: false }, mint: { ok: false } });
+  it('an older server that still answers mintStatus leaves the approval intact', async () => {
+    const MINT = { minted: true, mintedAt: '2026-10-02T10:00:00Z', mintedBy: null, mintedByInfo: 'backfill', revision: null, hash: null };
+    serve(new Map([[NODE_APPROVAL_QUERY, () => ({ node: { id: 'leaf-pk', revision: 4, approvalStatus: APPROVED, mintStatus: MINT } })]]));
+    const { load } = await import('./+page.server');
+    const data = (await load(loadEvent())) as unknown as Record<string, unknown>;
+    expect(await data.approval).toEqual({ ok: true, value: APPROVED });
   });
 });
 

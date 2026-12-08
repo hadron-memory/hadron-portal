@@ -11,11 +11,9 @@ const panel = (text: string) => createRawSnippet(() => ({ render: () => `<button
 const mountIcons = (over: Record<string, unknown> = {}) => {
   const m = mountComponent(NodeStatusIcons as never, {
     approval: { state: 'APPROVED', tone: 'approved', approval: null, canApprove: false },
-    mint: { kind: 'unminted' },
     signatures: { kind: 'none' },
     signingOn: false,
     approvalPanel: panel('approve-panel'),
-    mintPanel: panel('mint-panel'),
     signaturePanel: panel('sign-panel'),
     ...over,
   } as never) as Mounted<Record<string, unknown>>;
@@ -27,23 +25,29 @@ const shown = (t: HTMLElement, kind: string) => !t.querySelector<HTMLElement>(`#
 
 describe('NodeStatusIcons', () => {
   it('says each state in words, and marks it by look as well as colour', () => {
-    const t = mountIcons({ mint: { kind: 'minted', status: { minted: true, revision: 2 }, minter: 'Ada', editedSince: true } });
-    expect(icon(t, 'approval')!.getAttribute('aria-label')).toBe('Approval: Approved');
-    expect(icon(t, 'approval')!.dataset.look).toBe('done');
-    expect(icon(t, 'mint')!.getAttribute('aria-label')).toBe('Mint: Minted, edited since minting');
-    expect(icon(t, 'mint')!.dataset.look).toBe('attention');
+    const t = mountIcons({ approval: { state: 'SUPERSEDED', tone: 'attention', approval: null, canApprove: false } });
+    expect(icon(t, 'approval')!.getAttribute('aria-label')).toMatch(/^Approval: /);
+    expect(icon(t, 'approval')!.dataset.look).toBe('attention');
     // The attention dot is a second cue beside the amber.
-    expect(icon(t, 'mint')!.querySelector('span[aria-hidden="true"]')).not.toBeNull();
+    expect(icon(t, 'approval')!.querySelector('span[aria-hidden="true"]')).not.toBeNull();
+    expect(icon(mountIcons(), 'approval')!.getAttribute('aria-label')).toBe('Approval: Approved');
+    expect(icon(mountIcons(), 'approval')!.dataset.look).toBe('done');
   });
 
-  it('gives approval, mint and signature three different glyphs and, when done, three different hues', () => {
-    const t = mountIcons({
-      mint: { kind: 'minted', status: { minted: true, revision: 2 }, minter: null, editedSince: false },
-      signatures: { kind: 'shown', label: 'Signed', tone: 'signed', rows: [], integrityProblems: 0 },
-    });
+  it('gives approval and signature different glyphs and, when done, different hues', () => {
+    const t = mountIcons({ signatures: { kind: 'shown', label: 'Signed', tone: 'signed', rows: [], integrityProblems: 0 } });
     const glyph = (k: string) => icon(t, k)!.querySelector('svg')!.getAttribute('class')!.split(' ').find((c) => c.startsWith('lucide-') && c !== 'lucide-icon');
-    expect(new Set(['approval', 'mint', 'signature'].map(glyph)).size).toBe(3);
-    expect(new Set(['approval', 'mint', 'signature'].map((k) => icon(t, k)!.className.match(/bg-(\w+)-100/)![1])).size).toBe(3);
+    expect(new Set(['approval', 'signature'].map(glyph)).size).toBe(2);
+    expect(new Set(['approval', 'signature'].map((k) => icon(t, k)!.className.match(/bg-(\w+)-100/)![1])).size).toBe(2);
+  });
+
+  // portal#3060: minting is gone from the platform, so no node shows a mint mark, whatever an older server answers.
+  it('draws no mint icon or panel', () => {
+    const t = mountIcons({ signingOn: true, signatures: { kind: 'shown', label: 'Signed', tone: 'signed', rows: [], integrityProblems: 0 } });
+    expect(icon(t, 'mint')).toBeNull();
+    expect(t.querySelector('#node-status-mint')).toBeNull();
+    expect(t.querySelector('.lucide-coins')).toBeNull();
+    expect(t.querySelectorAll('[data-testid^="status-icon-"]')).toHaveLength(2);
   });
 
   it('draws no signature icon with signing off and nothing signed; with signing on it offers one', () => {
@@ -60,16 +64,16 @@ describe('NodeStatusIcons', () => {
     const t = mountIcons({ signingOn: true });
     icon(t, 'approval')!.click();
     await tick(2);
-    expect([shown(t, 'approval'), shown(t, 'mint'), shown(t, 'signature')]).toEqual([true, false, false]);
+    expect([shown(t, 'approval'), shown(t, 'signature')]).toEqual([true, false]);
     expect(icon(t, 'approval')!.getAttribute('aria-expanded')).toBe('true');
-    icon(t, 'mint')!.click();
+    icon(t, 'signature')!.click();
     await tick(2);
-    expect([shown(t, 'approval'), shown(t, 'mint')]).toEqual([false, true]);
-    icon(t, 'mint')!.focus();
-    icon(t, 'mint')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect([shown(t, 'approval'), shown(t, 'signature')]).toEqual([false, true]);
+    icon(t, 'signature')!.focus();
+    icon(t, 'signature')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await tick(2);
-    expect(shown(t, 'mint')).toBe(false);
-    expect(document.activeElement).toBe(icon(t, 'mint'));
+    expect(shown(t, 'signature')).toBe(false);
+    expect(document.activeElement).toBe(icon(t, 'signature'));
   });
 
   it('a click outside shuts the open panel; a click inside it does not', async () => {
@@ -145,8 +149,8 @@ describe('NodeStatusIcons', () => {
   });
 
   it('puts each panel straight after its own icon, so Tab goes from the icon into its panel', () => {
-    const t = mountIcons({ mint: { kind: 'minted', status: { minted: true, revision: 2 }, minter: null, editedSince: false }, signingOn: true });
-    for (const kind of ['approval', 'mint', 'signature']) {
+    const t = mountIcons({ signingOn: true });
+    for (const kind of ['approval', 'signature']) {
       expect(icon(t, kind)!.nextElementSibling?.id).toBe(`node-status-${kind}`);
     }
   });

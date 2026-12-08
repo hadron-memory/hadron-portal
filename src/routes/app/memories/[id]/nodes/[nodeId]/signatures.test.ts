@@ -69,7 +69,7 @@ function serve(signatures: () => unknown, requestSignature: () => unknown = () =
   mockRequest.mockImplementation(async (doc: string) => {
     if (doc === NODE_SIGNATURES_QUERY) return signatures();
     if (doc === REQUEST_SIGNATURE_MUTATION) return requestSignature();
-    if (doc === NODE_APPROVAL_QUERY) return { node: { id: 'leaf-pk', revision: 4, approvalStatus: APPROVED, mintStatus: null } };
+    if (doc === NODE_APPROVAL_QUERY) return { node: { id: 'leaf-pk', revision: 4, approvalStatus: APPROVED } };
     if (doc === NODE_BY_ID_QUERY || doc === NODE_QUERY) return { node: NODE };
     if (doc === NODE_REVISIONS_PAGE_QUERY) return { nodeRevisionsPage: { items: [], total: 0, hasMore: false } };
     return { memories: { items: [], total: 0 } };
