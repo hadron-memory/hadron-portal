@@ -12,10 +12,10 @@
  *   as if it were about the current text.
  * - Only writers may comment (`110:03`). Only the author edits; the author
  *   or a memory manager deletes. Writers resolve and reopen
- *   (`110:05`). Commenting never offers edit, approve or mint.
+ *   (`110:05`). Commenting never offers edit or approve.
  * - Open feedback is a trust cue, never a gate (`110:07`).
  * - Refusals map to FIXED copy by `extensions.code`. The server's prose is
- *   never shown (the same rule as `$lib/node-approval` and `$lib/node-mint`).
+ *   never shown (the same rule as `$lib/node-approval`).
  */
 import { t } from '$lib/i18n/t';
 

@@ -14,7 +14,6 @@ import WorklogTable from '$lib/components/WorklogTable.svelte';
 import ActionRegisterList from '$lib/components/action-register/ActionRegisterList.svelte';
 import RulebookManager from '$lib/components/memory-config/RulebookManager.svelte';
 import TemplatesManager from '$lib/components/memory-config/TemplatesManager.svelte';
-import MintBlockersTable from '$lib/components/memory/MintBlockersTable.svelte';
 import RegisterPanel from '$lib/components/register/RegisterPanel.svelte';
 import AccessCheckPage from '../../../routes/app/commands/access-check/+page.svelte';
 import { accessCheckSchema } from '../../../routes/app/commands/access-check/schema';
@@ -30,7 +29,6 @@ export const BROWSER_CELL_ROWS = [
   { listKey: 'action-register:fixture', prepare: null, expect: '[data-testid="register-code"]' },
   { listKey: 'memory-node-role-rules', prepare: null, expect: 'tbody button:has-text("Edit")' },
   { listKey: 'template-draft-rules', prepare: 'template-draft', expect: '[aria-label="Template editor"] tbody td' },
-  { listKey: 'memories:mint:blockers', prepare: null, expect: 'tbody td' },
   { listKey: 'app:register', prepare: null, expect: 'tbody td' },
   { listKey: 'commands:access-check:grants', prepare: null, expect: '[data-testid="access-check-grant-row"]' },
 ] as const;
@@ -122,11 +120,6 @@ export function mountBrowserCell(target: HTMLElement, row: BrowserCellRow): Clea
   if (row === 'template-draft-rules') {
     const templates = [{ id: 't0', name: NAME_64, description: 'd', required: false, revision: 1, rules: [0, 1].map((i) => ruleOf(`${TOKEN}-${i}`, i)) }];
     const instance = mount(TemplatesManager, { target, props: { initial: templates, ownerType: 'USER', ownerRef: 'fixture-user', readOnly: false, canManage: true, memories: [], memoriesFailed: false } as never });
-    return () => unmount(instance);
-  }
-  if (row === 'memories:mint:blockers') {
-    const rows = [0, 1].map((i) => ({ id: `b${i}`, kindText: `a-long-blocker-kind-${'k'.repeat(50)}`, loc: `${TOKEN}:${TOKEN}${i}`, urn: i === 0 ? URN('node', `${TOKEN}${i}`) : null, detail: URN('node', `cited:${TOKEN}`), detailIsUrn: i === 0 }));
-    const instance = mount(MintBlockersTable, { target, props: { rows } });
     return () => unmount(instance);
   }
   if (row === 'app:register') {

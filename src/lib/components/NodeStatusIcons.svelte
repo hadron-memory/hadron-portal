@@ -1,5 +1,5 @@
 <!--
-  The node page's approval, mint and signature state as up to three small icons beside the name.
+  The node page's approval and signature state as up to two small icons beside the name.
 
   Each icon is a button that opens a panel with the detail and the controls for that state (the page
   supplies them as snippets, so the forms stay bound to the page's own actions). State is never carried by
@@ -18,24 +18,21 @@
 -->
 <script lang="ts">
   import { onDestroy, type Snippet } from 'svelte';
-  import { CircleCheck, Coins, Signature } from 'lucide-svelte';
+  import { CircleCheck, Signature } from 'lucide-svelte';
   import { t } from '$lib/i18n/t';
   import { approvalText, type ApprovalView } from '$lib/node-approval';
-  import type { MintView } from '$lib/node-mint';
   import type { SignaturesView } from '$lib/node-signatures';
 
-  type Kind = 'approval' | 'mint' | 'signature';
+  type Kind = 'approval' | 'signature';
   type Look = 'done' | 'attention' | 'none';
 
-  let { approval, mint, signatures, signingOn, approvalPanel, mintPanel, signaturePanel, pinned = $bindable(null) }: {
+  let { approval, signatures, signingOn, approvalPanel, signaturePanel, pinned = $bindable(null) }: {
     /** Null while the approval read is still on its way. */
     approval: ApprovalView | null;
-    mint: MintView | null;
     signatures: SignaturesView;
     /** Whether the deployment offers signing: with it off and nothing signed, no signature icon is drawn. */
     signingOn: boolean;
     approvalPanel: Snippet;
-    mintPanel: Snippet;
     signaturePanel: Snippet;
     /** The panel held open by a click, or by the page to show an outcome. */
     pinned?: Kind | null;
@@ -53,18 +50,6 @@
       ? { look: 'none', text: t('node.status.approval.loading', 'Loading approval status…') }
       : { look: approval.tone === 'approved' ? 'done' : approval.tone === 'attention' ? 'attention' : 'none', text: approvalText(approval) },
   );
-  const mintLook = $derived<{ look: Look; text: string } | null>(
-    mint === null || mint.kind === 'none'
-      ? null
-      : mint.kind === 'minted'
-        ? mint.editedSince
-          ? { look: 'attention', text: t('node.status.mint.edited', 'Minted, edited since minting') }
-          : { look: 'done', text: t('node.mint.minted', 'Minted') }
-        // Backfilled and unminted are the quiet states: every ordinary memory is one of them.
-        : mint.kind === 'backfilled'
-          ? { look: 'none', text: t('node.mint.backfilled', 'Minted (pre-existing)') }
-          : { look: 'none', text: t('node.mint.unminted', 'Not minted') },
-  );
   const signatureLook = $derived<{ look: Look; text: string } | null>(
     signatures.kind === 'shown'
       ? {
@@ -76,11 +61,10 @@
         : null,
   );
 
-  // Each kind has its own hue when done (approval green, mint indigo like the Minted label, signature sky), so two
-  // done icons are told apart at a glance as well as by their glyph; attention is amber for all three.
+  // Each kind has its own hue when done (approval green, signature sky), so two done icons are told apart at a
+  // glance as well as by their glyph; attention is amber for both.
   const DONE: Record<Kind, string> = {
     approval: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
-    mint: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
     signature: 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
   };
   const discClass = (kind: Kind, look: Look) =>
@@ -152,8 +136,6 @@
   >
     {#if kind === 'approval'}
       <CircleCheck class="h-4 w-4" aria-hidden="true" />
-    {:else if kind === 'mint'}
-      <Coins class="h-4 w-4" aria-hidden="true" />
     {:else}
       <Signature class="h-4 w-4" aria-hidden="true" />
     {/if}
@@ -181,10 +163,6 @@
 <div bind:this={root} class="inline-flex shrink-0 items-center gap-1" data-testid="node-status-icons" onkeydown={onKeydown} onfocusout={onFocusout}>
   {@render icon('approval', approvalLook, t('node.status.approval', 'Approval'))}
   {@render panel('approval', t('node.status.approval', 'Approval'), approvalPanel)}
-  {#if mintLook}
-    {@render icon('mint', mintLook, t('node.status.mint', 'Mint'))}
-    {@render panel('mint', t('node.status.mint', 'Mint'), mintPanel)}
-  {/if}
   {#if signatureLook}
     {@render icon('signature', signatureLook, t('node.status.signature', 'Signature'))}
     {@render panel('signature', t('node.status.signature', 'Signature'), signaturePanel)}

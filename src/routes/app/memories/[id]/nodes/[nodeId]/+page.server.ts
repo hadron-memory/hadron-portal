@@ -16,7 +16,6 @@ import { withQuery } from '$lib/safeRedirect';
 import { NODE_SCHEMA_TARGET_QUERY, NODE_SCHEMA_CHECK_QUERY, RECOVERY_NODE_QUERY, CREATE_EDGE_MUTATION, DELETE_EDGE_MUTATION, NODE_BY_ID_QUERY, NODE_DATA_READ_QUERY, NODE_PROPERTIES_READ_QUERY, NODE_QUERY, DELETE_NODE_MUTATION, CREATE_NODE_MUTATION, MOVE_NODE_MUTATION, CLONE_NODE_MUTATION, ORG_APPS_RUNNABLE_QUERY, RUN_TASK_APP_MUTATION, MEMORIES_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_EDGE_REMOVALS_QUERY, NODE_PROVENANCE_QUERY, NODE_REVISIONS_PROVENANCE_PAGE_QUERY, NODE_APPROVAL_QUERY, NODE_SIGNATURES_QUERY, REQUEST_SIGNATURE_MUTATION, APPROVE_NODE_MUTATION, VERIFY_NODE_QUERY } from '$lib/server/queries';
 import { nodeConformanceView, validationFailure, type NodeSchemaVerdict } from '$lib/memory-validation';
 import { bindToRevision, type NodeProvenance, type ProvenanceResult } from '$lib/node-provenance';
-import { bindMintToRevision, type NodeMintStatus } from '$lib/node-mint';
 import { bindSignaturesToRevision, signatureRequestRefusalText, type NodeSignatureRead, type NodeSignatureStatus } from '$lib/node-signatures';
 import { deploymentOffersSigning } from '$lib/server/signing-capability';
 import { approvalRefusalStatus, approveRefusalText, bindApprovalToRevision, integrityText, verifyFailureText, type NodeApprovalRead, type NodeApprovalStatus, type NodeIntegrityCheck } from '$lib/node-approval';
@@ -400,13 +399,12 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
       return { ok: false };
     }
   })();
-  // #992: approval and mint status, their own streamed read for the same
-  // reasons, and bound to the rendered revision the same way. ONE request;
-  // each result is derived from it, so the two can never describe different
-  // revisions. `undefined` marks a failed read.
-  const governanceRead = (async (): Promise<(NodeApprovalRead & { mintStatus?: NodeMintStatus | null }) | null | undefined> => {
+  // #992: approval status, its own streamed read for the same reasons, and
+  // bound to the rendered revision the same way. `undefined` marks a failed
+  // read.
+  const governanceRead = (async (): Promise<NodeApprovalRead | null | undefined> => {
     try {
-      const r = await gqlClient(locals.token).request<{ node: (NodeApprovalRead & { mintStatus?: NodeMintStatus | null }) | null }>(
+      const r = await gqlClient(locals.token).request<{ node: NodeApprovalRead | null }>(
         NODE_APPROVAL_QUERY,
         { ref: node.id },
       );
@@ -418,9 +416,6 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
   })();
   const approval: Promise<ProvenanceResult<NodeApprovalStatus>> = governanceRead.then((read) =>
     read === undefined ? { ok: false } : bindApprovalToRevision(read, node.revision),
-  );
-  const mint: Promise<ProvenanceResult<NodeMintStatus>> = governanceRead.then((read) =>
-    read === undefined ? { ok: false } : bindMintToRevision(read, node.revision),
   );
   // portal#1022: passkey signatures, streamed and bound like the approval but
   // a request of their own, so a refusal or a failure only leaves the
@@ -643,7 +638,6 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
     approval,
     signatures,
     signingOffered,
-    mint,
     discussion,
     commentSummary,
     approveForm,
