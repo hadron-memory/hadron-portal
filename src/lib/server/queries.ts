@@ -3907,7 +3907,6 @@ export const NODE_FIND_QUERY = /* GraphQL */ `
     $objectType: String
     $where: NodeWhereInput
     $approvalState: NodeApprovalState
-    $minted: Boolean
     $contentScope: NodeContentScope
     $nodeTypes: [String!]
     $tags: [String!]
@@ -3937,10 +3936,9 @@ export const NODE_FIND_QUERY = /* GraphQL */ `
         # over the properties/data JSONB.
         objectType: $objectType
         where: $where
-        # #992 (server #1591): approval and minting state, filtered by the
-        # server so no list ever selects Node.approvalStatus per row.
+        # #992 (server #1591): approval state, filtered by the server so no
+        # list ever selects Node.approvalStatus per row.
         approvalState: $approvalState
-        minted: $minted
         # portal#1015 (server #1608/#1674, hrn:node:hadronmemory.com:specs:cor:dmo:110:08): content, comments or
         # both, applied by the server BEFORE ranking, paging and the result cap.
         # Null is the server default, CONTENT.
@@ -5750,9 +5748,6 @@ export const NODE_APPROVAL_QUERY = /* GraphQL */ `
         state
         approval { revision approvedAt approvedBy { handle urn } approvedByInfo hash }
       }
-      # #992 slice C (server #1591 PR 2): the same single-node read carries
-      # the mint stamp, bound to the rendered revision with the approval.
-      mintStatus { minted mintedAt mintedBy { handle urn } mintedByInfo revision hash }
     }
   }
 `;
@@ -5760,7 +5755,7 @@ export const NODE_APPROVAL_QUERY = /* GraphQL */ `
 // portal#1022 (hadron-server#1864) — a node's passkey signatures. Its own
 // single-node read, NOT a field on NODE_APPROVAL_QUERY: the signing surfaces
 // sit behind a server switch (hadron-server#1895), and a refusal there must
-// never take the approval and mint status down with it. `revision` binds the
+// never take the approval status down with it. `revision` binds the
 // derived states to the revision the page rendered.
 export const NODE_SIGNATURES_QUERY = /* GraphQL */ `
   query NodeSignatures($ref: ID!) {
@@ -5807,8 +5802,8 @@ export const VERIFY_NODE_QUERY = /* GraphQL */ `
     verifyNode(nodeRef: $nodeRef) { state revision approvedRevision expectedHash actualHash }
   }
 `;
-// #992 (hadron-server#1591): approve the current revision of every live,
-// unminted node of a memory that isn't approved yet, in one transaction.
+// #992 (hadron-server#1591): approve the current revision of every live node
+// of a memory that isn't approved yet, in one transaction.
 // Only the counts and the skipped placeholders are read: the receipts list
 // can run to the whole memory.
 export const APPROVE_MEMORY_NODES_MUTATION = /* GraphQL */ `
@@ -5819,26 +5814,6 @@ export const APPROVE_MEMORY_NODES_MUTATION = /* GraphQL */ `
       skippedPlaceholders
       # portal#1014 (hadron-server#1607): nodes with open discussions, a
       # warning shown with the result (hrn:node:hadronmemory.com:specs:cor:dmo:110:07).
-      unresolvedFeedback { urn openThreads }
-    }
-  }
-`;
-
-// #992 (hadron-server#1591 PR 2): mint every unminted live node of a memory.
-// `dryRun` returns the full report without minting; the portal always runs one
-// first and offers the real run only when nothing blocks. Finding `message`
-// is not selected: the portal renders fixed copy per kind.
-export const MINT_MEMORY_NODES_MUTATION = /* GraphQL */ `
-  mutation MintMemoryNodes($memoryRef: ID!, $dryRun: Boolean) {
-    mintMemoryNodes(memoryRef: $memoryRef, dryRun: $dryRun) {
-      dryRun
-      minted
-      mintedCount
-      mintLocs
-      blockers { kind loc rule targetLoc }
-      openQuestions { decider questions { loc } }
-      # portal#1014 (hadron-server#1607): nodes with open discussion threads.
-      # Warnings, never blockers (hrn:node:hadronmemory.com:specs:cor:dmo:110:07).
       unresolvedFeedback { urn openThreads }
     }
   }

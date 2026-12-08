@@ -51,7 +51,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       objectType?: unknown;
       where?: unknown;
       approvalState?: unknown;
-      minted?: unknown;
       contentScope?: unknown;
       nodeTypes?: unknown;
       tags?: unknown;
@@ -91,12 +90,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return json({ error: 'Invalid filter.' }, { status: 400 });
   }
   const where = filter?.where != null ? (filter.where as Record<string, unknown>) : null;
-  // #992: approval and minting state. Allowlisted, so an unknown value is
+  // #992: approval state. Allowlisted, so an unknown value is
   // dropped rather than reaching GraphQL enum coercion.
   const approvalState = APPROVAL_STATES.includes(filter?.approvalState as ApprovalState)
     ? (filter!.approvalState as ApprovalState)
     : null;
-  const minted = typeof filter?.minted === 'boolean' ? filter.minted : null;
   // portal#1015 (hrn:node:hadronmemory.com:specs:cor:dmo:110:08): content, comments or both, filtered by the
   // SERVER before ranking and the result cap. Allowlisted; CONTENT is the server
   // default so it is never sent, and an unknown value is dropped rather than
@@ -136,7 +134,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const lexical = findMode === 'keyword' || findMode === 'regex';
   const searchFields = lexical && fieldSet.length > 0 ? fieldSet : null;
 
-  const hasFilter = !!(createdBy || updatedAfter || updatedBefore || includeDeleted || objectType || where || approvalState || minted !== null || contentScope || nodeTypeFilter || tagFilter);
+  const hasFilter = !!(createdBy || updatedAfter || updatedBefore || includeDeleted || objectType || where || approvalState || contentScope || nodeTypeFilter || tagFilter);
   // Nothing to do → let the client browse the already-loaded set. (A bare
   // loc/seq sort with no query/filter is also a client-side reorder; a
   // property sort is server-only — the slim loaded set has no properties.)
@@ -192,7 +190,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       objectType,
       where,
       approvalState,
-      minted,
       contentScope,
       nodeTypes: nodeTypeFilter,
       tags: tagFilter,

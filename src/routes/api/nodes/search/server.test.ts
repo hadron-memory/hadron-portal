@@ -445,12 +445,24 @@ describe('/api/nodes/search (#429)', () => {
   });
 });
 
-describe('/api/nodes/search approval and minting filters (#992)', () => {
-  it('forwards approvalState and minted as a filter-only list', async () => {
+describe('/api/nodes/search approval filter (#992); no minting filter (portal#3060)', () => {
+  it('forwards approvalState as a filter-only list', async () => {
+    mockRequest.mockResolvedValue(findNodesResult(1, 1));
+    await POST(ev({ memoryIds: ['m1'], filter: { approvalState: 'SUPERSEDED' } }));
+    const vars = mockRequest.mock.calls[0][1];
+    expect(vars).toMatchObject({ approvalState: 'SUPERSEDED', memoryIds: ['m1'], query: null });
+  });
+
+  // A page loaded before this change may still post filter.minted: it is ignored,
+  // never forwarded, and on its own is no filter at all.
+  it('never forwards minted, and a minted-only request stays a local browse', async () => {
     mockRequest.mockResolvedValue(findNodesResult(1, 1));
     await POST(ev({ memoryIds: ['m1'], filter: { approvalState: 'SUPERSEDED', minted: false } }));
-    const vars = mockRequest.mock.calls[0][1];
-    expect(vars).toMatchObject({ approvalState: 'SUPERSEDED', minted: false, memoryIds: ['m1'], query: null });
+    expect('minted' in mockRequest.mock.calls[0][1]).toBe(false);
+    mockRequest.mockClear();
+    const res = await POST(ev({ memoryIds: ['m1'], filter: { minted: true } }));
+    expect(await res.json()).toEqual({ nodes: [], total: null });
+    expect(mockRequest).not.toHaveBeenCalled();
   });
 
   it('forwards NOT_APPLICABLE, the encrypted-memory state (portal#1088, hadron-server#1637)', async () => {
@@ -459,8 +471,8 @@ describe('/api/nodes/search approval and minting filters (#992)', () => {
     expect(mockRequest.mock.calls[0][1]).toMatchObject({ approvalState: 'NOT_APPLICABLE' });
   });
 
-  it('drops an unknown approval state and a non-boolean minted, so a bare browse stays local', async () => {
-    const res = await POST(ev({ memoryIds: ['m1'], filter: { approvalState: 'MINTED', minted: 'yes' } }));
+  it('drops an unknown approval state, so a bare browse stays local', async () => {
+    const res = await POST(ev({ memoryIds: ['m1'], filter: { approvalState: 'MINTED' } }));
     expect(await res.json()).toEqual({ nodes: [], total: null });
     expect(mockRequest).not.toHaveBeenCalled();
   });
