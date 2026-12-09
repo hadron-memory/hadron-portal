@@ -59,12 +59,20 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # Sparse checkout of just the SDL source + export script — typeDefs.ts is
-      # a self-contained SDL string, so nothing else of the server is needed
-      # (and we pull as little of the private repo as possible), bar the one
-      # module it imports, the team-metrics caps (hadron-server#4848). Each is
-      # listed at its path before and after hadron-server#6153 moved `src/` into
-      # per-module folders; a pattern that matches nothing checks out nothing.
+      # Sparse checkout of just the SDL source + export script — the schema text
+      # is self-contained, so nothing else of the server is needed (and we pull
+      # as little of the private repo as possible), bar the one module it
+      # imports, the team-metrics caps (hadron-server#4848). Each is listed at
+      # its path before and after hadron-server#6153 moved `src/` into per-module
+      # folders; a pattern that matches nothing checks out nothing.
+      #
+      # From hadron-server#6153 on the schema text is ONE FILE PER MODULE, each a
+      # `typeDefs.ts` in an `api/graphql/schema` folder, joined by the
+      # composition's. The patterns with `*` take every such file, so a module
+      # that is cut out later needs no change here. Which files the export
+      # imports is the server's to say (scripts/sdl-export-files.txt, kept
+      # current by a server CI guard): it is checked out too, and the next step
+      # fails, naming the file, when the checkout lacks one it lists.
       - name: Check out hadron-server SDL source
         if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -75,11 +83,21 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/export-graphql-sdl.mjs
+            scripts/sdl-export-files.txt
             src/api/graphql/schema/typeDefs.ts
             src/lib/agentTasks/teamMetricsCaps.ts
             src/composition/api/graphql/schema/typeDefs.ts
+            src/shared/api/graphql/schema/typeDefs.ts
+            src/modules/*/api/graphql/schema/typeDefs.ts
+            src/tools/*/api/graphql/schema/typeDefs.ts
             src/modules/team/lib/agentTasks/teamMetricsCaps.ts
           sparse-checkout-cone-mode: false
+
+      # An incomplete checkout is an infrastructure failure, not a drift verdict:
+      # it stops here, before the export, and files no drift issue.
+      - name: Check that the checkout holds every file the export imports
+        if: steps.gate.outputs.enabled == 'true'
+        run: node scripts/check-sdl-checkout.mjs .hadron-server
 
       # Export the SDL without a full server `pnpm install`: typeDefs.ts is a
       # self-contained SDL string, so a throwaway install of just tsx + graphql

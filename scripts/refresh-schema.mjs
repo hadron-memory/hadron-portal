@@ -74,6 +74,42 @@ export const OPTIONAL_IMPORTS = ['src/lib/agentTasks/teamMetricsCaps.ts'];
 export const MOVED_TYPEDEFS = 'src/composition/api/graphql/schema/typeDefs.ts';
 export const MOVED_OPTIONAL_IMPORTS = ['src/modules/team/lib/agentTasks/teamMetricsCaps.ts'];
 
+/**
+ * hadron-server's own list of the files its SDL export imports, one path per
+ * line, `#` for a comment (hadron-server#4916; a server CI guard keeps it equal
+ * to the import closure of the exporter). A revision that has it is exported
+ * from EXACTLY those files, so this script names no file of the schema itself:
+ * hadron-server#6153 holds the schema text in one file per module, and each
+ * module that is cut out adds a file here without a change to the portal. A
+ * revision from before the manifest is exported from the lists above.
+ */
+export const MANIFEST = 'scripts/sdl-export-files.txt';
+
+/** A manifest entry: a relative path of plain segments, so a copy can never leave the work directory. */
+const MANIFEST_ENTRY = /^(?!\/)(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+
+/**
+ * The files the manifest at `sha` lists, or null when the revision has none.
+ * Throws a RefreshError on a manifest that is unusable (an entry that is not a
+ * plain relative path, or no exporter in it): a half-read list would export a
+ * schema with a part missing or fail far from the cause.
+ */
+export function manifestFilesAt(serverDir, sha) {
+  if (!tryGit(serverDir, ['cat-file', '-e', `${sha}:${MANIFEST}`]).ok) return null;
+  const files = gitRaw(serverDir, ['show', `${sha}:${MANIFEST}`])
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'));
+  const bad = files.find((file) => !MANIFEST_ENTRY.test(file));
+  if (bad !== undefined) {
+    throw new RefreshError(`${MANIFEST} at ${sha.slice(0, 7)} lists ${JSON.stringify(bad)}, which is not a plain relative path`);
+  }
+  if (!files.includes(EXPORTER)) {
+    throw new RefreshError(`${MANIFEST} at ${sha.slice(0, 7)} does not list ${EXPORTER}`);
+  }
+  return files;
+}
+
 export const DEFAULT_REV = 'origin/main';
 
 /** A refusal the CLI prints as-is and exits non-zero on — never a stack trace. */
@@ -158,23 +194,36 @@ export function exportSdl(serverDir, sha, workRoot) {
   mkdirSync(workRoot, { recursive: true });
   const work = mkdtempSync(join(workRoot, 'export-'));
   try {
-    const typeDefs = typeDefsAt(serverDir, sha);
-    for (const path of [EXPORTER, typeDefs]) {
+    /** Copy `path` out of the commit; a `.ts` file also gets a module at its `.js` spelling. */
+    const copy = (path) => {
       const target = join(work, path);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, gitRaw(serverDir, ['show', `${sha}:${path}`]));
-    }
-    // The exporter imports `typeDefs.js` — the TypeScript-emit spelling — and
-    // node does not map .js to .ts. A one-line module bridges it; importing a
-    // .ts file by its real name is what native type stripping supports.
-    writeFileSync(join(work, typeDefs.replace(/\.ts$/, '.js')), "export * from './typeDefs.ts';\n");
-    // typeDefs imports these by their `.js` spelling, so each gets the same bridge.
-    for (const path of [...OPTIONAL_IMPORTS, ...MOVED_OPTIONAL_IMPORTS]) {
-      if (!tryGit(serverDir, ['cat-file', '-e', `${sha}:${path}`]).ok) continue;
-      const target = join(work, path);
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, gitRaw(serverDir, ['show', `${sha}:${path}`]));
-      writeFileSync(join(work, path.replace(/\.ts$/, '.js')), `export * from './${path.split('/').pop()}';\n`);
+      // The server's files import each other by the `.js` spelling — the
+      // TypeScript-emit one — and node does not map .js to .ts. A one-line
+      // module bridges it; importing a .ts file by its real name is what
+      // native type stripping supports.
+      if (path.endsWith('.ts')) {
+        writeFileSync(join(work, path.replace(/\.ts$/, '.js')), `export * from './${path.split('/').pop()}';\n`);
+      }
+    };
+    const listed = manifestFilesAt(serverDir, sha);
+    if (listed) {
+      // The server says which files the export imports: copy exactly those. A
+      // listed file the commit lacks fails here, naming it.
+      for (const path of listed) {
+        if (!tryGit(serverDir, ['cat-file', '-e', `${sha}:${path}`]).ok) {
+          throw new RefreshError(`${MANIFEST} at ${sha.slice(0, 7)} lists ${path}, which that commit does not have`);
+        }
+        copy(path);
+      }
+    } else {
+      // A revision from before the manifest: the two files, and the modules
+      // typeDefs imports when the revision has them.
+      for (const path of [EXPORTER, typeDefsAt(serverDir, sha)]) copy(path);
+      for (const path of [...OPTIONAL_IMPORTS, ...MOVED_OPTIONAL_IMPORTS]) {
+        if (tryGit(serverDir, ['cat-file', '-e', `${sha}:${path}`]).ok) copy(path);
+      }
     }
 
     const run = spawnSync(process.execPath, [join(work, EXPORTER)], {
