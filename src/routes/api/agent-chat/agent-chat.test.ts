@@ -1,8 +1,8 @@
 /**
  * Integration-ish tests for the /api/agent-chat/* SvelteKit endpoints.
  *
- * Strategy: mock `$lib/server/api` (GraphQL client), `$lib/server/llm/agentChatTurn`
- * (runChatTurn), and `$lib/server/llm/agentChatLlm` (callAgentChatLlm). Import
+ * Strategy: mock `$lib/server/api` (GraphQL client) and `$lib/server/llm/agentChatTurn`
+ * (runChatTurn, the server turn since portal#2994). Import
  * each `+server.ts` module and invoke its POST/GET handler directly with a
  * hand-rolled `RequestEvent`-shaped object. We don't spin up SvelteKit.
  *
@@ -24,33 +24,14 @@ vi.mock('$lib/server/api', () => ({
 }));
 
 const mockRunChatTurn = vi.fn();
-vi.mock('$lib/server/llm/agentChatTurn', () => ({
-  runChatTurn: mockRunChatTurn,
-}));
-vi.mock('$lib/server/llm/agentChatTurn.js', () => ({
+// portal#2994: the turn module's own helpers (isClientKey) stay real; only the server call is replaced.
+vi.mock('$lib/server/llm/agentChatTurn.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/server/llm/agentChatTurn.js')>()),
   runChatTurn: mockRunChatTurn,
 }));
 
-// portal#1611: /start resolves the AI config before startChat. These thin-wrapper
-// tests feed mockRequest in call order and don't exercise resolution (the real
-// one is pinned in llm-model-1611.test.ts), so it is a fixed, resolved config.
-const mockResolveChatAi = vi.fn();
-vi.mock('$lib/server/llm/chatAi', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('$lib/server/llm/chatAi')>()),
-  resolveChatAi: (...a: unknown[]) => mockResolveChatAi(...a),
-}));
-vi.mock('$lib/server/llm/chatAi.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('$lib/server/llm/chatAi.js')>()),
-  resolveChatAi: (...a: unknown[]) => mockResolveChatAi(...a),
-}));
-
-const mockCallAgentChatLlm = vi.fn();
-vi.mock('$lib/server/llm/agentChatLlm', () => ({
-  callAgentChatLlm: mockCallAgentChatLlm,
-}));
-vi.mock('$lib/server/llm/agentChatLlm.js', () => ({
-  callAgentChatLlm: mockCallAgentChatLlm,
-}));
+/** An applied server turn, as `runChatTurn` returns it. */
+const applied = (turn: Record<string, unknown>) => ({ kind: 'applied', turn });
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -94,9 +75,6 @@ async function jsonOf(res: Response): Promise<any> {
 beforeEach(() => {
   mockRequest.mockReset();
   mockRunChatTurn.mockReset();
-  mockCallAgentChatLlm.mockReset();
-  mockResolveChatAi.mockReset();
-  mockResolveChatAi.mockResolvedValue({ ok: true, ai: { provider: 'anthropic', apiKey: 'sk-test', model: 'model-X' } });
 });
 
 // ── /api/agent-chat/start ──────────────────────────────────────────────────
@@ -121,7 +99,7 @@ describe('POST /api/agent-chat/start', () => {
     expect(res.status).toBe(400);
   });
 
-  it('calls startChat mutation, runs welcome turn, returns shaped payload', async () => {
+  it('calls startChat mutation, runs no welcome turn (portal#2994 W1), returns shaped payload', async () => {
     mockRequest.mockResolvedValueOnce({
       startChat: {
         chatId: 'chat-1',
@@ -131,13 +109,6 @@ describe('POST /api/agent-chat/start', () => {
         stageName: 'intro',
       },
     });
-    mockRunChatTurn.mockResolvedValueOnce({
-      assistantMessage: 'Welcome! What are we researching today?',
-      stageTransitioned: false,
-      newStageName: null,
-      chatEnded: false,
-    });
-
     const { POST } = await import('./start/+server');
     const res = await POST(ev({ body: { agentId: 'a1', conversationName: 'deep-dive' } }));
     expect(res.status).toBe(200);
@@ -146,7 +117,7 @@ describe('POST /api/agent-chat/start', () => {
       chatId: 'chat-1',
       conversationName: 'deep-dive',
       stageName: 'intro',
-      welcomeMessage: 'Welcome! What are we researching today?',
+      welcomeMessage: null,
       welcomeError: null,
       welcomePartial: false,
       conversationCompleted: null,
@@ -161,34 +132,9 @@ describe('POST /api/agent-chat/start', () => {
     // scope defaults to 'private' per FR-003)
     expect(mockRequest).toHaveBeenCalledTimes(1);
     const [, vars] = mockRequest.mock.calls[0];
-    expect(vars).toEqual({ agentRef: 'a1', appRef: 'app-1', conversationName: 'deep-dive', scope: 'private', llmModel: 'model-X' });
-
-    // runChatTurn called with startPayload for the welcome path
-    expect(mockRunChatTurn).toHaveBeenCalledTimes(1);
-    const runArgs = mockRunChatTurn.mock.calls[0][0];
-    expect(runArgs.chatId).toBe('chat-1');
-    expect(runArgs.userMessage).toBeNull();
-    expect(runArgs.startPayload).toEqual({
-      systemMessage: 'Hello, I am your research assistant.',
-      tools: [{ name: 'respond' }],
-    });
-  });
-
-  it('forwards appId + configName to the welcome runChatTurn (App chat picker)', async () => {
-    mockRequest.mockResolvedValueOnce({
-      startChat: { chatId: 'c', systemMessage: 's', tools: null, conversationName: null, stageName: null },
-    });
-    mockRunChatTurn.mockResolvedValueOnce({
-      assistantMessage: 'hi',
-      stageTransitioned: false,
-      newStageName: null,
-      chatEnded: false,
-    });
-    const { POST } = await import('./start/+server');
-    await POST(ev({ body: { agentId: 'a1', appId: 'app-1', configName: 'bedrock-mm' } }));
-    expect(mockRunChatTurn).toHaveBeenCalledWith(
-      expect.objectContaining({ agentId: 'a1', appId: 'app-1', configName: 'bedrock-mm' }),
-    );
+    // portal#2994: no llmModel either: the portal resolves no config, so it has no model to report.
+    expect(vars).toEqual({ agentRef: 'a1', appRef: 'app-1', conversationName: 'deep-dive', scope: 'private' });
+    expect(mockRunChatTurn).not.toHaveBeenCalled();
   });
 
   it('defaults conversationName to null when omitted', async () => {
@@ -201,15 +147,9 @@ describe('POST /api/agent-chat/start', () => {
         stageName: null,
       },
     });
-    mockRunChatTurn.mockResolvedValueOnce({
-      assistantMessage: 'hi',
-      stageTransitioned: false,
-      newStageName: null,
-      chatEnded: false,
-    });
     const { POST } = await import('./start/+server');
     await POST(ev({ body: { agentId: 'a1' } }));
-    expect(mockRequest.mock.calls[0][1]).toEqual({ agentRef: 'a1', appRef: 'app-1', conversationName: null, scope: 'private', llmModel: 'model-X' });
+    expect(mockRequest.mock.calls[0][1]).toEqual({ agentRef: 'a1', appRef: 'app-1', conversationName: null, scope: 'private' });
   });
 
   it('forwards scope=shared when provided in the request body', async () => {
@@ -222,12 +162,6 @@ describe('POST /api/agent-chat/start', () => {
         stageName: 'plan',
       },
     });
-    mockRunChatTurn.mockResolvedValueOnce({
-      assistantMessage: '',
-      stageTransitioned: false,
-      newStageName: null,
-      chatEnded: false,
-    });
     const { POST } = await import('./start/+server');
     const res = await POST(ev({ body: { agentId: 'a1', scope: 'shared' } }));
     expect(res.status).toBe(200);
@@ -238,7 +172,6 @@ describe('POST /api/agent-chat/start', () => {
       appRef: 'app-1',
       conversationName: null,
       scope: 'shared',
-      llmModel: 'model-X',
     });
   });
 
@@ -246,7 +179,6 @@ describe('POST /api/agent-chat/start', () => {
     mockRequest.mockResolvedValueOnce({
       startChat: { chatId: 'x', systemMessage: '', tools: null, conversationName: null, stageName: null },
     });
-    mockRunChatTurn.mockResolvedValueOnce({ assistantMessage: '', stageTransitioned: false, newStageName: null, chatEnded: false });
     const { POST } = await import('./start/+server');
     await POST(ev({ body: { agentId: 'a1', scope: 'public' } as any }));
     expect(mockRequest.mock.calls[0][1].scope).toBe('private');
@@ -324,7 +256,6 @@ describe('POST /api/agent-chat/start', () => {
     mockRequest.mockResolvedValueOnce({
       startChat: { chatId: 'x', systemMessage: '', tools: null, conversationName: null, stageName: null },
     });
-    mockRunChatTurn.mockResolvedValueOnce({ assistantMessage: '', stageTransitioned: false, newStageName: null, chatEnded: false });
     const { POST } = await import('./start/+server');
     await POST(ev({ body: { agentId: 'a1' } })); // scope omitted
     expect(mockRequest.mock.calls[0][1].scope).toBe('private');
@@ -334,7 +265,6 @@ describe('POST /api/agent-chat/start', () => {
     mockRequest.mockResolvedValueOnce({
       startChat: { chatId: 'x', systemMessage: '', tools: null, conversationName: null, stageName: null },
     });
-    mockRunChatTurn.mockResolvedValueOnce({ assistantMessage: '', stageTransitioned: false, newStageName: null, chatEnded: false });
     const { POST } = await import('./start/+server');
     await POST(ev({ body: { agentId: 'a1', scope: null } as any }));
     expect(mockRequest.mock.calls[0][1].scope).toBe('private');
@@ -360,63 +290,20 @@ describe('POST /api/agent-chat/start', () => {
     expect((await jsonOf(res)).error).toBe('Chat request failed. Please try again.');
   });
 
-  it('never echoes an unexpected start error or failed welcome to JSON or logs', async () => {
+  it('never echoes an unexpected start error to JSON', async () => {
     const sentinel = 'sk-synthetic-966';
     mockRequest.mockRejectedValueOnce(new Error(`Authorization: Bearer ${sentinel}`));
     const { POST } = await import('./start/+server');
     const rejected = await POST(ev({ body: { agentId: 'a1' } }));
     expect(JSON.stringify(await jsonOf(rejected))).not.toContain(sentinel);
-
-    mockRequest.mockResolvedValueOnce({ startChat: {
-      chatId: 'c', systemMessage: '', tools: null, conversationName: null, stageName: null,
-    } });
-    mockRunChatTurn.mockRejectedValueOnce(new Error(`Authorization: Bearer ${sentinel}`));
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const created = await POST(ev({ body: { agentId: 'a1' } }));
-      expect(created.status).toBe(200);
-      expect(JSON.stringify(await jsonOf(created))).not.toContain(sentinel);
-      expect(JSON.stringify(warn.mock.calls)).not.toContain(sentinel);
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  // Spec 016 — welcome turn is best-effort. startChat must succeed and
-  // the chat must be created, but a failed welcome turn (e.g. agent
-  // has no conversations configured, missing LLM key, LLM error) must
-  // NOT 500 the whole call or leave an orphan chat node. The caller
-  // gets the chatId plus a soft welcomeError hint and proceeds.
-  it('returns 200 with welcomeError when the welcome turn fails (spec 016)', async () => {
-    mockRequest.mockResolvedValueOnce({
-      startChat: {
-        chatId: 'chat-orphan-avoided',
-        systemMessage: '',
-        tools: null,
-        conversationName: null,
-        stageName: null,
-      },
-    });
-    mockRunChatTurn.mockRejectedValueOnce(
-      new (await import('$lib/server/llm/chatError.js')).ChatError('noConfig'),
-    );
-    const { POST } = await import('./start/+server');
-    const res = await POST(ev({ body: { agentId: 'a1' } }));
-    expect(res.status).toBe(200);
-    const body = await jsonOf(res);
-    expect(body.chatId).toBe('chat-orphan-avoided');
-    expect(body.welcomeMessage).toBeNull();
-    expect(body.welcomeError).toMatch(/no LLM provider/);
-    expect(body.stageTransitioned).toBe(false);
   });
 });
-
 // ── /api/agent-chat/turn ───────────────────────────────────────────────────
 
 describe('POST /api/agent-chat/turn', () => {
   it('rejects unauthenticated requests', async () => {
     const { POST } = await import('./turn/+server');
-    const res = await POST(ev({ token: null, body: { agentId: 'a', chatId: 'c', userMessage: 'x' } }));
+    const res = await POST(ev({ token: null, body: { agentId: 'a', chatId: 'c', userMessage: 'x', clientKey: 'k' } }));
     expect(res.status).toBe(401);
   });
 
@@ -442,38 +329,26 @@ describe('POST /api/agent-chat/turn', () => {
       chatEnded: false,
       onTrack: true,
       offTrackReason: null,
-      usage: { inputTokens: 42, outputTokens: 13 },
     };
-    mockRunChatTurn.mockResolvedValueOnce(turn);
+    mockRunChatTurn.mockResolvedValueOnce(applied(turn));
     const { POST } = await import('./turn/+server');
     const res = await POST(
-      ev({ body: { agentId: 'a1', chatId: 'chat-9', userMessage: 'capital of France?' } }),
+      ev({ body: { agentId: 'a1', chatId: 'chat-9', userMessage: 'capital of France?', clientKey: 'key-9' } }),
     );
     expect(res.status).toBe(200);
     expect(await jsonOf(res)).toEqual(turn);
     expect(mockRunChatTurn).toHaveBeenCalledWith({
       token: 'test-token',
-      agentId: 'a1',
       chatId: 'chat-9',
       userMessage: 'capital of France?',
+      clientKey: 'key-9',
     });
   });
 
-  it('forwards appId + configName to runChatTurn (App chat picker)', async () => {
-    mockRunChatTurn.mockResolvedValueOnce({ assistantMessage: 'hi' });
-    const { POST } = await import('./turn/+server');
-    await POST(
-      ev({ body: { agentId: 'a1', chatId: 'c1', userMessage: 'hi', appId: 'app-1', configName: 'bedrock-mm' } }),
-    );
-    expect(mockRunChatTurn).toHaveBeenCalledWith(
-      expect.objectContaining({ agentId: 'a1', chatId: 'c1', appId: 'app-1', configName: 'bedrock-mm' }),
-    );
-  });
-
-  it('returns 500 with error message on LLM failure', async () => {
+  it('returns 500 with the generic message on an unexpected failure', async () => {
     mockRunChatTurn.mockRejectedValueOnce(new Error('provider timeout'));
     const { POST } = await import('./turn/+server');
-    const res = await POST(ev({ body: { agentId: 'a', chatId: 'c', userMessage: 'x' } }));
+    const res = await POST(ev({ body: { agentId: 'a', chatId: 'c', userMessage: 'x', clientKey: 'k' } }));
     expect(res.status).toBe(500);
     expect(await jsonOf(res)).toEqual({ error: 'Chat request failed. Please try again.', code: 'failed' });
   });
@@ -481,7 +356,7 @@ describe('POST /api/agent-chat/turn', () => {
   it('keeps unexpected provider text out of a turn response', async () => {
     mockRunChatTurn.mockRejectedValueOnce(new Error('Authorization: Bearer sk-synthetic-966'));
     const { POST } = await import('./turn/+server');
-    const res = await POST(ev({ body: { agentId: 'a', chatId: 'c', userMessage: 'x' } }));
+    const res = await POST(ev({ body: { agentId: 'a', chatId: 'c', userMessage: 'x', clientKey: 'k' } }));
     expect(await jsonOf(res)).toEqual({ error: 'Chat request failed. Please try again.', code: 'failed' });
   });
 
@@ -494,12 +369,11 @@ describe('POST /api/agent-chat/turn', () => {
       chatEnded: false,
       onTrack: false,
       offTrackReason: 'User wants strategy, not onboarding',
-      usage: { inputTokens: 50, outputTokens: 20 },
     };
-    mockRunChatTurn.mockResolvedValueOnce(turn);
+    mockRunChatTurn.mockResolvedValueOnce(applied(turn));
     const { POST } = await import('./turn/+server');
     const res = await POST(
-      ev({ body: { agentId: 'a1', chatId: 'c1', userMessage: 'help with strategy' } }),
+      ev({ body: { agentId: 'a1', chatId: 'c1', userMessage: 'help with strategy', clientKey: 'k' } }),
     );
     expect(res.status).toBe(200);
     const body = await jsonOf(res);

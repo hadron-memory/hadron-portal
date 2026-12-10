@@ -2,10 +2,8 @@ import { gqlClient } from '$lib/server/api';
 import { appRefVariable, appRequiredResponse, cleanChatAppRef } from '$lib/server/llm/chatApp.js';
 import { requireTesterAgent } from '$lib/server/agent-tester/resolve-agent';
 import { START_CHAT_MUTATION } from '$lib/server/queries';
-import { runChatTurn } from '$lib/server/llm/agentChatTurn.js';
-import { llmModelVariable, resolveChatAi } from '$lib/server/llm/chatAi.js';
+import { runTesterTurn } from '$lib/server/llm/agentChatTurn.js';
 import { publicChatError } from '$lib/server/llm/chatError.js';
-import type { HadronTool } from '$lib/server/llm/agentChatLlm.js';
 import { judgeAgentReply, judgeVerdict } from '$lib/server/agent-tester/llm-judge';
 import { describeRegexFailure, type Verdict } from '$lib/server/agent-tester/verdict';
 import { testRegexSafely, MAX_PATTERN_LEN, MAX_FLAGS_LEN } from '$lib/server/safe-regex';
@@ -92,10 +90,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       return json({ error: 'Agent not found or no longer available' }, 404);
     }
 
-    // portal#1611: resolve the AI config once, before startChat; the same
-    // resolution serves the welcome turn and the user-message turn.
-    const ai = await resolveChatAi(locals.token, body.agentId);
-
     // Spec 019: scope hardcoded to 'private' — no user-facing knob.
     // Sharing a test run to every AppMember would be a privacy/audit
     // hazard that the Tester is supposed to avoid. isTestRun=true skips
@@ -103,8 +97,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     const startResult = await client.request<{
       startChat: {
         chatId: string;
-        systemMessage: string;
-        tools: HadronTool[] | null;
         conversationName: string | null;
         stageName: string | null;
       };
@@ -114,41 +106,16 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       conversationName: null,
       scope: 'private',
       isTestRun: true,
-      ...llmModelVariable(ai),
     });
 
     const { chatId, conversationName, stageName } = startResult.startChat;
 
-    // Welcome turn: the bot's reply itself is discarded (the Tester
-    // probes user-driven behaviour), but any stage / conversation
-    // transition the welcome triggers MUST flow forward — otherwise
-    // routeTrace lies about where the user message actually landed.
-    const welcomeTurn = await runChatTurn({
-      token: locals.token,
-      agentId: body.agentId,
-      chatId,
-      userMessage: null,
-      ai,
-      startPayload: {
-        systemMessage: startResult.startChat.systemMessage,
-        tools: startResult.startChat.tools,
-      },
-    });
+    // portal#2994: the server runs the turn (`runChatTurn`) with a fresh key; no welcome turn runs first (W1), so
+    // the message lands in the stage startChat opened unless this turn moves it.
+    const turn = await runTesterTurn(locals.token, chatId, body.message);
 
-    const turn = await runChatTurn({
-      token: locals.token,
-      agentId: body.agentId,
-      chatId,
-      userMessage: body.message,
-      ai,
-    });
-
-    // Resolve conversation + stage with welcome-turn results as the
-    // fallback so a transition triggered by the welcome is preserved.
-    const finalConversation =
-      turn.conversationHandoff ?? welcomeTurn.conversationHandoff ?? conversationName ?? null;
-    const finalStage =
-      turn.newStageName ?? welcomeTurn.newStageName ?? stageName ?? null;
+    const finalConversation = turn.conversationHandoff ?? conversationName ?? null;
+    const finalStage = turn.newStageName ?? stageName ?? null;
 
     // NOTE: `personaName` is **metadata-only**. `runChatTurn` takes no
     // persona override, and nothing else in the platform applies one
@@ -176,7 +143,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
         body.assertion,
         turn.assistantMessage,
         locals.token,
-        body.agentId,
+        { chatId, messageId: turn.assistantMessageId },
       );
     }
 
@@ -229,7 +196,7 @@ async function evaluateAssertion(
   a: Assertion,
   reply: string,
   token: string | null,
-  agentId: string,
+  judged: { chatId: string; messageId: string | null },
 ): Promise<AssertionResult> {
   switch (a.mode) {
     case 'literal-contains': {
@@ -267,7 +234,7 @@ async function evaluateAssertion(
       };
     }
     case 'llm-judge': {
-      const result = await judgeAgentReply({ token, agentId, reply, criterion: a.criterion });
+      const result = await judgeAgentReply({ token, ...judged, criterion: a.criterion });
       const v = judgeVerdict(result, a.threshold);
       return {
         mode: 'llm-judge',

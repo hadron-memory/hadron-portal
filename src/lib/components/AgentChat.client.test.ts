@@ -116,7 +116,7 @@ describe('AgentChat: a refused start or send is shown once and never replayed (#
           ? json({ error: FIXED }, 500)
           : json({ chatId: 'chats:c1', conversationName: 'c', stageName: 's', welcomeMessage: null, welcomeError: null, scope: 'private' });
       }
-      if (url.includes('/api/agent-chat/turn')) return o.turn === 'refuse' ? json({ error: FIXED, code: 'failed' }, 500) : json({ assistantMessage: 'ok' });
+      if (url.includes('/api/agent-chat/turn')) return o.turn === 'refuse' ? json({ error: FIXED, code: 'noServerConfig' }, 409) : json({ assistantMessage: 'ok' });
       return json({});
     }));
   }
@@ -474,8 +474,8 @@ describe('AgentChat: a partial turn is reloaded, never rolled back or refilled (
     twin.unmount();
   });
 
-  it('the same failure WITHOUT the flag keeps today\'s rollback: bubble dropped, text refilled, no reload', async () => {
-    stub({ turn: () => json({ error: GENERIC, code: 'failed' }, 500) });
+  it('a refusal WITHOUT the flag (nothing written, #2994: a 4xx) keeps today\'s rollback: bubble dropped, text refilled, no reload', async () => {
+    stub({ turn: () => json({ error: GENERIC, code: 'noServerConfig' }, 409) });
     const m = await startChat();
     const resumesBefore = resumeBodies.length;
     await send('hello there');
@@ -490,7 +490,7 @@ describe('AgentChat: a partial turn is reloaded, never rolled back or refilled (
   // #1727 BLIND (AT0.4856.10) P2 and P3-3/P3-4, folded into one head.
   it('the composer unlocks after a partial turn: a second send in the same mount goes out, and a later plain failure still rolls back (BLIND P2)', async () => {
     let n = 0;
-    stub({ turn: () => { n += 1; return n === 1 ? partial() : n === 2 ? json({ assistantMessage: 'second reply' }) : json({ error: GENERIC, code: 'failed' }, 500); } });
+    stub({ turn: () => { n += 1; return n === 1 ? partial() : n === 2 ? json({ assistantMessage: 'second reply' }) : json({ error: GENERIC, code: 'noServerConfig' }, 409); } });
     const m = await startChat();
     await send('first');
     await wait(40);

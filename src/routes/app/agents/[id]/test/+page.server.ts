@@ -1,16 +1,10 @@
 import { error } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
 import { AGENT_APPS_QUERY, AGENT_OWNED_APPS_QUERY, AI_CONFIG_READINESS_QUERY, FIXTURE_NODES_QUERY } from '$lib/server/queries';
-import { extractGqlError, extractGqlErrorCode, gqlErrorTextForBranching } from '$lib/server/gqlError';
-import {
-  EFFECTIVE_ENDPOINT_UNSUPPORTED,
-  isMissingEffectiveEndpoint,
-  portalRuntimeRefusal,
-} from '$lib/server/llm/agentChatLlm';
+import { extractGqlError, extractGqlErrorCode } from '$lib/server/gqlError';
 import { decodeFixture, summarize, type FixtureSummary } from '$lib/server/agent-tester/fixture-codec';
 import { requireTesterAgent } from '$lib/server/agent-tester/resolve-agent';
 import type { PageServerLoad } from './$types';
-import { CREDENTIAL_UNAVAILABLE, hasRuntimeCredential } from '$lib/server/llm/chatAi';
 import { drainFindNodes, fetchAllItems } from '$lib/server/paginate';
 import { t } from '$lib/i18n/t';
 
@@ -50,7 +44,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
   // Agent's own `default` config, so an Agent inheriting a valid Org or Host
   // config was blocked as "not configured" although every turn would have run.
   const llm = await llmReadiness(client, agent.id);
-  const llmProviderConfigured = llm.status === 'ready';
+  const llmProviderConfigured = llm.status === 'configured';
 
   // Fixtures live as system-type nodes at `fixtures:*` in the agent's
   // system memory (Q1 = B). Decode each and surface summaries.
@@ -112,43 +106,37 @@ async function loadTesterApps(client: ReturnType<typeof gqlClient>, agentId: str
 }
 
 /**
- * #928 — whether the tester can run, by the runtime's own resolution.
- * (#958: including the runtime's endpoint check — a config it would refuse is
- * `unavailable`, with the runtime's message.)
+ * #928 — whether the tester can run, as far as the portal can tell before it asks.
  *
- * - `ready`: a usable credential resolves. Which level it came from is reported, since an
- *   inherited config is the case the old check got wrong.
- * - `not-configured`: NoAiConfigAvailableError. The server's words are kept:
- *   they name the config and level when a nearer config exists without a key,
- *   which fails closed rather than falling through (spec 036).
- * - `unavailable`: any other refusal, shown verbatim. The runtime makes this
- *   exact call before every turn. Identity-only resolution is also unavailable;
- *   configuration identity alone does not grant this runtime a credential.
+ * portal#2994: the server runs every Tester turn (`runChatTurn`, hadron-server#1418) with the chat's own stored-key
+ * config, so this reads the config's IDENTITY only and never selects its key; the portal's own runtime checks (#958's
+ * endpoint refusal, the credential check) no longer apply. The server's refusal at run time is the authority: a chat
+ * it will not run (a person's Agent or App, a platform-key or keyless config) is refused then, with its own message.
+ *
+ * - `configured`: a config resolves. Which level it came from is reported. This is NOT a promise the run will go
+ *   (blind review on #3052): the run uses the chosen App and the server's own eligibility rules, which the portal
+ *   can't ask ahead of time, so the page says which config it found and leaves the verdict to the run.
+ * - `not-configured`: NoAiConfigAvailableError, in the server's words (they name the config and level when a nearer
+ *   config exists without a key, spec 036).
+ * - `unavailable`: any other refusal, shown verbatim.
  */
 export type LlmReadiness =
-  | { status: 'ready'; name: string; ownerType: string; provider: string; model: string }
+  | { status: 'configured'; name: string; ownerType: string; provider: string; model: string }
   | { status: 'not-configured'; detail: string | null }
   | { status: 'unavailable'; detail: string | null };
 
 async function llmReadiness(client: ReturnType<typeof gqlClient>, agentId: string): Promise<LlmReadiness> {
   try {
     const r = await client.request<{
-      resolveAIConfig: { apiKey: string | null; name: string; ownerType: string; provider: string; model: string; effectiveEndpoint: string | null };
+      resolveAIConfig: { name: string; ownerType: string; provider: string; model: string };
     }>(AI_CONFIG_READINESS_QUERY, { name: 'default', agentRef: agentId });
-    const { name, ownerType, provider, model, effectiveEndpoint, apiKey } = r.resolveAIConfig;
-    // #958: a config the runtime would refuse is not ready, in the runtime's
-    // own words, so the two still cannot disagree (#928).
-    const refusal = portalRuntimeRefusal({ provider, effectiveEndpoint });
-    if (refusal) return { status: 'unavailable', detail: refusal };
-    if (!hasRuntimeCredential(apiKey)) return { status: 'unavailable', detail: CREDENTIAL_UNAVAILABLE };
-    // Explicit projection: never serialize the credential or extra response fields.
-    return { status: 'ready', name, ownerType, provider, model };
+    const { name, ownerType, provider, model } = r.resolveAIConfig;
+    return { status: 'configured', name, ownerType, provider, model };
   } catch (e: unknown) {
     // Only the SERVER's answer is shown. A transport failure's message is not:
     // graphql-request packs the request into it (the #468 leak), so it gets
     // the page's generic copy instead (@copilot on #932).
     const detail = serverErrorMessage(e);
-    if (detail !== null && isMissingEffectiveEndpoint(gqlErrorTextForBranching(e, ['GRAPHQL_VALIDATION_FAILED']))) return { status: 'unavailable', detail: EFFECTIVE_ENDPOINT_UNSUPPORTED };
     if (extractGqlErrorCode(e) === 'NoAiConfigAvailableError') return { status: 'not-configured', detail };
     // A refusal the server gave (a non-admin's Forbidden) is an expected
     // answer, not an outage; only a failure to get one is logged.

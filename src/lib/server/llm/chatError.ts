@@ -3,15 +3,10 @@ import { extractGqlErrorCode, extractGqlErrorExtensions } from '$lib/gql-error';
 
 /** Only these fixed messages may cross the chat API boundary. Never retain a raw cause. */
 export const CHAT_ERROR = {
-  noConfig: t('agent-chat.error.no-config', 'Agent has no LLM provider configured. Set one in agent settings first.'),
-  oldServer: t('agent-chat.error.old-server', "The Hadron server didn't recognize effectiveEndpoint, which portal chats need to check where an AI configuration sends requests, so the chat won't run. The server may be older than this portal."),
-  credentialUnavailable: t('agent-chat.error.credential-unavailable', 'The credentials for this AI configuration are not available to this portal session. Ask whoever manages the configuration for access, or use an available configuration.'),
-  configUnsupported: t('agent-chat.error.config-unsupported', 'This AI configuration cannot run in portal chats. Check its provider and endpoint.'),
   // portal#1963 (hadron-server#3957): the server refused the chat's AI config choice (another App's, deleted, or
   // unknown: one answer for all three). Fixed copy only; the id is never echoed.
   configChoiceUnavailable: t('agent-chat.error.config-choice-unavailable', "That AI config isn't available for this chat any more. Pick another one and send again."),
   llmFailed: t('agent-chat.error.llm-failed', 'The AI turn could not be completed. Check the provider configuration and try again.'),
-  fixtureEndedWelcome: t('agent-chat.error.fixture-ended-welcome', 'Chat ended during the welcome turn before the fixture message was sent.'),
   // portal#1665 — the server's closed set of boot-prompt refusals (hrn:node:hadronmemory.com:specs:cor:agt:040:10). One fixed message each.
   // None says which level (Agent, App or worker) decides, and none promises that approving the Agent's own
   // prompt fixes it: the deciding pointer may be the App's. A retry can work once someone legitimately sets up
@@ -27,8 +22,9 @@ export const CHAT_ERROR = {
   // No route back is promised: rejoining doesn't help if the Agent's visibility narrowed, and none is known
   // from a revoked subscription. Nor does it imply that a reload helps.
   bootPromptInstallLicenseInactive: t('agent-chat.error.boot-prompt-install-license-inactive', "The owner of this App no longer qualifies to use this organization Agent, so the chat can't run. Trying again won't help."),
-  // portal#916 — the reply was saved but the extraction was refused (hadron-server#3514). Only chosen under a
-  // recognised structured partialTurn marker (see partialTurnRefusal); never names a task, revision, rule or config.
+  // portal#916 — the reply was saved but the extraction was refused (hadron-server#3514). portal#2994: chosen only when
+  // the server's turn returns FAILED with that errorCode AND names the saved assistant message (see returnedTurnCode);
+  // never names a task, revision, rule or config.
   partialTurnAttestationMissing: t('agent-chat.error.partial-turn-attestation-missing', "Your message was sent and the reply was saved, but the chat couldn't save the information it collected: this memory accepts that data only from a task-assigned author, and a chat turn doesn't name one. Ask whoever manages the memory. You don't need to send it again."),
   partialTurnAuthorTaskBroken: t('agent-chat.error.partial-turn-author-task-broken', "Your message was sent and the reply was saved, but the information it collected wasn't: the task this memory requires for that data is unavailable. It stays that way until whoever manages the memory repairs it. You don't need to send it again."),
   // portal#2065 B3: routing was refused (EDGE_CONDITION_FAILED) after the reply was saved. One fixed copy; never the
@@ -44,6 +40,29 @@ export const CHAT_ERROR = {
   // portal#2683 (hadron-server#5394, hrn:node:hadronmemory.com:specs:cor:cht:010:02): startChat refused with
   // CHAT_APP_NOT_IDENTIFIED. The server never searches for an App, so a start must name one. Fixed copy, no ids.
   appNotIdentified: t('agent-chat.error.app-not-identified', "This chat can't start because it isn't tied to an App. Open it from an App that installs this Agent and try again."),
+  // portal#2994 (hadron-server#1418): refusals of the server-owned turn and judge, judged BEFORE the user message is
+  // written, so nothing was stored and the same message may be sent again. Fixed copy only; the server's prose never
+  // crosses. Decision A (Bennett, 2026-12-05): a chat the server will not run is refused, with no portal fallback.
+  turnBusy: t('agent-chat.error.turn-busy', 'Another reply in this chat is still being written. Wait for it to finish, then send again.'),
+  rateLimited: t('agent-chat.error.rate-limited', "You've sent too many messages in the last minute. Wait a moment, then send again."),
+  quotaExceeded: t('agent-chat.error.quota-exceeded', "This App's AI allowance for today is used up, so nothing was sent. Try again tomorrow, or ask whoever manages the App."),
+  noServerConfig: t('agent-chat.error.no-server-config', "This chat can't run. Chats run only in an organization's App, for an Agent no person owns, with an AI config that has its own key. Ask whoever manages the App or the Agent."),
+  chatNotFound: t('agent-chat.error.chat-not-found', "This chat isn't available to you. It may have been deleted, or you may no longer have access to it."),
+  messageTooLong: t('agent-chat.error.message-too-long', 'Your message is too long. Keep it under 8,000 characters and send again.'),
+  criterionTooLong: t('agent-chat.error.criterion-too-long', 'The criterion is too long to judge. Keep it under 2,000 characters.'),
+  replyTooLong: t('agent-chat.error.reply-too-long', 'The reply is too long to judge: it is over 8,000 characters.'),
+  // portal#2994: a turn the server RETURNED as FAILED or UNKNOWN. The user message is already stored, so the chat reloads
+  // and the message is never put back in the input (a resend would store it twice). A new send is a new turn and a new spend.
+  turnLlmFailed: t('agent-chat.error.turn-llm-failed', 'Your message was saved, but the AI provider refused the call, so there is no reply. Send another message to try again.'),
+  turnOutcomeUnknown: t('agent-chat.error.turn-outcome-unknown', "Your message was saved, but the AI didn't answer in time and may still have replied. Reload the chat before you send anything else."),
+  turnInvalidResponse: t('agent-chat.error.turn-invalid-response', "Your message was saved, but the AI's answer couldn't be used, so there is no reply. Send another message to try again."),
+  turnQuotaExceeded: t('agent-chat.error.turn-quota-exceeded', "Your message was saved, but this App's AI allowance for today ran out before the reply. Try again tomorrow, or ask whoever manages the App."),
+  turnDeadline: t('agent-chat.error.turn-deadline', 'Your message was saved, but the turn ran out of time before the AI was called. Send another message to try again.'),
+  turnAbandoned: t('agent-chat.error.turn-abandoned', 'Your message was saved, but the turn stopped before it finished and may not have a reply. Reload the chat before you send anything else.'),
+  turnNotApplied: t('agent-chat.error.turn-not-applied', "Your message was saved, but the reply couldn't be added to the chat. Send another message to try again."),
+  turnInFlight: t('agent-chat.error.turn-in-flight', 'Your message was saved and the reply is still being written. Reload the chat in a moment.'),
+  turnReload: t('agent-chat.error.turn-reload', 'Your message was sent and the reply was saved. Reload the chat to see it.'),
+  pageOutdated: t('agent-chat.error.page-outdated', 'This page is out of date. Reload it, then send your message again.'),
   failed: t('agent-chat.error.failed', 'Chat request failed. Please try again.'),
 } as const;
 
@@ -97,9 +116,88 @@ export function entryConditionRefusalCode(error: unknown): ChatErrorCode | null 
   return typeof id === 'string' && Object.hasOwn(ENTRY_CONDITION_MESSAGES, id) ? ENTRY_CONDITION_MESSAGES[id] : 'startUnavailable';
 }
 
+/**
+ * portal#2994: a thrown refusal of `runChatTurn` / `judgeChatReply` (hadron-server#1418) -> portal code. Keyed on
+ * `extensions.code` (and, for BAD_USER_INPUT, `extensions.field`) alone. A `clientKey` refusal is the portal's own bug,
+ * so it stays the generic failure.
+ */
+export function serverTurnRefusalCode(error: unknown): ChatErrorCode | null {
+  switch (extractGqlErrorCode(error)) {
+    case 'CHAT_TURN_BUSY': return 'turnBusy';
+    case 'RATE_LIMITED': return 'rateLimited';
+    case 'QUOTA_EXCEEDED': return 'quotaExceeded';
+    case 'NoAiConfigAvailableError': return 'noServerConfig';
+    case 'CHAT_NOT_FOUND': return 'chatNotFound';
+    case 'BAD_USER_INPUT': {
+      const field = extractGqlErrorExtensions(error)?.field;
+      if (field === 'userMessage') return 'messageTooLong';
+      if (field === 'criterion') return 'criterionTooLong';
+      if (field === 'messageId') return 'replyTooLong';
+      return null;
+    }
+    default: return null;
+  }
+}
+
+/** RATE_LIMITED's `extensions.retryAfterSeconds`, when it is a positive whole number of seconds; else null. */
+export function retryAfterSeconds(error: unknown): number | null {
+  if (extractGqlErrorCode(error) !== 'RATE_LIMITED') return null;
+  const s = extractGqlErrorExtensions(error)?.retryAfterSeconds;
+  return typeof s === 'number' && Number.isInteger(s) && s > 0 && s <= 3600 ? s : null;
+}
+
+/** The rate-limit copy with the wait in it, when the server gave one. */
+function rateLimitedMessage(seconds: number | null): string {
+  return seconds === null
+    ? CHAT_ERROR.rateLimited
+    : t('agent-chat.error.rate-limited-wait', "You've sent too many messages in the last minute. Wait {seconds} seconds, then send again.", { seconds });
+}
+
+/** The codes the processChatResponse step refuses a reply with AFTER saving it: each has its own saved-reply copy. */
+const SAVED_REPLY_REFUSALS: Readonly<Record<string, ChatErrorCode>> = {
+  AUTHORING_ATTESTATION_MISSING: 'partialTurnAttestationMissing',
+  AUTHOR_TASK_BROKEN: 'partialTurnAuthorTaskBroken',
+  EDGE_CONDITION_FAILED: 'partialTurnEdgeConditionFailed',
+};
+
+/** A returned FAILED / UNKNOWN `errorCode` -> portal code (hadron-server#1418). */
+const RETURNED_FAILURES: Readonly<Record<string, ChatErrorCode>> = {
+  LLM_CALL_FAILED: 'turnLlmFailed',
+  LLM_OUTCOME_UNKNOWN: 'turnOutcomeUnknown',
+  INVALID_MODEL_RESPONSE: 'turnInvalidResponse',
+  QUOTA_EXCEEDED: 'turnQuotaExceeded',
+  DEADLINE_EXCEEDED: 'turnDeadline',
+  TURN_ABANDONED: 'turnAbandoned',
+};
+
+/**
+ * portal#2994: the portal code for a turn the server returned without an applied reply. The user message is stored in
+ * every case. A refused-reply code earns the saved-reply copy only when the server names the saved assistant message;
+ * an UNKNOWN turn or one still in flight says the reply may yet exist.
+ */
+export function returnedTurnCode(outcome: { state: string; errorCode: string | null; assistantMessageId: string | null }): ChatErrorCode {
+  if (outcome.state === 'PENDING' || outcome.state === 'RUNNING') return 'turnInFlight';
+  if (outcome.state === 'APPLIED') return 'turnReload';
+  const code = outcome.errorCode ?? '';
+  if (Object.hasOwn(SAVED_REPLY_REFUSALS, code)) return outcome.assistantMessageId ? SAVED_REPLY_REFUSALS[code] : 'turnNotApplied';
+  if (Object.hasOwn(RETURNED_FAILURES, code)) return RETURNED_FAILURES[code];
+  return outcome.state === 'UNKNOWN' ? 'turnOutcomeUnknown' : 'turnNotApplied';
+}
+
+/** Status per portal code: "fix the setup first" 409, the caller's own input 400, limits 429, a missing chat 404; else 500. */
+const STATUS: Readonly<Partial<Record<ChatErrorCode, number>>> = {
+  turnBusy: 409,
+  rateLimited: 429,
+  quotaExceeded: 429,
+  noServerConfig: 409,
+  chatNotFound: 404,
+  messageTooLong: 400,
+  criterionTooLong: 400,
+  replyTooLong: 400,
+};
+
 /** "Fix the setup first" cases answer 409; anything else is a generic 500. */
 const CONFLICT_CODES: ReadonlySet<ChatErrorCode> = new Set<ChatErrorCode>([
-  'noConfig',
   'configChoiceUnavailable',
   'bootPromptNotSet',
   'bootPromptTargetDeleted',
@@ -115,60 +213,13 @@ const CONFLICT_CODES: ReadonlySet<ChatErrorCode> = new Set<ChatErrorCode>([
   'appNotIdentified',
 ]);
 
-export function publicChatError(error: unknown): { code: ChatErrorCode; message: string; status: number } {
-  const code = error instanceof ChatError ? error.code : (bootPromptRefusalCode(error) ?? configChoiceRefusalCode(error) ?? entryConditionRefusalCode(error) ?? appNotIdentifiedCode(error) ?? 'failed');
-  return { code, message: CHAT_ERROR[code], status: CONFLICT_CODES.has(code) ? 409 : 500 };
-}
-
-/** The two attestation refusals reachable through a chat turn's extraction -> portal code. */
-const PARTIAL_TURN_REFUSALS: Readonly<Record<string, ChatErrorCode>> = {
-  AUTHORING_ATTESTATION_MISSING: 'partialTurnAttestationMissing',
-  AUTHOR_TASK_BROKEN: 'partialTurnAuthorTaskBroken',
-};
-
-const isStringArrayWith = (value: unknown, member: string) => Array.isArray(value) && value.includes(member);
-
-/**
- * portal#916: `processChatResponse` is not atomic. When the authoring gate refuses the extraction the server has
- * already saved the assistant message and the counter, and says so in `extensions.partialTurn`
- * (hadron-server#3514, PR #3518). That marker is the ONLY evidence of what was saved (hrn:node:hadronmemory.com:specs:cor:cht:020:01, step 2), so
- * this is keyed on it and never on the code alone: the code without a recognised marker (a server without #3518,
- * a malformed report) stays the generic failure, and the reader is never told the reply was saved.
- *
- * Recognised = `persisted` includes ASSISTANT_MESSAGE, `refused` has an EXTRACTION entry whose code equals the
- * error's own code and is one of the two reachable ones, and `notRun` includes STAGE_PROGRESSION. Structured
- * fields only, never message text. Returns the fixed copy and the 409 (fix-the-setup class), or null.
- */
-export function partialTurnRefusal(error: unknown): { code: ChatErrorCode; message: string; status: 409 } | null {
-  const ext = extractGqlErrorExtensions(error);
-  const serverCode = extractGqlErrorCode(error);
-  if (serverCode === 'EDGE_CONDITION_FAILED') return edgeConditionPartialTurn(ext);
-  if (!ext || !serverCode || !Object.hasOwn(PARTIAL_TURN_REFUSALS, serverCode)) return null;
-  const report = ext.partialTurn;
-  if (!report || typeof report !== 'object') return null;
-  const { persisted, refused, notRun } = report as { persisted?: unknown; refused?: unknown; notRun?: unknown };
-  const extractionRefused =
-    Array.isArray(refused) &&
-    refused.some((r) => !!r && typeof r === 'object' && (r as { component?: unknown }).component === 'EXTRACTION' && (r as { code?: unknown }).code === serverCode);
-  if (!isStringArrayWith(persisted, 'ASSISTANT_MESSAGE') || !extractionRefused || !isStringArrayWith(notRun, 'STAGE_PROGRESSION')) return null;
-  const code = PARTIAL_TURN_REFUSALS[serverCode];
-  return { code, message: CHAT_ERROR[code], status: 409 };
-}
-
-/**
- * portal#2065 B3 (hadron-server S3, option (a)): routing ran and was refused AFTER the reply was saved. Recognised by
- * `refused` containing {STAGE_PROGRESSION, EDGE_CONDITION_FAILED} and `persisted` including ASSISTANT_MESSAGE, and by
- * nothing else: EXTRACTION in `persisted` is conditional (listed only when extraction wrote data), so it is never
- * required. Structured fields only; no condition, rule or fact text crosses. Relies on the still-Proposed partial-turn
- * rule in hrn:node:hadronmemory.com:specs:cor:cht:020:01.
- */
-function edgeConditionPartialTurn(ext: Record<string, unknown> | null | undefined): { code: ChatErrorCode; message: string; status: 409 } | null {
-  const report = ext?.partialTurn;
-  if (!report || typeof report !== 'object') return null;
-  const { persisted, refused } = report as { persisted?: unknown; refused?: unknown };
-  const edgeRefused =
-    Array.isArray(refused) &&
-    refused.some((r) => !!r && typeof r === 'object' && (r as { component?: unknown }).component === 'STAGE_PROGRESSION' && (r as { code?: unknown }).code === 'EDGE_CONDITION_FAILED');
-  if (!isStringArrayWith(persisted, 'ASSISTANT_MESSAGE') || !edgeRefused) return null;
-  return { code: 'partialTurnEdgeConditionFailed', message: CHAT_ERROR.partialTurnEdgeConditionFailed, status: 409 };
+export function publicChatError(error: unknown): { code: ChatErrorCode; message: string; status: number; retryAfterSeconds?: number; retryable?: true } {
+  const code = error instanceof ChatError ? error.code : (serverTurnRefusalCode(error) ?? bootPromptRefusalCode(error) ?? configChoiceRefusalCode(error) ?? entryConditionRefusalCode(error) ?? appNotIdentifiedCode(error) ?? 'failed');
+  const status = STATUS[code] ?? (CONFLICT_CODES.has(code) ? 409 : 500);
+  if (code === 'rateLimited') {
+    const seconds = retryAfterSeconds(error);
+    return { code, message: rateLimitedMessage(seconds), status, ...(seconds === null ? {} : { retryAfterSeconds: seconds }) };
+  }
+  if (code === 'turnBusy') return { code, message: CHAT_ERROR[code], status, retryable: true };
+  return { code, message: CHAT_ERROR[code], status };
 }

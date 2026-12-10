@@ -54,9 +54,10 @@ export type AgentChatFixture = {
   /**
    * Make the next delete fail (portal#2104), once: `network` rejects as a
    * dropped connection does, `json` answers 500 with `{error}`, `text` answers
-   * 500 with a body that isn't JSON. The chat stays listed.
+   * 500 with a body that isn't JSON. The chat stays listed. `message` replaces the `json` refusal's text, so a test
+   * can give the list's error the same words as a chat's own (blind review on #3052).
    */
-  failDelete: (kind: DeleteFailure) => void;
+  failDelete: (kind: DeleteFailure, message?: string) => void;
   /** Make the next turn reject as a dropped connection does, once (#2110). */
   failTurn: () => void;
   /**
@@ -73,6 +74,7 @@ export type AgentChatFixture = {
 
 export type DeleteFailure = 'network' | 'json' | 'text';
 export const DELETE_REFUSAL = 'Delete refused';
+export const TURN_REFUSAL = 'Another reply in this chat is still being written. Wait for it to finish, then send again.';
 export const TITLE_REFUSAL = 'Rename refused';
 
 const json = (body: unknown, status = 200) =>
@@ -130,8 +132,10 @@ export function mountAgentChat(target: HTMLElement, options: { refuseStart?: boo
     return hold.release;
   };
   let deleteFailure: DeleteFailure | null = null;
-  const failDelete = (kind: DeleteFailure) => {
+  let deleteRefusal = DELETE_REFUSAL;
+  const failDelete = (kind: DeleteFailure, message = DELETE_REFUSAL) => {
     deleteFailure = kind;
+    deleteRefusal = message;
   };
   let turnFailure = false;
   const failTurn = () => {
@@ -189,7 +193,7 @@ export function mountAgentChat(target: HTMLElement, options: { refuseStart?: boo
       const failure = deleteFailure;
       deleteFailure = null;
       if (failure === 'network') throw new TypeError('Failed to fetch');
-      if (failure === 'json') return json({ error: DELETE_REFUSAL }, 500);
+      if (failure === 'json') return json({ error: deleteRefusal }, 500);
       if (failure === 'text') return new Response('Internal Server Error', { status: 500, headers: { 'Content-Type': 'text/plain' } });
       const { chatId } = JSON.parse(String(init?.body ?? '{}'));
       const at = chats.findIndex((c) => c.loc === chatId);
@@ -197,11 +201,12 @@ export function mountAgentChat(target: HTMLElement, options: { refuseStart?: boo
       chats.splice(at, 1);
       return json({ ok: true });
     }
-    // Turns are not modelled; only a failed one is (#2110).
+    // Turns are not modelled; only a failed one is (#2110). Since portal#2994 a dropped connection is retried with the
+    // same key and recovers, so a chat's own error is a refusal the route threw before anything was written.
     if (turnFailure && url.includes('/api/agent-chat/turn')) {
       turnFailure = false;
       calls.writes++;
-      throw new TypeError('Failed to fetch');
+      return json({ error: TURN_REFUSAL, code: 'turnBusy', retryable: true }, 409);
     }
     // The served-prompt strip reads its records for the open chat: none here.
     if (url.includes('/api/served-prompts')) return json({ items: [], total: 0, offset: 0 });

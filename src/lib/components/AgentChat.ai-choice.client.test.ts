@@ -146,18 +146,20 @@ describe('AgentChat: the AI config dropdown (#1963)', () => {
     m.unmount();
   });
 
-  it('a changed choice goes with the next turn by id only, never with a name (BLIND F1)', async () => {
+  // portal#2994 C1: the server turn takes no choice, so a choice is made before the chat starts and goes with startChat.
+  it('a choice made before the chat starts goes with the start by id only, never with a name (BLIND F1)', async () => {
     stub();
     const m = mountChat({ agentId: 'a1', appId: 'app-1', aiChoices: CHOICES });
     await listLoaded();
-    await newChat();
     const s = select()!;
     s.value = 'cfg-fast';
     s.dispatchEvent(new Event('change', { bubbles: true }));
     await tick();
+    await newChat();
+    expect(last('/api/agent-chat/start')).toMatchObject({ aiConfigChoice: 'cfg-fast' });
+    expect('configName' in last('/api/agent-chat/start')).toBe(false);
     await send('hi');
-    expect(last('/api/agent-chat/turn')).toMatchObject({ aiConfigChoice: 'cfg-fast' });
-    expect('configName' in last('/api/agent-chat/turn')).toBe(false);
+    expect('aiConfigChoice' in last('/api/agent-chat/turn')).toBe(false);
     m.unmount();
   });
 
@@ -186,20 +188,19 @@ describe('AgentChat: the AI config dropdown (#1963)', () => {
     }
   });
 
-  it('picking Default from that shown config sends aiConfigChoice default (#1997)', async () => {
+  it('picking Default from that shown config starts the chat with aiConfigChoice default (#1997)', async () => {
     stub();
     const m = mountChat({ agentId: 'a1', appId: 'app-1', aiChoices: UNAVAILABLE_APP_CONFIG });
     try {
       await listLoaded();
-      await newChat();
       const s = select()!;
       // Precondition: the pick below is a change FROM the shown App config, not a no-op.
       expect(s.value).toBe('cfg-appbot');
       s.value = 'default';
       s.dispatchEvent(new Event('change', { bubbles: true }));
       await tick();
-      await send('hi');
-      expect(last('/api/agent-chat/turn')).toMatchObject({ aiConfigChoice: 'default' });
+      await newChat();
+      expect(last('/api/agent-chat/start')).toMatchObject({ aiConfigChoice: 'default' });
     } finally {
       m.unmount();
     }
