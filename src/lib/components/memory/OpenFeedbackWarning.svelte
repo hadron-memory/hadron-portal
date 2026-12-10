@@ -1,6 +1,6 @@
 <!--
   portal#1014 — nodes with open discussion threads, in a memory-wide report
-  (the mint check, Approve all). A warning, never a blocker: open feedback is a
+  (Approve all). A warning, never a blocker: open feedback is a
   trust cue (hrn:node:hadronmemory.com:specs:cor:dmo:110:07).
 
   A list of nodes is tabular, so per CLAUDE.md it is a `DataTable`, not a

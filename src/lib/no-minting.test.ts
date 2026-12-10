@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 const ROOT = join(__dirname, '..', '..');
 const SELF = 'src/lib/no-minting.test.ts';
 
-export const MINT_SURFACES: ReadonlyArray<[string, RegExp]> = [
+const MINT_SURFACES: ReadonlyArray<[string, RegExp]> = [
   ['Node.mintStatus', /\bmintStatus\b/],
   ['NodeMintStatus', /\bNodeMintStatus\b/],
   ['Memory.corpusState', /\bcorpusState\b/],
@@ -30,16 +30,27 @@ export const MINT_SURFACES: ReadonlyArray<[string, RegExp]> = [
   ['the mint copy', /'Mint nodes'|'Not minted'|'Minted'|memory-actions\.mint|node\.mint\.|node\.status\.mint/],
 ];
 
-/** Files allowed to name a mint surface, each with its reason. */
-export const ALLOWLIST = new Map<string, string>([
+/**
+ * Files allowed to name a mint surface, each with its reason. A whole-file entry is a bare string;
+ * a scoped entry exempts only the lines its patterns match, so a new mint reference elsewhere in the
+ * file is still caught (portal#3062).
+ */
+type Allow = string | { reason: string; lines: RegExp[] };
+const ALLOWLIST = new Map<string, Allow>([
   [SELF, 'This guard names the patterns it forbids.'],
   [
     'src/routes/app/memories/[id]/nodes/[nodeId]/approval.test.ts',
-    'Pins that an older server still answering Node.mintStatus leaves the node page intact.',
+    {
+      reason: 'Pins that an older server still answering Node.mintStatus leaves the node page intact.',
+      lines: [/answers mintStatus leaves the approval intact/, /^\s*const MINT = \{ minted: true,/, /approvalStatus: APPROVED, mintStatus: MINT \}/],
+    },
   ],
   [
     'src/routes/api/nodes/search/server.test.ts',
-    'Pins that a stale page posting filter.minted is ignored, never forwarded.',
+    {
+      reason: 'Pins that a stale page posting filter.minted is ignored, never forwarded.',
+      lines: [/may still post filter\.minted: it is ignored/, /approvalState: 'SUPERSEDED', minted: false \}/, /filter: \{ minted: true \} \}/],
+    },
   ],
   [
     'src/lib/components/NodeStatusIcons.client.test.ts',
@@ -59,6 +70,12 @@ const SCANNED = ['src', 'scripts'];
 const SKIP_DIRS = new Set(['node_modules', '.svelte-kit']);
 const EXT = /\.(ts|js|mjs|cjs|svelte|graphql|json)$/;
 
+function allowed(path: string, line: string) {
+  const entry = ALLOWLIST.get(path);
+  if (entry === undefined) return false;
+  return typeof entry === 'string' || entry.lines.some((re) => re.test(line));
+}
+
 function walk(dir: string, out: string[]) {
   for (const name of readdirSync(dir)) {
     if (SKIP_DIRS.has(name)) continue;
@@ -69,11 +86,11 @@ function walk(dir: string, out: string[]) {
   return out;
 }
 
-export function findMintReferences(files: Array<{ path: string; text: string }>) {
+function findMintReferences(files: Array<{ path: string; text: string }>) {
   const hits: string[] = [];
   for (const { path, text } of files) {
-    if (ALLOWLIST.has(path)) continue;
     text.split('\n').forEach((line, i) => {
+      if (allowed(path, line)) return;
       for (const [surface, re] of MINT_SURFACES) if (re.test(line)) hits.push(`${path}:${i + 1} ${surface}`);
     });
   }
@@ -89,6 +106,14 @@ describe('no minting in the portal (portal#3060)', () => {
 
   it('every allowlisted file still exists, so the list cannot rot', () => {
     for (const path of ALLOWLIST.keys()) expect(() => statSync(join(ROOT, path)), path).not.toThrow();
+  });
+
+  // Pin both directions for the scoped entries: the fixture line passes, a new mint reference in the same file does not.
+  it('a scoped entry exempts only its fixture lines', () => {
+    const path = 'src/routes/api/nodes/search/server.test.ts';
+    expect(findMintReferences([{ path, text: "filter: { minted: true } })" }])).toEqual([]);
+    expect(findMintReferences([{ path, text: 'const x = { mintStatus: 1 };' }])).toEqual([`${path}:1 Node.mintStatus`]);
+    expect(findMintReferences([{ path: 'src/routes/app/memories/[id]/nodes/[nodeId]/approval.test.ts', text: 'import { mintView } from "$lib/node-mint";' }])).not.toEqual([]);
   });
 
   // Pin both directions: the matcher catches each surface, and leaves the unrelated "mint" alone.
