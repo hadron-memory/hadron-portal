@@ -8,7 +8,8 @@
  * App and :13 for an Agent) says the same three things: an owner-role member of a person's App may not set
  * the key, a platform admin may only clear it, and an impersonated session never sets it.
  */
-import type { OrgMember } from '$lib/types';
+/** The two fields of a member row the viewer's role check reads. */
+export type OrgMember = { role: string; user: { id: string } };
 
 /** An OWNER or ADMIN row of the viewer in the owning organization's member list. */
 export function orgRoleCanManage(members: readonly OrgMember[] | null | undefined, userId: string | null | undefined): boolean {

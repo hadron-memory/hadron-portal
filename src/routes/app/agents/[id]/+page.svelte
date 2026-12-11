@@ -644,10 +644,51 @@
   let selectMemoryOpen = $state(false);
 
   const memoryIdsInAgent = $derived(new Set((agent.memoryItems ?? []).map((item) => item.memory.id)));
+  // portal#3063: the "Add memory" pool is read when the Memories tab opens, not
+  // with every visit to the page. It is still the memories of every organization
+  // the caller is in (the scope is portal#3066's to rule on). An org-less Agent
+  // has none: its pool is the caller's own memories, which the loader sends.
+  type PoolOrg = {
+    name: string;
+    memories?: Array<{ id: string; urn: string; name: string; visibility?: string | null; class?: string }>;
+    subscriptions?: Array<{ memory: { id: string; urn: string; name: string; visibility?: string | null; class?: string; organization?: { name: string } | null } }>;
+  };
+  let poolOrgs = $state<PoolOrg[]>([]);
+  let poolState = $state<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  let poolRequest: AbortController | null = null;
+  async function loadMemoryPool() {
+    poolRequest?.abort();
+    const request = (poolRequest = new AbortController());
+    poolState = 'loading';
+    try {
+      const res = await fetch(`/app/agents/${encodeURIComponent(agent.id)}/memory-pool`, { signal: request.signal });
+      if (!res.ok) throw new Error(`memory-pool ${res.status}`);
+      const body = (await res.json()) as { orgs: PoolOrg[] };
+      if (request.signal.aborted) return;
+      poolOrgs = body.orgs;
+      poolState = 'ready';
+    } catch {
+      // A superseded or abandoned request is not a failure.
+      if (!request.signal.aborted) poolState = 'failed';
+    }
+  }
+  $effect(() => {
+    if (activeTab !== 'memories' || !untrack(() => agent.organizationId) || untrack(() => poolState) !== 'idle') return;
+    untrack(() => void loadMemoryPool());
+    return () => {
+      // Leaving the tab (or the page) drops an unfinished read; coming back asks again.
+      if (untrack(() => poolState) === 'loading') {
+        poolRequest?.abort();
+        poolState = 'idle';
+      }
+    };
+  });
+  const poolPending = $derived(!!agent.organizationId && (poolState === 'idle' || poolState === 'loading'));
+
   const allMemories = $derived.by(() => {
     const seen = new Set<string>();
     const result: Array<{ id: string; urn: string; name: string; visibility?: string | null; class?: string; orgName?: string }> = [];
-    for (const o of (data as any).allOrgs ?? (org ? [org] : [])) {
+    for (const o of poolOrgs) {
       for (const m of o.memories ?? []) {
         if (!seen.has(m.id)) {
           seen.add(m.id);
@@ -1245,7 +1286,16 @@
         <p class="mb-4 text-sm text-zinc-500">No memories in this agent.</p>
       {/if}
 
-      {#if availableMemories.length > 0}
+      <!-- portal#3063: the pool's read outcome. The regions are always mounted; only their content comes and goes. -->
+      <LiveRegion data-testid="memory-pool-status">
+        {#if poolPending}<p class="text-xs text-zinc-500">{t('agent.memories.pool-loading', 'Loading memories you can add…')}</p>{/if}
+      </LiveRegion>
+      {#if !poolPending && poolState === 'failed'}
+        <div class="flex items-center gap-3">
+          <p role="alert" class="text-xs text-red-600 dark:text-red-400">{t('agent.memories.pool-failed', 'Could not load the memories you can add.')}</p>
+          <button type="button" onclick={() => void loadMemoryPool()} class="rounded-lg bg-zinc-200 px-3 py-1 text-xs font-medium text-zinc-900 hover:bg-zinc-300 dark:bg-zinc-700 dark:text-white dark:hover:bg-zinc-600">{t('agent.memories.pool-retry', 'Try again')}</button>
+        </div>
+      {:else if !poolPending && availableMemories.length > 0}
         <form method="POST" action="?/addMemory" use:addMemoryEnhance class="space-y-2" novalidate>
           <input type="hidden" name="_kind" value={$addMemoryForm._kind} />
           <div class="flex items-end gap-3">
@@ -1287,9 +1337,9 @@
           </button>
           </div>
         </form>
-      {:else if allMemories.length === 0}
+      {:else if !poolPending && allMemories.length === 0}
         <p class="text-xs text-zinc-500">No memories available. Create a memory first.</p>
-      {:else}
+      {:else if !poolPending}
         <p class="text-xs text-zinc-500">All available memories are already in this agent.</p>
       {/if}
     </section>

@@ -22,7 +22,8 @@ import {
   FIXTURE_NODES_QUERY,
   MY_AGENTS_QUERY,
   NODE_QUERY,
-  ORGANIZATIONS_QUERY,
+  ORG_LISTED_AGENTS_QUERY,
+  TESTER_AGENT_QUERY,
   SELF_CAN_MANAGE_QUERY,
   START_CHAT_MUTATION,
 } from '$lib/server/queries';
@@ -55,9 +56,8 @@ type Placement = 'org' | 'personal';
 function route(who: Who, placement: Placement = 'org') {
   const agent = { id: AGENT_ID, urn: AGENT_URN, name: 'A', organizationId: placement === 'org' ? 'org-a' : null, systemMemoryId: 'sys-mem-a' };
   mockRequest.mockImplementation(async (query: string, vars?: Record<string, unknown>) => {
-    if (query === ORGANIZATIONS_QUERY) {
-      return { organizations: { items: placement === 'org' ? [{ id: 'org-a', name: 'Org', urn: 'hrn:org:a', agents: [agent] }] : [], total: placement === 'org' ? 1 : 0 } };
-    }
+    if (query === TESTER_AGENT_QUERY) return { agent };
+    if (query === ORG_LISTED_AGENTS_QUERY) return { organization: { id: 'org-a', name: 'Org', agents: [agent] } };
     if (query === MY_AGENTS_QUERY) {
       return { agents: { items: placement === 'personal' ? [agent] : [], total: placement === 'personal' ? 1 : 0 } };
     }
@@ -275,11 +275,12 @@ describe('Tester page load', () => {
   // one fixed, localized Tester 500. It never carries server text, is never a 404,
   // and never admits. Flips the baseline commit's propagation pin.
   it.each([
-    ['organization list', ORGANIZATIONS_QUERY],
-    ['ownedByMe list', MY_AGENTS_QUERY],
-    ['manage read', SELF_CAN_MANAGE_QUERY],
-  ])('a failed %s answers the fixed Tester 500, with no upstream text', async (_name, failing) => {
-    route('manager', 'personal');
+    ['agent lookup', TESTER_AGENT_QUERY, 'org' as const],
+    ['organization agents list', ORG_LISTED_AGENTS_QUERY, 'org' as const],
+    ['ownedByMe list', MY_AGENTS_QUERY, 'personal' as const],
+    ['manage read', SELF_CAN_MANAGE_QUERY, 'personal' as const],
+  ])('a failed %s answers the fixed Tester 500, with no upstream text', async (_name, failing, placement) => {
+    route('manager', placement);
     const routed = mockRequest.getMockImplementation();
     expect(routed).toBeTypeOf('function');
     if (!routed) return;
@@ -304,7 +305,7 @@ describe('Tester page load', () => {
       const routed = mockRequest.getMockImplementation();
       expect(routed).toBeTypeOf('function');
       mockRequest.mockImplementation(async (q: string, v?: Record<string, unknown>) => {
-        if (q === ORGANIZATIONS_QUERY) throw err;
+        if (q === TESTER_AGENT_QUERY) throw err;
         return routed!(q, v);
       });
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {});

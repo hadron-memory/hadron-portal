@@ -3,7 +3,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  ORGANIZATIONS_QUERY,
+  ORG_LISTED_AGENTS_QUERY,
+  TESTER_AGENT_QUERY,
   MY_AGENTS_QUERY,
   CREATE_NODE_MUTATION,
   UPDATE_NODE_MUTATION,
@@ -44,14 +45,13 @@ function ev(opts: { url?: string; method?: string; body?: unknown; token?: strin
 // an organization or through the server's personal ownedByMe scope.
 function mockResolveAgent(scope: 'org' | 'personal' = 'org') {
   mockRequest.mockImplementation(async (query: string, vars?: unknown) => {
-    if (query === ORGANIZATIONS_QUERY) {
-      return {
-        organizations: { items: scope === 'org' ? [
-          { id: 'org-a', name: 'A', urn: 'u', agents: [
-            { id: 'agent-aaa', organizationId: 'org-a', systemMemoryId: 'sys-mem-a' },
-          ] },
-        ] : [], total: scope === 'org' ? 1 : 0 },
-      };
+    if (query === TESTER_AGENT_QUERY) {
+      const ref = (vars as { ref?: string } | undefined)?.ref;
+      if (scope === 'org') return { agent: ref === 'agent-aaa' ? { id: 'agent-aaa', name: 'A', urn: 'hrn:agent:a', organizationId: 'org-a', systemMemoryId: 'sys-mem-a' } : null };
+      return { agent: ref === 'agent-personal' ? { id: 'agent-personal', name: 'P', urn: 'hrn:agent:p', organizationId: null, systemMemoryId: 'sys-mem-a' } : null };
+    }
+    if (query === ORG_LISTED_AGENTS_QUERY) {
+      return { organization: { id: 'org-a', name: 'A', agents: [{ id: 'agent-aaa', organizationId: 'org-a', systemMemoryId: 'sys-mem-a' }] } };
     }
     if (query === MY_AGENTS_QUERY) {
       const agents = scope === 'personal'
@@ -121,7 +121,7 @@ describe('GET /api/agent-chat/fixtures', () => {
 
   it('404 (no leak) when agent is outside both caller scopes', async () => {
     mockRequest.mockImplementation(async (query: string) => {
-      if (query === ORGANIZATIONS_QUERY) return { organizations: { items: [], total: 0 } };
+      if (query === TESTER_AGENT_QUERY) return { agent: null };
       if (query === MY_AGENTS_QUERY) return { agents: { items: [], total: 0 } };
       throw new Error('unexpected');
     });

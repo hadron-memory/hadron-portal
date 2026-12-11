@@ -1,5 +1,6 @@
 import { fetchAllItems } from '$lib/server/paginate';
-import { MY_AGENTS_QUERY, ORGANIZATIONS_QUERY, SELF_CAN_MANAGE_QUERY } from '$lib/server/queries';
+import { MY_AGENTS_QUERY, ORG_LISTED_AGENTS_QUERY, SELF_CAN_MANAGE_QUERY, TESTER_AGENT_QUERY } from '$lib/server/queries';
+import { extractGqlErrorCode } from '$lib/server/gqlError';
 import type { Agent, Organization } from '$lib/types';
 import type { gqlClient } from '$lib/server/api';
 
@@ -24,7 +25,7 @@ async function canManageStrict(client: ReturnType<typeof gqlClient>, userId: str
  * non-manager. The Tester starts its chats under an App the person chooses
  * (portal#2683): after hadron-server#5394 a start names its App with `appRef` and
  * the server never searches for one, so the old manager start with no App is gone. The
- * organization list preserves its original member/admin scope; ownedByMe adds
+ * organization's agents list preserves its original member/admin scope; ownedByMe adds
  * only the caller's own user-owned agents, including when the caller is a
  * platform admin. Public find-one reads are deliberately outside this tester
  * access path.
@@ -39,7 +40,7 @@ export async function requireTesterAgent(
   client: ReturnType<typeof gqlClient>,
   userId: string | null | undefined,
   agentId: string,
-): Promise<{ agent: TesterAgent; org: Organization | null } | null> {
+): Promise<{ agent: TesterAgent; org: Pick<Organization, 'id' | 'name'> | null } | null> {
   // No user is a miss, decided before any lookup: nothing to ask the server about.
   if (!userId) return null;
   const found = await findVisibleAgent(client, agentId);
@@ -48,25 +49,14 @@ export async function requireTesterAgent(
 }
 
 /**
- * The caller's organizations with their agents, exactly as the Tester reads
- * them. The Agent page's loader and the Tester's lookup both call this, so the
- * Tester link and the Tester cannot drift apart (portal#2187). A failed read
- * throws: nothing downstream may treat it as an empty list.
- */
-export function loadTesterOrgs(client: ReturnType<typeof gqlClient>): Promise<Organization[]> {
-  return fetchAllItems<Organization>(client, ORGANIZATIONS_QUERY, 'organizations');
-}
-
-/**
- * The Tester's org-Agent reach, as a pure predicate over the caller's
- * `organizations { agents }` list (a PERSONAL Agent appears only to its
- * creator). Shared with the Agent page's link eligibility, which already holds
- * that list, so the link cannot drift from the Tester.
+ * The Tester's org-Agent reach, as a pure predicate over a list of organizations
+ * with their `agents` (a PERSONAL Agent appears only to its creator). It is the
+ * predicate under `findListedAgent`, which hands it the one organization.
  */
 export function findOrgListedAgent(
-  orgs: Organization[],
+  orgs: Array<Pick<Organization, 'id' | 'name'> & { agents?: TesterAgent[] | Agent[] }>,
   agentId: string,
-): { agent: TesterAgent; org: Organization } | null {
+): { agent: TesterAgent; org: Pick<Organization, 'id' | 'name'> } | null {
   for (const org of orgs) {
     const agent = (org.agents ?? []).find((a) => a.id === agentId);
     if (agent) return { agent, org };
@@ -74,12 +64,43 @@ export function findOrgListedAgent(
   return null;
 }
 
+/**
+ * portal#3063: is this Agent in the Agents list the caller sees for its own
+ * organization? ONE read of that one organization, not the caller's whole
+ * organization list. The Agent page's Tester link (`testerLinkEligibility`)
+ * and the Tester's lookup (`findVisibleAgent`) both call this, so the link and
+ * the Tester cannot drift apart (portal#2187).
+ *
+ * `organization(ref:)` answers a caller who is neither a member nor a platform
+ * admin with a typed FORBIDDEN (hrn:node:hadronmemory.com:specs:cor:api:120:01); for this question that is
+ * "not listed", the same as the old list, which simply lacked that
+ * organization. Any other failure THROWS: nothing downstream may treat an
+ * outage as "not listed". An Agent with no organization is never listed.
+ */
+export async function findListedAgent(
+  client: ReturnType<typeof gqlClient>,
+  agent: { id: string; organizationId: string | null },
+): Promise<{ agent: TesterAgent; org: Pick<Organization, 'id' | 'name'> } | null> {
+  if (!agent.organizationId) return null;
+  let res: { organization: (Pick<Organization, 'id' | 'name'> & { agents?: TesterAgent[] }) | null };
+  try {
+    res = await client.request(ORG_LISTED_AGENTS_QUERY, { ref: agent.organizationId });
+  } catch (e) {
+    if (extractGqlErrorCode(e) === 'FORBIDDEN') return null;
+    throw e;
+  }
+  return res.organization ? findOrgListedAgent([res.organization], agent.id) : null;
+}
+
 async function findVisibleAgent(
   client: ReturnType<typeof gqlClient>,
   agentId: string,
-): Promise<{ agent: TesterAgent; org: Organization | null } | null> {
-  const orgs = await loadTesterOrgs(client);
-  const inOrg = findOrgListedAgent(orgs, agentId);
+): Promise<{ agent: TesterAgent; org: Pick<Organization, 'id' | 'name'> | null } | null> {
+  // Find-one first: it names the Agent's organization, so only that one is read.
+  // An Agent the caller cannot read at all is a miss (it cannot be in either list).
+  const { agent: found } = await client.request<{ agent: TesterAgent | null }>(TESTER_AGENT_QUERY, { ref: agentId });
+  if (!found) return null;
+  const inOrg = await findListedAgent(client, found);
   if (inOrg) return inOrg;
 
   const owned = await fetchAllItems<TesterAgent>(client, MY_AGENTS_QUERY, 'agents');
