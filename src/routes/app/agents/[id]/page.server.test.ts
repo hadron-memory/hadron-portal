@@ -387,16 +387,18 @@ describe('/app/agents/[id] loader', () => {
     await expect((await importLoad())(event)).rejects.toThrow('org outage');
   });
 
-  it('#1226: a failed Nodes-tab read (any page) is agentNodesError, not an empty memory', async () => {
+  // portal#3064: the loader no longer reads nodes. The Nodes tab and Chatbot Control read through /api/agent-nodes when
+  // opened, so a node read's failure is that tab's own state (agentNodesError's message) and never the page's.
+  it('#3064: the loader issues no node read and carries no node list', async () => {
     routeMock({
-      agent: { data: { agent: { ...agentInA, memoryItems: [{ memory: { id: 'mem-1' }, role: 'read' }] } } },
+      agent: { data: { agent: { ...agentInA, systemMemoryId: 'mem-sys', memoryItems: [{ memory: { id: 'mem-1' }, role: 'read' }] } } },
       myOrgs: { data: { organizations: [orgA] } },
-      nodes: { error: new Error('page 2 outage') },
     });
     const load = await importLoad();
-    const result = (await load(ev({ agentId: 'agent-aaa' }))) as { agentNodes: unknown[]; agentNodesError: boolean };
-    expect(result.agentNodesError).toBe(true);
-    expect(result.agentNodes).toEqual([]);
+    const result = (await load(ev({ agentId: 'agent-aaa' }))) as Record<string, unknown>;
+    expect(mockRequest.mock.calls.some((c) => c[0] === GRAPH_NODES_QUERY)).toBe(false);
+    expect(result).not.toHaveProperty('agentNodes');
+    expect(result).not.toHaveProperty('agentNodesError');
   });
 
   it('#472: a failed Apps read (either call) is installedAppsError, and the other call\'s rows survive', async () => {
