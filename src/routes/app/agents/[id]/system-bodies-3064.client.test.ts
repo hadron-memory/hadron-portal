@@ -123,10 +123,12 @@ describe('Chatbot Control reads a body only for the node that is opened', () => 
     await settle();
     expect(m.target.textContent).toContain('Be warm.');
     const next = data as { agent: Record<string, unknown> };
-    props.data = { ...data, agent: { ...next.agent, id: 'b', systemMemoryId: 'mem-sys-b' } };
+    props.data = { ...data, agent: { ...next.agent, id: 'b' } };
     await settle();
     // Not a blank partial view whose body was never asked for: back on the Overview, with the list of the new scope.
     expect(m.target.querySelector('[data-testid="agent-partial-body-status"]')).toBeNull();
+    await settle();
+    await settle();
     cell(m.target, 'Tone')!.click();
     flushSync();
     await settle();

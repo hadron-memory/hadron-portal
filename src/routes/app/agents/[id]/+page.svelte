@@ -191,6 +191,18 @@
     const f = systemFeed;
     if (activeTab === 'chatbot' && hasSystemMemory) untrack(() => { void f.load(); });
   });
+  // #3064: the open sub-tabs name nodes of ONE system memory. When the agent or its system memory changes (SvelteKit
+  // reuses this page across agents) they name nodes that are not there, and the new scope's bodies were never asked for:
+  // go back to the Overview. A reload of the same agent keeps the key, so it keeps its tabs.
+  let subTabScope = untrack(() => systemScopeKey);
+  $effect(() => {
+    const key = systemScopeKey;
+    if (key === subTabScope) return;
+    subTabScope = key;
+    openSubTabs = [{ id: 'index', label: 'Overview' }];
+    activeSubTab = 'index';
+  });
+
   // #3064 slice 2: the list carries no body; `data` / `content` of an opened conversation or partial come from here.
   const nodeBodies = $derived.by(() => { void systemScopeKey; return new SystemNodeBodies(untrack(() => agent.id)); });
   const systemNodes = $derived<MemoryNode[]>(
@@ -1755,7 +1767,7 @@
                   <pre class="whitespace-pre-wrap text-xs text-zinc-700 dark:text-zinc-300">{partialBody.content}</pre>
                 </div>
               {:else}
-                <p class="text-sm text-zinc-400">No content.</p>
+                <p class="text-sm text-zinc-500 dark:text-zinc-400">No content.</p>
               {/if}
             {/if}
 
