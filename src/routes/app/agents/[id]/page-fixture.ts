@@ -40,7 +40,6 @@ export async function pageData(
     agentNodes: [],
     installedApps: [],
     bundledAgents: [],
-    allOrgs: [],
     orgSystemMemories: [],
     personalMemories: [],
     agentConfigs: [],
