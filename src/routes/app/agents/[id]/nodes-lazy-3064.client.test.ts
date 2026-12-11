@@ -239,6 +239,30 @@ describe('agent Nodes tab loads on open (#3064)', () => {
     expect(m.target.textContent).not.toMatch(/Showing the first/);
   });
 
+  it('past the bound with no total from the server it still says the list is cut', async () => {
+    fetchMock
+      .mockImplementationOnce(() => reply({ nodes: [slim(1), slim(2)], nextCursor: '0.2' }))
+      .mockImplementationOnce(() => reply({ nodes: [slim(3)], nextCursor: null }));
+    const m = await mountAgent();
+    openTab(m.target, 'Nodes');
+    await settle();
+    expect(m.target.textContent).toMatch(/Showing the first 2 nodes, and there may be more/);
+    expect(btn(m.target, 'Show more')).toBeDefined();
+    btn(m.target, 'Show more')!.click();
+    await settle();
+    expect(m.target.textContent).not.toMatch(/there may be more/);
+    expect(m.target.textContent).toContain('Node 3');
+  });
+
+  it('with an exact total the one notice is the browser\'s, not a second one', async () => {
+    fetchMock.mockImplementationOnce(() => reply({ nodes: [slim(1), slim(2)], total: 3, nextCursor: '0.2' }));
+    const m = await mountAgent();
+    openTab(m.target, 'Nodes');
+    await settle();
+    expect(m.target.textContent).not.toMatch(/there may be more/);
+    expect(m.target.textContent).toMatch(/Showing the first 2 of 3 nodes/);
+  });
+
   it('Chatbot Control reads the system memory when it opens, not before, and not for the Nodes tab', async () => {
     fetchMock.mockImplementation((u: string) => reply(String(u).includes('scope=system')
       ? { nodes: [{ ...slim(9, 'conversations:setup'), memoryId: 'mem-sys', data: {}, content: '' }], nextCursor: null }
