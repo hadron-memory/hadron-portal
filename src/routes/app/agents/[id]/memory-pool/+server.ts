@@ -11,9 +11,11 @@ import type { RequestHandler } from './$types';
 // the Agent's); that scope is unchanged here and is portal#3066's to rule on.
 //
 // It is the same read the page loader used to make, under the caller's own
-// token, so it shows nothing the caller could not already see. Only the picker's
-// own fields leave the server: names, memories and subscriptions, never the
-// members the full organization list carries.
+// token, so it shows nothing the caller could not already see. Each
+// organization is cut down to its name, memories and subscriptions: the members
+// the full organization list carries (with their emails) never reach the
+// browser. The memories themselves keep every field the list selected; they
+// are the caller's own readable data (SEC10, portal#3070).
 export const GET: RequestHandler = async ({ locals }) => {
   if (!locals.token) {
     return json({ error: 'Unauthorized' }, { status: 401 });
