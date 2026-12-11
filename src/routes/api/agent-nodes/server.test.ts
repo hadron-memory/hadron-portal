@@ -1,0 +1,163 @@
+/**
+ * portal#3064: the Agent page no longer drains every node of every memory in its loader. The Nodes tab and Chatbot
+ * Control read through this route when the tab is first opened.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { parse, visit, type FieldNode } from 'graphql';
+import { AGENT_NODES_QUERY, AGENT_NODES_SCOPE_QUERY, GRAPH_NODES_QUERY } from '$lib/server/queries';
+
+const mockRequest = vi.fn();
+const tokensSeen: Array<string | null | undefined> = [];
+vi.mock('$lib/server/api', () => ({
+  gqlClient: (token?: string | null) => {
+    tokensSeen.push(token);
+    return { request: mockRequest };
+  },
+}));
+
+beforeEach(() => {
+  mockRequest.mockReset();
+  tokensSeen.length = 0;
+});
+
+const memA = { id: 'mem-a', urn: 'hrn:mem:x:a', name: 'A', organizationId: 'org', visibility: 'PRIVATE' };
+const memB = { id: 'mem-b', urn: 'hrn:mem:x:b', name: 'B', organizationId: 'org', visibility: 'PRIVATE' };
+
+function scope(over: Record<string, unknown> = {}) {
+  return { agent: { id: 'ag', systemMemoryId: null, memoryItems: [{ memory: memA }, { memory: memB }], ...over } };
+}
+const node = (id: string, memoryId: string, loc: string) => ({ id, memoryId, loc, name: loc, tags: [], seq: 0, nodeType: 'note', description: null, isRunnable: false, outgoingEdges: [] });
+const hits = (...ns: ReturnType<typeof node>[]) => ({ findNodes: { hits: ns.map((n) => ({ node: n })), total: null } });
+
+async function get(qs: string, token: string | null = 'tok-caller') {
+  const { GET } = await import('./+server');
+  return GET({ url: new URL(`http://localhost/api/agent-nodes${qs}`), locals: { token } } as never);
+}
+
+/** The fields selected directly under `node { … }` of the findNodes hits. */
+function nodeSelection(doc: string): string[] {
+  const names: string[] = [];
+  visit(parse(doc), {
+    Field(f: FieldNode) {
+      if (f.name.value !== 'node' || !f.selectionSet) return;
+      for (const s of f.selectionSet.selections) if (s.kind === 'Field') names.push(s.name.value);
+      return false;
+    },
+  });
+  return names.sort();
+}
+
+describe('the slim Nodes-tab read', () => {
+  // The contract table on the issue: each tab's read selects exactly the fields it shows.
+  it('selects exactly the fields the Nodes tab reads, and no body field', () => {
+    expect(nodeSelection(AGENT_NODES_QUERY)).toEqual(
+      ['description', 'id', 'isRunnable', 'loc', 'memoryId', 'name', 'nodeType', 'outgoingEdges', 'seq', 'tags'].sort(),
+    );
+    for (const body of ['content', 'abstract', 'data', 'tokens']) expect(AGENT_NODES_QUERY).not.toMatch(new RegExp(`\\b${body}\\b`));
+  });
+
+  it('keeps the edge endpoints the graph view draws from', () => {
+    expect(AGENT_NODES_QUERY).toMatch(/outgoingEdges\s*\{\s*id\s+name\s+loc\s+isRunnable\s+target\s*\{\s*id loc name description tags memory \{ id urn \}/);
+  });
+});
+
+describe('GET /api/agent-nodes', () => {
+  it('refuses without a session and on a malformed request, before any read', async () => {
+    expect((await get('?agent=ag', null)).status).toBe(401);
+    expect((await get('')).status).toBe(400);
+    expect((await get('?agent=ag&scope=everything')).status).toBe(400);
+    expect((await get('?agent=ag&cursor=banana')).status).toBe(400);
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it('reads as the signed-in caller, never a held credential', async () => {
+    mockRequest.mockResolvedValueOnce(scope()).mockResolvedValue(hits());
+    await get('?agent=ag');
+    expect(tokensSeen.length).toBeGreaterThan(0);
+    expect(new Set(tokensSeen)).toEqual(new Set(['tok-caller']));
+  });
+
+  it('answers 404 for an agent the caller cannot read, not an empty list', async () => {
+    mockRequest.mockResolvedValueOnce({ agent: null });
+    const res = await get('?agent=ag');
+    expect(res.status).toBe(404);
+    expect(await res.json()).not.toHaveProperty('nodes');
+  });
+
+  it('returns the rows the loader used to: the slim node with its memory from the agent\'s memory items', async () => {
+    mockRequest.mockResolvedValueOnce(scope()).mockResolvedValueOnce(hits(node('n1', 'mem-a', 'a:one'))).mockResolvedValueOnce(hits());
+    mockRequest.mockResolvedValueOnce(hits(node('n2', 'mem-b', 'b:one'))).mockResolvedValue(hits());
+    const body = await (await get('?agent=ag')).json();
+    expect(body.nodes.map((n: { id: string; memory: unknown }) => [n.id, n.memory])).toEqual([['n1', memA], ['n2', memB]]);
+    expect(mockRequest.mock.calls[0][0]).toBe(AGENT_NODES_SCOPE_QUERY);
+    expect(mockRequest.mock.calls[1][0]).toBe(AGENT_NODES_QUERY);
+    expect(mockRequest.mock.calls.some((c) => c[0] === GRAPH_NODES_QUERY)).toBe(false);
+  });
+
+  it('pages one memory at a time and hands back a cursor while a page came back full', async () => {
+    mockRequest.mockResolvedValueOnce(scope()).mockResolvedValueOnce(hits(node('n1', 'mem-a', 'a:1'), node('n2', 'mem-a', 'a:2')));
+    const res = await get('?agent=ag&limit=2');
+    const body = await res.json();
+    expect(body.nodes).toHaveLength(2);
+    expect(mockRequest.mock.calls[1][1]).toMatchObject({ memoryIds: ['mem-a'], limit: 2, offset: 0 });
+    expect(typeof body.nextCursor).toBe('string');
+    mockRequest.mockResolvedValueOnce(scope()).mockResolvedValueOnce(hits()).mockResolvedValueOnce(hits(node('n3', 'mem-b', 'b:1')));
+    const next = await (await get(`?agent=ag&limit=2&cursor=${encodeURIComponent(body.nextCursor)}`)).json();
+    expect(mockRequest.mock.calls[3][1]).toMatchObject({ memoryIds: ['mem-a'], offset: 2 });
+    expect(next.nodes.map((n: { id: string }) => n.id)).toEqual(['n3']);
+  });
+
+  it('ends with no cursor once every memory answered an empty page', async () => {
+    mockRequest.mockResolvedValueOnce(scope()).mockResolvedValue(hits());
+    const body = await (await get('?agent=ag')).json();
+    expect(body).toMatchObject({ nodes: [], nextCursor: null });
+  });
+
+  it('reports the total only when the server gave one for every memory', async () => {
+    const withTotal = (n: number, ...ns: ReturnType<typeof node>[]) => ({ findNodes: { hits: ns.map((x) => ({ node: x })), total: n } });
+    // A memory whose total is known and reached is not asked again: no empty trailing read, no phantom cursor.
+    mockRequest.mockResolvedValueOnce(scope()).mockResolvedValueOnce(withTotal(1, node('n1', 'mem-a', 'a:1'))).mockResolvedValueOnce(withTotal(1, node('n2', 'mem-b', 'b:1')));
+    const body = await (await get('?agent=ag&limit=10')).json();
+    expect(body).toMatchObject({ total: 2, nextCursor: null });
+    expect(body.nodes).toHaveLength(2);
+    expect(mockRequest).toHaveBeenCalledTimes(3);
+  });
+
+  it('the first page past the bound still reports an exact total: later memories are counted with a one-row read', async () => {
+    const withTotal = (n: number, ...ns: ReturnType<typeof node>[]) => ({ findNodes: { hits: ns.map((x) => ({ node: x })), total: n } });
+    mockRequest.mockResolvedValueOnce(scope()).mockResolvedValueOnce(withTotal(5, node('n1', 'mem-a', 'a:1'), node('n2', 'mem-a', 'a:2'))).mockResolvedValueOnce(withTotal(7, node('n9', 'mem-b', 'b:1')));
+    const body = await (await get('?agent=ag&limit=2')).json();
+    expect(body.total).toBe(12);
+    expect(typeof body.nextCursor).toBe('string');
+    expect(mockRequest.mock.calls[2][1]).toMatchObject({ memoryIds: ['mem-b'], limit: 1, offset: 0 });
+    // A later page does not recount.
+    mockRequest.mockClear();
+    mockRequest.mockResolvedValueOnce(scope()).mockResolvedValueOnce(withTotal(5, node('n3', 'mem-a', 'a:3')));
+    const next = await (await get(`?agent=ag&limit=2&cursor=${encodeURIComponent(body.nextCursor)}`)).json();
+    expect(next.total).toBeUndefined();
+  });
+
+  it('a failed read is a 502 with the page left empty, never a short list that looks complete', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockRequest.mockResolvedValueOnce(scope()).mockRejectedValueOnce(new Error('boom'));
+    const res = await get('?agent=ag');
+    expect(res.status).toBe(502);
+    expect(await res.json()).not.toHaveProperty('nodes');
+  });
+
+  it('scope=system reads the system memory only, with the full fragment Chatbot Control needs', async () => {
+    mockRequest.mockResolvedValueOnce(scope({ systemMemoryId: 'mem-sys' })).mockResolvedValueOnce({ findNodes: { hits: [{ node: { ...node('s1', 'mem-sys', 'conversations:setup'), data: { goalDescriptions: {} }, content: 'body' } }] } }).mockResolvedValue({ findNodes: { hits: [] } });
+    const body = await (await get('?agent=ag&scope=system')).json();
+    expect(mockRequest.mock.calls[1][0]).toBe(GRAPH_NODES_QUERY);
+    expect(mockRequest.mock.calls.filter((c) => c[0] === GRAPH_NODES_QUERY).every((c) => c[1].memoryIds.length === 1 && c[1].memoryIds[0] === 'mem-sys')).toBe(true);
+    expect(body.nodes[0]).toMatchObject({ id: 's1', data: { goalDescriptions: {} }, content: 'body' });
+    expect(body.nextCursor).toBe(null);
+  });
+
+  it('scope=system with no system memory is an empty list without a node read', async () => {
+    mockRequest.mockResolvedValueOnce(scope({ systemMemoryId: null }));
+    const body = await (await get('?agent=ag&scope=system')).json();
+    expect(body.nodes).toEqual([]);
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+});
