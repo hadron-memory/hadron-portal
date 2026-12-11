@@ -655,13 +655,18 @@
   };
   let poolOrgs = $state<PoolOrg[]>([]);
   let poolState = $state<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  // Which Agent the pool state belongs to: SvelteKit reuses this component for the next Agent
+  // (Agent to Agent navigation), and a read for the first must never answer for the second.
+  let poolAgentId = $state<string | null>(null);
   let poolRequest: AbortController | null = null;
   async function loadMemoryPool() {
     poolRequest?.abort();
     const request = (poolRequest = new AbortController());
+    const forAgent = untrack(() => agent.id);
+    poolAgentId = forAgent;
     poolState = 'loading';
     try {
-      const res = await fetch(`/app/agents/${encodeURIComponent(agent.id)}/memory-pool`, { signal: request.signal });
+      const res = await fetch(`/app/agents/${encodeURIComponent(forAgent)}/memory-pool`, { signal: request.signal });
       if (!res.ok) throw new Error(`memory-pool ${res.status}`);
       const body = (await res.json()) as { orgs: PoolOrg[] };
       if (request.signal.aborted) return;
@@ -673,22 +678,35 @@
     }
   }
   $effect(() => {
-    if (activeTab !== 'memories' || !untrack(() => agent.organizationId) || untrack(() => poolState) !== 'idle') return;
-    untrack(() => void loadMemoryPool());
-    return () => {
-      // Leaving the tab (or the page) drops an unfinished read; coming back asks again.
-      if (untrack(() => poolState) === 'loading') {
-        poolRequest?.abort();
+    const tab = activeTab;
+    const id = agent.id;
+    if (tab !== 'memories' || !agent.organizationId) return;
+    untrack(() => {
+      // A pool read for another Agent is not this Agent's: start over.
+      if (poolAgentId !== id) {
+        poolOrgs = [];
         poolState = 'idle';
       }
+      if (poolState === 'idle') void loadMemoryPool();
+    });
+    return () => {
+      // Leaving the tab, or the Agent, drops an unfinished read; coming back asks again.
+      untrack(() => {
+        if (poolState === 'loading') {
+          poolRequest?.abort();
+          poolState = 'idle';
+        }
+      });
     };
   });
-  const poolPending = $derived(!!agent.organizationId && (poolState === 'idle' || poolState === 'loading'));
+  const poolCurrent = $derived(poolAgentId === agent.id);
+  const poolPending = $derived(!!agent.organizationId && (!poolCurrent || poolState === 'idle' || poolState === 'loading'));
+  const poolFailed = $derived(poolCurrent && poolState === 'failed');
 
   const allMemories = $derived.by(() => {
     const seen = new Set<string>();
     const result: Array<{ id: string; urn: string; name: string; visibility?: string | null; class?: string; orgName?: string }> = [];
-    for (const o of poolOrgs) {
+    for (const o of poolCurrent && agent.organizationId ? poolOrgs : []) {
       for (const m of o.memories ?? []) {
         if (!seen.has(m.id)) {
           seen.add(m.id);
@@ -1290,7 +1308,7 @@
       <LiveRegion data-testid="memory-pool-status">
         {#if poolPending}<p class="text-xs text-zinc-500">{t('agent.memories.pool-loading', 'Loading memories you can add…')}</p>{/if}
       </LiveRegion>
-      {#if !poolPending && poolState === 'failed'}
+      {#if !poolPending && poolFailed}
         <div class="flex items-center gap-3">
           <p role="alert" class="text-xs text-red-600 dark:text-red-400">{t('agent.memories.pool-failed', 'Could not load the memories you can add.')}</p>
           <button type="button" onclick={() => void loadMemoryPool()} class="rounded-lg bg-zinc-200 px-3 py-1 text-xs font-medium text-zinc-900 hover:bg-zinc-300 dark:bg-zinc-700 dark:text-white dark:hover:bg-zinc-600">{t('agent.memories.pool-retry', 'Try again')}</button>
