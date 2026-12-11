@@ -1,5 +1,5 @@
 import type { GraphQLClient } from 'graphql-request';
-import { AGENT_NODES_QUERY, AGENT_NODES_SCOPE_QUERY, GRAPH_NODES_QUERY } from '$lib/server/queries';
+import { AGENT_NODES_QUERY, AGENT_NODES_SCOPE_QUERY, AGENT_SYSTEM_NODES_QUERY, AGENT_SYSTEM_NODE_BODY_QUERY } from '$lib/server/queries';
 import { drainFindNodes } from '$lib/server/paginate';
 import type { Memory, MemoryNode } from '$lib/types';
 
@@ -10,8 +10,8 @@ import type { Memory, MemoryNode } from '$lib/types';
  * possible across memories and not inside one, so a page that spans memories could repeat or skip a row; reading each
  * memory on its own is the same rule `drainFindNodes` follows. The position is an opaque cursor, `<memory index>.<offset>`.
  *
- * Chatbot Control: the system memory only, with the full fragment, because one conversation view reads `data` and one
- * partial reads `content`. A slim list with those fetched per opened node is the second slice of #3064.
+ * Chatbot Control: the system memory only, as a slim list (`AGENT_SYSTEM_NODES_QUERY`); the `data` of an opened
+ * conversation and the `content` of an opened partial are read one node at a time (`readSystemNodeBody`).
  */
 
 /** Rows per request; the contract's bound. The server may clamp it lower, so every advance uses what came back. */
@@ -107,14 +107,31 @@ async function firstPageTotal(
   return sum;
 }
 
-/** Chatbot Control's read: the system memory only, in full, drained (a system memory is small and bounded). */
+/** Chatbot Control's list: the system memory only, slim, drained (a system memory is small and bounded). */
 export async function readSystemNodes(client: GraphQLClient, scope: Scope): Promise<NodesPage> {
   if (!scope.systemMemoryId) return { nodes: [], nextCursor: null };
   const memoryMap = new Map(scope.memories.map((m) => [m.id, m]));
-  const { findNodes } = await drainFindNodes<{ node: MemoryNode }>(client, GRAPH_NODES_QUERY, { memoryIds: [scope.systemMemoryId] });
+  const { findNodes } = await drainFindNodes<{ node: MemoryNode }>(client, AGENT_SYSTEM_NODES_QUERY, { memoryIds: [scope.systemMemoryId] });
   const nodes = findNodes.hits
     .map((h) => h.node)
     .filter((n) => n.memoryId === scope.systemMemoryId)
     .map((n) => withMemory(memoryMap, n));
   return { nodes, nextCursor: null };
+}
+
+export type SystemNodeBody = { id: string; loc: string; data: unknown; content: string | null };
+
+/**
+ * The `data` and `content` of one node of the agent's system memory. Null when there is no system memory, no such node,
+ * or the node is of another memory: this route never becomes a general node reader.
+ */
+export async function readSystemNodeBody(client: GraphQLClient, scope: Scope, loc: string): Promise<SystemNodeBody | null> {
+  if (!scope.systemMemoryId) return null;
+  const r = await client.request<{ node: { id: string; memoryId: string; loc: string; data?: unknown; content?: string | null } | null }>(
+    AGENT_SYSTEM_NODE_BODY_QUERY,
+    { ref: loc, memoryRef: scope.systemMemoryId },
+  );
+  const n = r.node;
+  if (!n || n.memoryId !== scope.systemMemoryId) return null;
+  return { id: n.id, loc: n.loc, data: n.data ?? null, content: n.content ?? null };
 }

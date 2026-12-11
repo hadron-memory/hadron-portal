@@ -3375,6 +3375,40 @@ export const AGENT_NODES_QUERY = /* GraphQL */ `
 `;
 
 // portal#3064: which memories an agent's node read covers, as the signed-in caller sees them.
+// portal#3064 slice 2: Chatbot Control's row lists read id, loc, name, description and nodeType, and nothing else; no
+// content, abstract, data, tokens or edges. `memoryId` is kept so the list is filtered to the system memory.
+export const AGENT_SYSTEM_NODES_QUERY = /* GraphQL */ `
+  query AgentSystemNodes($limit: Int, $offset: Int, $memoryIds: [ID!]) {
+    findNodes(filter: { memoryRefs: $memoryIds }, limit: $limit, offset: $offset) {
+      hits {
+        node {
+          id
+          memoryId
+          nodeType
+          loc
+          name
+          description
+        }
+      }
+      total
+    }
+  }
+`;
+
+// portal#3064 slice 2: the body of the ONE conversation (`data`: goalDescriptions, goalSignals) or partial (`content`)
+// that is open. raw: a display of stored text, never a template render (#485).
+export const AGENT_SYSTEM_NODE_BODY_QUERY = /* GraphQL */ `
+  query AgentSystemNodeBody($ref: ID!, $memoryRef: ID!) {
+    node(ref: $ref, memoryRef: $memoryRef, raw: true) {
+      id
+      memoryId
+      loc
+      data
+      content
+    }
+  }
+`;
+
 export const AGENT_NODES_SCOPE_QUERY = /* GraphQL */ `
   query AgentNodesScope($ref: ID!) {
     agent(ref: $ref) {

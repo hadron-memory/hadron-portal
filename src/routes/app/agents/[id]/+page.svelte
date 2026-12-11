@@ -24,6 +24,7 @@
   import Breadcrumb from '$lib/components/Breadcrumb.svelte';
   import AgentNodesTab from './AgentNodesTab.svelte';
   import { AgentNodesFeed } from '$lib/agent-nodes-feed.svelte';
+  import { SystemNodeBodies } from '$lib/system-node-bodies.svelte';
   import NodeTable, { type NodeRow } from '$lib/components/NodeTable.svelte';
   import AiServiceConfigSection from '$lib/components/AiServiceConfigSection.svelte';
   import { aiConfigCanManage } from '$lib/ai-config-manage';
@@ -155,6 +156,7 @@
       openSubTabs = [...openSubTabs, { id: tabId, label, kind: 'conversation', loc }];
     }
     activeSubTab = tabId;
+    void nodeBodies.load(loc);
   }
 
   function openPartialTab(loc: string, label: string) {
@@ -163,6 +165,7 @@
       openSubTabs = [...openSubTabs, { id: tabId, label, kind: 'partial', loc }];
     }
     activeSubTab = tabId;
+    void nodeBodies.load(loc);
   }
 
   function closeSubTab(id: string) {
@@ -188,6 +191,20 @@
     const f = systemFeed;
     if (activeTab === 'chatbot' && hasSystemMemory) untrack(() => { void f.load(); });
   });
+  // #3064: the open sub-tabs name nodes of ONE system memory. When the agent or its system memory changes (SvelteKit
+  // reuses this page across agents) they name nodes that are not there, and the new scope's bodies were never asked for:
+  // go back to the Overview. A reload of the same agent keeps the key, so it keeps its tabs.
+  let subTabScope = untrack(() => systemScopeKey);
+  $effect(() => {
+    const key = systemScopeKey;
+    if (key === subTabScope) return;
+    subTabScope = key;
+    openSubTabs = [{ id: 'index', label: 'Overview' }];
+    activeSubTab = 'index';
+  });
+
+  // #3064 slice 2: the list carries no body; `data` / `content` of an opened conversation or partial come from here.
+  const nodeBodies = $derived.by(() => { void systemScopeKey; return new SystemNodeBodies(untrack(() => agent.id)); });
   const systemNodes = $derived<MemoryNode[]>(
     systemFeed.nodes.filter((n) => n.memoryId === agent.systemMemoryId),
   );
@@ -1660,9 +1677,19 @@
                 {#if conv.description}
                   <p class="mt-1 text-sm text-zinc-500">{conv.description}</p>
                 {/if}
-                {@const convData = (conv.data as Record<string, unknown>) ?? {}}
+                {@const convBody = nodeBodies.get(convLoc)}
+                {@const convData = (convBody?.status === 'ready' && convBody.data && typeof convBody.data === 'object' ? convBody.data : {}) as Record<string, unknown>}
                 {@const goals = Array.isArray(convData.goalDescriptions) ? convData.goalDescriptions : []}
                 {@const signals = Array.isArray(convData.goalSignals) ? convData.goalSignals : []}
+                <LiveRegion data-testid="agent-conversation-body-status">
+                  {#if convBody?.status === 'loading'}
+                    <p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{t('agent.chatbot.conversation-loading', 'Loading goals…')}</p>
+                  {/if}
+                </LiveRegion>
+                <p role="alert" class="empty:hidden mt-2 text-xs text-amber-800 dark:text-amber-200" data-testid="agent-conversation-body-error">{#if convBody?.status === 'error'}{t('agent.chatbot.conversation-failed', 'Could not load this conversation’s goals.')}{/if}</p>
+                {#if convBody?.status === 'error'}
+                  <button type="button" class="mt-1 rounded-lg border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800" onclick={() => nodeBodies.retry(convLoc)}>{t('agent.chatbot.retry', 'Retry')}</button>
+                {/if}
                 {#if goals.length}
                   <div class="mt-2">
                     <span class="text-xs font-medium text-zinc-500">Goals:</span>
@@ -1712,6 +1739,7 @@
         {#if subTab.id === activeSubTab && subTab.id.startsWith('partial:') && subTab.loc}
           {@const partialLoc = subTab.loc}
           {@const partial = nodeAtLoc(partialLoc)}
+          {@const partialBody = nodeBodies.get(partialLoc)}
           <div class="space-y-4">
             <div>
               <h2 class="text-lg font-semibold text-zinc-900 dark:text-white">
@@ -1725,12 +1753,22 @@
               {/if}
             </div>
 
-            {#if partial?.content}
-              <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950">
-                <pre class="whitespace-pre-wrap text-xs text-zinc-700 dark:text-zinc-300">{partial.content}</pre>
-              </div>
-            {:else}
-              <p class="text-sm text-zinc-400">No content.</p>
+            <LiveRegion data-testid="agent-partial-body-status">
+              {#if partialBody?.status === 'loading'}
+                <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('agent.chatbot.partial-loading', 'Loading content…')}</p>
+              {/if}
+            </LiveRegion>
+            <p role="alert" class="empty:hidden text-sm text-amber-800 dark:text-amber-200" data-testid="agent-partial-body-error">{#if partialBody?.status === 'error'}{t('agent.chatbot.partial-failed', 'Could not load this partial’s content.')}{/if}</p>
+            {#if partialBody?.status === 'error'}
+              <button type="button" class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800" onclick={() => nodeBodies.retry(partialLoc)}>{t('agent.chatbot.retry', 'Retry')}</button>
+            {:else if partialBody?.status === 'ready'}
+              {#if partialBody.content}
+                <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950">
+                  <pre class="whitespace-pre-wrap text-xs text-zinc-700 dark:text-zinc-300">{partialBody.content}</pre>
+                </div>
+              {:else}
+                <p class="text-sm text-zinc-500 dark:text-zinc-400">No content.</p>
+              {/if}
             {/if}
 
             {#if partial}
