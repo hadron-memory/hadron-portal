@@ -108,4 +108,29 @@ describe('Chatbot Control reads a body only for the node that is opened', () => 
     await settle();
     expect(m.target.textContent).toContain('No content.');
   });
+
+  it('an open sub-tab does not outlive its agent: navigating to another agent shows the Overview and reads that agent\'s body when opened', async () => {
+    route((loc) => reply({ node: { id: 'p1', loc, data: null, content: 'Be warm.' } }));
+    const data = await pageData('a', { mentionOnly: false }, { systemMemoryId: 'mem-sys', memoryItems: [{ id: 'mi', role: 'write', memory }] });
+    const props = reactiveProps<Record<string, unknown>>({ data, form: null });
+    const m = mountComponent(Page as never, props as never) as Mounted<Record<string, unknown>>;
+    mounted.push(m);
+    await tick();
+    click(m.target, 'Chatbot Control');
+    await settle();
+    cell(m.target, 'Tone')!.click();
+    flushSync();
+    await settle();
+    expect(m.target.textContent).toContain('Be warm.');
+    const next = data as { agent: Record<string, unknown> };
+    props.data = { ...data, agent: { ...next.agent, id: 'b', systemMemoryId: 'mem-sys-b' } };
+    await settle();
+    // Not a blank partial view whose body was never asked for: back on the Overview, with the list of the new scope.
+    expect(m.target.querySelector('[data-testid="agent-partial-body-status"]')).toBeNull();
+    cell(m.target, 'Tone')!.click();
+    flushSync();
+    await settle();
+    expect(urls().filter((u) => u.includes('scope=node') && u.includes('agent=b'))).toHaveLength(1);
+    expect(m.target.textContent).toContain('Be warm.');
+  });
 });
