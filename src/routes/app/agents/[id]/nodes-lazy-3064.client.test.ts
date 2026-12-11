@@ -28,11 +28,13 @@ const slim = (n: number, loc = `docs:n${n}`) => ({
 const reply = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
 const urls = () => fetchMock.mock.calls.map((c) => String(c[0]));
 
+let lastProps: Record<string, unknown> | null = null;
 async function mountAgent(override: Record<string, unknown> = {}) {
   const data = await pageData('a', { mentionOnly: false }, { memoryItems: [{ id: 'mi', role: 'write', memory }], ...override });
   const props = reactiveProps<Record<string, unknown>>({ data, form: null });
   const m = mountComponent(Page as never, props as never) as Mounted<Record<string, unknown>>;
   mounted.push(m);
+  lastProps = props;
   await tick();
   return m;
 }
@@ -63,6 +65,48 @@ describe('agent Nodes tab loads on open (#3064)', () => {
     await settle();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(m.target.textContent).toContain('Node 1');
+  });
+
+  it('a reload of the same agent keeps what was read; another agent reads afresh', async () => {
+    fetchMock.mockImplementation(() => reply({ nodes: [slim(1)], total: 1, nextCursor: null }));
+    const m = await mountAgent();
+    openTab(m.target, 'Nodes');
+    await settle();
+    // Every form action invalidates the page: same agent id, new objects.
+    const data = lastProps!.data as { agent: Record<string, unknown> };
+    lastProps!.data = { ...data, agent: { ...data.agent } };
+    await settle();
+    openTab(m.target, 'Profile');
+    openTab(m.target, 'Nodes');
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(m.target.textContent).toContain('Node 1');
+    lastProps!.data = { ...data, agent: { ...data.agent, id: 'b' } };
+    await settle();
+    openTab(m.target, 'Profile');
+    openTab(m.target, 'Nodes');
+    await settle();
+    expect(urls()).toEqual(['/api/agent-nodes?agent=a&scope=nodes', '/api/agent-nodes?agent=b&scope=nodes']);
+  });
+
+  it('another agent opened while the first one\'s read is in flight shows only its own nodes', async () => {
+    let releaseA!: (r: Response) => void;
+    fetchMock.mockImplementation((u: string) => String(u).includes('agent=a&')
+      ? new Promise<Response>((r) => (releaseA = r))
+      : reply({ nodes: [slim(7)], total: 1, nextCursor: null }));
+    const m = await mountAgent();
+    openTab(m.target, 'Nodes');
+    await settle();
+    const data = lastProps!.data as { agent: Record<string, unknown> };
+    lastProps!.data = { ...data, agent: { ...data.agent, id: 'b' } };
+    openTab(m.target, 'Profile');
+    openTab(m.target, 'Nodes');
+    await settle();
+    expect(m.target.textContent).toContain('Node 7');
+    releaseA(new Response(JSON.stringify({ nodes: [slim(1)], total: 1, nextCursor: null })));
+    await settle();
+    expect(m.target.textContent).toContain('Node 7');
+    expect(m.target.textContent).not.toContain('Node 1');
   });
 
   it('keeps a loading region mounted before its text, then fills it', async () => {

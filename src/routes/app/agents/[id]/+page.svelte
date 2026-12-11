@@ -22,7 +22,8 @@
   import NodeActionsMenu from '$lib/components/NodeActionsMenu.svelte';
   import { enhance } from '$app/forms';
   import Breadcrumb from '$lib/components/Breadcrumb.svelte';
-  import MemoryBrowser from '$lib/components/MemoryBrowser.svelte';
+  import AgentNodesTab from './AgentNodesTab.svelte';
+  import { AgentNodesFeed } from '$lib/agent-nodes-feed.svelte';
   import NodeTable, { type NodeRow } from '$lib/components/NodeTable.svelte';
   import AiServiceConfigSection from '$lib/components/AiServiceConfigSection.svelte';
   import { aiConfigCanManage } from '$lib/ai-config-manage';
@@ -174,8 +175,18 @@
   // All nodes in the agent's system memory, sliced into conversations,
   // their stages, and the partials under prompts:partials.
 
+  // portal#3064: nothing is read until the tab that shows it opens. One feed per agent, owned here so the answer
+  // outlives the tab; a different agent (same route, new param) gets a fresh one.
+  // Keyed on the id, a primitive: a reload of the same agent (any form action invalidates the page) hands over a new
+  // `agent` object and must not discard what was read.
+  const feedAgentId = $derived(agent.id);
+  const nodesFeed = $derived(new AgentNodesFeed(feedAgentId, 'nodes'));
+  const systemFeed = $derived(new AgentNodesFeed(feedAgentId, 'system'));
+  $effect(() => {
+    if (activeTab === 'chatbot' && hasSystemMemory) void systemFeed.load();
+  });
   const systemNodes = $derived<MemoryNode[]>(
-    (data.agentNodes ?? []).filter((n) => n.memoryId === agent.systemMemoryId),
+    systemFeed.nodes.filter((n) => n.memoryId === agent.systemMemoryId),
   );
 
   // Memory URN for the system memory (used to render full node URNs)
@@ -1479,12 +1490,7 @@
   <!-- NODES TAB — browse the agent's memory nodes (was "Memory") (#352)   -->
   <!-- ═══════════════════════════════════════════════════════════════════ -->
   {#if activeTab === 'nodes'}
-    {#if data.agentNodesError}
-      <p role="alert" class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-        {t('agent.nodes.load-failed', 'Could not load this agent’s nodes, so the list below may be incomplete. Reload to try again.')}
-      </p>
-    {/if}
-    <MemoryBrowser nodes={data.agentNodes ?? []} multiMemory={(agent.memoryItems ?? []).length > 1} {writableMemoryIds} scopeMemoryIds={(agent.memoryItems ?? []).map((item) => item.memory.id)} />
+    <AgentNodesTab feed={nodesFeed} multiMemory={(agent.memoryItems ?? []).length > 1} {writableMemoryIds} scopeMemoryIds={(agent.memoryItems ?? []).map((item) => item.memory.id)} />
   {/if}
 
   <!-- ═══════════════════════════════════════════════════════════════════ -->
@@ -1492,6 +1498,12 @@
   <!-- ═══════════════════════════════════════════════════════════════════ -->
   {#if activeTab === 'chatbot' && hasSystemMemory}
     <div class="space-y-4">
+      <LiveRegion data-testid="agent-system-nodes-status">
+        {#if systemFeed.status === 'loading'}
+          <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('agent.chatbot.loading', 'Loading conversations…')}</p>
+        {/if}
+      </LiveRegion>
+      <p role="alert" class="empty:hidden rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="agent-system-nodes-error">{#if systemFeed.status === 'error'}{t('agent.chatbot.load-failed', 'Could not load this agent’s conversations, so the list below may be incomplete. Reload to try again.')}{/if}</p>
       <!-- Sub-tab bar -->
       <div class="flex flex-wrap items-center gap-1 border-b border-zinc-200 dark:border-zinc-800">
         {#each openSubTabs as subTab (subTab.id)}

@@ -94,6 +94,12 @@ describe('GET /api/agent-nodes', () => {
     expect(mockRequest.mock.calls.some((c) => c[0] === GRAPH_NODES_QUERY)).toBe(false);
   });
 
+  it('browses the system memory with the rest even when it is not one of the agent\'s memory items', async () => {
+    mockRequest.mockResolvedValueOnce(scope({ systemMemoryId: 'mem-sys' })).mockResolvedValue(hits());
+    await get('?agent=ag');
+    expect(mockRequest.mock.calls.slice(1).map((c) => c[1].memoryIds[0])).toEqual(['mem-a', 'mem-b', 'mem-sys']);
+  });
+
   it('pages one memory at a time and hands back a cursor while a page came back full', async () => {
     mockRequest.mockResolvedValueOnce(scope()).mockResolvedValueOnce(hits(node('n1', 'mem-a', 'a:1'), node('n2', 'mem-a', 'a:2')));
     const res = await get('?agent=ag&limit=2');
@@ -101,7 +107,7 @@ describe('GET /api/agent-nodes', () => {
     expect(body.nodes).toHaveLength(2);
     expect(mockRequest.mock.calls[1][1]).toMatchObject({ memoryIds: ['mem-a'], limit: 2, offset: 0 });
     expect(typeof body.nextCursor).toBe('string');
-    mockRequest.mockResolvedValueOnce(scope()).mockResolvedValueOnce(hits()).mockResolvedValueOnce(hits(node('n3', 'mem-b', 'b:1')));
+    mockRequest.mockResolvedValueOnce(scope()).mockResolvedValueOnce(hits()).mockResolvedValueOnce(hits(node('n3', 'mem-b', 'b:1'))).mockResolvedValue(hits());
     const next = await (await get(`?agent=ag&limit=2&cursor=${encodeURIComponent(body.nextCursor)}`)).json();
     expect(mockRequest.mock.calls[3][1]).toMatchObject({ memoryIds: ['mem-a'], offset: 2 });
     expect(next.nodes.map((n: { id: string }) => n.id)).toEqual(['n3']);
@@ -132,7 +138,7 @@ describe('GET /api/agent-nodes', () => {
     expect(mockRequest.mock.calls[2][1]).toMatchObject({ memoryIds: ['mem-b'], limit: 1, offset: 0 });
     // A later page does not recount.
     mockRequest.mockClear();
-    mockRequest.mockResolvedValueOnce(scope()).mockResolvedValueOnce(withTotal(5, node('n3', 'mem-a', 'a:3')));
+    mockRequest.mockResolvedValueOnce(scope()).mockResolvedValueOnce(withTotal(5, node('n3', 'mem-a', 'a:3'))).mockResolvedValue(withTotal(5));
     const next = await (await get(`?agent=ag&limit=2&cursor=${encodeURIComponent(body.nextCursor)}`)).json();
     expect(next.total).toBeUndefined();
   });

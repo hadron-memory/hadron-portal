@@ -3303,6 +3303,47 @@ export const GRAPH_NODES_QUERY = /* GraphQL */ `
   }
 `;
 
+// portal#3064: what the Agent page's Nodes tab reads. A slim SELECTION, not the full NodeFields fragment: no content,
+// abstract, data or tokens, which the tab never shows. (findNodes' `fields` argument is a ranking weight-mask for a
+// lexical query, not a projection, so the narrowing is done here, by what is selected.) `memory` is not selected: the
+// route attaches the agent's own memory item, as the loader did. This is `findNodes`, not `memoryNodes`/`memoryEdges`,
+// which GRAPH_VIEW_DISABLED empties (#2990); it must not be reused to fill the views that switch empties (portal#1524).
+export const AGENT_NODES_QUERY = /* GraphQL */ `
+  query AgentNodes($limit: Int, $offset: Int, $memoryIds: [ID!]) {
+    findNodes(filter: { memoryRefs: $memoryIds }, limit: $limit, offset: $offset) {
+      hits {
+        node {
+          id
+          memoryId
+          nodeType
+          loc
+          name
+          description
+          tags
+          seq
+          isRunnable
+          outgoingEdges {
+            id name loc isRunnable
+            target { id loc name description tags memory { id urn } }
+          }
+        }
+      }
+      total
+    }
+  }
+`;
+
+// portal#3064: which memories an agent's node read covers, as the signed-in caller sees them.
+export const AGENT_NODES_SCOPE_QUERY = /* GraphQL */ `
+  query AgentNodesScope($ref: ID!) {
+    agent(ref: $ref) {
+      id
+      systemMemoryId
+      memoryItems { memory { id urn name organizationId visibility } }
+    }
+  }
+`;
+
 // #447 / hadron-server#466: slim, paginated graph-fetch primitives that scale
 // past the ~5000-node ceiling of GRAPH_NODES_QUERY. `memoryNodes` returns only
 // what the tree/graph/table draw (no heavy content/abstract/data bodies);

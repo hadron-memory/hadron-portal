@@ -28,7 +28,7 @@ import { compileRefusalStatus, compileRefusalText } from '$lib/boot-compile';
 import { approvalRefusalStatus, approveRefusalText } from '$lib/node-approval';
 import { BOOT_SOURCE_LOC, readBootSource, readCompiled, readServedRevision } from '$lib/server/boot-source';
 import { pointerAction, readPointer, selfCanManage } from '$lib/server/boot-prompt-pointer';
-import { drainFindNodes, fetchAllItems } from '$lib/server/paginate';
+import { fetchAllItems } from '$lib/server/paginate';
 import { fetchOwnedMemoriesLite } from '$lib/server/personal-memories';
 import type { OwnedMemoryLite } from '$lib/server/personal-memories';
 import { extractGqlError, extractGqlErrorCode, extractGqlErrorExtensions, gqlErrorBody, isDefiniteRefusal } from '$lib/server/gqlError';
@@ -38,7 +38,6 @@ import { withTimeout, OPTIONAL_LIST_TIMEOUT_MS } from '$lib/server/with-timeout'
 import {
   AGENT_QUERY,
   ORG_SYSTEM_MEMORIES_QUERY,
-  GRAPH_NODES_QUERY,
   AGENT_APPS_QUERY,
   AGENT_OWNED_APPS_QUERY,
   UPDATE_AGENT_MUTATION,
@@ -61,7 +60,7 @@ import {
   UPDATE_AGENT_MEMBER_ROLES_MUTATION,
   APP_ORG_AGENT_GRANTS_QUERY,
 } from '$lib/server/queries';
-import type { Agent, Organization, Memory, MemoryNode, AiServiceConfig } from '$lib/types';
+import type { Agent, Organization, Memory, AiServiceConfig } from '$lib/types';
 import type { Actions, PageServerLoad } from './$types';
 import {
   bootStartSchema,
@@ -145,14 +144,8 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
   // gone. The v1 callerApp/assetUploadEnabled lookup is removed; the
   // memory-level acceptsUploads gate lives on the memory settings page.
 
-  // Load nodes from all memories (including system memory) + org system memories
-  const memoryIds = (agent.memoryItems ?? []).map((m) => m.memory.id);
+  // portal#3064: no node read here. The Nodes tab and Chatbot Control read /api/agent-nodes when they open.
   const systemMemoryId = (agent as any).systemMemoryId as string | null;
-  // Ensure system memory nodes are loaded even if not in memoryItems
-  const allMemoryIds = systemMemoryId && !memoryIds.includes(systemMemoryId)
-    ? [...memoryIds, systemMemoryId]
-    : memoryIds;
-  let agentNodes: MemoryNode[] = [];
   let orgSystemMemories: Memory[] = [];
 
   type AgentAppLite = {
@@ -179,12 +172,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
     return [] as AgentAppLite[];
   };
 
-  const [nodesResult, sysMemResult, configsResult, orgAppsResult, ownedAppsResult, personalMemsResult, registerDefaultsResult, resetContext, inheritance, inheritanceManagement, baseCandidates, bootPointer, canManageAgent] = await Promise.all([
-    allMemoryIds.length > 0
-      ? drainFindNodes<{ node: MemoryNode }>(
-          client, GRAPH_NODES_QUERY, { memoryIds: allMemoryIds },
-        ).catch(() => null)
-      : Promise.resolve(null),
+  const [sysMemResult, configsResult, orgAppsResult, ownedAppsResult, personalMemsResult, registerDefaultsResult, resetContext, inheritance, inheritanceManagement, baseCandidates, bootPointer, canManageAgent] = await Promise.all([
     // Org system memories feed the system-memory picker — org-only; a user-owned
     // agent has no org, so skip the query.
     org
@@ -325,9 +313,6 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
   }
   const bundledAgents = [...bundledById.values()].sort((a, b) => a.name.localeCompare(b.name));
 
-  // A failed read (any page) is not an empty memory; the Nodes tab says so.
-  const agentNodesError = allMemoryIds.length > 0 && nodesResult === null;
-
   // #1173: what the Bundled tab can add. ONLY the agents the org subscribes to
   // (active grants, the App page's #1172 read), minus this agent and anything
   // it already imports. Not the org's OWNED agents: publishAgentImport needs an
@@ -354,13 +339,6 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
   // The next free slot; the server owns ordering, this only avoids a clash.
   const nextImportPosition = Math.max(0, ...(agent.imports ?? []).map((i) => i.position)) + 1;
 
-  if (nodesResult) {
-    const memoryMap = new Map((agent.memoryItems ?? []).map((m) => [m.memory.id, m.memory]));
-    agentNodes = (nodesResult.findNodes?.hits ?? [])
-      .map((h) => h.node)
-      .filter((n) => allMemoryIds.includes(n.memoryId))
-      .map((n) => ({ ...n, memory: memoryMap.get(n.memoryId) ?? null }));
-  }
   orgSystemMemories = sysMemResult;
   const [form, registerDefaultsForm, resetContextForm, memberRolesForm, addMemoryForm, updateMemoryRoleForm, removeMemoryForm, deleteForm] = await Promise.all([
     superValidate({
@@ -429,8 +407,6 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
     inheritance,
     agent,
     org,
-    agentNodes,
-    agentNodesError,
     installedApps,
     installedAppsError,
     bundledAgents,
