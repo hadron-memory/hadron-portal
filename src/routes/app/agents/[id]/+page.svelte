@@ -177,13 +177,16 @@
 
   // portal#3064: nothing is read until the tab that shows it opens. One feed per agent, owned here so the answer
   // outlives the tab; a different agent (same route, new param) gets a fresh one.
-  // Keyed on the id, a primitive: a reload of the same agent (any form action invalidates the page) hands over a new
-  // `agent` object and must not discard what was read.
-  const feedAgentId = $derived(agent.id);
-  const nodesFeed = $derived(new AgentNodesFeed(feedAgentId, 'nodes'));
-  const systemFeed = $derived(new AgentNodesFeed(feedAgentId, 'system'));
+  // Keyed on primitives: the agent's id and the memories each read covers. A reload of the same agent (any form action
+  // invalidates the page) hands over new objects and must not discard what was read; adding or removing a memory, or
+  // changing the system memory, changes what a read covers and does.
+  const nodesScopeKey = $derived(JSON.stringify([agent.id, agent.systemMemoryId ?? null, (agent.memoryItems ?? []).map((m) => m.memory.id).sort()]));
+  const systemScopeKey = $derived(JSON.stringify([agent.id, agent.systemMemoryId ?? null]));
+  const nodesFeed = $derived.by(() => { void nodesScopeKey; return new AgentNodesFeed(untrack(() => agent.id), 'nodes'); });
+  const systemFeed = $derived.by(() => { void systemScopeKey; return new AgentNodesFeed(untrack(() => agent.id), 'system'); });
   $effect(() => {
-    if (activeTab === 'chatbot' && hasSystemMemory) void systemFeed.load();
+    const f = systemFeed;
+    if (activeTab === 'chatbot' && hasSystemMemory) untrack(() => { void f.load(); });
   });
   const systemNodes = $derived<MemoryNode[]>(
     systemFeed.nodes.filter((n) => n.memoryId === agent.systemMemoryId),
@@ -1503,7 +1506,10 @@
           <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('agent.chatbot.loading', 'Loading conversations…')}</p>
         {/if}
       </LiveRegion>
-      <p role="alert" class="empty:hidden rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="agent-system-nodes-error">{#if systemFeed.status === 'error'}{t('agent.chatbot.load-failed', 'Could not load this agent’s conversations, so the list below may be incomplete. Reload to try again.')}{/if}</p>
+      <p role="alert" class="empty:hidden rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="agent-system-nodes-error">{#if systemFeed.status === 'error'}{t('agent.chatbot.load-failed', 'Could not load this agent’s conversations.')}{/if}</p>
+      {#if systemFeed.status === 'error'}
+        <button type="button" class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800" onclick={() => systemFeed.retry()}>{t('agent.chatbot.retry', 'Retry')}</button>
+      {/if}
       <!-- Sub-tab bar -->
       <div class="flex flex-wrap items-center gap-1 border-b border-zinc-200 dark:border-zinc-800">
         {#each openSubTabs as subTab (subTab.id)}
@@ -1547,22 +1553,26 @@
                 </a>
               </div>
             </div>
+            {#if systemFeed.status === 'ready'}
             <NodeTable
               nodes={conversationRows}
               searchPlaceholder="Search conversations..."
               emptyLabel="No conversations yet. Use the conversation editor to add one."
               onselect={(row) => openConversationTab(row.loc, row.name)}
             />
+            {/if}
           </section>
 
           <section>
             <h2 class="mb-3 font-semibold text-zinc-900 dark:text-white">Partials</h2>
+            {#if systemFeed.status === 'ready'}
             <NodeTable
               nodes={partialRows}
               searchPlaceholder="Search partials..."
               emptyLabel="No partials yet."
               onselect={(row) => openPartialTab(row.loc, row.name)}
             />
+            {/if}
           </section>
         </div>
       {/if}

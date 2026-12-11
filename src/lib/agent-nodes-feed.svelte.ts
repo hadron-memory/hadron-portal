@@ -54,6 +54,13 @@ export class AgentNodesFeed {
     }
   }
 
+  /** After a failed first read: ask again. Anything else is not a retry, so it does nothing. */
+  async retry(): Promise<void> {
+    if (this.status !== 'error') return;
+    this.status = 'idle';
+    await this.load();
+  }
+
   async more(): Promise<void> {
     if (this.status !== 'ready' || this.cursor === null || this.loadingMore) return;
     this.loadingMore = true;

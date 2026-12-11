@@ -109,6 +109,86 @@ describe('agent Nodes tab loads on open (#3064)', () => {
     expect(m.target.textContent).not.toContain('Node 1');
   });
 
+  it('switching agents while Nodes stays open reads the new agent, and the old agent\'s late answer lands nowhere', async () => {
+    let releaseA!: (r: Response) => void;
+    fetchMock.mockImplementation((u: string) => String(u).includes('agent=a&')
+      ? new Promise<Response>((r) => (releaseA = r))
+      : reply({ nodes: [slim(7)], total: 1, nextCursor: null }));
+    const m = await mountAgent();
+    openTab(m.target, 'Nodes');
+    await settle();
+    const data = lastProps!.data as { agent: Record<string, unknown> };
+    lastProps!.data = { ...data, agent: { ...data.agent, id: 'b' } };
+    await settle();
+    await settle();
+    expect(urls()).toEqual(['/api/agent-nodes?agent=a&scope=nodes', '/api/agent-nodes?agent=b&scope=nodes']);
+    expect(m.target.textContent).toContain('Node 7');
+    releaseA(new Response(JSON.stringify({ nodes: [slim(1)], total: 1, nextCursor: null })));
+    await settle();
+    expect(m.target.textContent).toContain('Node 7');
+    expect(m.target.textContent).not.toContain('Node 1');
+  });
+
+  it('adding or removing an attached memory reads again; an unrelated reload does not', async () => {
+    fetchMock.mockImplementation(() => reply({ nodes: [slim(1)], total: 1, nextCursor: null }));
+    const m = await mountAgent();
+    openTab(m.target, 'Nodes');
+    await settle();
+    const data = lastProps!.data as { agent: { memoryItems: Array<Record<string, unknown>> } };
+    openTab(m.target, 'Profile');
+    lastProps!.data = { ...data, agent: { ...data.agent, name: 'Renamed' } };
+    await settle();
+    openTab(m.target, 'Nodes');
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    openTab(m.target, 'Profile');
+    lastProps!.data = { ...data, agent: { ...data.agent, memoryItems: [...data.agent.memoryItems, { id: 'mi2', role: 'read', memory: { ...memory, id: 'mem-2', urn: 'hrn:mem:x:two' } }] } };
+    await settle();
+    openTab(m.target, 'Nodes');
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('changing the system memory reads Chatbot Control again', async () => {
+    fetchMock.mockImplementation((u: string) => reply({ nodes: String(u).includes('scope=system') ? [{ ...slim(9, 'conversations:setup'), memoryId: 'mem-sys', data: {}, content: '' }] : [], nextCursor: null }));
+    const m = await mountAgent({ systemMemoryId: 'mem-sys' });
+    openTab(m.target, 'Chatbot Control');
+    await settle();
+    const data = lastProps!.data as { agent: Record<string, unknown> };
+    openTab(m.target, 'Profile');
+    lastProps!.data = { ...data, agent: { ...data.agent, systemMemoryId: 'mem-sys-2' } };
+    await settle();
+    openTab(m.target, 'Chatbot Control');
+    await settle();
+    expect(urls().filter((u) => u.includes('scope=system'))).toHaveLength(2);
+  });
+
+  it('Chatbot Control does not say "No conversations yet" while loading or after a failed read', async () => {
+    let release!: (r: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => (release = r)));
+    const m = await mountAgent({ systemMemoryId: 'mem-sys' });
+    openTab(m.target, 'Chatbot Control');
+    await settle();
+    expect(m.target.textContent).not.toContain('No conversations yet');
+    release(new Response('{}', { status: 502 }));
+    await settle();
+    expect(m.target.textContent).not.toContain('No conversations yet');
+    expect(m.target.textContent).toContain('Could not load this agent’s conversations');
+  });
+
+  it('a failed read offers Retry, which asks again and shows the rows', async () => {
+    fetchMock.mockImplementationOnce(() => reply({ error: 'x' }, 502)).mockImplementation(() => reply({ nodes: [slim(1)], total: 1, nextCursor: null }));
+    const m = await mountAgent();
+    openTab(m.target, 'Nodes');
+    await settle();
+    expect(m.target.querySelector('[data-testid="agent-nodes-error"]')!.textContent).not.toContain('below');
+    btn(m.target, 'Retry')!.click();
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(m.target.textContent).toContain('Node 1');
+    expect(m.target.querySelector('[data-testid="agent-nodes-error"]')!.textContent).toBe('');
+  });
+
   it('keeps a loading region mounted before its text, then fills it', async () => {
     let release!: (r: Response) => void;
     fetchMock.mockImplementation(() => new Promise<Response>((r) => (release = r)));

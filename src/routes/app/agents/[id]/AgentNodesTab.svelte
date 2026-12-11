@@ -4,7 +4,7 @@
   before their text appears.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import MemoryBrowser from '$lib/components/MemoryBrowser.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import { t } from '$lib/i18n/t';
@@ -17,7 +17,12 @@
     scopeMemoryIds: string[];
   } = $props();
 
-  onMount(() => { void feed.load(); });
+  // The page hands over a new feed when the agent (or its memory scope) changes while this tab stays mounted, so the
+  // read follows the prop, not the mount. Untracked: load() reads the feed's own status and must not re-run itself.
+  $effect(() => {
+    const f = feed;
+    untrack(() => { void f.load(); });
+  });
 </script>
 
 <LiveRegion data-testid="agent-nodes-status">
@@ -27,14 +32,19 @@
     <p class="mb-3 text-sm text-zinc-500 dark:text-zinc-400">{t('agent.nodes.empty', 'No nodes')}</p>
   {/if}
 </LiveRegion>
-<p role="alert" class="mb-3 empty:m-0 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 empty:hidden dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="agent-nodes-error">{#if feed.status === 'error'}{t('agent.nodes.load-failed', 'Could not load this agent’s nodes, so the list below may be incomplete. Reload to try again.')}{/if}</p>
+<div class="mb-3 flex flex-wrap items-center gap-3 empty:m-0">
+  <p role="alert" class="empty:hidden rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="agent-nodes-error">{#if feed.status === 'error'}{t('agent.nodes.load-failed', 'Could not load this agent’s nodes.')}{/if}</p>
+  {#if feed.status === 'error'}
+    <button type="button" class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800" onclick={() => feed.retry()}>{t('agent.nodes.retry', 'Retry')}</button>
+  {/if}
+</div>
 
 {#if feed.status === 'ready' && feed.nodes.length > 0}
   <MemoryBrowser nodes={feed.nodes} nodesTotal={feed.total} {multiMemory} {writableMemoryIds} {scopeMemoryIds} />
   <div class="mt-3 flex items-center gap-3">
     {#if feed.cursor !== null}
       <button type="button" class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-800" disabled={feed.loadingMore} onclick={() => feed.more()}>
-        {feed.loadingMore ? t('agent.nodes.loading-more', 'Loading…') : t('agent.nodes.show-more', 'Show more')}
+        {feed.loadingMore ? t('agent.nodes.loading-more', 'Loading more…') : t('agent.nodes.show-more', 'Show more')}
       </button>
     {/if}
     <p role="alert" class="empty:hidden text-sm text-red-600 dark:text-red-400" data-testid="agent-nodes-more-error">{#if feed.moreFailed}{t('agent.nodes.more-failed', 'Could not load more nodes. Try Show more again.')}{/if}</p>
