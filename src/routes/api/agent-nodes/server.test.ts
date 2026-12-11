@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse, visit, type FieldNode } from 'graphql';
-import { AGENT_NODES_QUERY, AGENT_NODES_SCOPE_QUERY, GRAPH_NODES_QUERY } from '$lib/server/queries';
+import { AGENT_NODES_QUERY, AGENT_NODES_SCOPE_QUERY, AGENT_SYSTEM_NODES_QUERY, AGENT_SYSTEM_NODE_BODY_QUERY, GRAPH_NODES_QUERY } from '$lib/server/queries';
 
 const mockRequest = vi.fn();
 const tokensSeen: Array<string | null | undefined> = [];
@@ -151,13 +151,60 @@ describe('GET /api/agent-nodes', () => {
     expect(await res.json()).not.toHaveProperty('nodes');
   });
 
-  it('scope=system reads the system memory only, with the full fragment Chatbot Control needs', async () => {
-    mockRequest.mockResolvedValueOnce(scope({ systemMemoryId: 'mem-sys' })).mockResolvedValueOnce({ findNodes: { hits: [{ node: { ...node('s1', 'mem-sys', 'conversations:setup'), data: { goalDescriptions: {} }, content: 'body' } }] } }).mockResolvedValue({ findNodes: { hits: [] } });
+  it('scope=system reads the system memory only, with the slim list and no body field', async () => {
+    mockRequest.mockResolvedValueOnce(scope({ systemMemoryId: 'mem-sys' })).mockResolvedValueOnce({ findNodes: { hits: [{ node: node('s1', 'mem-sys', 'conversations:setup') }], total: 1 } }).mockResolvedValue({ findNodes: { hits: [], total: 1 } });
     const body = await (await get('?agent=ag&scope=system')).json();
-    expect(mockRequest.mock.calls[1][0]).toBe(GRAPH_NODES_QUERY);
-    expect(mockRequest.mock.calls.filter((c) => c[0] === GRAPH_NODES_QUERY).every((c) => c[1].memoryIds.length === 1 && c[1].memoryIds[0] === 'mem-sys')).toBe(true);
-    expect(body.nodes[0]).toMatchObject({ id: 's1', data: { goalDescriptions: {} }, content: 'body' });
+    expect(mockRequest.mock.calls[1][0]).toBe(AGENT_SYSTEM_NODES_QUERY);
+    expect(mockRequest.mock.calls.some((c) => c[0] === GRAPH_NODES_QUERY)).toBe(false);
+    expect(mockRequest.mock.calls.filter((c) => c[0] === AGENT_SYSTEM_NODES_QUERY).every((c) => c[1].memoryIds.length === 1 && c[1].memoryIds[0] === 'mem-sys')).toBe(true);
+    expect(body.nodes[0]).toMatchObject({ id: 's1', loc: 'conversations:setup' });
     expect(body.nextCursor).toBe(null);
+  });
+
+  it('the slim system list selects exactly what the row lists read, and no body field', () => {
+    expect(nodeSelection(AGENT_SYSTEM_NODES_QUERY)).toEqual(['description', 'id', 'loc', 'memoryId', 'name', 'nodeType']);
+    for (const body of ['content', 'abstract', 'data', 'tokens', 'outgoingEdges']) expect(AGENT_SYSTEM_NODES_QUERY).not.toMatch(new RegExp(`\\b${body}\\b`));
+  });
+
+  it('the per-node read selects data and content, raw, scoped to one memory', () => {
+    expect(AGENT_SYSTEM_NODE_BODY_QUERY).toMatch(/node\(ref: \$ref, memoryRef: \$memoryRef, raw: true\)/);
+    expect(nodeSelection(AGENT_SYSTEM_NODE_BODY_QUERY.replace('query', 'query').replace(/node\(ref[^)]*\)/, 'node'))).toEqual(expect.arrayContaining(['content', 'data', 'id', 'loc']));
+  });
+
+  describe('scope=node (the one opened conversation or partial)', () => {
+    it('reads data and content of that loc in the system memory, as the caller', async () => {
+      mockRequest.mockResolvedValueOnce(scope({ systemMemoryId: 'mem-sys' })).mockResolvedValueOnce({ node: { id: 's1', memoryId: 'mem-sys', loc: 'prompts:partials:x', data: { a: 1 }, content: 'body' } });
+      const res = await get('?agent=ag&scope=node&loc=prompts%3Apartials%3Ax');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ node: { id: 's1', loc: 'prompts:partials:x', data: { a: 1 }, content: 'body' } });
+      expect(mockRequest.mock.calls[1][0]).toBe(AGENT_SYSTEM_NODE_BODY_QUERY);
+      expect(mockRequest.mock.calls[1][1]).toEqual({ ref: 'prompts:partials:x', memoryRef: 'mem-sys' });
+      expect(new Set(tokensSeen)).toEqual(new Set(['tok-caller']));
+    });
+
+    it('needs a loc, and an agent with no system memory is a 404, before any node read', async () => {
+      expect((await get('?agent=ag&scope=node')).status).toBe(400);
+      mockRequest.mockResolvedValueOnce(scope({ systemMemoryId: null }));
+      expect((await get('?agent=ag&scope=node&loc=a')).status).toBe(404);
+      expect(mockRequest.mock.calls.some((c) => c[0] === AGENT_SYSTEM_NODE_BODY_QUERY)).toBe(false);
+    });
+
+    it('a node that is not there is a 404, a failed read is a 502, never an empty node', async () => {
+      mockRequest.mockResolvedValueOnce(scope({ systemMemoryId: 'mem-sys' })).mockResolvedValueOnce({ node: null });
+      expect((await get('?agent=ag&scope=node&loc=a')).status).toBe(404);
+      mockRequest.mockReset();
+      mockRequest.mockResolvedValueOnce(scope({ systemMemoryId: 'mem-sys' })).mockRejectedValueOnce(new Error('boom'));
+      const res = await get('?agent=ag&scope=node&loc=a');
+      expect(res.status).toBe(502);
+      expect(await res.json()).not.toHaveProperty('node');
+    });
+
+    it('refuses a node of another memory', async () => {
+      mockRequest.mockResolvedValueOnce(scope({ systemMemoryId: 'mem-sys' })).mockResolvedValueOnce({ node: { id: 'x', memoryId: 'mem-other', loc: 'a', data: null, content: 'secret' } });
+      const res = await get('?agent=ag&scope=node&loc=a');
+      expect(res.status).toBe(404);
+      expect(JSON.stringify(await res.json())).not.toContain('secret');
+    });
   });
 
   it('scope=system with no system memory is an empty list without a node read', async () => {
