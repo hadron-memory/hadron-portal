@@ -3,7 +3,7 @@ import { runWithGrantReport } from '$lib/server/door-grant-report';
 import { bundleDoor } from '$lib/server/door-mutations';
 import { INSTRUCTION_NODE_TYPE, ROLE_BOOT_PROMPT_SOURCE, ROLE_CHATBOT_CONVERSATION, ROLE_CHATBOT_PROMPT, ROLE_CHATBOT_STAGE } from '$lib/definition-nodes';
 import { testerLinkEligibility } from '$lib/server/agent-tester/link-eligibility';
-import { loadTesterOrgs } from '$lib/server/agent-tester/resolve-agent';
+import { loadAgentOrg } from '$lib/server/agent-org';
 import { memberRolesFormId, UNSCOPED_MEMBER_ROLES_FORM_ID } from './member-roles-form-id';
 import { loadAgentExtensions, loadSystemMemoryIdentity } from '$lib/server/agent-profile';
 import { agentBaseSchema, agentIndexRefsSchema } from './inheritance-schema';
@@ -60,7 +60,7 @@ import {
   UPDATE_AGENT_MEMBER_ROLES_MUTATION,
   APP_ORG_AGENT_GRANTS_QUERY,
 } from '$lib/server/queries';
-import type { Agent, Organization, Memory, AiServiceConfig } from '$lib/types';
+import type { Agent, Memory, AiServiceConfig } from '$lib/types';
 import type { Actions, PageServerLoad } from './$types';
 import {
   bootStartSchema,
@@ -126,19 +126,16 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
   const agent = agentRes.agent;
   if (!agent) throw error(404, 'Agent not found or no longer available');
 
-  // Org chrome only for an org-owned agent whose org the caller belongs to. A
+  // Org chrome only for an org-owned agent whose org the caller may read. A
   // user-owned agent (organizationId null) belongs to no org, and a readable
-  // agent of a FOREIGN org (a cross-org PUBLIC agent, #1339) is not in the
-  // caller's organizations() list: both render without org chrome (org null, no
-  // org name / install / org system-memory picker). Not finding the org is not
-  // a reason to refuse an agent the server already returned — agent(ref:) is the
-  // gate, the list is only chrome — and the foreign org is never looked up.
-  let org: Organization | null = null;
-  let orgs: Organization[] = [];
-  if (agent.organizationId) {
-    orgs = await loadTesterOrgs(client);
-    org = orgs.find((o) => o.id === agent.organizationId) ?? null;
-  }
+  // agent of a FOREIGN org (a cross-org PUBLIC agent, #1339) answers the org
+  // read with FORBIDDEN: both render without org chrome (org null, no org name
+  // / install / org system-memory picker). Not finding the org is not a reason
+  // to refuse an agent the server already returned: agent(ref:) is the gate,
+  // the org is only chrome. portal#3063: ONE org read, started now and awaited
+  // inside the page's own Promise.all, not the caller's whole organization list
+  // drained before anything else began.
+  const orgPromise = agent.organizationId ? loadAgentOrg(client, agent.organizationId) : Promise.resolve(null);
 
   // 006-asset-upload-redesign FR-013: per-agent asset-upload toggle is
   // gone. The v1 callerApp/assetUploadEnabled lookup is removed; the
@@ -172,13 +169,14 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
     return [] as AgentAppLite[];
   };
 
-  const [sysMemResult, configsResult, orgAppsResult, ownedAppsResult, personalMemsResult, registerDefaultsResult, resetContext, inheritance, inheritanceManagement, baseCandidates, bootPointer, canManageAgent] = await Promise.all([
+  const [org, sysMemResult, configsResult, orgAppsResult, ownedAppsResult, personalMemsResult, registerDefaultsResult, resetContext, inheritance, inheritanceManagement, baseCandidates, bootPointer, canManageAgent] = await Promise.all([
+    orgPromise,
     // Org system memories feed the system-memory picker — org-only; a user-owned
     // agent has no org, so skip the query.
-    org
-      ? fetchAllItems<Memory>(client, ORG_SYSTEM_MEMORIES_QUERY, 'memories', { orgRef: org.id })
+    orgPromise.then((o) => (o
+      ? fetchAllItems<Memory>(client, ORG_SYSTEM_MEMORIES_QUERY, 'memories', { orgRef: o.id })
           .catch(() => [] as Memory[])
-      : Promise.resolve([] as Memory[]),
+      : ([] as Memory[]))),
     // 036: the AGENT-owned named configs. org-ADMIN gated server-side; a
     // non-admin member's call errors (the page hides the manager for them
     // anyway). Coerce to null so a transient failure surfaces as a load error
@@ -414,7 +412,6 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
     bundleCandidatesError,
     nextImportPosition,
     bundledMayBeIncomplete,
-    allOrgs: orgs,
     orgSystemMemories,
     // Empty for an org agent; the caller's own memories for a user-owned agent (#642).
     personalMemories: personalMemsResult,
@@ -437,7 +434,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
     memberRolesForm,
     bootPointer,
     canManageAgent,
-    canOpenTester: await testerLinkEligibility(client, agent, canManageAgent, orgs),
+    canOpenTester: await testerLinkEligibility(client, agent, canManageAgent),
     // The key a pointer result carries (the action's own params.id), so a
     // result shows only for the Agent it was written for.
     bootPointerKey: params.id,

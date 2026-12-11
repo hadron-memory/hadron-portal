@@ -384,6 +384,47 @@ export const ORGANIZATIONS_QUERY = /* GraphQL */ `
   }
 `;
 
+/**
+ * portal#3063: the ONE organization an Agent belongs to, with only what the
+ * Agent page's chrome reads: its name, and the members' role and user id that
+ * `aiConfigCanManage` checks. Replaces draining ORGANIZATIONS_QUERY (every
+ * organization the caller can see, each with members, memories, agents and
+ * Apps) to keep one row. A caller who is not a member and not a platform admin
+ * gets a typed FORBIDDEN here, not null (hrn:node:hadronmemory.com:specs:cor:api:120:01).
+ */
+export const AGENT_PAGE_ORG_QUERY = /* GraphQL */ `
+  query AgentOrg($ref: ID!) {
+    organization(ref: $ref) {
+      id
+      name
+      members { id role user { id } }
+    }
+  }
+`;
+
+/**
+ * portal#3063: the Agents ONE organization lists for the caller (a PERSONAL
+ * Agent only to its creator: `Organization.agents` is one resolver whichever
+ * way the organization is reached). The shared "is this Agent listed for me"
+ * read behind both the Tester link and the Tester (portal#2187).
+ */
+export const ORG_LISTED_AGENTS_QUERY = /* GraphQL */ `
+  query OrgListedAgents($ref: ID!) {
+    organization(ref: $ref) {
+      id
+      name
+      agents { id urn name organizationId systemMemoryId }
+    }
+  }
+`;
+
+/** portal#3063: the identity the Tester needs from an Agent, found by ref (find-one) before its organization is read. */
+export const TESTER_AGENT_QUERY = /* GraphQL */ `
+  query TesterAgent($ref: ID!) {
+    agent(ref: $ref) { id urn name organizationId systemMemoryId }
+  }
+`;
+
 // #486 / hadron-server#551 — the cross-org marketplace slice: every live
 // PUBLIC agent, no membership required (deliberately separate from the
 // member-scoped agents() list, server #552). Slim selection — the picker

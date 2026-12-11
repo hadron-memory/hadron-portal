@@ -6,7 +6,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  ORGANIZATIONS_QUERY,
+  ORG_LISTED_AGENTS_QUERY,
+  TESTER_AGENT_QUERY,
   MY_AGENTS_QUERY,
   FIXTURE_NODES_QUERY,
   START_CHAT_MUTATION,
@@ -113,13 +114,13 @@ function setupChat(opts: {
   agentScope?: 'org' | 'personal';
 }) {
   mockRequest.mockImplementation(async (query: string, vars?: unknown) => {
-    if (query === ORGANIZATIONS_QUERY) {
-      const items = opts.agentScope === 'personal' ? [] : [
-        { id: 'org-a', name: 'A', urn: 'u', agents: [
-          { id: 'agent-aaa', organizationId: 'org-a', systemMemoryId: 'sys-mem-a' },
-        ] },
-      ];
-      return { organizations: { items, total: items.length } };
+    if (query === TESTER_AGENT_QUERY) {
+      const ref = (vars as { ref?: string } | undefined)?.ref;
+      if ((opts.agentScope ?? 'org') === 'org') return { agent: ref === 'agent-aaa' ? { id: 'agent-aaa', name: 'A', urn: 'hrn:agent:a', organizationId: 'org-a', systemMemoryId: 'sys-mem-a' } : null };
+      return { agent: ref === 'agent-personal' ? { id: 'agent-personal', name: 'P', urn: 'hrn:agent:p', organizationId: null, systemMemoryId: 'sys-mem-a' } : null };
+    }
+    if (query === ORG_LISTED_AGENTS_QUERY) {
+      return { organization: { id: 'org-a', name: 'A', agents: [{ id: 'agent-aaa', organizationId: 'org-a', systemMemoryId: 'sys-mem-a' }] } };
     }
     if (query === MY_AGENTS_QUERY) {
       const items = opts.agentScope === 'personal'
@@ -441,7 +442,7 @@ describe('POST /api/agent-chat/fixtures/run', () => {
 
   it('404 when the agent is outside both caller scopes', async () => {
     mockRequest.mockImplementation(async (query: string, vars?: unknown) => {
-      if (query === ORGANIZATIONS_QUERY) return { organizations: { items: [], total: 0 } };
+      if (query === TESTER_AGENT_QUERY) return { agent: null };
       if (query === MY_AGENTS_QUERY) return { agents: { items: [], total: 0 } };
       throw new Error('unexpected');
     });
