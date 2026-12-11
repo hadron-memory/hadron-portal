@@ -6,7 +6,7 @@
  * the read failed (`failed`: thrown or omitted, offered a `retry()`).
  *
  * `reset()` forgets everything asked and loaded, for when the memory refreshed
- * underneath the list (an approval or mint changed what the columns say); a
+ * underneath the list (an approval changed what the columns say); a
  * batch still in flight from before the reset is dropped when it lands. A batch
  * that lands after `destroy()` writes nothing (the list was unmounted).
  */

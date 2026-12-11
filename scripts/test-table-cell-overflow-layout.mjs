@@ -1286,8 +1286,9 @@ const cellEscapes = (page, scope) => page.locator(`${scope}tbody td`).evaluateAl
    await rowsPage.goto(new URL('/__cell_fixture', origin).href);
    libRows = await rowsPage.evaluate(async () => (await import('/src/lib/test/fixtures/lib-cell-harness.ts')).ALL_LIB_CELL_ROWS);
   } finally { await rowsPage.close(); }
-  // 15 since portal#3060 removed the mint blockers table (memories:mint:blockers) with minting.
-  assert.ok(libRows.length >= 15, 'the fixture lists every #2492 row, fixed and measured');
+  // The exact set, so a row cannot vanish silently (portal#3062). portal#3060 removed memories:mint:blockers with minting.
+  const LIB_ROW_KEYS = ['account:grants', 'action-register:fixture', 'agent-detail-extended-by', 'app-team-chat-search', 'app:register', 'boot-prompt-provenance', 'commands:access-check:grants', 'memory-node-role-rules', 'memory:assets', 'memory:assets:delete-confirm', 'node-role-templates:USER', 'orgs:tasks:export-left-out', 'template-draft-rules', 'user:held-workers', 'worklog:fixture'];
+  assert.deepEqual(libRows.map(r => r.listKey).sort(), LIB_ROW_KEYS, 'the fixture lists every #2492 row, fixed and measured');
   const fixture = { module: '/src/lib/test/fixtures/lib-cell-harness.ts', mount: 'mountLibCell', prepare: 'prepareLibCell' };
   for (const width of widths) for (const dark of [false, true]) for (const { listKey, prepare, expect, dateColumns, anywhereColumns, measured } of libRows) {
    await runCellLeg({ name: 'lib-rows', listKey, width, dark, fixture, measured, prepareStep: prepare, mustExist: expect, extra: async (page, leg) => {

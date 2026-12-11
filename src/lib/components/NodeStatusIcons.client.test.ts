@@ -26,7 +26,7 @@ const shown = (t: HTMLElement, kind: string) => !t.querySelector<HTMLElement>(`#
 describe('NodeStatusIcons', () => {
   it('says each state in words, and marks it by look as well as colour', () => {
     const t = mountIcons({ approval: { state: 'SUPERSEDED', tone: 'attention', approval: null, canApprove: false } });
-    expect(icon(t, 'approval')!.getAttribute('aria-label')).toMatch(/^Approval: /);
+    expect(icon(t, 'approval')!.getAttribute('aria-label')).toBe('Approval: Content changed since approval');
     expect(icon(t, 'approval')!.dataset.look).toBe('attention');
     // The attention dot is a second cue beside the amber.
     expect(icon(t, 'approval')!.querySelector('span[aria-hidden="true"]')).not.toBeNull();

@@ -402,7 +402,7 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
   // #992: approval status, its own streamed read for the same reasons, and
   // bound to the rendered revision the same way. `undefined` marks a failed
   // read.
-  const governanceRead = (async (): Promise<NodeApprovalRead | null | undefined> => {
+  const approvalRead = (async (): Promise<NodeApprovalRead | null | undefined> => {
     try {
       const r = await gqlClient(locals.token).request<{ node: NodeApprovalRead | null }>(
         NODE_APPROVAL_QUERY,
@@ -414,7 +414,7 @@ export const load: PageServerLoad = async ({ params, locals, parent, url }) => {
       return undefined;
     }
   })();
-  const approval: Promise<ProvenanceResult<NodeApprovalStatus>> = governanceRead.then((read) =>
+  const approval: Promise<ProvenanceResult<NodeApprovalStatus>> = approvalRead.then((read) =>
     read === undefined ? { ok: false } : bindApprovalToRevision(read, node.revision),
   );
   // portal#1022: passkey signatures, streamed and bound like the approval but
