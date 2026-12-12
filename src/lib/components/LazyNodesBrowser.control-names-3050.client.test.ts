@@ -2,6 +2,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mountComponent, type Mounted } from '$lib/test/mountComponent';
 import LazyNodesBrowser from './LazyNodesBrowser.svelte';
 import { segment as treeSegment, page, failure } from '$lib/test/fixtures/tree-browser-pages';
+import { dictionary, clearDictionary } from '$lib/test/i18n-dictionary';
+
+vi.mock('$lib/i18n/t', async (importOriginal) =>
+  (await import('$lib/test/i18n-dictionary')).withDictionary(await importOriginal()));
 
 const OWN = 'mem-own', BASE = 'mem-base';
 const segment = (memoryId: string, loc = 'shared') => treeSegment(memoryId, loc);
@@ -46,7 +50,7 @@ beforeEach(() => {
     return route(url);
   }));
 });
-afterEach(() => { mounted?.unmount(); mounted = undefined; vi.unstubAllGlobals(); expect(unexpected).toEqual(expectedUnexpected); });
+afterEach(() => { mounted?.unmount(); mounted = undefined; vi.unstubAllGlobals(); clearDictionary(); expect(unexpected).toEqual(expectedUnexpected); });
 
 it('names both same-loc Retry controls and each retries its own folder', async () => {
   replies.push(failure(), failure(), page([segment(BASE, 'shared:base')]), page([segment(OWN, 'shared:own')]));
@@ -129,4 +133,35 @@ it('reports a wrong request path outside the caught fetch', async () => {
   mounted = mountComponent(LazyNodesBrowser as never, { memoryId: OWN } as never) as Mounted<Record<string, unknown>>;
   await vi.waitFor(() => expect(controls('Retry')).toHaveLength(1));
   expect(unexpected).toEqual(['/wrong-path']);
+});
+
+// Only the visible verbs are translated; the phrase falls back to English.
+// This must work before every locale has supplied every contextual phrase.
+it('keeps translated visible verbs in own, inherited, and top action names', async () => {
+  dictionary['nodes-tab.retry'] = 'Reintentar';
+  dictionary['nodes-tab.more-nodes'] = 'Cargar más';
+  dictionary['nodes-tab.retry-folder-name'] = 'Carpeta {loc}: {verb}';
+  dictionary['nodes-tab.retry-inherited-folder-name'] = 'Carpeta heredada {loc}'; // malformed: no verb
+  dictionary['nodes-tab.more-folder-name'] = 'Carpeta {loc}: {verb}';
+  dictionary['nodes-tab.more-inherited-folder-name'] = 'Carpeta heredada {loc}';
+  replies.push(failure(), failure());
+  await open();
+  await vi.waitFor(() => expect(controls('Reintentar')).toHaveLength(2));
+  controls('Reintentar').forEach(includesVisibleLabel);
+  expect(controls('Reintentar').map((b) => b.getAttribute('aria-label'))).toEqual(['Carpeta shared: Reintentar', 'Reintentar Carpeta heredada shared']);
+  mounted!.unmount(); mounted = undefined;
+  requests = []; replies = [page([segment(OWN, 'shared:own-first')], 'own-cursor'), page([segment(BASE, 'shared:base-first')], 'base-cursor')];
+  await open();
+  await vi.waitFor(() => expect(controls('Cargar más')).toHaveLength(2));
+  controls('Cargar más').forEach(includesVisibleLabel);
+  expect(controls('Cargar más').map((b) => b.getAttribute('aria-label'))).toEqual(['Carpeta shared: Cargar más', 'Cargar más Carpeta heredada shared']);
+  mounted!.unmount(); mounted = undefined;
+  let calls = 0;
+  route = () => ++calls === 1 ? failure() : page([segment(OWN)], 'top-next');
+  mounted = mountComponent(LazyNodesBrowser as never, { memoryId: OWN } as never) as Mounted<Record<string, unknown>>;
+  await vi.waitFor(() => expect(controls('Reintentar')).toHaveLength(1));
+  includesVisibleLabel(controls('Reintentar')[0]);
+  controls('Reintentar')[0].click();
+  await vi.waitFor(() => expect(controls('Cargar más')).toHaveLength(1));
+  includesVisibleLabel(controls('Cargar más')[0]);
 });
