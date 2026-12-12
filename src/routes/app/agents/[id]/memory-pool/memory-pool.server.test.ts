@@ -29,7 +29,8 @@ const AGENTS: Record<string, { id: string; organizationId: string | null }> = {
   'agent-personal': { id: 'agent-personal', organizationId: null },
 };
 
-const refusal = (code: string) => Object.assign(new Error('INJECTED-UPSTREAM-DETAIL'), { response: { errors: [{ extensions: { code } }] } });
+const refusal = (code: string, path: string[] = ['organization']) =>
+  Object.assign(new Error('INJECTED-UPSTREAM-DETAIL'), { response: { errors: [{ path, extensions: { code } }] } });
 
 /**
  * A server with two organizations. An organization row carries only the lists the document selects, so a query that
@@ -118,6 +119,22 @@ describe('GET /app/agents/[id]/memory-pool (portal#3066)', () => {
     expect(await res.json()).toEqual({ orgs: [] });
     expect(request.mock.calls.every(([document]) => !/\borganizations\(/.test(document as string))).toBe(true);
   });
+
+  // A refusal deeper in the read says nothing about the caller's place in the organization: an empty pool would
+  // pass a failed read off as "nothing to add".
+  it.each([['memories'], ['subscriptions'], ['subscriptions', '0', 'memory']])(
+    'answers 502, not an empty pool, when a FORBIDDEN comes from organization.%s',
+    async (...field) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      serve();
+      const answer = request.getMockImplementation()!;
+      request.mockImplementation(async (document: string, variables: object) => {
+        if (/\borganization\(ref:/.test(document)) throw refusal('FORBIDDEN', ['organization', ...field]);
+        return answer(document, variables);
+      });
+      expect((await get('tok')).status).toBe(502);
+    },
+  );
 
   it('answers 401 without a session, reading nothing', async () => {
     expect((await get(null)).status).toBe(401);
