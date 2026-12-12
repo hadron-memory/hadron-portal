@@ -59,7 +59,10 @@ export function localClassConstants(source: string, tree: SvelteAst) {
     if (n.type === 'VariableDeclarator') pattern(n.id, count);
     if (['FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'].includes(n.type ?? '')) { pattern(n.id, count); pattern(n.params, count); }
     if (n.type === 'CatchClause') pattern(n.param, count);
-    if (n.type === 'LetDirective') pattern(n.expression, count);
+    if (n.type === 'LetDirective') {
+      if (n.expression) pattern(n.expression, count);
+      else if (n.name) count(n.name);
+    }
     if (n.type === 'BindDirective') pattern(n.expression, (name) => writes.add(name));
     if (n.type === 'AssignmentExpression') pattern(n.left, (name) => writes.add(name));
     if (n.type === 'UpdateExpression') pattern(n.argument, (name) => writes.add(name));
@@ -74,7 +77,9 @@ export function localClassConstants(source: string, tree: SvelteAst) {
   const evaluate = (n: ts.Expression, seen: Set<string>): Value | null => {
     if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isTypeAssertionExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n)) return evaluate(n.expression, seen);
     if (ts.isStringLiteralLike(n)) return { values: [n.text], usedLocal: false };
-    if (ts.isNumericLiteral(n)) return { values: [n.text], usedLocal: false };
+    // JS `+` is numeric until a string participates; treating every literal as
+    // a string could turn 100 + 500 into 100500 and hide an amber-600 token.
+    if (ts.isNumericLiteral(n)) return null;
     if (n.kind === ts.SyntaxKind.FalseKeyword || n.kind === ts.SyntaxKind.NullKeyword) return { values: [''], usedLocal: false };
     if (ts.isIdentifier(n)) {
       const name = n.text; const decl = declarations.get(name);

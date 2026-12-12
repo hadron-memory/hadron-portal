@@ -22,11 +22,13 @@ describe('same-file class constants', () => {
       `<script>const a = 'text-zinc-900';</script><input bind:value={a} class={a}>`,
       `<script>const a = 'text-zinc-900';</script><button onclick={() => a = other}>x</button><p class={a}>x</p>`,
       `<script>const a = 'text-zinc-900';</script>{#snippet item(a)}<p class={a}>x</p>{/snippet}`,
+      `<script>const a = 'text-zinc-900';</script><Thing let:a><p class={a}>x</p></Thing>`,
       `<script>import { a } from './other';</script><p class={a}>x</p>`,
       `<script>let { a } = $props();</script><p class={a}>x</p>`,
       `<script>const a = 'text-zinc-900'; let { outside, flag } = $props();</script><p class={flag ? a : outside}>x</p>`,
       `<script>const a = 'text-zinc-900'; let { outside } = $props();</script><p class={outside || a}>x</p>`,
       `<script>const a = b; const b = a;</script><p class={a}>x</p>`,
+      `<script>const prefix = 'text-amber-'; const suffix = 100 + 500;</script><p class={prefix + suffix}>x</p>`,
     ]) expect(unresolved(source).length, source).toBeGreaterThan(0);
     expect(inspectSource('src/example.ts', "const c = `${'text-' + 'amber'}${tone}`;").some((x) => x.kind === 'unresolved')).toBe(true);
     expect(inspectSource('src/example.ts', "const c = ['text-' + 'amber-', tone].join('');").some((x) => x.kind === 'unresolved')).toBe(true);
