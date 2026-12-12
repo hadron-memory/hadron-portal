@@ -21,11 +21,13 @@ const workflow = readFileSync(resolve(__dirname, '../.github/workflows/ci.yml'),
  * never has to wait for.
  */
 function jobsOf(text: string) {
-	const body = text.slice(text.indexOf('\njobs:\n') + '\njobs:\n'.length);
+	const header = text.match(/^jobs:(?:[ \t]+#.*|[ \t]*)\n/m);
+	if (!header) throw new Error('no `jobs:` header this guard can read');
 	const key = /^  ([\w-]+):[ \t]*(?:[ \t]#.*)?$/;
 	const found = new Map<string, string>();
 	let id = '';
-	for (const line of body.split('\n')) {
+	for (const line of text.slice(header.index! + header[0].length).split('\n')) {
+		if (/^[^ #]/.test(line)) break; // the next top-level key ends the mapping
 		if (/^ {0,2}[^ #]/.test(line)) {
 			const match = line.match(key);
 			if (!match) throw new Error(`unrecognised line under jobs: ${JSON.stringify(line)}`);
@@ -57,7 +59,9 @@ function runScript(source: string, env: Record<string, string>, timeout = 5000) 
 	return spawnSync('bash', ['-e', '-c', source], {
 		env: { PATH: process.env.PATH, ...env },
 		encoding: 'utf8',
-		timeout
+		timeout,
+		// The call is synchronous: a signal the script can ignore would not end it.
+		killSignal: 'SIGKILL'
 	});
 }
 /** `ci`'s exit status for those results, after checking the script ran to its own end. */
