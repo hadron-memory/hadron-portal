@@ -108,7 +108,7 @@ describe('forward-compatible response enums (#1766)', () => {
 
   it('every known status keeps its current display, label and class', () => {
     const classes: Record<string, string> = {
-      PENDING: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+      PENDING: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
       RUNNING: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300',
       COMPLETED: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300',
       FAILED: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',

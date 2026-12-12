@@ -14,6 +14,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { chromium } from 'playwright';
 import { probeSrOnlyAnchors } from './lib/cell-escape-probe.mjs';
+import { ViteReloadError, watchViteReloads } from './lib/vite-reload-guard.mjs';
 
 const CHIP = /<span class="block max-w-full min-w-0"><Urn value=\{row\.grantorUrn\} type="user" size=\{8\} compact \/><\/span>/;
 const STACK = /<div class="flex max-w-full min-w-0 flex-col">/;
@@ -39,7 +40,8 @@ const HARNESS = '/src/lib/test/fixtures/memory-shares-cell-harness.ts';
 const server = await createServer({
   configFile: false,
   cacheDir: 'node_modules/.vite-memory-shares-layout',
-  optimizeDeps: { entries: ['src/lib/test/fixtures/memory-shares-cell-harness.ts'], exclude: ['sveltekit-superforms'] },
+  // portal#3114: found late from a cold cacheDir, which can reload the page mid-mount (portal#2818).
+  optimizeDeps: { entries: ['src/lib/test/fixtures/memory-shares-cell-harness.ts'], exclude: ['sveltekit-superforms'], include: ['@sveltejs/kit'] },
   server: { host: '127.0.0.1', port: 0 },
   resolve: { alias: {
     $lib: resolve('src/lib'),
@@ -69,6 +71,8 @@ const server = await createServer({
 
 const failures = [];
 const opened = [];
+const reloads = watchViteReloads(server);
+const reloadMark = reloads.mark();
 let browser;
 let thrown = null;
 
@@ -149,6 +153,9 @@ try {
 }
 if (mutantName && !mutantApplied) unsound(mutantFailure ?? `mutant ${mutantName} never applied`);
 if (opened.some((p) => p.navigations > 1)) unsound('a page reloaded under a leg (late dependency optimisation); re-run');
+// A reload under the run is the cause of whatever it threw, and never counts as a killed mutant.
+thrown = reloads.explain(reloadMark, 'memory shares', thrown);
+if (thrown instanceof ViteReloadError) unsound(thrown.message);
 if (thrown) { if (mutantName) { console.log(`KILLED ${mutantName}: ${thrown.message}`); process.exit(1); } console.error(thrown); process.exit(1); }
 if (failures.length) { for (const f of failures) console.error(`FAIL ${f}`); if (mutantName) console.log(`KILLED ${mutantName}`); process.exit(1); }
 if (mutantName) { console.error(`SURVIVED ${mutantName}`); process.exit(2); }

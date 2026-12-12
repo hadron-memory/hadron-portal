@@ -150,7 +150,14 @@
       {#if v.id === ctrl.activeId}
         <div class="{tabBase} {activeTab}" title={v.name}>
           <span class="truncate">{v.name}</span>
-          {#if ctrl.isModified}<span class="text-amber-500" title={s.unsavedChanges()}>•</span>{/if}
+          {#if ctrl.isModified}
+            <!-- #3116: the bullet is decoration; the words are what a screen reader gets.
+                 `relative` keeps the absolute sr-only text inside the scrolling strip. -->
+            <span class="relative" title={s.unsavedChanges()}>
+              <span aria-hidden="true" class="text-amber-800 dark:text-amber-500">•</span>
+              <span class="sr-only">{s.unsavedChanges()}</span>
+            </span>
+          {/if}
           <button
             bind:this={caretEl}
             type="button"

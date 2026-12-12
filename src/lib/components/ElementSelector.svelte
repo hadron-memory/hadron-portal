@@ -52,7 +52,7 @@
 
   function typeBadgeColor(type: string): string {
     if (type === 'topic') return 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300';
-    if (type === 'conversation') return 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300';
+    if (type === 'conversation') return 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300';
     if (type === 'stage') return 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400';
     return 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400';
   }

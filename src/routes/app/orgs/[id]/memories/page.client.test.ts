@@ -101,7 +101,7 @@ describe('Personal Memories tab — badges by class (portal#2175 item 1)', () =>
     for (const id of ['p-diary', 'p-flow']) {
       const badge = rowFor(target, id)!.querySelector('[data-testid="row-type-badge"]')!;
       expect(badge.className).toContain('bg-amber-100');
-      expect(badge.className).toContain('text-amber-700');
+      expect(badge.className).toContain('text-amber-800');
     }
   });
 });

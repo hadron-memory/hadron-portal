@@ -295,7 +295,7 @@
   // Badge chip colors — preserves the per-section palette of the old card
   // layout (visibility green/zinc, personal amber, system purple).
   function badgeClass(row: MemoryRow): string {
-    if (row.section === 'personal') return 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300';
+    if (row.section === 'personal') return 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300';
     if (row.section === 'system') return 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300';
     return row.badge === 'PUBLIC'
       ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
