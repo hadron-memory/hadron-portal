@@ -464,6 +464,17 @@ describe('question card keeps keyboard focus across a write (portal#3111)', () =
       elsewhere.remove();
     }
   });
+  it('a refused write leaves focus where the reader moved it', async () => {
+    // Refused only: after a successful action kit itself resets focus to <body>, wherever the reader was.
+    const m = mountLive();
+    const elsewhere = document.body.appendChild(document.createElement('button'));
+    try {
+      await press(m, OPTION_A, { failure: true, meanwhile: () => elsewhere.focus() });
+      expect(document.activeElement).toBe(elsewhere);
+    } finally {
+      elsewhere.remove();
+    }
+  });
   it('does not pull focus back after the reader pressed somewhere else on the page', async () => {
     const m = mountLive();
     await press(m, OPTION_A, { next: answered, meanwhile: () => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); } });

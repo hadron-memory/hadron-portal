@@ -126,10 +126,12 @@
   const guarded: SubmitFunction = ({ cancel, submitter, formElement }) => {
     // One click, one request.
     if (focus.pending || submitter?.getAttribute('aria-disabled') === 'true') return cancel();
+    // Made here, not inside `run`, so the release below does not depend on when `run` calls for it.
     let settle!: () => void;
+    const written = new Promise<void>((resolve) => (settle = resolve));
     void focus.run(
       submitter ?? formElement,
-      () => new Promise<void>((resolve) => (settle = resolve)),
+      () => written,
       () => section?.querySelector<HTMLElement>('#question-card-title'),
       () => null,
       '',
