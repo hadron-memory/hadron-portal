@@ -98,11 +98,11 @@ describe('Overdue has its own row on a phone (portal#1434 item 4)', () => {
 describe('the form submits what it shows (portal#1434 item 5, native FormData)', () => {
   it('a checked Overdue and a tag list are submitted', async () => {
     const m = await mount({ filter: 'queued', overdue: true, tags: ['ops', 'infra'], text: 'x' });
-    expect(submitted(m)).toEqual([['status', 'queued'], ['view', 'board'], ['text', 'x'], ['tags', 'ops, infra'], ['overdue', '1']]);
+    expect(submitted(m)).toEqual([['status', 'queued'], ['view', 'board'], ['text', 'x'], ['tags', 'ops, infra'], ['owner', ''], ['assignee', ''], ['overdue', '1']]);
   });
   it('an unchecked Overdue is absent, and empty tags submit as empty', async () => {
     const m = await mount({ filter: 'active' });
-    expect(submitted(m)).toEqual([['status', 'active'], ['view', 'board'], ['text', ''], ['tags', '']]);
+    expect(submitted(m)).toEqual([['status', 'active'], ['view', 'board'], ['text', ''], ['tags', ''], ['owner', ''], ['assignee', '']]);
   });
   it('user toggling the offered box changes what is submitted', async () => {
     const m = await mount({ filter: 'active' });

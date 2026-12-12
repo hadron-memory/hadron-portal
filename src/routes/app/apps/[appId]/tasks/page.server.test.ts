@@ -227,7 +227,7 @@ describe('views (slice 2)', () => {
   const answer = async (q: string) => {
     if (q === AGENT_TASKS_APP_QUERY) return { app };
     if (q === TEAM_COMPOSITION_QUERY) return { teamComposition: { appId: 'app-1', asOf: '2026-10-16T00:00:00Z', lanes: [] } };
-    if (q === TEAM_ROSTER_QUERY) return { teamRoster: { asOf: '2026-10-16T00:00:00Z', workers: [{ startedTasks: ['t1'], pendingTasks: [], waitingOn: [], unreactedChildTask: null, alarms: [] }] } };
+    if (q === TEAM_ROSTER_QUERY) return { teamRoster: { asOf: '2026-10-16T00:00:00Z', workers: [{ worker: { id: 'w1', name: 'Dara', urn: null }, role: 'eng', family: 'claude', freeFamilies: [], launchableFamilies: [], unavailableFamilies: [], startedTasks: ['t1'], pendingTasks: [], waitingOn: [], unreactedChildTask: null, alarms: [] }] } };
     if (q === AGENT_TASK_REF_QUERY) return { agentTask: { id: 't1', appId: 'app-1', handle: 'AT3', title: 'Ship it' } };
     if (q === AGENT_ALARMS_QUERY || q === AGENT_ALARMS_IN_EFFECT_QUERY) return { agentTeamEvents: [] };
     if (q === AGENT_TASKS_BOARD_QUERY) return { agentTasksPage: { items: [], total: 0, hasMore: false } };

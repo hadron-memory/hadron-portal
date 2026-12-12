@@ -4,10 +4,12 @@
   import { untrack } from 'svelte';
   import { TASK_SEARCH_MAX, taskBoardHref } from '$lib/agent-tasks/search';
   import { overdueApplies, unresolvedApplies, type BoardNarrow } from '$lib/agent-tasks/narrow';
+  import { BOARD_PAGE_SIZE } from '$lib/agent-tasks/paging';
   import { invalidateAll } from '$app/navigation';
   import Breadcrumb from '$lib/components/Breadcrumb.svelte';
   import DataTable from '$lib/components/table/DataTable.svelte';
   import PartyLabel from '$lib/components/agent-tasks/PartyLabel.svelte';
+  import PartyPicker from '$lib/components/agent-tasks/PartyPicker.svelte';
   import TaskSource from '$lib/components/agent-tasks/TaskSource.svelte';
   import TaskStateChips from '$lib/components/agent-tasks/TaskStateChips.svelte';
   import TasksReadOnlyNote from '$lib/components/agent-tasks/TasksReadOnlyNote.svelte';
@@ -57,6 +59,8 @@
     priority: number | undefined;
     ownerText: string;
     assigneeText: string;
+    /** 1 when the task is blocked, so the column sorts blocked first; never a status. */
+    blockedFlag: number;
     startByMs: number;
     finishByMs: number;
     updatedMs: number;
@@ -80,6 +84,7 @@
             title: [task.title, task.source ?? ''].join(' ').trim(),
             ownerText: partySearchText(task.owner),
             assigneeText: partySearchText(task.assignee),
+            blockedFlag: task.blocked === true ? 1 : 0,
             startByMs: ms(task.startBy),
             finishByMs: ms(task.finishBy),
             updatedMs: ms(task.updatedAt ?? task.createdAt),
@@ -115,6 +120,9 @@
     { id: 'status', accessorFn: (r) => r.statusText, header: t('app.tasks.col.status', 'Status'), enableHiding: false, size: 170 },
     { id: 'title', accessorFn: (r) => r.title, header: t('app.tasks.col.task', 'Task'), enableHiding: false, size: 320 },
     { id: 'priority', accessorFn: (r) => r.priority, header: t('app.tasks.priority', 'Priority'), size: 110, sortDescFirst: false, sortFn: 'basic', sortUndefined: 'last' },
+    // portal#3092: the server's `blocked` flag (a task with an open blocker), its own column. Blocked is
+    // never a status (hrn:node:hadronmemory.com:specs:cor:agt:050:01), so it is not a bucket above and has no filter in this slice.
+    { id: 'blocked', accessorFn: (r) => r.blockedFlag, header: t('app.tasks.col.blocked', 'Blocked'), enableGlobalFilter: false, size: 110 },
     // portal#2248 review: the two deadline
     // columns sit with the task's core facts, ahead of the people columns — at
     // 1440 the visible defaults total ~1690px, so anything after Assignee is
@@ -143,15 +151,48 @@
     autoResetPageIndex: false,
     enableGlobalFilter: false,
     initialState: {
-      pagination: { pageIndex: 0, pageSize: 20 },
+      // portal#3092: one server page is 50 roots, so one table page holds one server page.
+      pagination: { pageIndex: 0, pageSize: 50 },
       sorting: [{ id: 'updated', desc: true }],
       columnVisibility: { created: false, tags: false, id: false },
     },
   });
 
   // portal#1427: Overdue and tags ride along every link; a page loaded without them reads as unset.
-  const narrow: BoardNarrow = $derived({ overdue: data.overdue ?? false, tags: data.tags ?? [], unresolved: data.unresolved ?? false });
-  const narrowed = $derived(narrow.overdue || narrow.tags.length > 0 || narrow.unresolved);
+  const narrow: BoardNarrow = $derived({
+    overdue: data.overdue ?? false, tags: data.tags ?? [], unresolved: data.unresolved ?? false,
+    ...(data.owner ? { owner: data.owner } : {}), ...(data.assignee ? { assignee: data.assignee } : {}),
+  });
+  const narrowed = $derived(narrow.overdue || narrow.tags.length > 0 || narrow.unresolved || !!narrow.owner || !!narrow.assignee);
+
+  // portal#3092: the owner and assignee pickers. A party in the App's lists is selected in them; one the
+  // lists do not hold (a person named through "Someone else…") stays selected with the handle typed.
+  const candidates = $derived(data.candidates ?? { workers: [], people: [], peopleWithheld: false, peopleFailed: false });
+  function pickerState(ref: string | null | undefined): { value: string; other: string } {
+    if (!ref) return { value: '', other: '' };
+    const listed = (ref.startsWith('worker:') && candidates.workers.some((w) => `worker:${w.id}` === ref))
+      || (ref.startsWith('user:') && candidates.people.some((p) => `user:${p.id}` === ref));
+    return listed ? { value: ref, other: '' } : { value: 'other', other: ref.replace(/^(worker|user):/, '') };
+  }
+  const anyone = [{ value: '', label: t('app.tasks.narrow.party.anyone', 'Anyone') }];
+  let ownerChoice = $state('');
+  let assigneeChoice = $state('');
+  $effect(() => {
+    ownerChoice = pickerState(data.owner).value;
+    assigneeChoice = pickerState(data.assignee).value;
+  });
+  const ownerOther = $derived(pickerState(data.owner).other);
+  const assigneeOther = $derived(pickerState(data.assignee).other);
+
+  // portal#3092: paging. The server counts; the view states the count and the range it shows.
+  const pageNo = $derived(board?.kind === 'ok' ? board.value.page ?? 1 : 1);
+  const pageSizeShown = $derived(board?.kind === 'ok' ? board.value.pageSize ?? BOARD_PAGE_SIZE : BOARD_PAGE_SIZE);
+  const totalTasks = $derived(board?.kind === 'ok' ? board.value.total ?? rows.length : 0);
+  const pageCount = $derived(Math.max(1, Math.ceil(totalTasks / pageSizeShown)));
+  const paged = $derived(pageNo > 1 || totalTasks > pageSizeShown || (board?.kind === 'ok' && board.value.hasMore === true));
+  const rangeFrom = $derived((pageNo - 1) * pageSizeShown + 1);
+  const rangeTo = $derived((pageNo - 1) * pageSizeShown + rows.length);
+  const pageHref = (n: number) => taskBoardHref(basePath, data.filter, data.text ?? '', 'board', narrow, n);
   const overdueOffered = $derived(overdueApplies(data.filter));
   const unresolvedOffered = $derived(unresolvedApplies(data.filter));
 
@@ -166,7 +207,7 @@
 
   // A route can be reused on navigation. Reset position for each server slice,
   // without subscribing to the table state that the reset itself writes.
-  const boardSlice = $derived(JSON.stringify([data.app.id, data.filter, data.text ?? '', narrow.overdue, narrow.tags, narrow.unresolved]));
+  const boardSlice = $derived(JSON.stringify([data.app.id, data.filter, data.text ?? '', narrow.overdue, narrow.tags, narrow.unresolved, narrow.owner ?? '', narrow.assignee ?? '', pageNo]));
   $effect(() => {
     void boardSlice;
     untrack(() => {
@@ -297,6 +338,15 @@
           aria-describedby="task-tags-guidance"
           class="w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900 dark:text-white" />
       </div>
+      <!-- portal#3092: workers and people, by name, from the App's own lists. -->
+      <div class="min-w-0 flex-1 basis-48">
+        <PartyPicker name="owner" id="task-board-owner" label={t('app.tasks.narrow.owner.label', 'Owner')} bind:value={ownerChoice} other={ownerOther} leading={anyone}
+          workers={candidates.workers} people={candidates.people} peopleWithheld={candidates.peopleWithheld ?? false} peopleFailed={candidates.peopleFailed ?? false} />
+      </div>
+      <div class="min-w-0 flex-1 basis-48">
+        <PartyPicker name="assignee" id="task-board-assignee" label={t('app.tasks.narrow.assignee.label', 'Assignee')} bind:value={assigneeChoice} other={assigneeOther} leading={anyone}
+          workers={candidates.workers} people={candidates.people} peopleWithheld={candidates.peopleWithheld ?? false} peopleFailed={candidates.peopleFailed ?? false} />
+      </div>
       <!-- portal#1434: own row on a phone (full width), back beside the buttons from sm. -->
       <div class="w-full pb-0 sm:w-auto sm:pb-2">
         <label class="flex items-center gap-2 text-sm font-medium {overdueOffered ? 'text-zinc-700 dark:text-zinc-300' : 'cursor-not-allowed text-zinc-500 dark:text-zinc-400'}">
@@ -376,14 +426,13 @@
            region reads as one coherent update. The count stays loaded-only
            ("Tasks shown"), never an exact total. -->
       <div role="status" class="space-y-2">
-        <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('app.tasks.search.shown', 'Tasks shown: {n}', { n: rows.length })}</p>
-        {#if board.value.capped}
-          <div class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-            {data.text
-              ? t('app.tasks.search.capped', 'There may be more; narrow the search.')
-              : t('app.tasks.search.capped-no-search', 'There may be more; narrow the status filter or search.')}
-          </div>
-        {/if}
+        <p class="text-sm text-zinc-500 dark:text-zinc-400">
+          {#if paged}
+            {t('app.tasks.search.shown-range', 'Tasks shown: {from}–{to} of {total}', { from: rows.length ? rangeFrom : 0, to: rangeTo, total: totalTasks })}
+          {:else}
+            {t('app.tasks.search.shown', 'Tasks shown: {n}', { n: rows.length })}
+          {/if}
+        </p>
         {#if rows.length === 0}
           <div class="rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-4 py-3 text-sm text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900/50 dark:text-zinc-300" data-empty={data.filter}>
             {#if data.text && looksLikePartialHandle(data.text)}
@@ -396,6 +445,22 @@
           </div>
         {/if}
       </div>
+      {#if paged}
+        <!-- portal#3092: server pages of 50 roots. Links, like the status buckets, so a page is addressable and every filter rides along. -->
+        <div class="flex flex-wrap items-center gap-3 text-sm">
+          <nav aria-label={t('app.tasks.pager.label', 'Task pages')} class="flex items-center gap-2">
+            {#if pageNo > 1}
+              <a href={pageHref(pageNo - 1)} data-sveltekit-reload class="rounded-md border border-zinc-300 px-2.5 py-1 font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">{t('app.tasks.pager.previous', 'Previous page')}</a>
+            {/if}
+            <span class="text-zinc-600 dark:text-zinc-300">{t('app.tasks.pager.position', 'Page {page} of {pages}', { page: pageNo, pages: pageCount })}</span>
+            {#if board.value.hasMore}
+              <a href={pageHref(pageNo + 1)} data-sveltekit-reload class="rounded-md border border-zinc-300 px-2.5 py-1 font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">{t('app.tasks.pager.next', 'Next page')}</a>
+            {/if}
+          </nav>
+          <!-- The columns sort in the browser; the server has no sort argument and orders newest created first. -->
+          <p class="text-xs text-zinc-500 dark:text-zinc-400">{t('app.tasks.pager.sort-note', 'Sorted within this page')}</p>
+        </div>
+      {/if}
       <DataTable
         {table}
         listKey="app-tasks:board"
@@ -423,6 +488,12 @@
             </div>
           {:else if cell.column.id === 'priority'}
             {row.priority ?? '—'}
+          {:else if cell.column.id === 'blocked'}
+            {#if row.task.blocked === true}
+              <span class="text-xs font-medium text-amber-800 dark:text-amber-300">{t('app.tasks.blocked', 'Blocked')}</span>
+            {:else}
+              <span class="text-zinc-400">—</span>
+            {/if}
           {:else if cell.column.id === 'owner'}
             <PartyLabel party={row.task.owner} />
           {:else if cell.column.id === 'assignee'}

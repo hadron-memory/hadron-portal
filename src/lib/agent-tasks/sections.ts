@@ -4,7 +4,7 @@
  */
 import type { WriteCandidates } from '$lib/agent-tasks/types';
 
-export const TASK_SECTIONS = ['history', 'review', 'dependencies', 'clones', 'findings', 'pickers', 'memories'] as const;
+export const TASK_SECTIONS = ['alarms', 'history', 'review', 'dependencies', 'clones', 'findings', 'pickers', 'memories'] as const;
 export type TaskSection = (typeof TASK_SECTIONS)[number];
 
 /** The assignee and requirement pickers' options, read when an Assign, Reassign or Edit panel opens. */

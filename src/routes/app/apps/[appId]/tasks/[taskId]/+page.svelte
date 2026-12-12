@@ -10,6 +10,7 @@
   import PartyLabel from '$lib/components/agent-tasks/PartyLabel.svelte';
   import SubtaskTree from '$lib/components/agent-tasks/SubtaskTree.svelte';
   import TaskHistory from '$lib/components/agent-tasks/TaskHistory.svelte';
+  import TaskAlarmsInEffect from '$lib/components/agent-tasks/TaskAlarmsInEffect.svelte';
   import TaskExternalId from '$lib/components/agent-tasks/TaskExternalId.svelte';
   import TaskRoleTaskRefs from '$lib/components/agent-tasks/TaskRoleTaskRefs.svelte';
   import TaskSource from '$lib/components/agent-tasks/TaskSource.svelte';
@@ -33,12 +34,15 @@
   import type { MemoriesRead } from '$lib/node-choices';
   import type { PickersRead } from '$lib/agent-tasks/sections';
   import type { TaskReviewOutcome } from '$lib/agent-tasks/review';
-  import type { AgentTeamEvent, TaskClonesPage, TaskDependencyPage, TaskRead } from '$lib/agent-tasks/types';
+  import type { AgentAlarm, AgentTeamEvent, TaskClonesPage, TaskDependencyPage, TaskRead } from '$lib/agent-tasks/types';
   import type { PageData } from './$types';
 
   type HistoryRead = TaskRead<{ events: AgentTeamEvent[]; capped: boolean }>;
   // The history's cap, told by LazySection as each answer lands; its live region sits outside the lazy result.
   let historyCapped = $state(false);
+  type AlarmsRead = TaskRead<{ alarms: AgentAlarm[]; hasMore: boolean }>;
+  // portal#3092: Try again on a failed alarms read bumps this, which LazySection treats as fresh page data.
+  let alarmsRetry = $state(0);
   type DependenciesRead = TaskRead<{ blockedBy: TaskDependencyPage; blocks: TaskDependencyPage }>;
 
   /**
@@ -54,6 +58,7 @@
   const loadMemories = () => readSection<MemoriesRead>(data.app.id, data.task.id, 'memories');
 
   const task = $derived(data.task);
+  const alarmsVersion = $derived({ task: data.task, retry: alarmsRetry });
   // portal#1349: AT0 is the server's fixed "No project" row — read-only here, whatever the viewer may do elsewhere.
   const fixedTask = $derived(isProjectZero(data.task.handle));
   const basePath = $derived(`/app/apps/${data.app.id}`);
@@ -401,6 +406,15 @@
       </div>
     {/if}
   </section>
+
+  <!-- portal#3092: above the history, so what needs action is not buried among old, handled alarms. Empty until a
+       read finds one in effect; the section has no loading line of its own. -->
+  <LazySection appId={data.app.id} taskId={task.id} version={alarmsVersion} section="alarms">
+    {#snippet placeholder()}{/snippet}
+    {#snippet children(read: AlarmsRead)}
+      <TaskAlarmsInEffect {read} onretry={() => { alarmsRetry += 1; }} />
+    {/snippet}
+  </LazySection>
 
   <section class="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900" aria-labelledby="history-heading">
     <div class="mb-2 flex items-center justify-between gap-2">
