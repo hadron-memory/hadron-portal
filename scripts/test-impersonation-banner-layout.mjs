@@ -22,22 +22,31 @@ const MUTANTS = {
   'no-wrap': [[/ flex-wrap /, ' ']],
   // long unbroken words may no longer break inside the warning
   'no-break': [[/ \[overflow-wrap:anywhere\]/, '']],
-  // the separator dot shows on a phone, where it can start a line
-  'dot-on-phone': [[/class="hidden sm:inline"/, 'class="inline"']],
-  // NOT mutants: dropping `whitespace-nowrap` from the countdown or the Stop button, or `shrink-0` from its form,
-  // survives, because both are narrower than the 288px a 320px phone leaves them, so nothing makes them wrap.
-  // They stay in the markup as guards for a longer translation, not because a measurement here needs them.
+};
+// The assertion each mutant must be killed BY. A mutant that fails some other way (an exception, a leg
+// that never ran) is not a kill; it is reported UNSOUND (exit 3).
+const KILLED_BY = {
+  'no-wrap': /scrolls sideways|past the viewport|left of the viewport/,
+  'no-break': /scrolls sideways|past the viewport|left of the viewport/,
 };
 const mutantName = process.env.BANNER_MUTANT ?? null;
 const PAGE = /\/components\/ImpersonationBanner\.svelte$/;
 const stub = (name) => resolve('src/lib/test/stubs', name);
 const HARNESS = '/src/lib/test/fixtures/impersonation-banner-harness.ts';
+const HOUR = 3_600_000;
 const NAMES = {
-  short: 'Sample User',
-  spaced: 'Alexandria Montgomery-Featherstonehaugh Jr',
-  handle: '@' + 'x'.repeat(55),
+  short: { name: 'Sample User', ms: HOUR },
+  'short-minutes': { name: 'Sample User', ms: 30 * 60_000 }, // the minutes-only countdown ("30m")
+  spaced: { name: 'Alexandria Montgomery-Featherstonehaugh Jr', ms: HOUR },
+  handle: { name: '@' + 'x'.repeat(55), ms: HOUR },
 };
-const SHORT_HEIGHT = { 320: 137, 390: 97 }; // what the short name takes today (the issue's measurement)
+// What the short name takes on main (acceptance 5 and 6 of https://github.com/hadron-memory/hadron-portal/issues/3132#issuecomment-7654491967):
+// the banner is no taller than this for the short name. Acceptance 5 names 320 and 390 (touch, where Stop is 44px tall);
+// 640 is acceptance 6.
+const SHORT_HEIGHT = { 320: 137, 390: 97, 640: 63 };
+// The spaced name at 640 was 63px on main, with the countdown wrapping inside itself; it is 67px now, one more row gap (4px),
+// with no overflow and the countdown whole. Pinned at 70 so a further row cannot slip in, not claimed as "no worse".
+const SPACED_HEIGHT = { 640: 70 };
 
 const UNSOUND = 3;
 const unsound = (msg) => { console.error(`UNSOUND: ${msg}`); process.exit(UNSOUND); };
@@ -98,7 +107,6 @@ function measure() {
   const expiry = banner.querySelector('[aria-live="off"]');
   const range = document.createRange(); range.selectNodeContents(expiry);
   const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
-  const dot = banner.querySelector('[aria-hidden="true"]');
   const strong = banner.querySelector('strong');
   return {
     pageOverflow: document.documentElement.scrollWidth - vw,
@@ -107,7 +115,8 @@ function measure() {
     stopVisible: sb.left >= 0 && sb.right <= vw && sb.width >= stop.scrollWidth - 1,
     stopWidth: sb.width, stopScroll: stop.scrollWidth,
     expiryLines: tops.size,
-    dotShown: dot ? getComputedStyle(dot).display !== 'none' : /^·/.test(expiry.textContent.trim()),
+    stopLines: (() => { const r = document.createRange(); r.selectNodeContents(stop); return new Set([...r.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top))).size; })(),
+    startsWithDot: /^·/.test(expiry.textContent.trim()),
     nameBroken: strong.getBoundingClientRect().height > 0,
     text: banner.textContent.replace(/\s+/g, ' ').trim(),
     alertOnlyWarning: !banner.querySelector('[role="alert"]').textContent.includes('expires'),
@@ -122,13 +131,21 @@ const settle = (page) => page.evaluate(async () => {
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 });
 
+// Control: the watcher must see a full reload at all, or every run below could pass or fail under one unseen.
+{
+  const probe = reloads.mark();
+  server.environments.client.hot.send({ type: 'full-reload' });
+  if (!(reloads.explain(probe, 'control') instanceof ViteReloadError)) unsound('the Vite reload watcher did not see a full reload; it proves nothing');
+}
+const runMark = reloads.mark();
 try {
   await server.listen();
   const origin = server.resolvedUrls.local[0];
   const css = await (await fetch(new URL('src/app.css?direct', origin))).text();
   browser = await chromium.launch({ headless: true });
   if (process.env.BANNER_SHOTS) await mkdir(process.env.BANNER_SHOTS, { recursive: true });
-  for (const width of [320, 390, 430, 1280]) for (const dark of [false, true]) for (const [kind, name] of Object.entries(NAMES)) {
+  for (const width of [320, 390, 430, 640, 768, 1280]) for (const dark of [false, true]) for (const [kind, { name, ms }] of Object.entries(NAMES)) {
+    const legMark = reloads.mark();
     const leg = `${width}/${dark ? 'dark' : 'light'}/${kind}`;
     const page = await browser.newPage({ viewport: { width, height: 700 }, hasTouch: width < 600 });
     opened.push(page);
@@ -145,10 +162,10 @@ try {
       document.body.className = 'bg-white text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100';
       document.body.innerHTML = '<div id="fixture"></div><main class="p-4">Page content</main>';
     }, { css, dark });
-    await page.evaluate(async ({ harness, name }) => {
+    await page.evaluate(async ({ harness, name, ms }) => {
       const h = await import(/* @vite-ignore */ harness);
-      window.stopBanner = h.mountBanner(document.getElementById('fixture'), name, 3_600_000);
-    }, { harness: HARNESS, name });
+      window.stopBanner = h.mountBanner(document.getElementById('fixture'), name, ms);
+    }, { harness: HARNESS, name, ms });
     await page.locator('#fixture > div').waitFor();
     await settle(page);
     if (process.env.BANNER_SHOTS) await page.screenshot({ path: `${process.env.BANNER_SHOTS}/banner-${leg.replaceAll('/', '-')}.png` });
@@ -160,8 +177,11 @@ try {
     check(m.over <= 0.5, `banner content ends ${m.over.toFixed(1)}px past the viewport`);
     check(m.stopVisible, `Stop impersonating is clipped or squeezed (${m.stopWidth.toFixed(0)}px of ${m.stopScroll}px)`);
     check(m.expiryLines === 1, `the countdown wraps over ${m.expiryLines} lines`);
-    if (width < 640) check(!m.dotShown, 'the separator dot shows on a phone, where it can start a line');
-    if (kind === 'short' && SHORT_HEIGHT[width]) check(m.height <= SHORT_HEIGHT[width] + 0.5, `the banner is ${m.height.toFixed(0)}px tall, taller than today's ${SHORT_HEIGHT[width]}px`);
+    check(!m.startsWithDot, 'the countdown starts with a separator dot, which can start a line');
+    check(m.stopLines === 1, `the Stop label wraps over ${m.stopLines} lines`);
+    if (kind.startsWith('short') && SHORT_HEIGHT[width]) check(m.height <= SHORT_HEIGHT[width] + 0.5, `the banner is ${m.height.toFixed(0)}px tall, taller than today's ${SHORT_HEIGHT[width]}px`);
+    if (kind === 'spaced' && SPACED_HEIGHT[width]) check(m.height <= SPACED_HEIGHT[width] + 0.5, `the banner is ${m.height.toFixed(0)}px tall, taller than today's ${SPACED_HEIGHT[width]}px`);
+    if (width >= 768 && kind.startsWith('short')) check(m.height < 60, `at ${width} the banner is ${m.height.toFixed(0)}px tall, not one row`);
     if (width === 1280) check(m.height < 60, `at 1280 the banner is ${m.height.toFixed(0)}px tall, not one row`);
     check(m.alertOnlyWarning && m.liveOff, 'the alert must wrap only the static warning and the countdown stay aria-live=off outside it');
     check(m.formAction === '/app/impersonation/stop' && m.formMethod === 'post', `the Stop form posts to ${m.formAction}`);
@@ -171,8 +191,10 @@ try {
     check(await page.evaluate(() => document.activeElement?.tagName === 'BUTTON'), 'Tab does not reach the Stop button');
     console.log(`${leg}: ${m.height.toFixed(0)}px tall, overflow ${Math.max(m.pageOverflow, 0)}px`);
     await page.evaluate(() => window.stopBanner?.());
+    const reloaded = reloads.explain(legMark, leg);
+    if (reloaded) throw reloaded;
   }
-} catch (e) { thrown = e; } finally {
+} catch (e) { thrown = reloads.explain(runMark, 'impersonation banner', e); } finally {
   for (const p of opened) if (p.navigations > 1) failures.unshift(`UNSOUND reload: ${p.navigations} navigations`);
   await browser?.close();
   await server.close();
@@ -180,7 +202,15 @@ try {
 if (mutantName && !mutantApplied) unsound(mutantFailure ?? `mutant ${mutantName} never applied`);
 if (opened.some((p) => p.navigations > 1)) unsound('a page reloaded under a leg (late dependency optimisation); re-run');
 if (thrown instanceof ViteReloadError) unsound(thrown.message);
-if (thrown) { if (mutantName) { console.log(`KILLED ${mutantName}: ${thrown.message}`); process.exit(1); } console.error(thrown); process.exit(1); }
-if (failures.length) { for (const f of failures) console.error(`FAIL ${f}`); if (mutantName) console.log(`KILLED ${mutantName}`); process.exit(1); }
+// Anything else thrown is not a verdict on the layout: with a mutant it is not a kill either.
+if (thrown) { console.error(thrown); if (mutantName) unsound(`mutant ${mutantName} ended in an exception, not in a failed check`); process.exit(1); }
+if (failures.length) {
+  for (const f of failures) console.error(`FAIL ${f}`);
+  if (mutantName) {
+    if (!failures.some((f) => KILLED_BY[mutantName].test(f))) unsound(`mutant ${mutantName} failed, but not by the assertion it targets (${KILLED_BY[mutantName]})`);
+    console.log(`KILLED ${mutantName}`); process.exit(1);
+  }
+  process.exit(1);
+}
 if (mutantName) { console.error(`SURVIVED ${mutantName}`); process.exit(2); }
 console.log('impersonation banner layout: all legs pass');
