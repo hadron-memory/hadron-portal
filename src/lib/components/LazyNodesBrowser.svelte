@@ -240,7 +240,7 @@
       async () => {
         const row = statusEls.get(key);
         if (row) return row;
-        treeNote = t('nodes-tab.no-more-nodes', 'No more nodes.');
+        treeNote = t('nodes-tab.none-added', 'No nodes were added.');
         await tick();
         return noteEl;
       },

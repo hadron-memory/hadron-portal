@@ -115,7 +115,7 @@ for (const c of cases) {
       expect(active()!.textContent!.trim()).not.toBe('');
     } else {
       expect(active()).toBe(mounted!.target.querySelector('[data-testid="tree-note"]'));
-      expect(active()!.textContent).toBe('No more nodes.');
+      expect(active()!.textContent).toBe('No nodes were added.');
     }
     expect(active()!.getAttribute('tabindex')).toBe('-1');
   });
@@ -176,4 +176,39 @@ it('a reader who moved focus elsewhere while it read is neither refocused nor sc
   await new Promise((r) => setTimeout(r, 50));
   expect(active()).toBe(elsewhere);
   expect(scroller.scrollTop).toBe(0);
+});
+
+it('nested Load more followed by another page moves focus to the first item it added', async () => {
+  const d = deferred();
+  queue('', null, page([row('f')]));
+  queue('f', null, page([row('f:1')], 'c2'));
+  queue('f', 'c2', d.promise);
+  mount();
+  await vi.waitFor(() => expect(mounted!.target.querySelector('button[aria-label="Expand"]')).not.toBeNull());
+  mounted!.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!.click();
+  await vi.waitFor(() => expect(button('Load more nodes')).toBeDefined());
+  const control = button('Load more nodes')!;
+  control.focus();
+  control.click();
+  await vi.waitFor(() => expect(control.getAttribute('aria-disabled')).toBe('true'));
+  d.resolve(page([row('f:2'), row('f:3')], 'c3'));
+  await vi.waitFor(() => expect(control.isConnected).toBe(false));
+  await vi.waitFor(() => expect(active()?.getAttribute('aria-label')).toBe('Expand'));
+  expect(active()!.closest('li')).toBe(itemRow('f:2'));
+});
+
+it('a page that adds nothing but has more after it moves focus to the tree status line', async () => {
+  const d = deferred();
+  queue('', null, page([row('t1')], 'c1'));
+  queue('', 'c1', d.promise);
+  mount();
+  await vi.waitFor(() => expect(button('Load more nodes')).toBeDefined());
+  const control = button('Load more nodes')!;
+  control.focus();
+  control.click();
+  await vi.waitFor(() => expect(control.getAttribute('aria-disabled')).toBe('true'));
+  d.resolve(page([], 'c2'));
+  await vi.waitFor(() => expect(control.isConnected).toBe(false));
+  await vi.waitFor(() => expect(active()).toBe(mounted!.target.querySelector('[data-testid="tree-note"]')));
+  expect(active()!.textContent).toBe('No nodes were added.');
 });
