@@ -70,10 +70,16 @@ const SCANNED = ['src', 'scripts'];
 const SKIP_DIRS = new Set(['node_modules', '.svelte-kit']);
 const EXT = /\.(ts|js|mjs|cjs|svelte|graphql|json)$/;
 
-function allowed(path: string, line: string) {
+/**
+ * What is left of a line once the text its file's scoped entry allows is removed (portal#3068). A
+ * scoped entry exempts the text its patterns match, not the whole line, so a second mint surface
+ * appended to an allowed fixture line is still scanned. `null` means the whole file is allowed.
+ */
+function unallowedText(path: string, line: string): string | null {
   const entry = ALLOWLIST.get(path);
-  if (entry === undefined) return false;
-  return typeof entry === 'string' || entry.lines.some((re) => re.test(line));
+  if (entry === undefined) return line;
+  if (typeof entry === 'string') return null;
+  return entry.lines.reduce((rest, re) => rest.replace(new RegExp(re.source, re.flags.replace('g', '') + 'g'), ' '), line);
 }
 
 function walk(dir: string, out: string[]) {
@@ -90,8 +96,9 @@ function findMintReferences(files: Array<{ path: string; text: string }>) {
   const hits: string[] = [];
   for (const { path, text } of files) {
     text.split('\n').forEach((line, i) => {
-      if (allowed(path, line)) return;
-      for (const [surface, re] of MINT_SURFACES) if (re.test(line)) hits.push(`${path}:${i + 1} ${surface}`);
+      const rest = unallowedText(path, line);
+      if (rest === null) return;
+      for (const [surface, re] of MINT_SURFACES) if (re.test(rest)) hits.push(`${path}:${i + 1} ${surface}`);
     });
   }
   return hits;
