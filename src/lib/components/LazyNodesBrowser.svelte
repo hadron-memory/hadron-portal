@@ -206,14 +206,15 @@
   // The visible verbs stay short; the accessible name identifies the folder
   // and whether it comes from an inherited memory. TOP is not a folder loc.
   const folderActionName = (action: 'retry' | 'more', memory: string, loc: string) => {
-    if (loc === TOP) return action === 'retry' ? t('nodes-tab.retry', 'Retry') : t('nodes-tab.more-nodes', 'Load more nodes');
+    const verb = action === 'retry' ? t('nodes-tab.retry', 'Retry') : t('nodes-tab.more-nodes', 'Load more nodes');
+    if (loc === TOP) return verb;
     const inherited = memory !== memoryId;
-    if (action === 'retry') return inherited
-      ? t('nodes-tab.retry-inherited-folder', 'Retry inherited folder {loc}', { loc })
-      : t('nodes-tab.retry-folder', 'Retry folder {loc}', { loc });
-    return inherited
-      ? t('nodes-tab.more-inherited-folder', 'Load more nodes in inherited folder {loc}', { loc })
-      : t('nodes-tab.more-folder', 'Load more nodes in folder {loc}', { loc });
+    const vars = { verb, loc };
+    const name = action === 'retry'
+      ? (inherited ? t('nodes-tab.retry-inherited-folder-name', '{verb} inherited folder {loc}', vars) : t('nodes-tab.retry-folder-name', '{verb} folder {loc}', vars))
+      : (inherited ? t('nodes-tab.more-inherited-folder-name', '{verb} in inherited folder {loc}', vars) : t('nodes-tab.more-folder-name', '{verb} in folder {loc}', vars));
+    // A translated phrase that drops {verb} must not hide the visible label.
+    return name.includes(verb) ? name : `${verb} ${name}`;
   };
 
   // Bounded window: only the rows in (and just around) the scroller's viewport are mounted.
