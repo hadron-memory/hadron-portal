@@ -9,6 +9,8 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
   import { invalidateAll } from '$app/navigation';
+  import type { SubmitFunction } from '@sveltejs/kit';
+  import { RetryFocus } from '$lib/retry-focus.svelte';
   import Urn from '$lib/components/Urn.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import ApproveRevisionButton from '$lib/components/ApproveRevisionButton.svelte';
@@ -109,19 +111,32 @@
     return o ? `${o.key}: ${o.label}` : (key ?? '');
   };
 
-  // One click, one request: every answer button is disabled while a post is in flight.
-  let posting = $state(false);
-  function guarded() {
-    posting = true;
-    return async ({ update, result: r }: { update: (o?: { reset?: boolean }) => Promise<void>; result: { type: string; data?: { reload?: boolean } } }) => {
+  // portal#3111: keyboard focus stays in the card across a write. The buttons are `aria-disabled`, never `disabled` (the
+  // browser blurs a focused button that becomes disabled), so the block on a second request is here, in the submit. Once
+  // the answer lands focus is back on the pressed button, or on the card's heading when the write removed it.
+  const focus = new RetryFocus();
+  let section = $state<HTMLElement>();
+  const guarded: SubmitFunction = ({ cancel, submitter, formElement }) => {
+    // One click, one request.
+    if (focus.pending || submitter?.getAttribute('aria-disabled') === 'true') return cancel();
+    let settle!: () => void;
+    void focus.run(
+      submitter ?? formElement,
+      () => new Promise<void>((resolve) => (settle = resolve)),
+      () => section?.querySelector<HTMLElement>('#question-card-title'),
+      () => null,
+      '',
+      { keepControl: true },
+    );
+    return async ({ update, result: r }) => {
       try {
         await update({ reset: r.type === 'success' });
         if (r.type === 'failure' && r.data?.reload) await invalidateAll();
       } finally {
-        posting = false;
+        settle();
       }
     };
-  }
+  };
   const refs = $derived([
     { id: 'blocks', label: t('question.card.blocks', 'Blocks'), items: question.blocks },
     { id: 'sources', label: t('question.card.sources', 'Sources'), items: question.sources },
@@ -131,11 +146,11 @@
   const refText = (r: QuestionRef) => r.ref ?? r.spec ?? r.node ?? '';
   const entryLine = (e: QuestionEntry) => [personLabel(e.by), when(e.at), e.via].filter(Boolean).join(' · ');
 
-  const btn = 'pointer-coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-sky-500 rounded border border-zinc-300 px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800';
+  const btn = 'pointer-coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-sky-500 rounded border border-zinc-300 px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50 aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:aria-disabled:hover:bg-transparent';
   const field = 'pointer-coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-sky-500 w-full rounded border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900';
 </script>
 
-<section data-testid="question-card" aria-labelledby="question-card-title" class="mb-4 min-w-0 rounded-lg border border-zinc-200 p-3 sm:p-4 dark:border-zinc-800">
+<section bind:this={section} data-testid="question-card" aria-labelledby="question-card-title" class="mb-4 min-w-0 rounded-lg border border-zinc-200 p-3 sm:p-4 dark:border-zinc-800">
   <header class="flex flex-wrap items-center gap-2">
     <h2 id="question-card-title" tabindex="-1" class="min-w-0 break-words text-base font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
       {t('question.card.heading-code', 'Question {code}', { code: question.code })}
@@ -190,7 +205,7 @@
               <input type="hidden" name="optionKey" value={o.key} />
               {#if actionRef}<input type="hidden" name="ref" value={actionRef} />{/if}
               <input type="hidden" name="revision" value={question.revSeq} />
-              <button type="submit" class={btn} disabled={posting || standing}>{t('question.card.answer-option', 'Answer {key}', { key: o.key })}</button>
+              <button type="submit" class={btn} aria-disabled={focus.pending || standing ? 'true' : undefined}>{t('question.card.answer-option', 'Answer {key}', { key: o.key })}</button>
             </form>
           {/if}
         </li>
@@ -218,7 +233,7 @@
         <label class="text-xs font-medium" for="question-text-reason">{t('question.card.change-reason', 'Reason')}</label>
         <input id="question-text-reason" name="reason" type="text" class={field} />
       {/if}
-      <div><button type="submit" class={btn} disabled={posting}>{t('question.card.send-answer', 'Send answer')}</button></div>
+      <div><button type="submit" class={btn} aria-disabled={focus.ariaDisabled()}>{t('question.card.send-answer', 'Send answer')}</button></div>
     </form>
   {/if}
 
@@ -276,7 +291,7 @@
       <input type="hidden" name="revision" value={question.revSeq} />
       <label class="text-xs font-medium" for="question-undo-reason">{t('question.card.undo-reason', 'Reason')}</label>
       <input id="question-undo-reason" name="reason" type="text" class={field} />
-      <div><button type="submit" class={btn} disabled={posting}>{t('question.card.undo', 'Undo')}</button></div>
+      <div><button type="submit" class={btn} aria-disabled={focus.ariaDisabled()}>{t('question.card.undo', 'Undo')}</button></div>
     </form>
   {/if}
 
@@ -298,7 +313,7 @@
         <input type="hidden" name="revision" value={question.revSeq} />
         <label class="text-xs font-medium" for="question-withdraw-reason">{t('question.card.withdraw-reason', 'Reason')}</label>
         <input id="question-withdraw-reason" name="reason" type="text" required class={field} />
-        <div><button type="submit" class={btn} disabled={posting}>{t('question.card.withdraw-submit', 'Withdraw')}</button></div>
+        <div><button type="submit" class={btn} aria-disabled={focus.ariaDisabled()}>{t('question.card.withdraw-submit', 'Withdraw')}</button></div>
       </form>
     </details>
   {/if}

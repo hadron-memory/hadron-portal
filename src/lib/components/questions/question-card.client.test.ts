@@ -463,6 +463,13 @@ describe('question card keeps keyboard focus across a write (portal#3111)', () =
     await press(m, OPTION_A, { next: answered, meanwhile: () => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); } });
     expect(document.activeElement).toBe(document.body);
   });
+  it('a second submit in the same tick, before the buttons say so, is cancelled too', async () => {
+    const m = mountLive();
+    const first = beginEnhanced($<HTMLFormElement>(m, OPTION_A));
+    const second = submitEnhanced($<HTMLFormElement>(m, TEXT));
+    expect((await second).cancelled).toBe(true);
+    await (await first)({ type: 'success', status: 200, data: {} });
+  });
   it('one click sends one request: a second activation while in flight, or of the standing answer, is cancelled', async () => {
     const m = mountLive();
     const first = await beginEnhanced($<HTMLFormElement>(m, OPTION_A));
