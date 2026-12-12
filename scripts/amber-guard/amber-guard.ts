@@ -14,7 +14,7 @@ function closed(expression: Node | undefined): boolean {
     case 'Literal': return typeof expression.value === 'string' || typeof expression.value === 'boolean' || expression.value === null;
     case 'ConditionalExpression': return closed(expression.consequent as Node) && closed(expression.alternate as Node);
     case 'LogicalExpression': return closed(expression.left as Node) && closed(expression.right as Node);
-    case 'BinaryExpression': return expression.operator === '+' && closed(expression.left as Node) && closed(expression.right as Node);
+    case 'BinaryExpression': return expression.operator === '+' && staticSvelteString(expression) !== null;
     // Interpolation can assemble tokens across several fragments. Keep it
     // unresolved rather than treating each fragment as a complete class.
     case 'TemplateLiteral': return (expression.expressions as Node[]).length === 0;
@@ -48,16 +48,20 @@ export function inspectSource(file: string, source: string): Finding[] {
   };
   // Scan whole source, including script-built classes and light-mode variants.
   // Comments are conservative hits; only a dark variant is outside this guard.
-  for (const match of source.matchAll(/(?<![\w-])text-amber-(?:50|[1-7]00)(?![\w-])/g)) {
+  for (const match of (file.endsWith('.json') ? [] : source.matchAll(/(?<![\w-])text-amber-(?:50|[1-7]00)(?![\w-])/g))) {
     const prefix = source.slice(source.lastIndexOf('\n', match.index - 1) + 1, match.index).match(/([^\s"'`{}]+:)$/)?.[1] ?? '';
     if (prefix.split(':').includes('dark')) continue;
     findings.push({ file, kind: 'weak', signature: `${match[0]} @ ${signature(source, match.index)}` });
   }
-  for (const match of source.matchAll(/\bcolor\s*:\s*(?:var\(\s*--color-amber-(?:50|[1-7]00)(?:\s*,[^)]*)?\s*\)|#(?:ffd166|ffb703|fb8500|e07600|c46700)\b)/gi)) {
+  for (const match of source.matchAll(/(?<![\w-])color\s*:\s*(?:var\(\s*--color-amber-(?:50|[1-7]00)(?:\s*,[^)]*)?\s*\)|#(?:ffd166|ffb703|fb8500|e07600|c46700)\b)/gi)) {
     findings.push({ file, kind: 'weak', signature: `${normalize(match[0])} @ ${signature(source, match.index)}` });
   }
+  for (const match of source.matchAll(/(?<![\w-])text-(?:\[#(?:ffd166|ffb703|fb8500|e07600|c46700)\]|\[var\(--color-amber-(?:50|[1-7]00)\)\]|\(--color-amber-(?:50|[1-7]00)\))/gi)) {
+    const prefix = source.slice(source.lastIndexOf('\n', match.index - 1) + 1, match.index).match(/([^\s"'`{}]+:)$/)?.[1] ?? '';
+    if (!prefix.split(':').includes('dark')) findings.push({ file, kind: 'weak', signature: `${match[0]} @ ${signature(source, match.index)}` });
+  }
   // A partial dynamically built text class cannot be proven safe from tokens.
-  for (const match of source.matchAll(/(?:text-(?:amber-)?(?=\$\{|\{|['"`]\s*\+)|['"`]text['"`]\s*\+|text\$\{)/g)) {
+  for (const match of source.matchAll(/(?<![\w-])(?:text-(?:amber-)?(?=\$\{|\{|['"`]\s*\+)|['"`]text['"`]\s*\+|text\$\{)/g)) {
     findings.push({ file, kind: 'unresolved', signature: `partial text class @ ${signature(source, match.index)}` });
   }
   if (file.endsWith('.html')) {
@@ -99,6 +103,9 @@ export function inspectSource(file: string, source: string): Finding[] {
     };
     const visit = (node: ts.Node): void => {
       if (ts.isStringLiteralLike(node)) encodedTokens(node.text, offset + node.getStart(ast), offset + node.end);
+      if (ts.isPropertyAssignment(node) && ((ts.isIdentifier(node.name) && node.name.text === 'color') || (ts.isStringLiteralLike(node.name) && node.name.text === 'color')) && ts.isStringLiteralLike(node.initializer) && /^(?:#(?:ffd166|ffb703|fb8500|e07600|c46700)|var\(\s*--color-amber-(?:50|[1-7]00)\s*\))$/i.test(node.initializer.text)) {
+        findings.push({ file, kind: 'weak', signature: `object color @ ${normalize(source.slice(offset + node.getStart(ast), offset + node.end))}` });
+      }
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
         const value = staticTsString(node);
         if (value !== null) encodedTokens(value, offset + node.getStart(ast), offset + node.end);
@@ -109,6 +116,15 @@ export function inspectSource(file: string, source: string): Finding[] {
         } else if (!closedTs(node.right)) {
           findings.push({ file, kind: 'unresolved', signature: `dynamic style color @ ${normalize(source.slice(offset + node.getStart(ast), offset + node.end))}` });
         }
+      }
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left) && node.left.name.text === 'cssText' && ts.isPropertyAccessExpression(node.left.expression) && node.left.expression.name.text === 'style' && !closedTs(node.right)) {
+        findings.push({ file, kind: 'unresolved', signature: `dynamic cssText @ ${normalize(source.slice(offset + node.getStart(ast), offset + node.end))}` });
+      }
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'setProperty' && ts.isPropertyAccessExpression(node.expression.expression) && node.expression.expression.name.text === 'style' && node.arguments.length >= 2 && (!ts.isStringLiteralLike(node.arguments[0]) || node.arguments[0].text.toLowerCase() === 'color') && !closedTs(node.arguments[1])) {
+        findings.push({ file, kind: 'unresolved', signature: `dynamic style property @ ${normalize(source.slice(offset + node.getStart(ast), offset + node.end))}` });
+      }
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'setProperty' && ts.isPropertyAccessExpression(node.expression.expression) && node.expression.expression.name.text === 'style' && node.arguments.length >= 2 && ts.isStringLiteralLike(node.arguments[0]) && node.arguments[0].text.toLowerCase() === 'color' && ts.isStringLiteralLike(node.arguments[1]) && /^(?:#(?:ffd166|ffb703|fb8500|e07600|c46700)|var\(\s*--color-amber-(?:50|[1-7]00)\s*\))$/i.test(node.arguments[1].text)) {
+        findings.push({ file, kind: 'weak', signature: `style color @ ${normalize(source.slice(offset + node.getStart(ast), offset + node.end))}` });
       }
       if (ts.isTemplateExpression(node)) {
         const parts = node.templateSpans.map((span) => staticTsString(span.expression));
@@ -167,6 +183,19 @@ export function inspectSource(file: string, source: string): Finding[] {
       if (!value || typeof value !== 'object') return;
       if (Array.isArray(value)) { value.forEach(walk); return; }
       const node = value as Node;
+      if (node.type === 'ExpressionTag' && node.expression && typeof node.expression.start === 'number' && typeof node.expression.end === 'number') {
+        const start = node.expression.start;
+        inspectScript(`(${source.slice(start, node.expression.end)})`, start - 1);
+      }
+      if ((node.type === 'Attribute' && node.name === 'style') || (node.type === 'StyleDirective' && node.name === 'color')) {
+        const parts = Array.isArray(node.value) ? node.value as Node[] : [node.value as Node];
+        if (parts.some((part) => part?.type === 'ExpressionTag' && !closed(part.expression))) findings.push({ file, kind: 'unresolved', signature: `dynamic style @ ${normalize(source.slice(node.start, node.end))}` });
+        const raw = source.slice(node.start, node.end);
+        if (node.type === 'StyleDirective' && /(?:#(?:ffd166|ffb703|fb8500|e07600|c46700)|--color-amber-(?:50|[1-7]00))/i.test(raw)) findings.push({ file, kind: 'weak', signature: `style color @ ${normalize(raw)}` });
+      }
+      if (node.type === 'Attribute' && node.name === 'fill' && /#(?:ffd166|ffb703|fb8500|e07600|c46700)\b/i.test(source.slice(node.start, node.end))) {
+        findings.push({ file, kind: 'weak', signature: `fill @ ${normalize(source.slice(node.start, node.end))}` });
+      }
       if (node.type === 'Attribute' && node.name === 'class') {
         const parts = Array.isArray(node.value) ? node.value as Node[] : [node.value as Node];
         if (parts.some((part) => part.type === 'ExpressionTag' && !closed(part.expression))) {

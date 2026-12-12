@@ -2,6 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { inspectSource, validateFindings } from './amber-guard';
 
 describe('amber text guard', () => {
+  it('catches review cases for composed classes, inline writes and styles', () => {
+    for (const source of ["<p class={'text-amber' + (x ? '-600' : '')}>x</p>", '<button onclick={(e) => e.currentTarget.className = cls}>x</button>', '<button onclick={() => el.classList.add(cls)}>x</button>', '<p style="color: {c}">x</p>', '<p style={s}>x</p>', '<p style:color={c}>x</p>']) {
+      expect(inspectSource('src/example.svelte', source).some((x) => x.kind === 'unresolved'), source).toBe(true);
+    }
+    for (const source of ['el.style.cssText = x;', "el.style.setProperty('color', x);"]) {
+      expect(inspectSource('src/example.ts', source).some((x) => x.kind === 'unresolved'), source).toBe(true);
+    }
+    for (const source of ['<p class="text-[#c46700]">x</p>', '<p class="text-[var(--color-amber-600)]">x</p>', '<p class="text-(--color-amber-600)">x</p>', '<p style:color="#c46700">x</p>', '<p style:color="var(--color-amber-600)">x</p>', '<svg><text fill="#c46700">x</text></svg>']) {
+      expect(inspectSource('src/example.svelte', source).some((x) => x.kind === 'weak'), source).toBe(true);
+    }
+    expect(inspectSource('src/example.css', '.x { background-color: #c46700; border-color: #c46700; }')).toEqual([]);
+    expect(inspectSource('src/example.ts', "const styles = { color: '#c46700' };").some((x) => x.kind === 'weak')).toBe(true);
+    expect(inspectSource('src/example.ts', "el.style.setProperty('color', '#c46700');").some((x) => x.kind === 'weak')).toBe(true);
+    expect(inspectSource('src/example.json', '{"class":"text-amber-600"}').filter((x) => x.kind === 'weak')).toHaveLength(1);
+  });
   it('flags new weak text regardless of size inheritance or class order', () => {
     const source = '<div class="text-sm"><span class="font-medium text-amber-600">A</span><p class="dark:text-amber-300 text-amber-700 text-sm">B</p></div>';
     const found = inspectSource('src/example.svelte', source);
