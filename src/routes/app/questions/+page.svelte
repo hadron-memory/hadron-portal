@@ -28,6 +28,9 @@
   const total = $derived(data.waiting.kind === 'ok' ? data.waiting.total : 0);
   const capped = $derived(data.waiting.kind === 'ok' && data.waiting.total > data.waiting.items.length);
 
+  // The whole list, read successfully. A failed, too-large or capped read says nothing about a question it leaves out.
+  const wholeList = (read: PageData['waiting']) => (read.kind === 'ok' && read.total <= read.items.length ? read.items : null);
+
   let shown = $state<WaitingRow[]>(untrack(() => fresh));
   // A row that was answered (or tried) here, as it stood at submit. SvelteKit's `update()` re-reads the page BEFORE it applies the
   // action result, so the read that drops an answered row can land first: the row is therefore kept at submit, never when the result
@@ -73,17 +76,17 @@
         delete answeredHere[row.id];
       }
       // The read ran before this result, so one that no longer lists an undone question has not dropped its row yet.
-      const gone = f.kind !== 'answerQuestion' && data.waiting.kind === 'ok' && !data.waiting.items.some((r) => r.id === row.id);
+      const listed = wholeList(data.waiting);
+      const gone = f.kind !== 'answerQuestion' && !!listed && !listed.some((r) => r.id === row.id);
       // A new array, never `shown[i] = merged`: the table keeps its rows until the data's identity changes (QA F8).
       shown = gone ? shown.filter((r) => r.id !== row.id) : shown.map((r) => (r.id === row.id ? merged : r));
     });
   });
-  // Only a successful read of the whole list says a question is no longer waiting: a failed, too-large or capped one says
-  // nothing either way. An answer accepted from here leaves the list too, and is not this case.
+  // Only the whole list says a question is no longer waiting. An answer accepted from here leaves the list too, and is not this case.
   $effect(() => {
-    const read = data.waiting;
-    if (read.kind !== 'ok' || read.total > read.items.length) return;
-    const listed = new Set(read.items.map((r) => r.id));
+    const items = wholeList(data.waiting);
+    if (!items) return;
+    const listed = new Set(items.map((r) => r.id));
     for (const id of Object.keys(refusals)) {
       if (!writing[id] && !answeredHere[id]) stopped[id] = !listed.has(id);
     }
