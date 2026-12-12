@@ -28,6 +28,9 @@ let approvalState: 'NOT_APPROVED' | 'APPROVED' | 'NOT_APPLICABLE' = 'NOT_APPROVE
 let asQuestion = false;
 let questionState = 'ANSWERED_UNCONFIRMED';
 let canWrite = true;
+/** Every POST the page's forms sent, as kit's enhance would: the stub form driver sends none itself, so `post()` stands in for it. */
+let posts: string[] = [];
+const post = async (form: HTMLFormElement) => { await fetch(form.action, { method: 'POST', body: new FormData(form) }); };
 
 const node = () => ({
   role: asQuestion ? 'question' : 'info',
@@ -54,7 +57,8 @@ const QUESTION = () => ({
 });
 
 beforeEach(() => {
-  revision = 4; approvalState = 'NOT_APPROVED'; asQuestion = false; questionState = 'ANSWERED_UNCONFIRMED'; canWrite = true;
+  revision = 4; approvalState = 'NOT_APPROVED'; asQuestion = false; questionState = 'ANSWERED_UNCONFIRMED'; canWrite = true; posts = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: { method?: string }) => { if (init?.method === 'POST') posts.push(String(url)); return new Response('{}'); }));
   mockRequest.mockReset();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   setStubPage('http://localhost/app/memories/mem-A/nodes/leaf-pk', { id: 'mem-A', nodeId: 'leaf-pk' });
@@ -70,7 +74,7 @@ beforeEach(() => {
   });
 });
 const mounted: Array<Mounted<Record<string, unknown>>> = [];
-afterEach(() => { while (mounted.length) mounted.pop()!.unmount(); });
+afterEach(() => { while (mounted.length) mounted.pop()!.unmount(); vi.unstubAllGlobals(); });
 
 async function settle() { for (let i = 0; i < 10; i++) await tick(); flushSync(); }
 const loadData = async () => ({
@@ -104,7 +108,7 @@ const refusal = (status: number, text: string) => ({
 });
 /** Press Approve and deliver `result`: kit hands the answer to the page as its `form` prop as well. */
 async function press(form: HTMLFormElement, result: ReturnType<typeof refusal>) {
-  await submitEnhancedWithResult(form, result, { update: async () => {} });
+  await submitEnhancedWithResult(form, result, { update: async () => {}, beforeResult: () => post(form) });
   props.form = result.data;
   await settle();
 }
@@ -237,16 +241,13 @@ describe('portal#3144: the refusal outlasts the reload', () => {
     expect(alertsWith(target, REFUSAL)).toHaveLength(1);
   });
 
-  it('a refusal and its reload send nothing: no submit fires, and one press is one submit', async () => {
+  it('one press is one POST: the refusal and its reloads send nothing more', async () => {
     const { target } = await mountPage();
     const form = await waitForApprove(target);
-    let submits = 0;
-    const count = () => { submits++; };
-    form.addEventListener('submit', count);
     await press(form, refusal(409, REFUSAL));
+    expect(posts).toHaveLength(1);
     await reload(); await reload();
-    expect(submits).toBe(0);
-    form.removeEventListener('submit', count);
+    expect(posts).toHaveLength(1);
     expect(alertsWith(target, REFUSAL)).toHaveLength(1);
   });
 
@@ -256,11 +257,15 @@ describe('portal#3144: the refusal outlasts the reload', () => {
     await press(form, refusal(409, REFUSAL));
     await reload();
     const again = await waitForApprove(target);
+    const before = posts.length;
     const finish = await beginEnhanced(again);
+    await post(again);
     await settle();
+    expect(posts).toHaveLength(before + 1);
     expect(alertsWith(target, REFUSAL)).toHaveLength(0);
-    const second = await submitEnhancedWithResult(again, refusal(409, REFUSAL), { update: async () => {} });
+    const second = await submitEnhancedWithResult(again, refusal(409, REFUSAL), { update: async () => {}, beforeResult: () => post(again) });
     expect(second.cancelled).toBe(true);
+    expect(posts).toHaveLength(before + 1);
     await finish(refusal(409, REFUSAL)); props.form = refusal(409, REFUSAL).data; await settle();
     expect(alertsWith(target, REFUSAL)).toHaveLength(1);
   });
@@ -291,5 +296,39 @@ describe('portal#3144: the refusal outlasts the reload', () => {
     const { target } = await mountPage();
     await vi.waitFor(() => expect(target.querySelector('[data-testid=question-approval]')).not.toBeNull());
     expect(approveForm(target)).toBeNull();
+  });
+
+  it('a reload that removes write access keeps the refusal and takes Approve away, on the node page and on the card', async () => {
+    for (const card of [false, true]) {
+      asQuestion = card; canWrite = true;
+      const { target, unmount } = await mountPage();
+      const form = await waitForApprove(target);
+      await press(form, refusal(409, REFUSAL));
+      canWrite = false;
+      await reload();
+      await vi.waitFor(() => expect(approveForm(target)).toBeNull());
+      expect(alertsWith(target, REFUSAL)).toHaveLength(1);
+      unmount(); mounted.pop();
+    }
+  });
+
+  it('question card: another question node whose approval is still loading shows nothing of the first node approval', async () => {
+    asQuestion = true;
+    const { target } = await mountPage();
+    await waitForApprove(target);
+    const here = props.data as { node: { id: string } };
+    props.data = { ...(props.data as object), node: { ...here.node, id: 'other-pk' }, approval: new Promise(() => {}) }; props.form = null; await settle();
+    expect(target.querySelector('[data-testid=question-approval]')).toBeNull();
+    expect(approveForm(target)).toBeNull();
+  });
+
+  it('control: the same deferred transport error, with the reader still on the node, is held through the reload', async () => {
+    const { target } = await mountPage();
+    const form = await waitForApprove(target);
+    const finish = await beginEnhanced(form);
+    await (finish as unknown as (r: unknown) => Promise<void>)({ type: 'error', status: 500, error: new TypeError('Failed to fetch') }).catch(() => {});
+    await settle();
+    await reload();
+    expect(alertsWith(target, 'recorded')).toHaveLength(1);
   });
 });
