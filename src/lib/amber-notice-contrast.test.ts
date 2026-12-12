@@ -39,9 +39,22 @@ function luminance(rgbLinear: [number, number, number]): number {
 }
 
 const theme = readFileSync('node_modules/tailwindcss/theme.css', 'utf8');
+// src/app.css overrides some amber steps with hex values (amber-600/700 are what
+// the app really renders); an override wins over Tailwind's default oklch token.
+const appCss = readFileSync('src/app.css', 'utf8');
+function hexLuminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const lin = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return luminance(lin as [number, number, number]);
+}
 function token(name: string): number {
+  const hex = appCss.match(new RegExp(`--color-${name}:\\s*(#[0-9a-fA-F]{6})`));
+  if (hex) return hexLuminance(hex[1]);
   const m = theme.match(new RegExp(`--color-${name}:\\s*oklch\\(([\\d.]+)%\\s+([\\d.]+)\\s+([\\d.]+)\\)`));
-  if (!m) throw new Error(`no oklch token for ${name}`);
+  if (!m) throw new Error(`no colour token for ${name}`);
   return luminance(oklchToSrgb(Number(m[1]) / 100, Number(m[2]), Number(m[3])));
 }
 function ratio(fg: string, bg: string): number {
@@ -72,5 +85,6 @@ describe('12px amber notices (#3072)', () => {
 
   it('the contrast helper fails the old light classes (guards the helper itself)', () => {
     expect(ratio('amber-600', 'zinc-50')).toBeLessThan(4.5);
+    expect(ratio('amber-700', 'zinc-50')).toBeLessThan(4.5); // app.css #c46700, 3.81:1
   });
 });
