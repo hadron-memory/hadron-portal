@@ -120,6 +120,28 @@ describe('portal#3101 review: the guard itself fails closed', () => {
 		}
 	);
 
+	const two = '  one:\n    runs-on: x\n  ci:\n    runs-on: x\n';
+
+	it('reads a commented `jobs:` header', () => {
+		expect([...jobsOf(`on: push\njobs: # CI jobs\n${two}`).keys()]).toEqual(['one', 'ci']);
+	});
+
+	it('refuses a workflow with no `jobs:` header it can read', () => {
+		expect(() => jobsOf(`on: push\njobs: { one: {} }\n`)).toThrow(/no `jobs:` header/);
+	});
+
+	it('stops at the next top-level key', () => {
+		const text = `jobs:\n${two}\n# why\nconcurrency:\n  group: x\n`;
+		expect([...jobsOf(text).keys()]).toEqual(['one', 'ci']);
+	});
+
+	it('kills a script that ignores SIGTERM', () => {
+		const started = Date.now();
+		const run = runScript('trap "" TERM; sleep 4; true', {}, 200);
+		expect(run.signal).toBe('SIGKILL');
+		expect(Date.now() - started).toBeLessThan(3000);
+	}, 10_000);
+
 	it('stops a script that hangs', () => {
 		const run = runScript('sleep 4; true', {}, 200);
 		expect((run.error as NodeJS.ErrnoException | undefined)?.code).toBe('ETIMEDOUT');
