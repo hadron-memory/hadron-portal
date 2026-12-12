@@ -590,7 +590,7 @@ export const actions: Actions = {
     } catch (e) {
       const code = extractGqlErrorCode(e);
       const text = code === 'REVISION_MISMATCH'
-        ? t('boot.approve.mismatch', 'Someone updated the prompt after you opened it, so nothing was approved. The page has reloaded with the newest revision.')
+        ? t('boot.approve.mismatch', 'Someone updated the prompt after you opened it, so nothing was approved. Review the current revision, then approve it.')
         : approveRefusalText(code);
       return message(form, { type: 'error', text }, { status: approvalRefusalStatus(code) });
     }
