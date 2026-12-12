@@ -7,6 +7,7 @@
   import BootProvenance from '$lib/components/BootProvenance.svelte';
   import AgentMemberRolesEditor from './AgentMemberRolesEditor.svelte';
   import BootPromptSource from './BootPromptSource.svelte';
+  import BootApproveOwner from './BootApproveOwner.svelte';
   import StartBootSource from './StartBootSource.svelte';
   import AgentInheritanceSettings from '$lib/components/AgentInheritanceSettings.svelte';
   import AgentExtendedBy from '$lib/components/AgentExtendedBy.svelte';
@@ -609,20 +610,33 @@
   });
 
   // portal#3152: a refused Approve is held here, above the boot tab, so the reload that follows it (and a
-  // tab that leaves source mode) cannot take it away. It belongs to one Agent: nothing is restored on return.
-  // A late answer cannot put one here: a torn-down tab's handlers are emptied, and the next Agent's form has
-  // another id, so superforms does not apply the result to it either.
+  // tab that leaves source mode) cannot take it away. It belongs to one visit of one Agent's Boot prompt tab:
+  // leaving either drops it, and an answer to a press made before that is dropped too.
   let bootRefusal = $state<string | null>(null);
+  let bootVisit = 0;
+  function leaveBootVisit() { bootVisit++; bootRefusal = null; }
+  function startBootApprove() {
+    bootRefusal = null;
+    const visit = bootVisit;
+    return (refusal: string) => {
+      if (visit !== bootVisit) return false;
+      bootRefusal = refusal;
+      return true;
+    };
+  }
   const bootAgentId = $derived(data.agent.id);
   $effect.pre(() => {
     void bootAgentId;
-    bootRefusal = null;
+    untrack(leaveBootVisit);
+  });
+  $effect.pre(() => {
+    if (activeTab !== 'boot') untrack(leaveBootVisit);
   });
   // Once a read shows the current compiled revision approved, the refusal is history.
   $effect(() => {
     const source = data.bootSource;
-    const compiled = source?.mode === 'source' ? source.compiled : null;
-    if (compiled && compiled.approvedRevision === compiled.revision) bootRefusal = null;
+    const compiled = source?.mode === 'source' || source?.mode === 'compiled-only' ? source.compiled : null;
+    if (bootRefusal !== null && compiled && compiled.approvedRevision === compiled.revision) bootRefusal = null;
   });
 
   function submitMemoryRoleChange(e: Event) {
@@ -1074,34 +1088,40 @@
           <p class="text-sm text-zinc-600 dark:text-zinc-400">{t('agent.boot.source-unreadable', 'You can’t see this Agent’s boot prompt.')}</p>
         {/if}
       </LiveRegion>
-      {#if data.bootSource.mode === 'legacy'}
-        <p class="mb-3 text-sm text-zinc-600 dark:text-zinc-400">{t('agent.boot.no-source', 'This Agent has no boot prompt source yet.')}</p>
-        {#if data.bootSource.canStart}
-          {#key data.bootStartForm.id}<StartBootSource seeded={false} canManage={data.canManageAgent} initial={data.bootStartForm} submitted={bootStartSubmission} />{/key}
-        {/if}
-      {:else if data.bootSource.mode === 'source'}
-        <!-- portal#3152: keyed on the Agent's forms and the source node, not its revision: a reload after a refused
-             Approve must not replace the region that announced it. The lint keys on the revision itself. -->
-        {#key `${data.bootCompileForm.id}:${data.bootSource.node.id}`}
-          <BootPromptSource refusal={bootRefusal} onApproveRefusal={(text) => (bootRefusal = text)} showProvenance={activeTab === 'boot'} agentId={agent.id} shown={activeTab === 'boot'} canManage={data.canManageAgent} source={data.bootSource.node} compiled={data.bootSource.compiled} compileInitial={data.bootCompileForm} approveInitial={data.bootApproveForm} noPointer={data.bootSource.noPointer} compileSubmitted={bootCompileSubmission} approveSubmitted={bootApproveSubmission} />
-        {/key}
-      {:else if data.bootSource.mode === 'compiled-only'}
-        <section data-boot-compiled-only>
-          <p class="mb-2 text-sm text-zinc-600 dark:text-zinc-400">{t('agent.boot.compiled-only', 'You can’t see this Agent’s source, so this is the compiled prompt, read-only.')}</p>
-          <p class="mb-3 text-xs"><Urn value={data.bootSource.compiled.urn} type="node" /> <span class="text-zinc-500 dark:text-zinc-400">{t('agent.boot.source-revision', 'revision {n}', { n: data.bootSource.compiled.revision })}</span></p>
-          <!-- svelte-ignore a11y_no_noninteractive_tabindex: a scrollable text region must be reachable by keyboard (WCAG 2.1.1) -->
-          <pre tabindex="0" aria-label={t('agent.boot.compiled-text-label', 'Compiled prompt text')} class="max-h-[32rem] overflow-auto whitespace-pre-wrap rounded-md border border-zinc-300 bg-zinc-50 p-3 font-mono text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">{data.bootSource.compiled.content}</pre>
-          {#if activeTab === 'boot'}{#key `${data.bootSource.compiled.id}:${data.bootSource.compiled.revision}`}<BootProvenance nodeId={data.bootSource.compiled.id} revision={data.bootSource.compiled.revision} />{/key}{/if}
-        </section>
-      {:else if data.bootSource.mode === 'source-missing'}
-        {#if data.bootSource.canStart}
-          {#key data.bootStartForm.id}<StartBootSource seeded={true} canManage={data.canManageAgent} initial={data.bootStartForm} submitted={bootStartSubmission} />{/key}
-        {/if}
-      {:else if data.bootSource.mode === 'source-unreadable'}
-        <!-- the note is in the region above -->
-      {:else}
-        <p role="alert" class="text-sm text-red-600 dark:text-red-400">{t('agent.boot.unknown', 'The boot prompt could not be loaded. Reload the page to try again.')}</p>
-      {/if}
+      {#key data.bootApproveForm.id}
+        <BootApproveOwner initial={data.bootApproveForm} submitted={bootApproveSubmission} onTab={activeTab === 'boot'} onPress={startBootApprove}>
+          {#snippet children(heldApprove)}
+          {#if data.bootSource.mode === 'legacy'}
+            <p class="mb-3 text-sm text-zinc-600 dark:text-zinc-400">{t('agent.boot.no-source', 'This Agent has no boot prompt source yet.')}</p>
+            {#if data.bootSource.canStart}
+              {#key data.bootStartForm.id}<StartBootSource seeded={false} canManage={data.canManageAgent} initial={data.bootStartForm} submitted={bootStartSubmission} />{/key}
+            {/if}
+          {:else if data.bootSource.mode === 'source'}
+            <!-- portal#3152: keyed on the Agent's forms and the source node, not its revision: a reload after a refused
+                 Approve must not replace the region that announced it. The lint keys on the revision itself. -->
+            {#key `${data.bootCompileForm.id}:${data.bootSource.node.id}`}
+              <BootPromptSource refusal={bootRefusal} {heldApprove} showProvenance={activeTab === 'boot'} agentId={agent.id} shown={activeTab === 'boot'} canManage={data.canManageAgent} source={data.bootSource.node} compiled={data.bootSource.compiled} compileInitial={data.bootCompileForm} approveInitial={data.bootApproveForm} noPointer={data.bootSource.noPointer} compileSubmitted={bootCompileSubmission} approveSubmitted={bootApproveSubmission} />
+            {/key}
+          {:else if data.bootSource.mode === 'compiled-only'}
+            <section data-boot-compiled-only>
+              <p class="mb-2 text-sm text-zinc-600 dark:text-zinc-400">{t('agent.boot.compiled-only', 'You can’t see this Agent’s source, so this is the compiled prompt, read-only.')}</p>
+              <p class="mb-3 text-xs"><Urn value={data.bootSource.compiled.urn} type="node" /> <span class="text-zinc-500 dark:text-zinc-400">{t('agent.boot.source-revision', 'revision {n}', { n: data.bootSource.compiled.revision })}</span></p>
+              <!-- svelte-ignore a11y_no_noninteractive_tabindex: a scrollable text region must be reachable by keyboard (WCAG 2.1.1) -->
+              <pre tabindex="0" aria-label={t('agent.boot.compiled-text-label', 'Compiled prompt text')} class="max-h-[32rem] overflow-auto whitespace-pre-wrap rounded-md border border-zinc-300 bg-zinc-50 p-3 font-mono text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">{data.bootSource.compiled.content}</pre>
+              {#if activeTab === 'boot'}{#key `${data.bootSource.compiled.id}:${data.bootSource.compiled.revision}`}<BootProvenance nodeId={data.bootSource.compiled.id} revision={data.bootSource.compiled.revision} />{/key}{/if}
+            </section>
+          {:else if data.bootSource.mode === 'source-missing'}
+            {#if data.bootSource.canStart}
+              {#key data.bootStartForm.id}<StartBootSource seeded={true} canManage={data.canManageAgent} initial={data.bootStartForm} submitted={bootStartSubmission} />{/key}
+            {/if}
+          {:else if data.bootSource.mode === 'source-unreadable'}
+            <!-- the note is in the region above -->
+          {:else}
+            <p role="alert" class="text-sm text-red-600 dark:text-red-400">{t('agent.boot.unknown', 'The boot prompt could not be loaded. Reload the page to try again.')}</p>
+          {/if}
+          {/snippet}
+        </BootApproveOwner>
+      {/key}
       <!-- Outside source mode there is no step 4, so a held refusal is shown here. -->
       {#if activeTab === 'boot'}
         <div role="alert">{#if bootRefusal !== null && data.bootSource.mode !== 'source'}<p class="mt-3 text-sm text-red-600 dark:text-red-400">{bootRefusal}</p>{/if}</div>
