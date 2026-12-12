@@ -1,7 +1,7 @@
 /**
  * portal#3063: the "Add memory" picker's pool is read when the Memories tab
- * opens, not with every visit to the Agent page. The pool is still the memories
- * of every organization the caller is in (its scope is portal#3066's to rule on).
+ * opens, not with every visit to the Agent page. What it holds is the Agent's own
+ * organization's memories and subscriptions (portal#3066).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
@@ -115,6 +115,18 @@ describe('the Add-memory pool (portal#3063)', () => {
     await open('memories');
     expect(fetchMock).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toContain('Loading memories');
+  });
+
+  it('offers a subscribed memory without putting the Agent\'s organization name on it (portal#3066)', async () => {
+    const pool = { orgs: [{ name: 'Acme', memories: [{ id: 'm-1', name: 'Free', urn: 'hrn:mem:acme.com:free', class: 'knowledge' }], subscriptions: [{ memory: { id: 'm-3', name: 'Borrowed', urn: 'hrn:mem:beta.com:borrowed', class: 'knowledge' } }] }] };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(pool)));
+    await mountPage();
+    await open('memories');
+    await vi.waitFor(() => expect(addForm()).not.toBeNull());
+    await offered();
+    const cells = (name: string) => [...[...document.querySelectorAll('[role="dialog"] tr')].find((r) => r.textContent?.includes(name))!.querySelectorAll('td')].map((c) => c.textContent?.trim());
+    expect(cells('Free')).toContain('Acme');
+    expect(cells('Borrowed')).not.toContain('Acme');
   });
 
   // SvelteKit reuses the page component when the next Agent loads: the pool belongs to one Agent.
