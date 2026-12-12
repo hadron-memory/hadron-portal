@@ -15,13 +15,16 @@ import { describe, expect, it } from 'vitest';
 const workflow = readFileSync(resolve(__dirname, '../.github/workflows/ci.yml'), 'utf8');
 
 /** Job id → that job's text, split on the two-space keys under `jobs:`. */
-const jobs = new Map(
-	workflow
-		.slice(workflow.indexOf('\njobs:\n') + '\njobs:\n'.length)
-		.split(/^(?=  [\w-]+:$)/m)
-		.filter((block) => /^  [\w-]+:$/m.test(block))
-		.map((block) => [block.match(/^  ([\w-]+):$/m)![1], block] as const)
-);
+function jobsOf(text: string) {
+	return new Map(
+		text
+			.slice(text.indexOf('\njobs:\n') + '\njobs:\n'.length)
+			.split(/^(?=  [\w-]+:$)/m)
+			.filter((block) => /^  [\w-]+:$/m.test(block))
+			.map((block) => [block.match(/^  ([\w-]+):$/m)![1], block] as const)
+	);
+}
+const jobs = jobsOf(workflow);
 const gate = jobs.get('ci') ?? '';
 const parts = [...jobs.keys()].filter((id) => id !== 'ci');
 const needs = (gate.match(/^    needs: \[(.*)\]$/m)?.[1] ?? '').split(',').map((s) => s.trim());
@@ -38,10 +41,16 @@ const script = resultEnv.size
 	? (gate.split(/^        run: \|\n/m)[1] ?? '').replace(/^          /gm, '')
 	: '';
 
+function runScript(source: string, env: Record<string, string>, timeout = 5000) {
+	// GitHub's default shell for a `run` step.
+	return spawnSync('bash', ['-e', '-c', source], {
+		env: { PATH: process.env.PATH, ...env },
+		encoding: 'utf8'
+	});
+}
 function runGate(results: Record<string, string>) {
 	const env = Object.fromEntries([...resultEnv].map(([name, part]) => [name, results[part] ?? '']));
-	// GitHub's default shell for a `run` step.
-	return spawnSync('bash', ['-e', '-c', script], { env: { PATH: process.env.PATH, ...env } }).status;
+	return runScript(script, env).status;
 }
 const allSucceeded = Object.fromEntries(parts.map((part) => [part, 'success']));
 
@@ -75,4 +84,25 @@ describe('portal#3090: the ci result job', () => {
 			expect(runGate({ ...allSucceeded, [part]: result }), part).toBe(1);
 		}
 	});
+});
+
+describe('portal#3101 review: the guard itself fails closed', () => {
+	const withJob = (line: string) =>
+		`on: push\n\njobs:\n  one:\n    runs-on: x\n${line}\n    runs-on: x\n  ci:\n    runs-on: x\n`;
+
+	it('sees a job whose key carries an inline comment', () => {
+		expect([...jobsOf(withJob('  lint: # Static checks')).keys()]).toEqual(['one', 'lint', 'ci']);
+	});
+
+	it.each(['  "lint":', "  'lint':", '  lint: { runs-on: x }', '  lint : ', '  lint: &anchor'])(
+		'refuses a job line it cannot read: %s',
+		(line) => {
+			expect(() => jobsOf(withJob(line))).toThrow(/unrecognised line under jobs/);
+		}
+	);
+
+	it('stops a script that hangs', () => {
+		const run = runScript('sleep 4; true', {}, 200);
+		expect((run.error as NodeJS.ErrnoException | undefined)?.code).toBe('ETIMEDOUT');
+	}, 10_000);
 });
