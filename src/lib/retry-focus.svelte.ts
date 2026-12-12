@@ -82,7 +82,8 @@ export class RetryFocus {
       // focus is checked again after the wait, and nothing has moved on their behalf before then.
       for (const find of [target, region]) {
         const to = await find();
-        if (movedAway) return;
+        // The surface may have been replaced while the lookup waited: its target belongs to the old one.
+        if (generation !== this.generation || movedAway) return;
         const now = document.activeElement;
         if (now && now !== document.body) return;
         if (!to || !isShown(to)) continue;
