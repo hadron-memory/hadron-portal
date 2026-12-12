@@ -50,12 +50,27 @@ function hexLuminance(hex: string): number {
   });
   return luminance(lin as [number, number, number]);
 }
+const OKLCH = /^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)\s*\)$/;
+function oklchLuminance(value: string): number | null {
+  const m = value.match(OKLCH);
+  if (!m) return null;
+  return luminance(oklchToSrgb(m[2] ? Number(m[1]) / 100 : Number(m[1]), Number(m[3]), Number(m[4])));
+}
+// An app.css override wins over Tailwind's token, so it is measured, never skipped:
+// a duplicate or an unrecognised form throws instead of silently using the default.
 function token(name: string): number {
-  const hex = appCss.match(new RegExp(`--color-${name}:\\s*(#[0-9a-fA-F]{6})`));
-  if (hex) return hexLuminance(hex[1]);
-  const m = theme.match(new RegExp(`--color-${name}:\\s*oklch\\(([\\d.]+)%\\s+([\\d.]+)\\s+([\\d.]+)\\)`));
-  if (!m) throw new Error(`no colour token for ${name}`);
-  return luminance(oklchToSrgb(Number(m[1]) / 100, Number(m[2]), Number(m[3])));
+  const decls = [...appCss.matchAll(new RegExp(`--color-${name}:\\s*([^;]+);`, 'g'))].map((d) => d[1].trim());
+  if (decls.length > 1) throw new Error(`--color-${name} is declared ${decls.length} times in src/app.css`);
+  if (decls.length === 1) {
+    if (/^#[0-9a-fA-F]{6}$/.test(decls[0])) return hexLuminance(decls[0]);
+    const lum = oklchLuminance(decls[0]);
+    if (lum === null) throw new Error(`--color-${name}: unsupported override "${decls[0]}" in src/app.css`);
+    return lum;
+  }
+  const m = theme.match(new RegExp(`--color-${name}:\\s*(oklch\\([^)]*\\))`));
+  const lum = m ? oklchLuminance(m[1]) : null;
+  if (lum === null) throw new Error(`no colour token for ${name}`);
+  return lum;
 }
 function ratio(fg: string, bg: string): number {
   const [hi, lo] = [token(fg), token(bg)].sort((x, y) => y - x);
@@ -81,6 +96,13 @@ describe('12px amber notices (#3072)', () => {
   it('the pair clears 4.5:1 on its background in each theme', () => {
     expect(ratio('amber-800', 'zinc-50')).toBeGreaterThanOrEqual(4.5);
     expect(ratio('amber-400', 'zinc-950')).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('the helper reads the real values (known figures from the issue)', () => {
+    expect(ratio('amber-800', 'zinc-50')).toBeCloseTo(6.79, 1);
+    expect(ratio('amber-700', 'zinc-50')).toBeCloseTo(3.81, 1);
+    expect(ratio('amber-600', 'zinc-50')).toBeCloseTo(2.98, 1);
+    expect(ratio('amber-400', 'zinc-950')).toBeCloseTo(11.39, 1);
   });
 
   it('the contrast helper fails the old light classes (guards the helper itself)', () => {
@@ -128,8 +150,8 @@ describe('remaining small amber notices (#3083)', () => {
       const lines = smallAmberLines(file);
       const fixed = lines.filter((l) => lightAmber(l).length === 1 && lightAmber(l)[0] === 'text-amber-800');
       expect(fixed.length).toBeGreaterThanOrEqual(count);
-      // none left on the failing steps (amber-600 3.0:1, amber-700 3.8:1)
-      expect(lines.filter((l) => /(?<![\w:-])text-amber-(600|700)\b/.test(l))).toEqual([]);
+      // every small amber line in the file, not only the counted ones, uses amber-800 alone
+      expect(lines.filter((l) => !fixed.includes(l))).toEqual([]);
       for (const l of fixed) expect(l).toMatch(/dark:text-amber-(200|300|400)/);
     });
   }
