@@ -175,6 +175,29 @@ describe('RetryFocus', () => {
     expect(document.activeElement).toBe(target);
   });
 
+  it('an explicit move to <body> is the reader leaving on a read: nothing is handed over when the control goes (portal#3134)', async () => {
+    const rf = new RetryFocus();
+    const button = el();
+    const target = el('div');
+    button.focus();
+    await rf.run(button, async () => {
+      document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex');
+      button.remove();
+    }, () => target, () => null);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('on a form write the same <body> focus is kit\'s reset: the control gets focus back', async () => {
+    const rf = new RetryFocus();
+    const button = el();
+    const target = el('div');
+    button.focus();
+    await rf.run(button, async () => {
+      document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex');
+    }, () => target, () => null, '', { keepControl: true });
+    expect(document.activeElement).toBe(button);
+  });
+
   it('firstShownOf prefers an earlier selector over document order', () => {
     const root = el('div');
     const row = document.createElement('a');
