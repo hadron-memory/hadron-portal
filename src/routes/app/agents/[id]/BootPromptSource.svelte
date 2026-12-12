@@ -1,7 +1,7 @@
 <script lang="ts">
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
   import BootProvenance from '$lib/components/BootProvenance.svelte';
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { t } from '$lib/i18n/t';
   import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
@@ -37,8 +37,12 @@
     // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
     onError: postFailureOnError((): MessageSink => compile.message, postFailureText({ kind: 'change', what: t('form.boot-compile.unconfirmed', 'the prompt was compiled') })),
   });
+  // A press still out when this tab is torn down is dropped: superforms would apply its answer to the page, where
+  // the next tab for the same Agent (same form id) picks it up. Kit ignores an aborted request's result.
+  let pendingApprove: AbortController | null = null;
+  onDestroy(() => pendingApprove?.abort());
   const approve = superForm(untrack(() => approveSubmitted ?? approveInitial), {
-    onSubmit: () => { onApproveRefusal?.(null); },
+    onSubmit: ({ controller }) => { pendingApprove = controller; onApproveRefusal?.(null); },
     resetForm: false, clearOnSubmit: 'none', invalidateAll: 'force',
     // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
     onError: postFailureOnError((): MessageSink => approve.message, postFailureText({ kind: 'change', what: t('form.boot-approve.unconfirmed', 'the revision was approved') })),
@@ -59,6 +63,8 @@
   const compileMessage = compile.message, compileSubmitting = compile.submitting, compileEnhance = compile.enhance;
   const approveMessage = approve.message, approveSubmitting = approve.submitting, approveEnhance = approve.enhance;
   const approveOutcome = $derived(refusal !== null ? ({ type: 'error', text: refusal } as const) : $approveMessage);
+  // A message does not stay for the reader's next visit to the tab; a 403 or 404 reloads nothing, so it is still here.
+  $effect(() => { if (!shown) untrack(() => approve.message.set(undefined)); });
 
   // Step 1: the source was edited in another tab; Refresh reads it, and the compiled
   // prompt's status, again.

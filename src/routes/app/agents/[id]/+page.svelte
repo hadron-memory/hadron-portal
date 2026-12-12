@@ -609,7 +609,8 @@
   });
 
   // portal#3152: a refused Approve is held here, above the boot tab, so the reload that follows it (and a
-  // tab that leaves source mode) cannot take it away. It belongs to one Agent: nothing is restored on return.
+  // tab that leaves source mode) cannot take it away. It belongs to one Agent's Boot prompt tab: leaving either
+  // drops it, and nothing is restored on return.
   // A late answer cannot put one here: a torn-down tab's handlers are emptied, and the next Agent's form has
   // another id, so superforms does not apply the result to it either.
   let bootRefusal = $state<string | null>(null);
@@ -618,10 +619,13 @@
     void bootAgentId;
     bootRefusal = null;
   });
+  $effect.pre(() => {
+    if (activeTab !== 'boot') bootRefusal = null;
+  });
   // Once a read shows the current compiled revision approved, the refusal is history.
   $effect(() => {
     const source = data.bootSource;
-    const compiled = source?.mode === 'source' ? source.compiled : null;
+    const compiled = source?.mode === 'source' || source?.mode === 'compiled-only' ? source.compiled : null;
     if (compiled && compiled.approvedRevision === compiled.revision) bootRefusal = null;
   });
 
