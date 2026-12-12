@@ -56,7 +56,7 @@
   <div class="mt-3 flex flex-wrap items-center gap-3">
     <!-- The browser quotes "N of M" only when it has an exact M. With none, the cut still has to be said. -->
     {#if feed.cursor !== null && feed.total === null}
-      <p class="text-xs text-amber-700 dark:text-amber-400" data-testid="agent-nodes-cut">{t('agent.nodes.cut-notice', 'Showing the first {loaded} nodes, and there may be more. The tree, graph and filters reflect only these; the search box covers the whole memory.', { loaded: feed.nodes.length.toLocaleString() })}</p>
+      <p class="text-xs text-amber-800 dark:text-amber-400" data-testid="agent-nodes-cut">{t('agent.nodes.cut-notice', 'Showing the first {loaded} nodes, and there may be more. The tree, graph and filters reflect only these; the search box covers the whole memory.', { loaded: feed.nodes.length.toLocaleString() })}</p>
     {/if}
     {#if feed.cursor !== null}
       <button type="button" class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-800" disabled={feed.loadingMore} onclick={() => feed.more()}>

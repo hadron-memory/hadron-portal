@@ -102,7 +102,7 @@
   {/if}
 
   {#if summary.exceededCap}
-    <p class="mt-2 text-[11px] text-amber-700 dark:text-amber-300">
+    <p class="mt-2 text-[11px] text-amber-800 dark:text-amber-300">
       {t(
         'agent-tester.summary.cap-note',
         'This run was above the cost cap and ran because you confirmed it.',

@@ -537,7 +537,7 @@
             {#if copied === row.id}
               <span class="text-xs text-emerald-600 dark:text-emerald-400">{t('assets.copied', 'Copied')}</span>
             {:else if linkNote?.id === row.id}
-              <span class="text-xs {linkNote.warn ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-400'}">{linkNote.text}</span>
+              <span class="text-xs {linkNote.warn ? 'text-amber-800 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-400'}">{linkNote.text}</span>
             {/if}
           </LiveRegion>
         </div>

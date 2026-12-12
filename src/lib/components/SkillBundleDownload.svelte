@@ -232,7 +232,7 @@
           </p>
         {/if}
         {#if report.scopeIncomplete}
-          <p data-testid="bundle-scope-incomplete" class="text-xs text-amber-700 dark:text-amber-400">
+          <p data-testid="bundle-scope-incomplete" class="text-xs text-amber-800 dark:text-amber-400">
             {t(
               'tasks.bundle.scope-incomplete',
               'The organization’s system memories could not be listed, so skills from them may be missing from this download and from this report. Try again shortly.',
@@ -240,7 +240,7 @@
           </p>
         {/if}
         {#if report.notForHostUnknown}
-          <p data-testid="bundle-other-host-unknown" class="text-xs text-amber-700 dark:text-amber-400">
+          <p data-testid="bundle-other-host-unknown" class="text-xs text-amber-800 dark:text-amber-400">
             {t(
               'tasks.bundle.other-host-unknown',
               'Tasks exported only for another host could not be checked, so some may be missing from this list: {detail}',
@@ -252,12 +252,12 @@
              {#if report && (version || leftOut || unrecognized)}). They stay in step only because both read the same
              `report` and test the same `.length > 0`: change one condition and you must change the other (portal#2381). -->
         {#if report.leftOut.length > 0}
-          <p id={leftOutSummaryId} data-testid="bundle-left-out-summary" class="text-xs text-amber-700 dark:text-amber-400">
+          <p id={leftOutSummaryId} data-testid="bundle-left-out-summary" class="text-xs text-amber-800 dark:text-amber-400">
             {t('tasks.bundle.skipped', 'Left out of the download ({count}):', { count: report.leftOut.length })}
           </p>
         {/if}
         {#if report.unrecognized.length > 0}
-          <p id={unrecognizedSummaryId} data-testid="bundle-unrecognized-summary" class="text-xs text-amber-700 dark:text-amber-400">
+          <p id={unrecognizedSummaryId} data-testid="bundle-unrecognized-summary" class="text-xs text-amber-800 dark:text-amber-400">
             {t('tasks.bundle.unrecognized.heading', 'Export keys no host reads ({count}):', { count: report.unrecognized.length })}
           </p>
         {/if}

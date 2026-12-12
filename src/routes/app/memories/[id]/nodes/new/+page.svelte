@@ -225,7 +225,7 @@
         {createNodeStrings.locHint()}
       </p>
       {#if suggestionMayCollide}
-        <p id="locMayCollide" data-testid="loc-may-collide" class="mt-1 text-xs text-amber-700 dark:text-amber-400">
+        <p id="locMayCollide" data-testid="loc-may-collide" class="mt-1 text-xs text-amber-800 dark:text-amber-400">
           {t('create-node.loc-may-collide', 'Not checked against every node at this level, so this loc may already exist. Creating the node checks it.')}
         </p>
       {/if}

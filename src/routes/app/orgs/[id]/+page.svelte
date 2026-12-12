@@ -127,7 +127,7 @@
           {#if orgUrnError}
             <p id="orgUrnError" class="mt-1 text-xs text-red-600 dark:text-red-400">{t('org-detail.profile.urn-error', orgUrnError)}</p>
           {:else}
-            <p id="orgUrnWarning" class="mt-1 text-xs text-amber-600 dark:text-amber-400">{t('org-detail.profile.urn-warning', 'Changing the URN also rewrites it across every memory, agent, and app in this organization.')}</p>
+            <p id="orgUrnWarning" class="mt-1 text-xs text-amber-800 dark:text-amber-400">{t('org-detail.profile.urn-warning', 'Changing the URN also rewrites it across every memory, agent, and app in this organization.')}</p>
           {/if}
         </div>
         <div class="flex gap-3">

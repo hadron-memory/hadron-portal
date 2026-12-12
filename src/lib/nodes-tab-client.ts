@@ -45,18 +45,28 @@ export type TreeRow = MemoryNode & { hasNode: boolean; sourceMemoryName?: string
 export type TreeShadow = { loc: string; memoryId: string; into: string };
 export type TreePage = { rows: TreeRow[]; hasMore: boolean; endCursor: string | null; shadows?: TreeShadow[] };
 
-/** Read a node-less branch's source name through the server's memory-record gate. */
-export async function readTreeMemoryName(memoryRef: string, sourceRef: string, signal?: AbortSignal): Promise<string | null> {
+/** portal#3081: how a name lookup ended. Only `failed` is worth a retry; `unreadable` is a final answer. */
+export type TreeMemoryName = { kind: 'name'; name: string } | { kind: 'unreadable' } | { kind: 'failed' };
+/** The wait before the single retry of a failed lookup. */
+export const MEMORY_NAME_RETRY_MS = 1500;
+
+/**
+ * Read a node-less branch's source name through the server's memory-record gate.
+ * A 200 with no name, a 401 and a 400 are `unreadable` (final). A 5xx, a network error and a body that is
+ * not the contract's are `failed`.
+ */
+export async function readTreeMemoryName(memoryRef: string, sourceRef: string, signal?: AbortSignal): Promise<TreeMemoryName> {
   try {
     const response = await fetch(`/app/memories/${encodeURIComponent(memoryRef)}/nodes/memory-name?ref=${encodeURIComponent(sourceRef)}`, {
       headers: { accept: 'application/json' }, cache: 'no-store', signal,
     });
-    if (!response.ok) return null;
+    if (response.status >= 500) return { kind: 'failed' };
+    if (!response.ok) return { kind: 'unreadable' };
     const body: unknown = await response.json();
-    if (!body || typeof body !== 'object' || !('name' in body)) return null;
-    return typeof body.name === 'string' ? body.name : null;
+    if (!body || typeof body !== 'object' || !('name' in body)) return { kind: 'failed' };
+    return typeof body.name === 'string' ? { kind: 'name', name: body.name } : body.name === null ? { kind: 'unreadable' } : { kind: 'failed' };
   } catch {
-    return null;
+    return { kind: 'failed' };
   }
 }
 

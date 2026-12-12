@@ -403,6 +403,26 @@ export const AGENT_PAGE_ORG_QUERY = /* GraphQL */ `
 `;
 
 /**
+ * portal#3066: the two reads behind the Agent page's "Add memory" picker: which organization the Agent belongs to,
+ * then that ONE organization's memories and subscriptions, with only what the picker draws. The server filters both
+ * lists to what the caller may read.
+ */
+export const AGENT_MEMORY_POOL_AGENT_QUERY = /* GraphQL */ `
+  query AgentMemoryPoolAgent($ref: ID!) {
+    agent(ref: $ref) { id organizationId }
+  }
+`;
+export const AGENT_MEMORY_POOL_QUERY = /* GraphQL */ `
+  query AgentMemoryPool($ref: ID!) {
+    organization(ref: $ref) {
+      name
+      memories { id urn name visibility class }
+      subscriptions { memory { id urn name visibility class } }
+    }
+  }
+`;
+
+/**
  * portal#3063: the Agents ONE organization lists for the caller (a PERSONAL
  * Agent only to its creator: `Organization.agents` is one resolver whichever
  * way the organization is reached). The shared "is this Agent listed for me"
@@ -3378,8 +3398,8 @@ export const AGENT_NODES_QUERY = /* GraphQL */ `
 // portal#3064 slice 2: Chatbot Control's row lists read id, loc, name, description and nodeType, and nothing else; no
 // content, abstract, data, tokens or edges. `memoryId` is kept so the list is filtered to the system memory.
 export const AGENT_SYSTEM_NODES_QUERY = /* GraphQL */ `
-  query AgentSystemNodes($limit: Int, $offset: Int, $memoryIds: [ID!]) {
-    findNodes(filter: { memoryRefs: $memoryIds }, limit: $limit, offset: $offset) {
+  query AgentSystemNodes($limit: Int, $offset: Int, $memoryIds: [ID!], $nodeType: String) {
+    findNodes(filter: { memoryRefs: $memoryIds, nodeType: $nodeType }, limit: $limit, offset: $offset) {
       hits {
         node {
           id

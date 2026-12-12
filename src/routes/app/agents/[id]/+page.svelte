@@ -686,14 +686,11 @@
 
   const memoryIdsInAgent = $derived(new Set((agent.memoryItems ?? []).map((item) => item.memory.id)));
   // portal#3063: the "Add memory" pool is read when the Memories tab opens, not
-  // with every visit to the page. It is still the memories of every organization
-  // the caller is in (the scope is portal#3066's to rule on). An org-less Agent
+  // with every visit to the page. portal#3066: it is the Agent's own
+  // organization's memories and subscriptions, for every caller. An org-less Agent
   // has none: its pool is the caller's own memories, which the loader sends.
-  type PoolOrg = {
-    name: string;
-    memories?: Array<{ id: string; urn: string; name: string; visibility?: string | null; class?: string }>;
-    subscriptions?: Array<{ memory: { id: string; urn: string; name: string; visibility?: string | null; class?: string; organization?: { name: string } | null } }>;
-  };
+  type PoolMemory = { id: string; urn: string; name: string; visibility?: string | null; class?: string };
+  type PoolOrg = { name: string; memories: PoolMemory[]; subscriptions: Array<{ memory: PoolMemory }> };
   let poolOrgs = $state<PoolOrg[]>([]);
   let poolState = $state<'idle' | 'loading' | 'ready' | 'failed'>('idle');
   // Which Agent the pool state belongs to: SvelteKit reuses this component for the next Agent
@@ -748,16 +745,17 @@
     const seen = new Set<string>();
     const result: Array<{ id: string; urn: string; name: string; visibility?: string | null; class?: string; orgName?: string }> = [];
     for (const o of poolCurrent && agent.organizationId ? poolOrgs : []) {
-      for (const m of o.memories ?? []) {
+      for (const m of o.memories) {
         if (!seen.has(m.id)) {
           seen.add(m.id);
           result.push({ ...m, orgName: o.name });
         }
       }
-      for (const s of o.subscriptions ?? []) {
+      for (const s of o.subscriptions) {
         if (!seen.has(s.memory.id)) {
           seen.add(s.memory.id);
-          result.push({ ...s.memory, orgName: s.memory.organization?.name ?? o.name });
+          // A subscribed memory is another organization's, which the pool does not name.
+          result.push({ ...s.memory, orgName: '' });
         }
       }
     }

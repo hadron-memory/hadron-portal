@@ -17,7 +17,7 @@
   import { PATH_MAX_SEGMENTS, WHERE_MAX_BYTES, WHERE_MAX_DEPTH, WHERE_MAX_IN, WHERE_MAX_LEAVES, parseDoorWhere } from '$lib/search/door-query';
   import type { PropertySort } from '$lib/search/property-sort';
   import { t } from '$lib/i18n/t';
-  import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreeMemoryName, readTreePage, type TableCriteria, type TreeRow, type TreeShadow } from '$lib/nodes-tab-client';
+  import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, MEMORY_NAME_RETRY_MS, readTreeMemoryName, readTreePage, type TableCriteria, type TreeRow, type TreeShadow } from '$lib/nodes-tab-client';
   import type { MemoryNode } from '$lib/types';
   import type { NodeClassView } from '$lib/node-class-view';
   import type { SavedView } from '$lib/table/savedView';
@@ -63,6 +63,8 @@
   // One controller for the tree and its resolve path (the table has tableCtl); destroy (a memory switch re-keys this component) aborts it.
   const treeCtl = new AbortController();
   let alive = true;
+  // portal#3081: the pending single retries of failed name lookups; destroy clears them.
+  const retryTimers = new Set<ReturnType<typeof setTimeout>>();
   // portal#2693: the Table's own controller, replaced when the search changes so an answer to an
   // older search is aborted, and (guarded again by identity below) never applied.
   let tableCtl = new AbortController();
@@ -70,6 +72,8 @@
   onDestroy(() => {
     alive = false;
     treeCtl.abort();
+    for (const timer of retryTimers) clearTimeout(timer);
+    retryTimers.clear();
     tableCtl.abort();
     clearTimeout(searchTimer);
   });
@@ -77,17 +81,31 @@
   // ── Tree ─────────────────────────────────────────────────────────────
   // A Map, not a record: a loc is user data, and a node named 'constructor' must not read the prototype.
   const folders = new SvelteMap<string, Folder>();
-  // A null placeholder reserves the lookup before it starts, including failed
-  // and unreadable results, so concurrent pages never retry it in this view.
+  // A null placeholder reserves the lookup before it starts, including unreadable and failed results, so
+  // concurrent pages never start a second chain in this view. portal#3081: a FAILED lookup (not an unreadable
+  // memory) is retried once, so a memory costs at most 2 requests per view; the fallback wording shows meanwhile.
   const branchMemoryNames = new SvelteMap<string, string | null>();
+
+  function lookupBranchMemoryName(ref: string, attempt: number) {
+    void readTreeMemoryName(memoryId, ref, treeCtl.signal).then((result) => {
+      if (!alive) return;
+      if (result.kind === 'failed' && attempt === 0) {
+        const timer = setTimeout(() => {
+          retryTimers.delete(timer);
+          if (alive) lookupBranchMemoryName(ref, 1);
+        }, MEMORY_NAME_RETRY_MS);
+        retryTimers.add(timer);
+        return;
+      }
+      branchMemoryNames.set(ref, result.kind === 'name' ? result.name : null);
+    });
+  }
 
   function rememberBranchMemoryNames(rows: TreeRow[]) {
     for (const row of rows) {
       if (row.hasNode || row.memoryId === memoryId || row.sourceMemoryName || branchMemoryNames.has(row.memoryId)) continue;
       branchMemoryNames.set(row.memoryId, null);
-      void readTreeMemoryName(memoryId, row.memoryId, treeCtl.signal).then((name) => {
-        if (alive) branchMemoryNames.set(row.memoryId, name);
-      });
+      lookupBranchMemoryName(row.memoryId, 0);
     }
   }
 
@@ -170,7 +188,8 @@
 
   type FlatRow =
     | { kind: 'node'; node: TreeRow; depth: number; open: boolean }
-    | { kind: 'status'; status: 'loading' | 'failed' | 'empty' | 'more'; key: string; memory: string; loc: string; depth: number; sourceMemoryName: string | null };
+    | { kind: 'status'; status: 'loading' | 'failed' | 'more'; key: string; memory: string; loc: string; depth: number; sourceMemoryName: string | null }
+    | { kind: 'status'; status: 'empty'; key: string; memory: string; loc: string; depth: number };
 
   const flatRows = $derived.by(() => {
     const out: FlatRow[] = [];
@@ -186,7 +205,7 @@
       if (f.status === 'loading') out.push({ kind: 'status', status: 'loading', key, memory, loc, depth, sourceMemoryName });
       else if (f.status === 'failed') out.push({ kind: 'status', status: 'failed', key, memory, loc, depth, sourceMemoryName });
       // A folder keeps only its own memory's rows of a page that spans several, so a page can add none while more remain.
-      else if (f.status === 'done' && f.rows.length === 0 && !f.hasMore) out.push({ kind: 'status', status: 'empty', key, memory, loc, depth, sourceMemoryName });
+      else if (f.status === 'done' && f.rows.length === 0 && !f.hasMore) out.push({ kind: 'status', status: 'empty', key, memory, loc, depth });
       else if (f.status === 'done' && f.hasMore) out.push({ kind: 'status', status: 'more', key, memory, loc, depth, sourceMemoryName });
     };
     walk(memoryId, TOP, 0);
@@ -205,12 +224,17 @@
 
   // The visible verbs stay short; the accessible name identifies the folder
   // and whether it comes from an inherited memory. TOP is not a folder loc.
-  const folderActionName = (action: 'retry' | 'more', memory: string, loc: string) => {
+  const folderActionName = (action: 'retry' | 'more', memory: string, loc: string, sourceMemoryName: string | null) => {
     const verb = action === 'retry' ? t('nodes-tab.retry', 'Retry') : t('nodes-tab.more-nodes', 'Load more nodes');
     if (loc === TOP) return verb;
     const inherited = memory !== memoryId;
+    const source = ambiguousInherited(memory, loc) ? sourceMemoryName?.trim() || null : null;
     const vars = { verb, loc };
-    const name = action === 'retry'
+    const name = source
+      ? (action === 'retry'
+        ? t('nodes-tab.retry-folder-from-memory', '{verb} folder {loc} from {memory}', { ...vars, memory: source })
+        : t('nodes-tab.more-folder-from-memory', '{verb} in folder {loc} from {memory}', { ...vars, memory: source }))
+      : action === 'retry'
       ? (inherited ? t('nodes-tab.retry-inherited-folder-name', '{verb} inherited folder {loc}', vars) : t('nodes-tab.retry-folder-name', '{verb} folder {loc}', vars))
       : (inherited ? t('nodes-tab.more-inherited-folder-name', '{verb} in inherited folder {loc}', vars) : t('nodes-tab.more-folder-name', '{verb} in folder {loc}', vars));
     // A translated phrase that drops {verb} must not hide the visible label.
@@ -777,11 +801,11 @@
               <span class="text-xs text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</span>
             {:else if row.status === 'failed'}
               <span class="text-xs text-red-600 dark:text-red-400">{t('nodes-tab.failed', 'Could not load this page.')}</span>
-              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" aria-label={folderActionName('retry', row.memory, row.loc)} onclick={() => loadFolder(row.memory, row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
+              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" aria-label={folderActionName('retry', row.memory, row.loc, row.sourceMemoryName)} onclick={() => loadFolder(row.memory, row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
             {:else if row.status === 'empty'}
               <span class="text-xs text-zinc-500">{row.loc === TOP ? noneText : t('nodes-tab.no-children', 'No child nodes.')}</span>
             {:else}
-              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" aria-label={folderActionName('more', row.memory, row.loc)} onclick={() => loadFolder(row.memory, row.loc)}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
+              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" aria-label={folderActionName('more', row.memory, row.loc, row.sourceMemoryName)} onclick={() => loadFolder(row.memory, row.loc)}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
             {/if}
           </li>
         {/each}
