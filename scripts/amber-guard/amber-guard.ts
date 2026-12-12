@@ -1,5 +1,6 @@
 import { parse } from 'svelte/compiler';
 import ts from 'typescript';
+import { localClassConstants } from './local-class-constants';
 
 export type Finding = { file: string; kind: 'weak' | 'unresolved'; signature: string };
 export type Exception = Finding & { reason: string; count?: number };
@@ -39,6 +40,8 @@ const signature = (source: string, start: number) => normalize(source.slice(sour
 /** Inspect production source. A weak token is a candidate, not proof of a defect. */
 export function inspectSource(file: string, source: string): Finding[] {
   const findings: Finding[] = [];
+  const staticRanges: Array<[number, number]> = [];
+  const dynamicRanges: Array<[number, number]> = [];
   const encodedTokens = (value: string, start: number, end: number): void => {
     const raw = source.slice(start, end);
     const rawCounts = new Map<string, number>();
@@ -71,9 +74,7 @@ export function inspectSource(file: string, source: string): Finding[] {
     if (!prefix.split(':').includes('dark')) findings.push({ file, kind: 'weak', signature: `${match[0]} @ ${signature(source, match.index)}` });
   }
   // A partial dynamically built text class cannot be proven safe from tokens.
-  for (const match of source.matchAll(/(?<![\w-])(?:text-(?:amber-)?(?=\$\{|\{|['"`]\s*\+)|['"`]text['"`]\s*\+|text\$\{)/g)) {
-    findings.push({ file, kind: 'unresolved', signature: `partial text class @ ${signature(source, match.index)}` });
-  }
+  const partials = [...source.matchAll(/(?<![\w-])(?:text-(?:amber-)?(?=\$\{|\{|['"`]\s*\+)|['"`]text['"`]\s*\+|text\$\{)/g)];
   if (file.endsWith('.html')) {
     for (const match of source.matchAll(/text-(?=&(?:#\d+|#x[\da-f]+|[\w]+);)/gi)) {
       findings.push({ file, kind: 'unresolved', signature: `encoded HTML class @ ${signature(source, match.index)}` });
@@ -109,16 +110,31 @@ export function inspectSource(file: string, source: string): Finding[] {
         const right = staticTsString(node.right);
         return left === null || right === null ? null : left + right;
       }
+      if (ts.isTemplateExpression(node)) {
+        const parts = node.templateSpans.map((span) => staticTsString(span.expression));
+        return parts.some((part) => part === null) ? null : node.head.text + node.templateSpans.map((span, i) => parts[i] + span.literal.text).join('');
+      }
       return null;
     };
     const visit = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node) && node.initializer && ts.isVariableDeclarationList(node.parent) && (node.parent.flags & ts.NodeFlags.Const) && ts.isVariableStatement(node.parent.parent) && ts.isSourceFile(node.parent.parent.parent)) {
+        const value = staticTsString(node.initializer);
+        // A known but incomplete token can still be extended elsewhere.
+        const incomplete = value !== null && (['text-amber-50', ...[1,2,3,4,5,6,7].map((n) => `text-amber-${n}00`)].some((token) =>
+          Array.from({ length: token.length - 5 }, (_, i) => token.slice(0, i + 5)).some((prefix) => value.endsWith(prefix))) || /text(?:-(?:amber-)?)?\$?\{/.test(value));
+        if (value !== null && !incomplete) {
+          staticRanges.push([offset + node.initializer.getStart(ast), offset + node.initializer.end]);
+        }
+      }
       if (ts.isStringLiteralLike(node)) encodedTokens(node.text, offset + node.getStart(ast), offset + node.end);
       if (ts.isPropertyAssignment(node) && ((ts.isIdentifier(node.name) && node.name.text === 'color') || (ts.isStringLiteralLike(node.name) && node.name.text === 'color')) && ts.isStringLiteralLike(node.initializer) && /^(?:#(?:ffd166|ffb703|fb8500|e07600|c46700)|var\(\s*--color-amber-(?:50|[1-7]00)\s*\))$/i.test(node.initializer.text)) {
         findings.push({ file, kind: 'weak', signature: `object color @ ${normalize(source.slice(offset + node.getStart(ast), offset + node.end))}` });
       }
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
         const value = staticTsString(node);
-        if (value !== null) encodedTokens(value, offset + node.getStart(ast), offset + node.end);
+        if (value !== null) {
+          encodedTokens(value, offset + node.getStart(ast), offset + node.end);
+        } else dynamicRanges.push([offset + node.getStart(ast), offset + node.end]);
       }
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left) && node.left.name.text === 'color' && ts.isPropertyAccessExpression(node.left.expression) && node.left.expression.name.text === 'style') {
         if (ts.isStringLiteralLike(node.right) && /^(?:#(?:ffd166|ffb703|fb8500|e07600|c46700)|var\(\s*--color-amber-(?:50|[1-7]00)(?:\s*,[^)]*)?\s*\))$/i.test(node.right.text)) {
@@ -141,7 +157,7 @@ export function inspectSource(file: string, source: string): Finding[] {
         if (parts.every((part) => part !== null)) {
           const value = node.head.text + node.templateSpans.map((span, index) => parts[index] + span.literal.text).join('');
           encodedTokens(value, offset + node.getStart(ast), offset + node.end);
-        }
+        } else dynamicRanges.push([offset + node.getStart(ast), offset + node.end]);
       }
       if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'join' && ts.isArrayLiteralExpression(node.expression.expression)) {
         const parts = node.expression.expression.elements;
@@ -180,6 +196,7 @@ export function inspectSource(file: string, source: string): Finding[] {
   };
   if (file.endsWith('.svelte')) {
     const ast = parse(source, { modern: true }); // parse errors fail closed
+    const resolveLocalClass = localClassConstants(source, ast);
     for (const script of [ast.instance, ast.module]) {
       if (script) {
         // Svelte's ESTree Program has source offsets at runtime, although its
@@ -208,9 +225,47 @@ export function inspectSource(file: string, source: string): Finding[] {
       }
       if (node.type === 'Attribute' && node.name === 'class') {
         const parts = Array.isArray(node.value) ? node.value as Node[] : [node.value as Node];
-        if (parts.some((part) => part.type === 'ExpressionTag' && !closed(part.expression))) {
+        const resolved = parts.filter((part) => part.type === 'ExpressionTag').map((part) => ({ part, value: resolveLocalClass(part.expression, parts.length === 1) }));
+        if (resolved.some(({ part, value }) => !closed(part.expression) && !value?.usedLocal)) {
           findings.push({ file, kind: 'unresolved', signature: `dynamic class @ ${normalize(source.slice(node.start, node.end))}` });
         }
+        const weak = new Map<string, number>();
+        const countResolved = (values: string[]) => {
+          const maximum = new Map<string, number>();
+          for (const item of values) {
+            const counts = new Map<string, number>();
+            for (const token of item.matchAll(/(?<![\w-])text-amber-(?:50|[1-7]00)(?![\w-])/g)) {
+              const prefix = item.slice(0, token.index).match(/([^\s"'`{}]+:)$/)?.[1] ?? '';
+              if (!prefix.split(':').includes('dark')) counts.set(token[0], (counts.get(token[0]) ?? 0) + 1);
+            }
+            for (const [token,count] of counts) maximum.set(token, Math.max(maximum.get(token) ?? 0, count));
+          }
+          return maximum;
+        };
+        for (const { value } of resolved) if (value?.usedLocal) {
+          for (const [token,count] of countResolved(value.values)) weak.set(token, (weak.get(token) ?? 0) + count);
+        }
+        // Tokens can be assembled across several adjacent attribute parts.
+        // Bound the cross product and fail closed if it cannot be enumerated.
+        if (resolved.some(({ value }) => value?.usedLocal)) {
+          let whole = [''];
+          let complete = true;
+          for (const part of parts) {
+            const value = part.type === 'Text' && typeof part.data === 'string'
+              ? [part.data]
+              : part.type === 'ExpressionTag' ? resolveLocalClass(part.expression, parts.length === 1)?.values : undefined;
+            if (!value || whole.length * value.length > 128) { complete = false; break; }
+            whole = whole.flatMap((left) => value.map((right) => left + right));
+          }
+          if (complete) for (const [token,count] of countResolved(whole)) weak.set(token, Math.max(weak.get(token) ?? 0, count));
+          else if (!resolved.some(({ part, value }) => !closed(part.expression) && !value?.usedLocal)) {
+            findings.push({ file, kind: 'unresolved', signature: `dynamic class @ ${normalize(source.slice(node.start, node.end))}` });
+          }
+        }
+        // Literal tokens in the attribute, including expression branches, are
+        // already reported by the raw-source scan.
+        const literalCounts = countResolved([source.slice(node.start, node.end)]);
+        for (const [token, count] of weak) for (let i = literalCounts.get(token) ?? 0; i < count; i++) findings.push({ file, kind: 'weak', signature: `resolved ${token} @ ${normalize(source.slice(node.start, node.end))}` });
         const scanValues = (value: unknown): void => {
           if (!value || typeof value !== 'object') return;
           if (Array.isArray(value)) { value.forEach(scanValues); return; }
@@ -239,6 +294,12 @@ export function inspectSource(file: string, source: string): Finding[] {
     walk(ast.fragment);
   } else if (/\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(file)) {
     inspectScript(source, 0);
+  }
+  for (const match of partials) {
+    const contained = ([start,end]: [number,number]) => start <= match.index && end >= match.index + match[0].length;
+    if (!staticRanges.some(contained) || dynamicRanges.some(contained)) {
+      findings.push({ file, kind: 'unresolved', signature: `partial text class @ ${signature(source, match.index)}` });
+    }
   }
   return findings;
 }
