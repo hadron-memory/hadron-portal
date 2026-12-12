@@ -44,7 +44,7 @@ describe('portal#1377 S2 compile and approve actions', () => {
     expect(r.form!.message.text).toBe('Revision 5 approved. It is ready to serve.');
   });
   it.each([
-    ['REVISION_MISMATCH', 409, 'nothing was approved. The page has reloaded'],
+    ['REVISION_MISMATCH', 409, 'nothing was approved. Review the current revision, then approve it.'],
     ['BOOT_PROMPT_APPROVAL_FORBIDDEN', 403, 'Only whoever manages this Agent'],
   ])('approve %s is %i with fixed copy', async (code, status, copy) => {
     request.mockRejectedValueOnce(refusal(code));

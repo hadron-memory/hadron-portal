@@ -1,7 +1,7 @@
 <script lang="ts">
   import LiveOutcome from '$lib/components/LiveOutcome.svelte';
   import BootProvenance from '$lib/components/BootProvenance.svelte';
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { superForm, type Infer, type SuperValidated } from 'sveltekit-superforms';
   import { t } from '$lib/i18n/t';
   import { postFailureOnError, postFailureText, type MessageSink } from '$lib/forms/post-failure';
@@ -16,12 +16,14 @@
   // edited on its own node page, like any other node; Compile and Approve stay here.
   type CompileForm = SuperValidated<Infer<typeof bootCompileSchema, 'zod4'>, App.Superforms.Message>;
   type ApproveForm = SuperValidated<Infer<typeof bootApproveSchema, 'zod4'>, App.Superforms.Message>;
-  let { agentId, shown = true, source, compiled, compileInitial, approveInitial, compileSubmitted, approveSubmitted, canManage = null, noPointer = false, showProvenance = true }: {
+  let { agentId, shown = true, source, compiled, compileInitial, approveInitial, compileSubmitted, approveSubmitted, canManage = null, noPointer = false, showProvenance = true, refusal = null, onApproveRefusal }: {
     agentId: string; shown?: boolean;
     source: SourceView; compiled: CompiledView | null;
     compileInitial: CompileForm; approveInitial: ApproveForm;
     compileSubmitted?: CompileForm | null; approveSubmitted?: ApproveForm | null;
     canManage?: boolean | null; noPointer?: boolean; showProvenance?: boolean;
+    // portal#3152: a refused Approve is held by the page, which outlives the reload. A new press clears it.
+    refusal?: string | null; onApproveRefusal?: (text: string | null) => void;
   } = $props();
   const approvedRevision = $derived(compiled?.approvedRevision ?? null);
   const nodeHref = (memoryId: string, id: string) => `/app/memories/${encodeURIComponent(memoryId)}/nodes/${encodeURIComponent(id)}`;
@@ -35,18 +37,38 @@
     // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
     onError: postFailureOnError((): MessageSink => compile.message, postFailureText({ kind: 'change', what: t('form.boot-compile.unconfirmed', 'the prompt was compiled') })),
   });
+  // A press still out when this tab is torn down is dropped: superforms would apply its answer to the page, where
+  // the next tab for the same Agent (same form id) picks it up. Kit ignores an aborted request's result.
+  let pendingApprove: AbortController | null = null;
+  onDestroy(() => pendingApprove?.abort());
   const approve = superForm(untrack(() => approveSubmitted ?? approveInitial), {
+    onSubmit: ({ controller }) => { pendingApprove = controller; onApproveRefusal?.(null); },
     resetForm: false, clearOnSubmit: 'none', invalidateAll: 'force',
     // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
     onError: postFailureOnError((): MessageSink => approve.message, postFailureText({ kind: 'change', what: t('form.boot-approve.unconfirmed', 'the revision was approved') })),
-    // A revision that moved on under the manager: the page reloads with the newest one.
-    onResult: ({ result }) => { if (result.type === 'failure' && result.status === 409) void invalidateAll(); },
+    // A revision that moved on under the manager: the page reloads with the newest one. The reload rebinds
+    // superForm from the fresh loader form and clears its message, so the refusal is handed to the page first
+    // (hrn:node:hadronmemory.com:hadron-portal:findings:invalidateall-drops-failed-action-form).
+    onResult: ({ result, cancel }) => {
+      // An answer that arrives while the tab is hidden is not applied at all, so no message waits there and the
+      // reader is not pulled back. The server may have acted, so the panel still reads it back. A redirect (the
+      // session ended) is left to kit.
+      if (!shown && result.type !== 'redirect') { cancel(); invalidateAll().catch(() => {}); return; }
+      if (result.type !== 'failure') return;
+      const said = (result.data as { form?: { message?: App.Superforms.Message } } | undefined)?.form?.message;
+      if (said?.type === 'error') onApproveRefusal?.(said.text);
+      // A reload that fails leaves the refusal and the old revision on screen; Refresh is the retry.
+      if (result.status === 409) invalidateAll().catch(() => {});
+    },
   });
   // Approve's node id and revision are read from the displayed compiled view, never from
   // the form store: the store is seeded once, so it would keep the revision from before a
   // reload and the panel would show one revision while Approve submitted another.
   const compileMessage = compile.message, compileSubmitting = compile.submitting, compileEnhance = compile.enhance;
   const approveMessage = approve.message, approveSubmitting = approve.submitting, approveEnhance = approve.enhance;
+  const approveOutcome = $derived(refusal !== null ? ({ type: 'error', text: refusal } as const) : $approveMessage);
+  // A message does not stay for the reader's next visit to the tab; a 403 or 404 reloads nothing, so it is still here.
+  $effect(() => { if (!shown) untrack(() => approve.message.set(undefined)); });
 
   // Step 1: the source was edited in another tab; Refresh reads it, and the compiled
   // prompt's status, again.
@@ -92,7 +114,8 @@
       </div>
       <!-- Always mounted: a live region that is inserted already holding its text is not reliably announced. -->
       <p data-boot-refresh-error role="alert" class="text-sm text-red-600 dark:text-red-400" class:mt-2={refreshFailed}>{#if refreshFailed}{t('agent.boot.refresh-failed', 'Couldn’t refresh. Press Refresh to try again.')}{/if}</p>
-      <BootSourceLint {agentId} nodeId={source.id} {shown} refresh={0} savedText={source.content} savedRevision={source.revision} />
+      <!-- portal#1485: keyed on the source revision, so a Refresh that brings a new one re-reads its lint. -->
+      {#key source.revision}<BootSourceLint {agentId} nodeId={source.id} {shown} refresh={0} savedText={source.content} savedRevision={source.revision} />{/key}
     </li>
 
     <li data-boot-step="review" class={stepClass}>
@@ -172,8 +195,8 @@
           <div><a data-boot-compiled-link href={nodeHref(compiled.memoryId, compiled.id)} target="_blank" rel="noopener noreferrer" class={linkButton}>{t('agent.boot.open-compiled', 'Open the compiled prompt')}</a></div>
         {/if}
       </div>
-      <LiveOutcome failed={$approveMessage?.type === 'error'}>
-        {#if $approveMessage}<p class="mt-3 text-sm {$approveMessage.type === 'error' ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-300'}">{$approveMessage.text}</p>{/if}
+      <LiveOutcome failed={approveOutcome?.type === 'error'}>
+        {#if approveOutcome}<p class="mt-3 text-sm {approveOutcome.type === 'error' ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-300'}">{approveOutcome.text}</p>{/if}
       </LiveOutcome>
     </li>
   </ol>

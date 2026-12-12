@@ -608,6 +608,27 @@
     if (bootStartSubmission || bootCompileSubmission || bootApproveSubmission) activeTab = 'boot';
   });
 
+  // portal#3152: a refused Approve is held here, above the boot tab, so the reload that follows it (and a
+  // tab that leaves source mode) cannot take it away. It belongs to one Agent's Boot prompt tab: leaving either
+  // drops it, and nothing is restored on return.
+  // A late answer cannot put one here: a torn-down tab's handlers are emptied, and the next Agent's form has
+  // another id, so superforms does not apply the result to it either.
+  let bootRefusal = $state<string | null>(null);
+  const bootAgentId = $derived(data.agent.id);
+  $effect.pre(() => {
+    void bootAgentId;
+    bootRefusal = null;
+  });
+  $effect.pre(() => {
+    if (activeTab !== 'boot') bootRefusal = null;
+  });
+  // Once a read shows the current compiled revision approved, the refusal is history.
+  $effect(() => {
+    const source = data.bootSource;
+    const compiled = source?.mode === 'source' || source?.mode === 'compiled-only' ? source.compiled : null;
+    if (compiled && compiled.approvedRevision === compiled.revision) bootRefusal = null;
+  });
+
   function submitMemoryRoleChange(e: Event) {
     const select = e.currentTarget as HTMLSelectElement;
     const memoryId = select.dataset.memoryId ?? '';
@@ -1063,9 +1084,10 @@
           {#key data.bootStartForm.id}<StartBootSource seeded={false} canManage={data.canManageAgent} initial={data.bootStartForm} submitted={bootStartSubmission} />{/key}
         {/if}
       {:else if data.bootSource.mode === 'source'}
-        <!-- portal#1485: keyed on the Agent's forms and the SOURCE revision, so a Refresh that brings a new source revision re-reads its lint. -->
-        {#key `${data.bootCompileForm.id}:${data.bootSource.node.id}:${data.bootSource.node.revision}`}
-          <BootPromptSource showProvenance={activeTab === 'boot'} agentId={agent.id} shown={activeTab === 'boot'} canManage={data.canManageAgent} source={data.bootSource.node} compiled={data.bootSource.compiled} compileInitial={data.bootCompileForm} approveInitial={data.bootApproveForm} noPointer={data.bootSource.noPointer} compileSubmitted={bootCompileSubmission} approveSubmitted={bootApproveSubmission} />
+        <!-- portal#3152: keyed on the Agent's forms and the source node, not its revision: a reload after a refused
+             Approve must not replace the region that announced it. The lint keys on the revision itself. -->
+        {#key `${data.bootCompileForm.id}:${data.bootSource.node.id}`}
+          <BootPromptSource refusal={bootRefusal} onApproveRefusal={(text) => (bootRefusal = text)} showProvenance={activeTab === 'boot'} agentId={agent.id} shown={activeTab === 'boot'} canManage={data.canManageAgent} source={data.bootSource.node} compiled={data.bootSource.compiled} compileInitial={data.bootCompileForm} approveInitial={data.bootApproveForm} noPointer={data.bootSource.noPointer} compileSubmitted={bootCompileSubmission} approveSubmitted={bootApproveSubmission} />
         {/key}
       {:else if data.bootSource.mode === 'compiled-only'}
         <section data-boot-compiled-only>
@@ -1083,6 +1105,10 @@
         <!-- the note is in the region above -->
       {:else}
         <p role="alert" class="text-sm text-red-600 dark:text-red-400">{t('agent.boot.unknown', 'The boot prompt could not be loaded. Reload the page to try again.')}</p>
+      {/if}
+      <!-- Outside source mode there is no step 4, so a held refusal is shown here. -->
+      {#if activeTab === 'boot'}
+        <div role="alert">{#if bootRefusal !== null && data.bootSource.mode !== 'source'}<p class="mt-3 text-sm text-red-600 dark:text-red-400">{bootRefusal}</p>{/if}</div>
       {/if}
     </div>
   {/if}
