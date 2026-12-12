@@ -31,23 +31,23 @@
      re-announce the whole impersonation warning on every tick — so it sits
      outside, explicitly aria-live="off" (PR #692 review). -->
 <div
-  class="sticky top-0 z-50 flex items-center justify-center gap-3 border-b border-amber-400 bg-amber-100 px-4 py-2 text-sm text-amber-900 dark:border-amber-600 dark:bg-amber-950 dark:text-amber-200"
+  class="sticky top-0 z-50 flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-amber-400 bg-amber-100 px-4 py-2 text-sm text-amber-900 dark:border-amber-600 dark:bg-amber-950 dark:text-amber-200"
 >
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0">
     <path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
   </svg>
-  <span role="alert">
+  <span role="alert" class="min-w-0 [overflow-wrap:anywhere]">
     {t('impersonation.banner.viewing-as', 'Viewing as')}
     <strong>{targetName}</strong>
     — {t('impersonation.banner.read-only', 'read-only')}
   </span>
-  <span aria-live="off">
-    · {t('impersonation.banner.expires-in', 'expires in')} {remaining(now)}
+  <span aria-live="off" class="whitespace-nowrap">
+    <span class="hidden sm:inline" aria-hidden="true">· </span>{t('impersonation.banner.expires-in', 'expires in')} {remaining(now)}
   </span>
-  <form method="POST" action="/app/impersonation/stop">
+  <form method="POST" action="/app/impersonation/stop" class="shrink-0">
     <button
       type="submit"
-      class="rounded border border-amber-500 bg-amber-200 px-3 py-0.5 font-medium hover:bg-amber-300 dark:bg-amber-900 dark:hover:bg-amber-800"
+      class="whitespace-nowrap rounded border border-amber-500 bg-amber-200 px-3 py-0.5 font-medium hover:bg-amber-300 dark:bg-amber-900 dark:hover:bg-amber-800"
     >
       {t('impersonation.banner.stop', 'Stop impersonating')}
     </button>
