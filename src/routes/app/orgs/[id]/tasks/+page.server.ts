@@ -9,7 +9,7 @@ import { defaultSkillName, legacySuppliesClaude, taskExport, toggleSkillExport }
 import { composeNodeUrn } from '$lib/urn/compose-node-urn';
 import type { MemoryNode } from '$lib/types';
 import { orgTaskMemoryIds } from '$lib/server/org-task-memories';
-import { FIND_NODES_PAGE_MAX, hasRowsPastPage } from '$lib/server/find-nodes-page';
+import { FIND_NODES_PAGE_MAX, mayHaveRowsPastPage } from '$lib/server/find-nodes-page';
 import type { Actions, PageServerLoad } from './$types';
 import { limitRefusal } from '$lib/server/limit-refusal';
 
@@ -60,7 +60,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
   // Whether more tasks exist than the page holds — decided from the RAW count,
   // before the resolvable-URN filter below (so dropped rows can't mask it).
-  const truncated = await hasRowsPastPage(nodes.length, () => read({ limit: 1, offset: FIND_NODES_PAGE_MAX }));
+  const truncated = await mayHaveRowsPastPage(nodes.length, async () => ({
+    hits: await read({ limit: 1, offset: FIND_NODES_PAGE_MAX }),
+  }));
 
   const tasks = nodes
     // Drop any node we can't build a real node URN for: a bare loc would

@@ -3,7 +3,7 @@ import { json } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
 import { extractGqlErrorCode } from '$lib/server/gqlError';
 import { NODE_FIND_QUERY, RECOVERY_NODES_QUERY } from '$lib/server/queries';
-import { FIND_NODES_PAGE_MAX, hasRowsPastPage } from '$lib/server/find-nodes-page';
+import { FIND_NODES_PAGE_MAX, mayHaveRowsPastPage } from '$lib/server/find-nodes-page';
 import type { MemoryNode, SearchHitMeta } from '$lib/types';
 import { NODE_FIELD_MASK_SET } from '$lib/search/node-fields';
 import { isNonArrayObject, parsePropertySort } from '$lib/search/property-sort';
@@ -219,12 +219,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     // match. A smaller, caller-chosen limit (typeahead) is judged against itself.
     const capped = resultLimit < FIND_NODES_PAGE_MAX
       ? hits.length >= resultLimit
-      : await hasRowsPastPage(hits.length, async () => {
+      : await mayHaveRowsPastPage(hits.length, async () => {
           const past = await runFind(lexicalFallback ? 'keyword' : findMode, lexicalFallback ? null : granularity, {
             limit: 1,
             offset: FIND_NODES_PAGE_MAX,
           });
-          return past.findNodes.hits;
+          return past.findNodes;
         });
     // portal#1014: the result row carries its open-thread count as the list
     // rows do (MemoryNode.openThreads); an absent summary stays absent, never 0.
