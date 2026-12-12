@@ -8,6 +8,7 @@
   // sort and paging apply to the rows loaded so far, and say so.
   import { onDestroy, onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
+  import { isAmbiguousInherited, treeMemoriesByLoc } from '$lib/tree-folder-ambiguity';
   import NodeList from './NodeList.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import ViewToggle from '$lib/components/ViewToggle.svelte';
@@ -16,7 +17,7 @@
   import { PATH_MAX_SEGMENTS, WHERE_MAX_BYTES, WHERE_MAX_DEPTH, WHERE_MAX_IN, WHERE_MAX_LEAVES, parseDoorWhere } from '$lib/search/door-query';
   import type { PropertySort } from '$lib/search/property-sort';
   import { t } from '$lib/i18n/t';
-  import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreePage, type TableCriteria, type TreeRow, type TreeShadow } from '$lib/nodes-tab-client';
+  import { NO_CRITERIA, appendUnique, hasCriteria, readTablePage, readTreeMemoryName, readTreePage, type TableCriteria, type TreeRow, type TreeShadow } from '$lib/nodes-tab-client';
   import type { MemoryNode } from '$lib/types';
   import type { NodeClassView } from '$lib/node-class-view';
   import type { SavedView } from '$lib/table/savedView';
@@ -76,6 +77,19 @@
   // ── Tree ─────────────────────────────────────────────────────────────
   // A Map, not a record: a loc is user data, and a node named 'constructor' must not read the prototype.
   const folders = new SvelteMap<string, Folder>();
+  // A null placeholder reserves the lookup before it starts, including failed
+  // and unreadable results, so concurrent pages never retry it in this view.
+  const branchMemoryNames = new SvelteMap<string, string | null>();
+
+  function rememberBranchMemoryNames(rows: TreeRow[]) {
+    for (const row of rows) {
+      if (row.hasNode || row.memoryId === memoryId || row.sourceMemoryName || branchMemoryNames.has(row.memoryId)) continue;
+      branchMemoryNames.set(row.memoryId, null);
+      void readTreeMemoryName(memoryId, row.memoryId, treeCtl.signal).then((name) => {
+        if (alive) branchMemoryNames.set(row.memoryId, name);
+      });
+    }
+  }
 
   // portal#2921: a segment the viewed memory and an inherited one both contribute is two rows with ONE loc,
   // so a folder is keyed by (memory, loc), never loc alone. The top level has no memory (it lists every one).
@@ -131,6 +145,7 @@
     applyShadows(page.shadows ?? []);
     const shadowed = shadowMap.get(key) ?? [];
     f.rows = appendUnique(f.rows, loc === TOP ? page.rows : page.rows.filter((r) => r.memoryId === folderMemoryId || shadowed.includes(r.memoryId)));
+    rememberBranchMemoryNames(f.rows);
     f.after = page.endCursor;
     f.hasMore = page.hasMore;
     f.status = 'done';
@@ -155,24 +170,24 @@
 
   type FlatRow =
     | { kind: 'node'; node: TreeRow; depth: number; open: boolean }
-    | { kind: 'status'; status: 'loading' | 'failed' | 'empty' | 'more'; key: string; memory: string; loc: string; depth: number };
+    | { kind: 'status'; status: 'loading' | 'failed' | 'empty' | 'more'; key: string; memory: string; loc: string; depth: number; sourceMemoryName: string | null };
 
   const flatRows = $derived.by(() => {
     const out: FlatRow[] = [];
-    const walk = (memory: string, loc: string, depth: number) => {
+    const walk = (memory: string, loc: string, depth: number, sourceMemoryName: string | null = null) => {
       const key = folderKey(memory, loc);
       const f = folders.get(key);
       if (!f) return;
       for (const node of f.rows) {
         const open = node.loc !== '' && folders.get(folderKey(node.memoryId, node.loc))?.expanded === true;
         out.push({ kind: 'node', node, depth, open });
-        if (open) walk(node.memoryId, node.loc, depth + 1);
+        if (open) walk(node.memoryId, node.loc, depth + 1, node.sourceMemoryName ?? (!node.hasNode ? branchMemoryNames.get(node.memoryId) : null) ?? null);
       }
-      if (f.status === 'loading') out.push({ kind: 'status', status: 'loading', key, memory, loc, depth });
-      else if (f.status === 'failed') out.push({ kind: 'status', status: 'failed', key, memory, loc, depth });
+      if (f.status === 'loading') out.push({ kind: 'status', status: 'loading', key, memory, loc, depth, sourceMemoryName });
+      else if (f.status === 'failed') out.push({ kind: 'status', status: 'failed', key, memory, loc, depth, sourceMemoryName });
       // A folder keeps only its own memory's rows of a page that spans several, so a page can add none while more remain.
-      else if (f.status === 'done' && f.rows.length === 0 && !f.hasMore) out.push({ kind: 'status', status: 'empty', key, memory, loc, depth });
-      else if (f.status === 'done' && f.hasMore) out.push({ kind: 'status', status: 'more', key, memory, loc, depth });
+      else if (f.status === 'done' && f.rows.length === 0 && !f.hasMore) out.push({ kind: 'status', status: 'empty', key, memory, loc, depth, sourceMemoryName });
+      else if (f.status === 'done' && f.hasMore) out.push({ kind: 'status', status: 'more', key, memory, loc, depth, sourceMemoryName });
     };
     walk(memoryId, TOP, 0);
     return out;
@@ -181,11 +196,12 @@
   // One persistent region announces the folders that are still loading, one entry per folder, so a second
   // folder that starts while the first is pending is a new addition and is announced. The per-row line is
   // plain text, because a virtualised row is re-keyed when its status changes and cannot hold a live region.
-  const ambiguousInherited = (memory: string, loc: string) => memory !== memoryId && flatRows.some((row) => row.kind === 'node' && row.node.loc === loc && row.node.memoryId !== memory);
-  const loadingFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'loading' ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc) }] : [])));
+  const memoriesByLoc = $derived(treeMemoriesByLoc(flatRows));
+  const ambiguousInherited = (memory: string, loc: string) => isAmbiguousInherited(memoriesByLoc, memoryId, memory, loc);
+  const loadingFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'loading' ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc), sourceMemoryName: r.sourceMemoryName?.trim() || null }] : [])));
   // portal#2775: the folders whose read failed, for the one persistent alert region below. A row is
   // windowed in and out of the DOM, so its own text cannot be the live region.
-  const failedFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'failed' ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc) }] : [])));
+  const failedFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'failed' ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc), sourceMemoryName: r.sourceMemoryName?.trim() || null }] : [])));
 
   // The visible verbs stay short; the accessible name identifies the folder
   // and whether it comes from an inherited memory. TOP is not a folder loc.
@@ -719,10 +735,10 @@
       {t('nodes-tab.tree-limit', 'Branches without a node of their own are listed and marked. The Table lists every node.')}
       <button type="button" class="text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" onclick={() => show('table')}>{t('nodes-tab.open-table', 'Open the Table')}</button>
     </p>
-    <LiveRegion class="sr-only" data-testid="tree-loading">{#each loadingFolders as { key, loc, inherited } (key)}<span class="block">{loc === TOP ? t('nodes-tab.loading', 'Loading…') : inherited ? t('nodes-tab.loading-folder-inherited', 'Loading inherited folder {loc}…', { loc }) : t('nodes-tab.loading-folder', 'Loading {loc}…', { loc })}</span>{/each}</LiveRegion>
+    <LiveRegion class="sr-only" data-testid="tree-loading">{#each loadingFolders as { key, loc, inherited, sourceMemoryName } (key)}<span class="block">{loc === TOP ? t('nodes-tab.loading', 'Loading…') : inherited && sourceMemoryName ? t('nodes-tab.loading-folder-from-memory', 'Loading folder {loc} from {memory}…', { loc, memory: sourceMemoryName }) : inherited ? t('nodes-tab.loading-folder-inherited', 'Loading inherited folder {loc}…', { loc }) : t('nodes-tab.loading-folder', 'Loading {loc}…', { loc })}</span>{/each}</LiveRegion>
     <!-- portal#2775 + the portal#1627 live-region law: mounted once, only its content changes. The failed
          row below is windowed in and out of the DOM, so the row shows the text and this region announces it. -->
-    <span class="sr-only" role="alert" data-testid="tree-failed">{#each failedFolders as { key, loc, inherited } (key)}<span class="block">{loc === TOP ? t('nodes-tab.failed', 'Could not load this page.') : inherited ? t('nodes-tab.failed-folder-inherited', 'Could not load inherited folder {loc}.', { loc }) : t('nodes-tab.failed-folder', 'Could not load folder {loc}.', { loc })}</span>{/each}</span>
+    <span class="sr-only" role="alert" data-testid="tree-failed">{#each failedFolders as { key, loc, inherited, sourceMemoryName } (key)}<span class="block">{loc === TOP ? t('nodes-tab.failed', 'Could not load this page.') : inherited && sourceMemoryName ? t('nodes-tab.failed-folder-from-memory', 'Could not load folder {loc} from {memory}.', { loc, memory: sourceMemoryName }) : inherited ? t('nodes-tab.failed-folder-inherited', 'Could not load inherited folder {loc}.', { loc }) : t('nodes-tab.failed-folder', 'Could not load folder {loc}.', { loc })}</span>{/each}</span>
     <div
       class="max-h-[28rem] overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800"
       data-testid="tree-scroller"

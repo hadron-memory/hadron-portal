@@ -35,7 +35,7 @@ async function readPage(url: string, signal?: AbortSignal): Promise<NodesPage | 
 }
 
 /** portal#2685: one page of a folder's branches. A row without a node of its own has `hasNode: false`. */
-export type TreeRow = MemoryNode & { hasNode: boolean };
+export type TreeRow = MemoryNode & { hasNode: boolean; sourceMemoryName?: string | null };
 /**
  * portal#2924: a segment folded into the row of the node that shadows it (the nearest memory's node wins,
  * hrn:node:hadronmemory.com:specs:cor:dmo:050:14): the shadowed `memoryId`'s segment at `loc`, `into` the row of the memory whose node won.
@@ -44,6 +44,21 @@ export type TreeRow = MemoryNode & { hasNode: boolean };
  */
 export type TreeShadow = { loc: string; memoryId: string; into: string };
 export type TreePage = { rows: TreeRow[]; hasMore: boolean; endCursor: string | null; shadows?: TreeShadow[] };
+
+/** Read a node-less branch's source name through the server's memory-record gate. */
+export async function readTreeMemoryName(memoryRef: string, sourceRef: string, signal?: AbortSignal): Promise<string | null> {
+  try {
+    const response = await fetch(`/app/memories/${encodeURIComponent(memoryRef)}/nodes/memory-name?ref=${encodeURIComponent(sourceRef)}`, {
+      headers: { accept: 'application/json' }, cache: 'no-store', signal,
+    });
+    if (!response.ok) return null;
+    const body: unknown = await response.json();
+    if (!body || typeof body !== 'object' || !('name' in body)) return null;
+    return typeof body.name === 'string' ? body.name : null;
+  } catch {
+    return null;
+  }
+}
 
 export const readTreePage = async (
   memoryRef: string,

@@ -3723,7 +3723,7 @@ export const NODE_CHILDREN_QUERY = /* GraphQL */ `
 export const NODE_LOCS_QUERY = /* GraphQL */ `
   query NodeLocs($memoryId: ID!, $locs: [String!]!, $nodeTypes: [String!], $limit: Int!, $offset: Int!) {
     findNodes(filter: { memoryRefs: [$memoryId], locs: $locs, nodeTypes: $nodeTypes }, limit: $limit, offset: $offset) {
-      hits { node { id loc name description nodeType tags seq isRunnable memoryId commentSummary { openThreads } } }
+      hits { node { id loc name description nodeType tags seq isRunnable memoryId memory { name } commentSummary { openThreads } } }
     }
   }
 `;
@@ -3755,6 +3755,14 @@ export const LOC_SEGMENTS_QUERY = /* GraphQL */ `
 export const MEMORY_SCOPE_QUERY = /* GraphQL */ `
   query MemoryScope($ref: ID!) {
     memory(ref: $ref) { id urn }
+  }
+`;
+
+// Node-less inherited branches have no Node.memory. The same record gate
+// applies to Query.memory; unreadable records return null.
+export const MEMORY_NAME_QUERY = /* GraphQL */ `
+  query MemoryName($ref: ID!) {
+    memory(ref: $ref) { name }
   }
 `;
 
