@@ -2,7 +2,7 @@
 // (bg-zinc-50 / dark bg-zinc-950, no tinted box), so they must clear WCAG AA
 // (4.5:1) for small text. amber-600 is 3.07:1 and amber-700 renders at 3.8:1 in
 // some Chromium builds; amber-800 is the lightest step with margin.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { taskStateChipClass } from '$lib/agent-tasks/status';
 
@@ -243,4 +243,61 @@ it('the fixed text also clears AA on the explicit neutral and alarm surfaces', (
   expect(ratio('amber-800', 'red-50')).toBeGreaterThanOrEqual(4.5);
   expect(ratio('amber-300', 'red-950')).toBeGreaterThanOrEqual(4.5);
   expect(ratio('amber-400', 'zinc-900')).toBeGreaterThanOrEqual(4.5);
+});
+
+// #3118: small amber text on a light amber fill. amber-700 (#c46700) is below
+// 4.5:1 even on white, so every such badge takes amber-800. Each entry pins the
+// fill the ratio is measured against and the dark classes, which do not change.
+const BADGE_SITES: Array<[file: string, fill: string, dark: string]> = [
+  ['src/lib/components/ElementSelector.svelte', 'amber-100', 'dark:bg-amber-900 dark:text-amber-300'],
+  ['src/lib/components/MemoryBrowser.svelte', 'amber-50', 'dark:bg-amber-950 dark:text-amber-300'],
+  ['src/lib/components/NodeList.svelte', 'amber-100', 'dark:bg-amber-950/40 dark:text-amber-400'],
+  ['src/lib/components/TeamChatThread.svelte', 'amber-50', 'dark:bg-amber-950 dark:text-amber-300'],
+  ['src/lib/components/agent-tester/PersonaScript.svelte', 'amber-100', 'dark:bg-amber-900 dark:text-amber-300'],
+  ['src/lib/components/assets/AssetTable.svelte', 'amber-100', 'dark:bg-amber-900/40 dark:text-amber-300'],
+  ['src/lib/components/flow/ConversationGroupCard.svelte', 'amber-100', 'dark:bg-amber-900/50 dark:text-amber-300'],
+  ['src/lib/components/flow/ConversationInfoPanel.svelte', 'amber-100', 'dark:bg-amber-900/50 dark:text-amber-300'],
+  ['src/lib/components/flow/ConversationStagePanel.svelte', 'amber-100', 'dark:bg-amber-900/30 dark:text-amber-400'],
+  ['src/lib/components/flow/FlowNodeCard.svelte', 'amber-50', 'dark:bg-amber-950 dark:text-amber-300'],
+  ['src/lib/components/worklog.ts', 'amber-100', 'dark:bg-amber-950 dark:text-amber-300'],
+  ['src/lib/flow/runs.ts', 'amber-100', 'dark:bg-amber-900/40 dark:text-amber-300'],
+  ['src/routes/+page.svelte', 'amber-100', 'dark:bg-amber-900/30 dark:text-amber-300'],
+  ['src/routes/app/agents/[id]/+page.svelte', 'amber-100', 'dark:bg-amber-900 dark:text-amber-300'],
+  ['src/routes/app/agents/[id]/conversations/+page.svelte', 'amber-50', 'dark:bg-amber-950/30 dark:text-amber-400'],
+  ['src/routes/app/orgs/[id]/integrations/+page.svelte', 'amber-100', 'dark:bg-amber-900 dark:text-amber-300'],
+  ['src/routes/app/orgs/[id]/memories/+page.svelte', 'amber-100', 'dark:bg-amber-900 dark:text-amber-300'],
+  ['src/routes/app/search/+page.svelte', 'amber-100', 'dark:bg-amber-900/40 dark:text-amber-300'],
+  ['src/routes/app/search/+page.svelte', 'amber-50', 'dark:bg-amber-900/20 dark:text-amber-300']
+];
+
+const lightClasses = (line: string, prefix: 'bg' | 'text') =>
+  [...line.matchAll(new RegExp(`(?<![\\w:-])${prefix}-(amber-\\d{2,3})(?![\\d/])`, 'g'))].map((m) => m[1]);
+const amberBadgeLines = (file: string) =>
+  readFileSync(file, 'utf8')
+    .split('\n')
+    .filter((l) => lightClasses(l, 'bg').some((c) => /-(50|100|200)$/.test(c)) && lightClasses(l, 'text').length > 0);
+
+describe('small amber badges on amber fills (#3118)', () => {
+  for (const [file, fill, dark] of BADGE_SITES) {
+    it(`${file}: the ${fill} badge clears 4.5:1 in light and keeps its dark classes`, () => {
+      const lines = amberBadgeLines(file).filter((l) => lightClasses(l, 'bg').includes(fill));
+      const line = lines.find((l) => l.match(/dark:(?:bg|text)-amber-\d+(?:\/\d+)?/g)?.join(' ') === dark);
+      expect(line, `no ${fill} badge with "${dark}"`).toBeDefined();
+      expect(lightClasses(line!, 'text')).toEqual(['amber-800']);
+      expect(ratio('amber-800', fill)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
+  it('no line in src pairs a light amber fill with amber text below 4.5:1', () => {
+    const files = (readdirSync('src', { recursive: true }) as string[])
+      .filter((f) => /\.(svelte|ts)$/.test(f) && !/\.test\.ts$/.test(f))
+      .map((f) => `src/${f}`);
+    const pairs = files.flatMap((file) =>
+      amberBadgeLines(file).flatMap((l) =>
+        lightClasses(l, 'text').flatMap((fg) => lightClasses(l, 'bg').map((bg) => ({ file, fg, bg })))
+      )
+    );
+    expect(pairs.length).toBeGreaterThanOrEqual(BADGE_SITES.length);
+    expect(pairs.filter((p) => ratio(p.fg, p.bg) < 4.5)).toEqual([]);
+  });
 });
