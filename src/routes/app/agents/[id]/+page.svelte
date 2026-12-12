@@ -24,6 +24,7 @@
   import Breadcrumb from '$lib/components/Breadcrumb.svelte';
   import AgentNodesTab from './AgentNodesTab.svelte';
   import { AgentNodesFeed } from '$lib/agent-nodes-feed.svelte';
+  import { RetryFocus } from '$lib/retry-focus.svelte';
   import { SystemNodeBodies } from '$lib/system-node-bodies.svelte';
   import NodeTable, { type NodeRow } from '$lib/components/NodeTable.svelte';
   import AiServiceConfigSection from '$lib/components/AiServiceConfigSection.svelte';
@@ -204,6 +205,10 @@
   });
 
   // #3064 slice 2: the list carries no body; `data` / `content` of an opened conversation or partial come from here.
+  // portal#3074: each Retry stays mounted and focused while it reads (one policy, `RetryFocus`).
+  const systemRetry = new RetryFocus();
+  const bodyRetry = new RetryFocus();
+  let chatbotRoot = $state<HTMLElement>();
   const nodeBodies = $derived.by(() => { void systemScopeKey; return new SystemNodeBodies(untrack(() => agent.id)); });
   const systemNodes = $derived<MemoryNode[]>(
     systemFeed.nodes.filter((n) => n.memoryId === agent.systemMemoryId),
@@ -1585,18 +1590,19 @@
   <!-- CHATBOT CONTROL TAB                                               -->
   <!-- ═══════════════════════════════════════════════════════════════════ -->
   {#if activeTab === 'chatbot' && hasSystemMemory}
-    <div class="space-y-4">
+    <div class="space-y-4" bind:this={chatbotRoot}>
       <LiveRegion data-testid="agent-system-nodes-status">
         {#if systemFeed.status === 'loading'}
           <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('agent.chatbot.loading', 'Loading conversations…')}</p>
         {/if}
       </LiveRegion>
       <p role="alert" class="empty:hidden rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="agent-system-nodes-error">{#if systemFeed.status === 'error'}{t('agent.chatbot.load-failed', 'Could not load this agent’s conversations.')}{/if}</p>
-      {#if systemFeed.status === 'error'}
-        <button type="button" class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800" onclick={() => systemFeed.retry()}>{t('agent.chatbot.retry', 'Retry')}</button>
+      {#if systemFeed.status === 'error' || systemRetry.pending}
+        <button type="button" aria-disabled={systemRetry.ariaDisabled()} class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 aria-disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          onclick={(e) => systemRetry.run(e.currentTarget, () => systemFeed.retry(), () => chatbotRoot?.querySelector<HTMLElement>('[data-testid="agent-chatbot-subtabs"] button'), () => chatbotRoot?.querySelector<HTMLElement>('[data-testid="agent-system-nodes-status"]'))}>{t('agent.chatbot.retry', 'Retry')}</button>
       {/if}
       <!-- Sub-tab bar -->
-      <div class="flex flex-wrap items-center gap-1 border-b border-zinc-200 dark:border-zinc-800">
+      <div class="flex flex-wrap items-center gap-1 border-b border-zinc-200 dark:border-zinc-800" data-testid="agent-chatbot-subtabs">
         {#each openSubTabs as subTab (subTab.id)}
           <div class="flex items-center">
             <button
@@ -1686,16 +1692,17 @@
                     <p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{t('agent.chatbot.conversation-loading', 'Loading goals…')}</p>
                   {/if}
                 </LiveRegion>
-                <p role="alert" class="empty:hidden mt-2 text-xs text-amber-800 dark:text-amber-200" data-testid="agent-conversation-body-error">{#if convBody?.status === 'error'}{t('agent.chatbot.conversation-failed', 'Could not load this conversation’s goals.')}{/if}</p>
-                {#if convBody?.status === 'error'}
-                  <button type="button" class="mt-1 rounded-lg border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800" onclick={() => nodeBodies.retry(convLoc)}>{t('agent.chatbot.retry', 'Retry')}</button>
+                <p role="alert" class="empty:hidden mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="agent-conversation-body-error">{#if convBody?.status === 'error'}{t('agent.chatbot.conversation-failed', 'Could not load this conversation’s goals.')}{/if}</p>
+                {#if convBody?.status === 'error' || bodyRetry.isPending(convLoc)}
+                  <button type="button" aria-disabled={bodyRetry.ariaDisabled(convLoc)} class="mt-1 rounded-lg border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-50 aria-disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                    onclick={(e) => bodyRetry.run(e.currentTarget, () => nodeBodies.retry(convLoc), () => chatbotRoot?.querySelector<HTMLElement>('[data-testid="agent-conversation-goals"] li'), () => chatbotRoot?.querySelector<HTMLElement>('[data-testid="agent-conversation-body-status"]'), convLoc)}>{t('agent.chatbot.retry', 'Retry')}</button>
                 {/if}
                 {#if goals.length}
                   <div class="mt-2">
                     <span class="text-xs font-medium text-zinc-500">Goals:</span>
-                    <ul class="mt-1 space-y-0.5">
+                    <ul class="mt-1 space-y-0.5" data-testid="agent-conversation-goals">
                       {#each goals as goal}
-                        <li class="text-xs text-zinc-600 dark:text-zinc-400">- {goal}</li>
+                        <li tabindex="-1" class="text-xs text-zinc-600 dark:text-zinc-400">- {goal}</li>
                       {/each}
                     </ul>
                   </div>
@@ -1758,12 +1765,13 @@
                 <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('agent.chatbot.partial-loading', 'Loading content…')}</p>
               {/if}
             </LiveRegion>
-            <p role="alert" class="empty:hidden text-sm text-amber-800 dark:text-amber-200" data-testid="agent-partial-body-error">{#if partialBody?.status === 'error'}{t('agent.chatbot.partial-failed', 'Could not load this partial’s content.')}{/if}</p>
-            {#if partialBody?.status === 'error'}
-              <button type="button" class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800" onclick={() => nodeBodies.retry(partialLoc)}>{t('agent.chatbot.retry', 'Retry')}</button>
+            <p role="alert" class="empty:hidden rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="agent-partial-body-error">{#if partialBody?.status === 'error'}{t('agent.chatbot.partial-failed', 'Could not load this partial’s content.')}{/if}</p>
+            {#if partialBody?.status === 'error' || bodyRetry.isPending(partialLoc)}
+              <button type="button" aria-disabled={bodyRetry.ariaDisabled(partialLoc)} class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 aria-disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                onclick={(e) => bodyRetry.run(e.currentTarget, () => nodeBodies.retry(partialLoc), () => chatbotRoot?.querySelector<HTMLElement>('[data-testid="agent-partial-content"]'), () => chatbotRoot?.querySelector<HTMLElement>('[data-testid="agent-partial-body-status"]'), partialLoc)}>{t('agent.chatbot.retry', 'Retry')}</button>
             {:else if partialBody?.status === 'ready'}
               {#if partialBody.content}
-                <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950">
+                <div tabindex="-1" data-testid="agent-partial-content" class="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950">
                   <pre class="whitespace-pre-wrap text-xs text-zinc-700 dark:text-zinc-300">{partialBody.content}</pre>
                 </div>
               {:else}
