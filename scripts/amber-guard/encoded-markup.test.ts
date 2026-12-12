@@ -60,6 +60,25 @@ describe('numeric markup class references', () => {
     expect(inspectSource('src/x.md', inline).some((x) => x.kind === 'unresolved')).toBe(true);
     const splitAttribute = `<!-- class="text-\n&#97;mber-600" -->\n\n> <p class="text-\n> &#97;mber-600">x</p>`;
     expect(inspectSource('src/x.md', splitAttribute).some((x) => x.kind === 'unresolved')).toBe(true);
+    const rawTag = '<span class="hover&#58;text-amber-600">x</span>';
+    const commentFirst = `<!-- Example ${rawTag} -->\n\nLive ${rawTag}`;
+    const rawFinding = weak('src/x.md', commentFirst).find((x) => x.signature.startsWith('text-amber-600 @'));
+    expect(rawFinding?.signature).toContain('Example ');
+    const repeated = `> <div>\n> ${tag}\n> ${tag}\n> </div>`;
+    expect(inspectSource('src/x.md', repeated).some((x) => x.signature.startsWith('ambiguous Markdown class @'))).toBe(true);
+  });
+  it.each([
+    '> <div class="row">\r\n> <span class="row">x</span>\r\n> </div>',
+    '- ```html\n  example\n  ```\n\n  <div class="row">\n  <br><br>\n  </div>',
+    '`<!--` example -->\n\n> <div class="row">\n> <span class="row">x</span>\n> </div>',
+  ])('does not report ambiguity for harmless Markdown: %s', (source) => {
+    expect(inspectSource('src/x.md', source)).toEqual([]);
+  });
+  it('still flags plain weak classes in nested Markdown without reporting ambiguity', () => {
+    const source = '> <div class="text-amber-600">\n> <span class="text-amber-600">x</span>\n> </div>';
+    const findings = inspectSource('src/x.md', source);
+    expect(findings.filter((x) => x.kind === 'weak')).toHaveLength(2);
+    expect(findings.filter((x) => x.kind === 'unresolved')).toEqual([]);
   });
   it('keeps literal weak tokens visible alongside named references', () => {
     const findings = inspectSource('static/x.html', '<p class="text-amber-600 a&amp;b">x</p>');

@@ -91,6 +91,9 @@ export function inspectSource(file: string, source: string): Finding[] {
           const loc = node.sourceCodeLocation?.attrs?.class;
           if (!loc) { findings.push({ file, kind: 'unresolved', signature: `missing class location @ ${normalize(markup.slice(0, 160))}` }); continue; }
           const attrRaw = markup.slice(loc.startOffset, loc.endOffset);
+          // Plain classes are already scanned directly from the source; only
+          // encoded classes need a source mapping for the parsed value.
+          if (!/&(?:#|[a-z])/i.test(attrRaw)) continue;
           // marked normalizes CRLF and strips block/list prefixes. Only map an
           // attribute back when its spelling is unique; ambiguity fails closed.
           const first = offset === null ? source.indexOf(attrRaw) : offset + loc.startOffset;
@@ -137,10 +140,7 @@ export function inspectSource(file: string, source: string): Finding[] {
         const from = offsets.get(token.raw) ?? 0;
         let offset = source.indexOf(token.raw, from);
         while (offset >= 0 && (codeRanges.some(([left, right]) => offset >= left && offset < right) || (!isComment && commentRanges.some(([left, right]) => offset >= left && offset < right)))) offset = source.indexOf(token.raw, offset + 1);
-        if (unmappedCode && offset >= 0 && source.indexOf(token.raw, offset + 1) >= 0) {
-          findings.push({ file, kind: 'unresolved', signature: `ambiguous Markdown HTML @ ${normalize(token.raw.slice(0, 160))}` });
-          return;
-        }
+        if (unmappedCode && offset >= 0 && source.indexOf(token.raw, offset + 1) >= 0) offset = -1;
         if (offset >= 0) offsets.set(token.raw, offset + token.raw.length);
         scanMarkup(token.raw, offset < 0 ? null : offset, [...codeRanges, ...commentRanges], unmappedCode);
       });
