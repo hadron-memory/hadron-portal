@@ -4,66 +4,541 @@ Read at `main` f07cae7bc3. Scope: groups 3 and 4 of the
 [#3124 inventory](https://github.com/hadron-memory/hadron-portal/issues/3124#issuecomment-7655123230):
 38 unresolved entries, 41 occurrences, whose values come from maps, helpers, derived
 values, local data, snippet arguments and one `classList.toggle`. No production colour or
-markup changed, and no exception was removed: the guard still cannot resolve these bindings.
+markup changed.
 
-26 entries are kept. 12 can produce a low-contrast value and are filed as #3160.
-None of the values is light-mode `text-amber-50…700`.
+**All 38 exceptions stay in the baseline**, whatever their disposition: the guard still
+cannot resolve these bindings. None of the values is light-mode `text-amber-50…700`.
 
 **Recount after #3147 merged.** All 38 entries are unchanged on the merged baseline. #3147
 added three local class bindings on the landing page (`pillar.digitClass`,
 `pillar.textClass`, `cap.textClass`). They are not in this list: their baseline entries
 carry their own reasons, and the landing contrast test measures them.
 
-## How the ratios were read
+## Dispositions
 
-Each `(light / dark)` pair is computed from the Tailwind palette with the overrides in
-`src/app.css`, taking the lower of the two usual backdrops of a theme for translucent fills.
-The threshold is 4.5:1 for text and 3:1 for non-text graphics. Every low value, and the
-marginal ones, was then measured in Chromium from the dev server's compiled CSS by putting
-the site's exact classes on a probe element over the backdrop read from source. That is a
-check of the colour pairs, not a drive of the routes. Ratios of passing values are computed
-only.
+| Disposition | Meaning | Entries |
+| --- | --- | ---: |
+| Every value passes | Each value listed for the entry meets its threshold in both themes on the backdrops measured | 20 |
+| Low contrast, #3160 | At least one value, or text drawn on a fill the binding sets, is below its threshold | 14 |
+| No ratio | The binding sets only layout, the theme class, or a decorative dot beside a text label | 4 |
 
-Outside these entries, `CommandBar.svelte`'s row description (`text-zinc-400`, dark
-`text-zinc-500`; 2.62 / 3.67) was seen while reading and is in the same report.
+Thresholds: 4.5:1 for text, 3:1 for a non-text graphic (marked `(3:1)`). Failing figures are bold.
+Disabled states are exempt and not listed.
 
-| File | Exact baseline signature | Count | Values (light / dark) | Disposition |
-| --- | --- | ---: | --- | --- |
-| `src/lib/components/AppRunsTable.svelte` | ``dynamic class @ class="min-h-11 rounded border px-3 focus-visible:outline-2 focus-visible:outline-indigo-500 {pressedClass(activePressed)}"`` | 1 | `pressedClass`: pressed white on indigo-600, dark white on indigo-500 (5.07 / 3.96); not pressed zinc-900 on white, dark zinc-100 on zinc-900 (17.73 / 16.11) | **Low contrast** (pressed, dark): #3160 |
-| `src/lib/components/AppRunsTable.svelte` | ``dynamic class @ class="min-h-11 rounded border px-3 focus-visible:outline-2 focus-visible:outline-indigo-500 {pressedClass(allPressed)}"`` | 1 | same `pressedClass` values as the Active button (5.07 / 3.96 pressed; 17.73 / 16.11 not) | **Low contrast** (pressed, dark): #3160 |
-| `src/lib/components/ChatThread.svelte` | ``dynamic class @ class="flex-shrink-0 w-8 h-8 rounded-full {color.avatar} flex items-center justify-center flex-shrink-0 mt-1"`` | 1 | avatar fill by sender order: slate-400/500, slate-500/600, slate-600/700, slate-700/800 (light/dark). The initial on it is the `color.avatar_text` entry | **Low contrast** (first sender fill, light): #3160 |
-| `src/lib/components/ChatThread.svelte` | ``dynamic class @ class="text-xs font-semibold {color.avatar_text}"`` | 1 | always `text-white dark:text-white`; on the four fills 2.63 / 4.77, 4.77 / 7.56, 7.56 / 10.34, 10.34 / 14.66 | **Low contrast** (first sender, light): #3160 |
-| `src/lib/components/CommandBar.svelte` | ``dynamic class @ class="h-1.5 w-1.5 shrink-0 rounded-full {TINT.amber.dot}"`` | 1 | `bg-amber-500`: a decorative 6px dot beside the row's text; no text | Kept |
-| `src/lib/components/CommandBar.svelte` | ``dynamic class @ class="h-1.5 w-1.5 shrink-0 rounded-full {TINT[row.command.tint].dot}"`` | 1 | `bg-blue-500`, `bg-violet-500`, `bg-emerald-500`, `bg-amber-500` or `bg-rose-500`: a decorative dot beside the row's text; no text | Kept |
-| `src/lib/components/CommandBar.svelte` | ``dynamic class @ class={containerClass}`` | 1 | layout classes plus a border, fill and ring: tint 300/50 light or 700/950 dark (blue, violet, emerald, amber, rose), or zinc when untinted. No text colour | Kept |
-| `src/lib/components/ElementSelector.svelte` | ``dynamic class @ class="rounded px-1.5 py-0.5 text-[10px] font-medium {typeBadgeColor(el.type)}"`` | 1 | topic blue-700 on blue-100 (5.59 / 5.74); conversation amber-800 on amber-100 (6.41 / 6.30); stage and every other type zinc-600 on zinc-100, dark zinc-400 on zinc-800 (7.02 / 5.66) | Kept |
-| `src/lib/components/NodeActionsMenu.svelte` | ``dynamic class @ class={itemClass}`` | 2 | danger item red-600, dark red-400 (4.56 / 6.13; on hover 4.34 / 5.16); other items zinc-700, dark zinc-200 (9.50 / 11.75 on hover) | **Low contrast** (danger on hover, light): #3160 |
-| `src/lib/components/NodeApprovalBadge.svelte` | ``dynamic class @ class="rounded-full px-2 py-0.5 font-medium {toneClass}"`` | 1 | pass/approved/signed emerald-700 on emerald-50, dark emerald-300 (5.09 / 11.12); attention amber-800 on amber-50, dark amber-300 (6.88 / 11.73); otherwise zinc-600 on zinc-100, dark zinc-400 on zinc-800 (7.02 / 5.66) | Kept |
-| `src/lib/components/NodeSignatures.svelte` | ``dynamic class @ class="rounded-full px-1.5 font-medium {toneClass(r.tone)}"`` | 1 | pass/approved/signed emerald-700 on emerald-50, dark emerald-300 (5.09 / 11.12); attention amber-800 on amber-50, dark amber-300 (6.88 / 11.73); otherwise zinc-600 on zinc-100, dark zinc-400 on zinc-800 (7.02 / 5.66) | Kept |
-| `src/lib/components/NodeSignatures.svelte` | ``dynamic class @ class="rounded-full px-2 py-0.5 font-medium {toneClass(view.tone)}"`` | 1 | pass/approved/signed emerald-700 on emerald-50, dark emerald-300 (5.09 / 11.12); attention amber-800 on amber-50, dark amber-300 (6.88 / 11.73); otherwise zinc-600 on zinc-100, dark zinc-400 on zinc-800 (7.02 / 5.66) | Kept |
-| `src/lib/components/NodeStatusIcons.svelte` | ``dynamic class @ class="relative inline-flex h-7 w-7 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 pointer-coarse:h-11 pointer-coarse:w-11 {discClass(kind, state.look)}"`` | 1 | icon-only button. Done: approval emerald-700 (4.73 / 10.76), signature sky-700 (5.10 / 9.37); attention amber-800 (6.41 / 11.34); not set zinc-400, dark zinc-500 (2.62 / 4.12, needs 3:1 as a non-text graphic) | **Low contrast** (not set, light): #3160 |
-| `src/lib/components/NodeValidationBadge.svelte` | ``dynamic class @ class="rounded-full px-2 py-0.5 text-xs font-medium {toneClass}"`` | 1 | pass/approved/signed emerald-700 on emerald-50, dark emerald-300 (5.09 / 11.12); attention amber-800 on amber-50, dark amber-300 (6.88 / 11.73); otherwise zinc-600 on zinc-100, dark zinc-400 on zinc-800 (7.02 / 5.66) | Kept |
-| `src/lib/components/TabRow.svelte` | ``dynamic class @ class={style('')}`` | 1 | base and fit classes set no colour. Selected indigo-600, dark indigo-400 (4.86 / 5.64); unselected zinc-500, dark zinc-400 (4.62 / 6.74), darker on hover | Kept |
-| `src/lib/components/TabRow.svelte` | ``dynamic class @ class={style(item.id)}`` | 2 | same `style()` values as the More button | Kept |
-| `src/lib/components/TerminalStatus.svelte` | ``dynamic class @ class="inline-block max-w-full truncate rounded-full px-2 py-0.5 text-xs font-medium {tone}"`` | 1 | `tone`: dark-state red (6.86 / 8.40), locked amber (6.41 / 10.40), busy indigo (5.59 / 7.02), otherwise zinc (9.50 / 10.07) | Kept |
-| `src/lib/components/TerminalStatus.svelte` | ``dynamic class @ class="max-w-full truncate rounded-full px-2 py-0.5 text-xs font-medium {tone}"`` | 1 | same `tone` values (6.86 / 8.40, 6.41 / 10.40, 5.59 / 7.02, 9.50 / 10.07) | Kept |
-| `src/lib/components/WorkerBadge.svelte` | ``dynamic class @ class="inline-flex items-center rounded-full bg-indigo-100 px-1.5 py-0.5 font-medium text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 {textSize}"`` | 1 | `textSize` is `text-[10px]` or `text-xs`, a size only; the literal colours beside it are 5.59 / 7.02 | Kept |
-| `src/lib/components/WorkerBadge.svelte` | ``dynamic class @ class="inline-flex items-center rounded-full bg-zinc-200 px-1.5 py-0.5 font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 {textSize}"`` | 1 | `textSize` is `text-[10px]` or `text-xs`, a size only; the literal colours beside it are 6.10 / 5.66 | Kept |
-| `src/lib/components/agent-tasks/TaskFindings.svelte` | ``dynamic class @ class="{classes} [unicode-bidi:isolate]"`` | 1 | four literal arguments: zinc-800, dark zinc-200 (14.26 / 13.98); zinc-600, dark zinc-300 (7.40 / 11.99); two that set only font and wrapping and inherit their colour | Kept |
-| `src/lib/components/agent-tester/DriftReport.svelte` | ``dynamic class @ class="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide {verdictClass(r.drift.verdict)}"`` | 1 | six verdict chips: emerald, red and zinc pairs; lowest 4.73 light, 5.24 dark | Kept |
-| `src/lib/components/agent-tester/FixtureList.svelte` | ``dynamic class @ class="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide {verdictBadgeClass(f.capturedVerdict)}"`` | 1 | pass emerald-700 (4.73 / 6.38); fail red-700 (5.26 / 5.24); none zinc-500 on zinc-100, dark zinc-400 (4.39 / 5.66, 10px) | **Low contrast** (no verdict, light): #3160 |
-| `src/lib/components/agent-tester/RunSummary.svelte` | ``dynamic class @ class="rounded-full px-2 py-0.5 font-medium {tally.class}"`` | 1 | passed emerald (4.73 / 9.63); failed red (5.26 / 7.94); not evaluated and errored zinc (7.02 / 5.66) | Kept |
-| `src/lib/components/agent-tester/VerdictBadge.svelte` | ``dynamic class @ class="rounded px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide {badgeClass}"`` | 1 | white on emerald-600 (3.65 both), red-600 (4.76) or zinc-500 (4.83) | **Low contrast** (pass, both themes): #3160 |
-| `src/lib/components/agent-tester/VerdictBadge.svelte` | ``dynamic class @ class="rounded-md border p-3 text-sm {containerClass}"`` | 1 | border and fill only: emerald, red or zinc, 50 light and 950/900 dark. No text colour | Kept |
-| `src/lib/components/assets/AssetTable.svelte` | ``dynamic class @ class="rounded-full px-2 py-0.5 text-xs font-medium {scanChipClass[row.scanStatus]}"`` | 1 | clean emerald (4.73 / 9.63); pending amber-800 (6.41 / 9.97); blocked red (5.26 / 7.94) | Kept |
-| `src/lib/components/org/SigningStatus.svelte` | ``dynamic class @ class="inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium {badge.cls}"`` | 1 | off zinc (9.50 / 10.07); enforced green-800 on green-50 (6.78 / 13.64); not enforced amber-800 on amber-50 (6.88 / 13.35) | Kept |
-| `src/routes/+layout.svelte` | ``dynamic classList @ document.documentElement.classList.toggle('dark', dark)`` | 1 | adds or removes the `dark` class on the document element: the theme switch itself, no colour value | Kept |
-| `src/routes/+page.svelte` | ``dynamic class @ class="mb-3 inline-block rounded-full px-3 py-1 text-xs font-medium {uc.color}"`` | 1 | four use-case chips: indigo (5.59 / 7.18), sky (5.10 / 9.24), amber-800 (6.41 / 10.62), emerald (4.73 / 10.20) | Kept |
-| `src/routes/app/account/api-keys/+page.svelte` | ``dynamic class @ class={labelInputClass}`` | 1 | the page's `inputClass`, plus `border-red-500 focus:border-red-500` on error: typed text passes; placeholder zinc-400, dark zinc-500 (2.56 / 3.67) | **Low contrast** (placeholder, both themes): #3160 |
-| `src/routes/app/agents/[id]/+page.svelte` | ``dynamic class @ class="rounded-full border px-2.5 py-0.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 {roleChipClass(m.role)}"`` | 1 | literal rgb values, so the app palette override does not apply: read-write (4.79 / 6.49), any other role (4.84 / 10.39). Disabled state is exempt | Kept |
-| `src/routes/app/apps/[appId]/automations/[kind]/[ref]/+page.svelte` | ``dynamic class @ class="inline-block rounded-full px-2 py-0.5 text-xs font-medium {stateClass}"`` | 1 | adopted emerald-800 (6.68 / 9.98); changed red-800 (6.86 / 8.40); otherwise amber-900 (8.17 / 12.03) | Kept |
-| `src/routes/app/commands/+layout.svelte` | ``dynamic class @ class={containerClass}`` | 1 | `space-y-6` or `max-w-3xl space-y-6`: layout only, no colour | Kept |
-| `src/routes/app/memories/[id]/nodes/[nodeId]/+page.svelte` | ``dynamic class @ class={jsonTokenClass[tok.type]}`` | 2 | key indigo (4.86 / 6.33); string emerald-600 (3.50 / 10.26); number amber-800, dark amber-400 (6.83 / 11.39); boolean and null purple (5.30 / 7.13); punctuation zinc-400, dark zinc-500 (2.51 / 4.12); plain inherits the block's zinc-800/300 | **Low contrast** (string light; punctuation both themes): #3160 |
-| `src/routes/app/memories/[id]/nodes/[nodeId]/revisions/[revisionId]/+page.svelte` | ``dynamic class @ class="block px-4 {rowClass[line.kind]}"`` | 1 | same zinc (10.02 / 13.45); added emerald-900 on emerald-100 (8.53 / 11.82); removed red-900 on red-100 (8.24 / 11.14) | Kept |
-| `src/routes/app/orgs/[id]/memories/+page.svelte` | ``dynamic class @ class="inline-block max-w-full rounded px-1.5 py-0.5 text-xs [overflow-wrap:anywhere] {badgeClass(m)}"`` | 1 | personal amber-800 (6.41 / 6.30); system purple-700 (5.99 / 6.14); PUBLIC green-700 on green-100 (4.496 / 6.46); otherwise zinc (7.02 / 5.66) | **Low contrast** (PUBLIC, light, marginal): #3160 |
-| `src/routes/app/search/+page.svelte` | ``dynamic class @ class="mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium {meta.cls}"`` | 1 | org purple (5.99 / 8.70), memory blue (5.59 / 8.26), node sky (5.10 / 8.71), agent green (4.496 / 11.40), app amber-800 (6.41 / 9.97), AI config rose (5.04 / 7.98), task indigo (5.59 / 7.02), user and unknown types zinc (8.25 both) | **Low contrast** (agent, light, marginal): #3160 |
+## How each ratio was measured
+
+Every figure below was measured in Chromium against the colour variables of the dev server's
+compiled stylesheet: the value's fill (if it sets one) is composited over the backdrop read
+from source, then the text colour over that. Where a value can sit on more than one backdrop
+(a plain, hovered or card surface), the lower ratio is given. Figures are truncated to two
+decimals, so a value just under 4.5 reads as 4.49. Classes are listed as written in source,
+so each row can be recomputed. This measures the colour pairs; the real routes were not driven.
+
+`CommandBar.svelte`'s palette row description (`text-zinc-400`, dark `text-zinc-500`) is
+outside these entries. It was seen while reading and is in #3160.
+
+## Entries
+
+### 1. `src/lib/components/AppRunsTable.svelte`
+
+`` dynamic class @ class="min-h-11 rounded border px-3 focus-visible:outline-2 focus-visible:outline-indigo-500 {pressedClass(activePressed)}" ``
+
+Count 1. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| pressed | text-white bg-indigo-600 dark:bg-indigo-500 | 5.07 | **3.96** |
+| not pressed | text-zinc-900 bg-white dark:bg-zinc-900 dark:text-zinc-100 | 17.72 | 16.12 |
+
+### 2. `src/lib/components/AppRunsTable.svelte`
+
+`` dynamic class @ class="min-h-11 rounded border px-3 focus-visible:outline-2 focus-visible:outline-indigo-500 {pressedClass(allPressed)}" ``
+
+Count 1. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| pressed | text-white bg-indigo-600 dark:bg-indigo-500 | 5.07 | **3.96** |
+| not pressed | text-zinc-900 bg-white dark:bg-zinc-900 dark:text-zinc-100 | 17.72 | 16.12 |
+
+### 3. `src/lib/components/ChatThread.svelte`
+
+`` dynamic class @ class="flex-shrink-0 w-8 h-8 rounded-full {color.avatar} flex items-center justify-center flex-shrink-0 mt-1" ``
+
+Count 1. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| sender 1: white initial on slate-400 / slate-500 | text-white bg-slate-400 dark:bg-slate-500 | **2.63** | 4.76 |
+| sender 2: white initial on slate-500 / slate-600 | text-white bg-slate-500 dark:bg-slate-600 | 4.76 | 7.58 |
+| sender 3: white initial on slate-600 / slate-700 | text-white bg-slate-600 dark:bg-slate-700 | 7.58 | 10.36 |
+| sender 4: white initial on slate-700 / slate-800 | text-white bg-slate-700 dark:bg-slate-800 | 10.36 | 14.62 |
+
+### 4. `src/lib/components/ChatThread.svelte`
+
+`` dynamic class @ class="text-xs font-semibold {color.avatar_text}" ``
+
+Count 1. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| sender 1: white initial on slate-400 / slate-500 | text-white bg-slate-400 dark:bg-slate-500 | **2.63** | 4.76 |
+| sender 2: white initial on slate-500 / slate-600 | text-white bg-slate-500 dark:bg-slate-600 | 4.76 | 7.58 |
+| sender 3: white initial on slate-600 / slate-700 | text-white bg-slate-600 dark:bg-slate-700 | 7.58 | 10.36 |
+| sender 4: white initial on slate-700 / slate-800 | text-white bg-slate-700 dark:bg-slate-800 | 10.36 | 14.62 |
+
+### 5. `src/lib/components/CommandBar.svelte`
+
+`` dynamic class @ class="h-1.5 w-1.5 shrink-0 rounded-full {TINT.amber.dot}" ``
+
+Count 1. **No text or meaningful graphic colour, no ratio.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| amber command | bg-amber-500 | — | — |
+
+### 6. `src/lib/components/CommandBar.svelte`
+
+`` dynamic class @ class="h-1.5 w-1.5 shrink-0 rounded-full {TINT[row.command.tint].dot}" ``
+
+Count 1. **No text or meaningful graphic colour, no ratio.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| blue command | bg-blue-500 | — | — |
+| violet command | bg-violet-500 | — | — |
+| emerald command | bg-emerald-500 | — | — |
+| amber command | bg-amber-500 | — | — |
+| rose command | bg-rose-500 | — | — |
+
+### 7. `src/lib/components/CommandBar.svelte`
+
+`` dynamic class @ class={containerClass} ``
+
+Count 1. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| idle: typed text | bg-zinc-100 / dark bg-zinc-800/70; text-zinc-900 / text-zinc-100 | 16.12 | 15.30 |
+| idle: placeholder and argument hint | bg-zinc-100 / dark bg-zinc-800/70; text-zinc-400 / text-zinc-500 | **2.38** | **3.48** |
+| idle: clear icon | bg-zinc-100 / dark bg-zinc-800/70; text-zinc-400 / text-zinc-500 | **2.38** (3:1) | 3.48 |
+| idle: run icon | bg-zinc-100 / dark bg-zinc-800/70; text-zinc-400 / text-zinc-400 | **2.38** (3:1) | 6.41 |
+| activated, no tint: typed text | bg-white / dark bg-zinc-900; text-zinc-900 / text-zinc-100 | 17.72 | 16.12 |
+| activated, no tint: placeholder and argument hint | bg-white / dark bg-zinc-900; text-zinc-400 / text-zinc-500 | **2.62** | **3.67** |
+| activated, no tint: clear icon | bg-white / dark bg-zinc-900; text-zinc-400 / text-zinc-500 | **2.62** (3:1) | 3.67 |
+| activated, no tint: run icon | bg-white / dark bg-zinc-900; text-zinc-400 / text-zinc-400 | **2.62** (3:1) | 6.75 |
+| blue tint: typed text | bg-blue-50 / dark bg-blue-950/40; text-zinc-900 / text-zinc-100 | 16.28 | 16.62 |
+| blue tint: placeholder and argument hint | bg-blue-50 / dark bg-blue-950/40; text-zinc-400 / text-zinc-500 | **2.41** | **3.78** |
+| blue tint: clear icon | bg-blue-50 / dark bg-blue-950/40; text-zinc-400 / text-zinc-500 | **2.41** (3:1) | 3.78 |
+| blue tint: run icon | bg-blue-50 / dark bg-blue-950/40; text-zinc-400 / text-zinc-400 | **2.41** (3:1) | 6.96 |
+| violet tint: typed text | bg-violet-50 / dark bg-violet-950/40; text-zinc-900 / text-zinc-100 | 16.15 | 16.98 |
+| violet tint: placeholder and argument hint | bg-violet-50 / dark bg-violet-950/40; text-zinc-400 / text-zinc-500 | **2.39** | **3.86** |
+| violet tint: clear icon | bg-violet-50 / dark bg-violet-950/40; text-zinc-400 / text-zinc-500 | **2.39** (3:1) | 3.86 |
+| violet tint: run icon | bg-violet-50 / dark bg-violet-950/40; text-zinc-400 / text-zinc-400 | **2.39** (3:1) | 7.11 |
+| emerald tint: typed text | bg-emerald-50 / dark bg-emerald-950/40; text-zinc-900 / text-zinc-100 | 16.82 | 16.76 |
+| emerald tint: placeholder and argument hint | bg-emerald-50 / dark bg-emerald-950/40; text-zinc-400 / text-zinc-500 | **2.48** | **3.81** |
+| emerald tint: clear icon | bg-emerald-50 / dark bg-emerald-950/40; text-zinc-400 / text-zinc-500 | **2.48** (3:1) | 3.81 |
+| emerald tint: run icon | bg-emerald-50 / dark bg-emerald-950/40; text-zinc-400 / text-zinc-400 | **2.48** (3:1) | 7.02 |
+| amber tint: typed text | bg-amber-50 / dark bg-amber-950/40; text-zinc-900 / text-zinc-100 | 17.08 | 16.82 |
+| amber tint: placeholder and argument hint | bg-amber-50 / dark bg-amber-950/40; text-zinc-400 / text-zinc-500 | **2.52** | **3.83** |
+| amber tint: clear icon | bg-amber-50 / dark bg-amber-950/40; text-zinc-400 / text-zinc-500 | **2.52** (3:1) | 3.83 |
+| amber tint: run icon | bg-amber-50 / dark bg-amber-950/40; text-zinc-400 / text-zinc-400 | **2.52** (3:1) | 7.05 |
+| rose tint: typed text | bg-rose-50 / dark bg-rose-950/40; text-zinc-900 / text-zinc-100 | 16.13 | 17.23 |
+| rose tint: placeholder and argument hint | bg-rose-50 / dark bg-rose-950/40; text-zinc-400 / text-zinc-500 | **2.38** | **3.92** |
+| rose tint: clear icon | bg-rose-50 / dark bg-rose-950/40; text-zinc-400 / text-zinc-500 | **2.38** (3:1) | 3.92 |
+| rose tint: run icon | bg-rose-50 / dark bg-rose-950/40; text-zinc-400 / text-zinc-400 | **2.38** (3:1) | 7.22 |
+
+### 8. `src/lib/components/ElementSelector.svelte`
+
+`` dynamic class @ class="rounded px-1.5 py-0.5 text-[10px] font-medium {typeBadgeColor(el.type)}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| topic | bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300 | 5.59 | 5.71 |
+| conversation | bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300 | 6.36 | 6.28 |
+| stage, and any other type | bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 | 7.02 | 5.67 |
+
+### 9. `src/lib/components/NodeActionsMenu.svelte`
+
+`` dynamic class @ class={itemClass} ``
+
+Count 2. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| danger | text-red-600 dark:text-red-400 | 4.76 | 6.13 |
+| danger, hover | text-red-600 bg-zinc-100 dark:bg-zinc-800 dark:text-red-400 | **4.33** | 5.15 |
+| other | text-zinc-700 dark:text-zinc-200 | 10.43 | 13.96 |
+| other, hover | text-zinc-700 bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-200 | 9.48 | 11.74 |
+
+### 10. `src/lib/components/NodeApprovalBadge.svelte`
+
+`` dynamic class @ class="rounded-full px-2 py-0.5 font-medium {toneClass}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| approved | text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-300 | 5.09 | 11.09 |
+| attention | text-amber-800 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 | 6.83 | 11.78 |
+| any other tone | text-zinc-600 bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-400 | 7.02 | 5.67 |
+
+### 11. `src/lib/components/NodeSignatures.svelte`
+
+`` dynamic class @ class="rounded-full px-1.5 font-medium {toneClass(r.tone)}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| signed | text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-300 | 5.09 | 11.09 |
+| attention | text-amber-800 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 | 6.83 | 11.78 |
+| any other tone | text-zinc-600 bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-400 | 7.02 | 5.67 |
+
+### 12. `src/lib/components/NodeSignatures.svelte`
+
+`` dynamic class @ class="rounded-full px-2 py-0.5 font-medium {toneClass(view.tone)}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| signed | text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-300 | 5.09 | 11.09 |
+| attention | text-amber-800 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 | 6.83 | 11.78 |
+| any other tone | text-zinc-600 bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-400 | 7.02 | 5.67 |
+
+### 13. `src/lib/components/NodeValidationBadge.svelte`
+
+`` dynamic class @ class="rounded-full px-2 py-0.5 text-xs font-medium {toneClass}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| pass | text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-300 | 5.09 | 11.09 |
+| attention | text-amber-800 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 | 6.83 | 11.78 |
+| any other tone | text-zinc-600 bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-400 | 7.02 | 5.67 |
+
+### 14. `src/lib/components/NodeStatusIcons.svelte`
+
+`` dynamic class @ class="relative inline-flex h-7 w-7 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 pointer-coarse:h-11 pointer-coarse:w-11 {discClass(kind, state.look)}" ``
+
+Count 1. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| approval done | bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 | 4.72 (3:1) | 10.64 |
+| signature done | bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 | 5.09 (3:1) | 9.45 |
+| attention | bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 | 6.36 (3:1) | 11.41 |
+| not set | text-zinc-400 dark:text-zinc-500 | **2.51** (3:1) | 3.67 |
+| not set, hover | text-zinc-400 bg-zinc-100 dark:text-zinc-500 dark:bg-zinc-800 | **2.38** (3:1) | 3.08 |
+
+### 15. `src/lib/components/TabRow.svelte`
+
+`` dynamic class @ class={style('')} ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| selected | text-indigo-600 dark:text-indigo-400 | 4.85 | 5.63 |
+| not selected | text-zinc-500 dark:text-zinc-400 | 4.62 | 6.75 |
+| not selected, hover | text-zinc-700 dark:text-zinc-200 | 9.99 | 13.96 |
+
+### 16. `src/lib/components/TabRow.svelte`
+
+`` dynamic class @ class={style(item.id)} ``
+
+Count 2. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| selected | text-indigo-600 dark:text-indigo-400 | 4.85 | 5.63 |
+| not selected | text-zinc-500 dark:text-zinc-400 | 4.62 | 6.75 |
+| not selected, hover | text-zinc-700 dark:text-zinc-200 | 9.99 | 13.96 |
+
+### 17. `src/lib/components/TerminalStatus.svelte`
+
+`` dynamic class @ class="inline-block max-w-full truncate rounded-full px-2 py-0.5 text-xs font-medium {tone}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| dark | bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 | 6.85 | 8.42 |
+| locked | bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 | 6.36 | 10.40 |
+| busy | bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 | 5.59 | 7.05 |
+| any other state | bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 | 9.48 | 10.08 |
+
+### 18. `src/lib/components/TerminalStatus.svelte`
+
+`` dynamic class @ class="max-w-full truncate rounded-full px-2 py-0.5 text-xs font-medium {tone}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| dark | bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 | 6.85 | 8.42 |
+| locked | bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 | 6.36 | 10.40 |
+| busy | bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 | 5.59 | 7.05 |
+| any other state | bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 | 9.48 | 10.08 |
+
+### 19. `src/lib/components/WorkerBadge.svelte`
+
+`` dynamic class @ class="inline-flex items-center rounded-full bg-indigo-100 px-1.5 py-0.5 font-medium text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 {textSize}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| size xs (text-[10px]) or sm (text-xs): same colours | bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 | 5.59 | 7.05 |
+
+### 20. `src/lib/components/WorkerBadge.svelte`
+
+`` dynamic class @ class="inline-flex items-center rounded-full bg-zinc-200 px-1.5 py-0.5 font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 {textSize}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| size xs (text-[10px]) or sm (text-xs): same colours | bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 | 6.08 | 5.67 |
+
+### 21. `src/lib/components/agent-tasks/TaskFindings.svelte`
+
+`` dynamic class @ class="{classes} [unicode-bidi:isolate]" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| finding text (its own colour) | text-zinc-800 dark:text-zinc-200 | 14.27 | 13.96 |
+| severity (inherits the table cell colour) | text-zinc-600 dark:text-zinc-400 | 7.39 | 6.75 |
+| finding id (inherits the table cell colour) | text-zinc-600 dark:text-zinc-400 | 7.39 | 6.75 |
+| finding text in the disposition form | text-zinc-600 dark:text-zinc-300 | 7.39 | 11.99 |
+
+### 22. `src/lib/components/agent-tester/DriftReport.svelte`
+
+`` dynamic class @ class="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide {verdictClass(r.drift.verdict)}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| still-passing | bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300 | 4.72 | 6.32 |
+| still-failing | bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300 | 5.26 | 5.22 |
+| newly-passing | bg-emerald-200 text-emerald-800 dark:bg-emerald-800 dark:text-emerald-100 | 5.95 | 6.70 |
+| newly-failing | bg-red-200 text-red-800 dark:bg-red-800 dark:text-red-100 | 5.74 | 6.85 |
+| no-baseline | bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 | 7.02 | 5.67 |
+| unevaluated | bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 | 7.02 | 5.67 |
+
+### 23. `src/lib/components/agent-tester/FixtureList.svelte`
+
+`` dynamic class @ class="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide {verdictBadgeClass(f.capturedVerdict)}" ``
+
+Count 1. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| pass | bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300 | 4.72 | 6.32 |
+| fail | bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300 | 5.26 | 5.22 |
+| no verdict | bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400 | **4.39** | 5.67 |
+
+### 24. `src/lib/components/agent-tester/RunSummary.svelte`
+
+`` dynamic class @ class="rounded-full px-2 py-0.5 font-medium {tally.class}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| passed | bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 | 4.72 | 9.69 |
+| failed | bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 | 5.26 | 7.94 |
+| not evaluated | bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 | 7.02 | 5.67 |
+| errored | bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 | 7.02 | 5.67 |
+
+### 25. `src/lib/components/agent-tester/VerdictBadge.svelte`
+
+`` dynamic class @ class="rounded px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide {badgeClass}" ``
+
+Count 1. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| pass | bg-emerald-600 text-white | **3.65** | **3.65** |
+| fail | bg-red-600 text-white | 4.76 | 4.76 |
+| unevaluated | bg-zinc-500 text-white | 4.82 | 4.82 |
+
+### 26. `src/lib/components/agent-tester/VerdictBadge.svelte`
+
+`` dynamic class @ class="rounded-md border p-3 text-sm {containerClass}" ``
+
+Count 1. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| pass fill: assertion detail | bg-emerald-50 dark:bg-emerald-950; text-zinc-700 dark:text-zinc-300 | 9.90 | 10.27 |
+| pass fill: assertion mode and rationale summary | bg-emerald-50 dark:bg-emerald-950; text-zinc-500 dark:text-zinc-400 | 4.58 | 5.78 |
+| pass fill: summary on hover | bg-emerald-50 dark:bg-emerald-950; text-zinc-700 dark:text-zinc-300 | 9.90 | 10.27 |
+| pass fill: judge rationale | bg-emerald-50 dark:bg-emerald-950; text-zinc-600 dark:text-zinc-400 | 7.32 | 5.78 |
+| fail fill: assertion detail | bg-red-50 dark:bg-red-950; text-zinc-700 dark:text-zinc-300 | 9.53 | 10.94 |
+| fail fill: assertion mode and rationale summary | bg-red-50 dark:bg-red-950; text-zinc-500 dark:text-zinc-400 | **4.41** | 6.16 |
+| fail fill: summary on hover | bg-red-50 dark:bg-red-950; text-zinc-700 dark:text-zinc-300 | 9.53 | 10.94 |
+| fail fill: judge rationale | bg-red-50 dark:bg-red-950; text-zinc-600 dark:text-zinc-400 | 7.05 | 6.16 |
+| unevaluated fill: assertion detail | bg-zinc-50 dark:bg-zinc-900; text-zinc-700 dark:text-zinc-300 | 9.99 | 11.99 |
+| unevaluated fill: assertion mode and rationale summary | bg-zinc-50 dark:bg-zinc-900; text-zinc-500 dark:text-zinc-400 | 4.62 | 6.75 |
+| unevaluated fill: summary on hover | bg-zinc-50 dark:bg-zinc-900; text-zinc-700 dark:text-zinc-300 | 9.99 | 11.99 |
+| unevaluated fill: judge rationale | bg-zinc-50 dark:bg-zinc-900; text-zinc-600 dark:text-zinc-400 | 7.39 | 6.75 |
+| unevaluated fill: did-not-run note | bg-zinc-50 dark:bg-zinc-900; text-zinc-500 dark:text-zinc-400 | 4.62 | 6.75 |
+
+### 27. `src/lib/components/assets/AssetTable.svelte`
+
+`` dynamic class @ class="rounded-full px-2 py-0.5 text-xs font-medium {scanChipClass[row.scanStatus]}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| CLEAN | bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 | 4.72 | 9.69 |
+| PENDING | bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 | 6.36 | 10.05 |
+| BLOCKED | bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 | 5.26 | 7.94 |
+
+### 28. `src/lib/components/org/SigningStatus.svelte`
+
+`` dynamic class @ class="inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium {badge.cls}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| off | bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 | 9.48 | 10.08 |
+| required and enforced | bg-green-50 text-green-800 dark:bg-green-950/50 dark:text-green-200 | 6.81 | 13.67 |
+| required, not enforced | bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200 | 6.83 | 13.32 |
+
+### 29. `src/routes/+page.svelte`
+
+`` dynamic class @ class="mb-3 inline-block rounded-full px-3 py-1 text-xs font-medium {uc.color}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| Engineering & product | bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 | 5.59 | 7.26 |
+| Support & customer success | bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300 | 5.09 | 9.33 |
+| Onboarding & training | bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 | 6.36 | 10.73 |
+| Consultants & agencies | bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 | 4.72 | 10.09 |
+
+### 30. `src/routes/app/account/api-keys/+page.svelte`
+
+`` dynamic class @ class={labelInputClass} ``
+
+Count 1. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| typed text, with or without the error border | bg-white text-zinc-900 dark:bg-zinc-900 dark:text-white | 17.72 | 17.72 |
+| placeholder, with or without the error border | bg-white text-zinc-400 dark:bg-zinc-900 dark:text-zinc-500 | **2.62** | **3.67** |
+
+### 31. `src/routes/app/agents/[id]/+page.svelte`
+
+`` dynamic class @ class="rounded-full border px-2.5 py-0.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 {roleChipClass(m.role)}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| read-write | literal rgb | 4.79 | 6.48 |
+| any other role | literal rgb | 4.84 | 10.39 |
+
+### 32. `src/routes/app/apps/[appId]/automations/[kind]/[ref]/+page.svelte`
+
+`` dynamic class @ class="inline-block rounded-full px-2 py-0.5 text-xs font-medium {stateClass}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| ADOPTED | bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 | 6.70 | 9.97 |
+| CHANGED | bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 | 6.85 | 8.42 |
+| any other state | bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200 | 8.13 | 12.05 |
+
+### 33. `src/routes/app/commands/+layout.svelte`
+
+`` dynamic class @ class={containerClass} ``
+
+Count 1. **No text or meaningful graphic colour, no ratio.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| wide command: max-w absent, `space-y-6` | space-y-6 | — | — |
+| other command: `max-w-3xl space-y-6` | max-w-3xl space-y-6 | — | — |
+
+### 34. `src/routes/app/memories/[id]/nodes/[nodeId]/+page.svelte`
+
+`` dynamic class @ class={jsonTokenClass[tok.type]} ``
+
+Count 2. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| key | text-indigo-600 dark:text-indigo-400 | 4.85 | 6.33 |
+| string | text-emerald-600 dark:text-emerald-400 | **3.50** | 10.26 |
+| number | text-amber-800 dark:text-amber-400 | 6.79 | 11.39 |
+| boolean | text-purple-600 dark:text-purple-400 | 5.30 | 7.12 |
+| null | text-purple-600 dark:text-purple-400 | 5.30 | 7.12 |
+| punct | text-zinc-400 dark:text-zinc-500 | **2.51** | **4.12** |
+| plain (empty class, inherits the block) | text-zinc-800 dark:text-zinc-300 | 14.27 | 13.46 |
+
+### 35. `src/routes/app/memories/[id]/nodes/[nodeId]/revisions/[revisionId]/+page.svelte`
+
+`` dynamic class @ class="block px-4 {rowClass[line.kind]}" ``
+
+Count 1. **Every value passes.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| same | text-zinc-700 dark:text-zinc-300 | 9.99 | 13.46 |
+| added | bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200 | 8.47 | 11.87 |
+| removed | bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200 | 8.22 | 11.12 |
+
+### 36. `src/routes/app/orgs/[id]/memories/+page.svelte`
+
+`` dynamic class @ class="inline-block max-w-full rounded px-1.5 py-0.5 text-xs [overflow-wrap:anywhere] {badgeClass(m)}" ``
+
+Count 1. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| personal | bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300 | 6.36 | 6.28 |
+| system | bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300 | 5.98 | 6.16 |
+| PUBLIC | bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300 | **4.49** | 6.46 |
+| any other | bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 | 7.02 | 5.67 |
+
+### 37. `src/routes/+layout.svelte`
+
+`` dynamic classList @ document.documentElement.classList.toggle('dark', dark) ``
+
+Count 1. **No text or meaningful graphic colour, no ratio.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| dark is true: adds `dark` | dark | — | — |
+| dark is false: removes `dark` | (none) | — | — |
+
+### 38. `src/routes/app/search/+page.svelte`
+
+`` dynamic class @ class="mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium {meta.cls}" ``
+
+Count 1. **Low contrast, filed as #3160.**
+
+| Value | Classes | Light | Dark |
+| --- | --- | ---: | ---: |
+| organization | bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300 | 5.98 | 8.72 |
+| memory | bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 | 5.59 | 8.25 |
+| node | bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300 | 5.09 | 8.70 |
+| agent | bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300 | **4.49** | 10.18 |
+| app | bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 | 6.36 | 10.05 |
+| aiServiceConfig | bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300 | 5.02 | 8.00 |
+| agentTask | bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 | 5.59 | 7.05 |
+| user, and any unknown type | bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200 | 8.22 | 8.22 |
