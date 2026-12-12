@@ -81,22 +81,31 @@ export function inspectSource(file: string, source: string): Finding[] {
   const partials = [...source.matchAll(/(?<![\w-])(?:text-(?:amber-)?(?=\$\{|\{|['"`]\s*\+)|['"`]text['"`]\s*\+|text\$\{)/g)];
   if (/\.(?:html|svg|md)$/.test(file)) {
     type MarkupNode = { childNodes?: MarkupNode[]; content?: MarkupNode; attrs?: { name: string; value: string }[]; sourceCodeLocation?: { attrs?: Record<string, { startOffset: number; endOffset: number }> } };
-    const scanMarkup = (markup: string, offset: number) => {
+    const seenAttributes = new Set<number>();
+    const scanMarkup = (markup: string, offset: number | null, excluded: Array<[number, number]> = [], unmappedCode = false) => {
       const errors: string[] = [];
       const tree = parseFragment(markup, { sourceCodeLocationInfo: true, onParseError: (error) => errors.push(error.code) });
-      // HTML permits semicolonless numeric references; other parser repairs
-      // remain unproven and require an explicit finding.
       if (errors.some((error) => error !== 'missing-semicolon-after-character-reference')) findings.push({ file, kind: 'unresolved', signature: `unparseable markup @ ${normalize(markup)}` });
       const visit = (node: MarkupNode): void => {
         for (const attr of node.attrs ?? []) if (attr.name === 'class') {
           const loc = node.sourceCodeLocation?.attrs?.class;
-          if (!loc) throw new Error(`Missing class source offsets in ${file}`);
-          const start = offset + loc.startOffset, end = offset + loc.endOffset;
+          if (!loc) { findings.push({ file, kind: 'unresolved', signature: `missing class location @ ${normalize(markup.slice(0, 160))}` }); continue; }
+          const attrRaw = markup.slice(loc.startOffset, loc.endOffset);
+          // marked normalizes CRLF and strips block/list prefixes. Only map an
+          // attribute back when its spelling is unique; ambiguity fails closed.
+          const first = offset === null ? source.indexOf(attrRaw) : offset + loc.startOffset;
+          if (first < 0 || (offset === null && (unmappedCode || /[\r\n]/.test(attrRaw) || source.indexOf(attrRaw, first + 1) >= 0 || excluded.some(([left, right]) => first >= left && first < right)))) {
+            findings.push({ file, kind: 'unresolved', signature: `ambiguous Markdown class @ ${normalize(attrRaw)}` });
+            continue;
+          }
+          const start = first, end = start + attrRaw.length;
+          if (seenAttributes.has(start)) continue;
+          seenAttributes.add(start);
           const raw = source.slice(start, end);
           if (/&(?:#|[a-z])/i.test(raw)) {
             decodedMarkupRanges.push([start, end]);
             if (/&[a-z][a-z\d]*;?/i.test(raw)) findings.push({ file, kind: 'unresolved', signature: `encoded HTML class @ ${signature(source, start)}` });
-            else for (const token of attr.value.matchAll(/(?<![\w-])text-amber-(?:50|[1-7]00)(?![\w-])/g)) {
+            for (const token of attr.value.matchAll(/(?<![\w-])text-amber-(?:50|[1-7]00)(?![\w-])/g)) {
               const prefix = attr.value.slice(0, token.index).match(/([^\s"'`{}]+:)$/)?.[1] ?? '';
               if (!prefix.split(':').includes('dark')) findings.push({ file, kind: 'weak', signature: `encoded ${token[0]} @ ${normalize(raw)}` });
             }
@@ -110,8 +119,11 @@ export function inspectSource(file: string, source: string): Finding[] {
     if (file.endsWith('.md')) {
       const tokens = marked.lexer(source);
       const codeRanges: Array<[number, number]> = [];
+      const commentRanges: Array<[number, number]> = [...source.matchAll(/<!--[\s\S]*?-->/g)].map((match) => [match.index, match.index + match[0].length]);
+      let unmappedCode = false;
       marked.walkTokens(tokens, (token) => {
         if (token.type !== 'code' && token.type !== 'codespan') return;
+        if (!source.includes(token.raw)) unmappedCode = true;
         let start = 0;
         while ((start = source.indexOf(token.raw, start)) >= 0) {
           codeRanges.push([start, start + token.raw.length]);
@@ -121,16 +133,25 @@ export function inspectSource(file: string, source: string): Finding[] {
       const offsets = new Map<string, number>();
       marked.walkTokens(tokens, (token) => {
         if (token.type !== 'html') return;
+        const isComment = token.raw.trimStart().startsWith('<!--');
         const from = offsets.get(token.raw) ?? 0;
         let offset = source.indexOf(token.raw, from);
-        while (offset >= 0 && codeRanges.some(([left, right]) => offset >= left && offset < right)) offset = source.indexOf(token.raw, offset + 1);
-        if (offset < 0) throw new Error(`Missing Markdown HTML source offsets in ${file}`);
-        offsets.set(token.raw, offset + token.raw.length);
-        scanMarkup(token.raw, offset);
+        while (offset >= 0 && (codeRanges.some(([left, right]) => offset >= left && offset < right) || (!isComment && commentRanges.some(([left, right]) => offset >= left && offset < right)))) offset = source.indexOf(token.raw, offset + 1);
+        if (unmappedCode && offset >= 0 && source.indexOf(token.raw, offset + 1) >= 0) {
+          findings.push({ file, kind: 'unresolved', signature: `ambiguous Markdown HTML @ ${normalize(token.raw.slice(0, 160))}` });
+          return;
+        }
+        if (offset >= 0) offsets.set(token.raw, offset + token.raw.length);
+        scanMarkup(token.raw, offset < 0 ? null : offset, [...codeRanges, ...commentRanges], unmappedCode);
       });
     } else scanMarkup(source, 0);
   }
   for (const { start, finding } of rawWeak) if (!decodedMarkupRanges.some(([left, right]) => start >= left && start < right)) findings.push(finding);
+  // Preserve the old HTML partial-entity warning outside parsed class
+  // attributes (including script strings); these are not treated as live markup.
+  if (file.endsWith('.html')) for (const match of source.matchAll(/text-(?=&(?:#\d+|#x[\da-f]+|[\w]+);)/gi)) {
+    if (!decodedMarkupRanges.some(([left, right]) => match.index >= left && match.index < right)) findings.push({ file, kind: 'unresolved', signature: `encoded HTML class @ ${signature(source, match.index)}` });
+  }
   if (file.endsWith('.json')) {
     const visitJson = (value: unknown, path: string): void => {
       if (typeof value === 'string') {
@@ -314,7 +335,7 @@ export function inspectSource(file: string, source: string): Finding[] {
               ? [{ text: part.data, local: Array(part.data.length).fill(false) as boolean[], emptyBoundaries: [] as number[] }]
               : part.type === 'ExpressionTag' ? resolveLocalClass(part.expression, parts.length === 1)?.variants : undefined;
             if (!value || whole.length * value.length > 128) { complete = false; break; }
-            whole = whole.flatMap((left) => value.map((right) => ({ text: left.text + right.text, local: [...left.local, ...right.local], emptyBoundaries: [...left.emptyBoundaries, ...right.emptyBoundaries.map((i) => i + left.text.length)] })));
+            whole = whole.flatMap((left) => value.map((right) => ({ text: left.text + right.text, local: [...left.local, ...right.local], emptyBoundaries: [...left.emptyBoundaries, left.text.length, ...right.emptyBoundaries.map((i) => i + left.text.length)] })));
           }
           if (complete) {
             for (const [token,count] of countResolved(whole.map((v) => v.text), whole.map((v) => v.local), whole.map((v) => v.emptyBoundaries))) weak.set(token, Math.max(weak.get(token) ?? 0, count));

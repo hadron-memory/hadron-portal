@@ -30,19 +30,53 @@ describe('numeric markup class references', () => {
       ['src/x.md', '&lt;p class="' + token + '"&gt;'],
     ]) expect(weak(file, source), source).toEqual([]);
     const tag = '<span class="hover&#58;text-amber-600">x</span>';
-    const mixed = '```html\n' + tag + '\n```\n\n' + tag;
+    const mixed = '```html\nExample ' + tag + '\n```\n\nLive ' + tag;
     const findings = weak('src/x.md', mixed);
     expect(findings.filter((x) => x.signature.startsWith('encoded '))).toHaveLength(1);
     expect(findings.filter((x) => x.signature.startsWith('text-amber-600 @'))).toHaveLength(1);
+    expect(findings.find((x) => x.signature.startsWith('text-amber-600 @'))?.signature).toContain('Example ');
   });
   it('keeps unsupported encoded class forms unresolved', () => {
     expect(inspectSource('static/x.html', '<p class="text-&unknown;ber-600">x</p>').some((x) => x.kind === 'unresolved')).toBe(true);
     expect(inspectSource('static/x.html', '<p class="text-&#x;mber-600">x</p>').some((x) => x.kind === 'unresolved')).toBe(true);
     expect(inspectSource('static/x.html', '<p class="text-&#999999999999;mber-600">x</p>').some((x) => x.kind === 'unresolved')).toBe(true);
+    expect(inspectSource('static/x.html', `<script>const s = 'text-&#97;mber-600';</script>`).some((x) => x.kind === 'unresolved')).toBe(true);
+  });
+  it.each([
+    '> <div>\n> <span class="text-&#97;mber-600">x</span>\n> </div>',
+    '- <div>\n  <span class="text-&#97;mber-600">x</span>\n  </div>',
+    '<div>\r\n<span class="text-&#97;mber-600">x</span>\r\n</div>',
+  ])('does not crash on valid Markdown nesting or CRLF: %s', (source) => {
+    const findings = inspectSource('src/x.md', source);
+    expect(findings.some((x) => x.kind === 'weak')).toBe(true);
+  });
+  it('handles a comment before real Markdown markup and fails closed on ambiguous nested mappings', () => {
+    const tag = '<p class="text-&#97;mber-600">x</p>';
+    expect(weak('src/x.md', `<!-- ${tag} -->\n\n${tag}`)).toHaveLength(1);
+    expect(weak('src/x.md', `<!-- note -->\n${tag}`)).toHaveLength(1);
+    const nested = `> \`\`\`html\n> ${tag}\n> \`\`\`\n>\n> <div>\n> ${tag}\n> </div>`;
+    expect(inspectSource('src/x.md', nested).some((x) => x.kind === 'unresolved')).toBe(true);
+    const inline = `> \`\`\`html\n> ${tag}\n> \`\`\`\n>\n> ${tag}`;
+    expect(inspectSource('src/x.md', inline).some((x) => x.kind === 'unresolved')).toBe(true);
+    const splitAttribute = `<!-- class="text-\n&#97;mber-600" -->\n\n> <p class="text-\n> &#97;mber-600">x</p>`;
+    expect(inspectSource('src/x.md', splitAttribute).some((x) => x.kind === 'unresolved')).toBe(true);
+  });
+  it('keeps literal weak tokens visible alongside named references', () => {
+    const findings = inspectSource('static/x.html', '<p class="text-amber-600 a&amp;b">x</p>');
+    expect(findings.some((x) => x.kind === 'weak')).toBe(true);
+    expect(findings.some((x) => x.kind === 'unresolved')).toBe(true);
+  });
+  it('does not count the same source attribute twice after HTML recovery', () => {
+    const source = '<p><b class="text-&#97;mber-600">one<p>two</b>';
+    expect(weak('static/x.html', source)).toHaveLength(1);
   });
 });
 
 describe('logical token accounting', () => {
+  it('detects tokens assembled across inline text and literal attribute parts', () => {
+    const source = `<script>const safe = 'font-bold';</script><p class="te{'xt-amber-600'} {safe}">x</p>`;
+    expect(weak('src/x.svelte', source).some((x) => x.signature.startsWith('resolved text-amber-600 @'))).toBe(true);
+  });
   it('counts each encoded or concatenated token once', () => {
     expect(weak('src/x.svelte', String.raw`<p class={'text-\u0061mber-600'}>x</p>`)).toHaveLength(1);
     expect(weak('src/x.ts', `const c = 'te' + 'xt-amber-600' + ' x';`)).toHaveLength(1);
