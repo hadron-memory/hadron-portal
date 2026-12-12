@@ -25,7 +25,8 @@ const row = (id: string, loc: string, name: string) => ({ id, memoryId: 'mem-sys
 const LIST = [row('c1', 'conversations:setup', 'Setup'), row('p1', 'prompts:partials:tone', 'Tone')];
 const reply = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
 const urls = () => fetchMock.mock.calls.map((c) => String(c[0]));
-const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
+// A Response body resolves over macrotasks (and Retry's focus step adds a few turns), so wait one between ticks.
+const settle = async () => { for (let i = 0; i < 4; i++) { await tick(); await new Promise((r) => setTimeout(r, 5)); } };
 
 function route(nodeAnswer: (loc: string) => Promise<Response>) {
   fetchMock.mockImplementation((u: string) => {
