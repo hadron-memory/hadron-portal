@@ -487,6 +487,16 @@ describe('writes still out, and reads that say nothing (portal#3109)', () => {
     await finish();
     expect(said()).toBe(NOT_DECIDER);
   });
+  it('keeps an undone row a capped re-read leaves out, since it may be past the cap', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const others = Array.from({ length: 200 }, (_, i) => row({ id: `o${i}`, urn: `hrn:node:acme.com:m:o${i}`, code: `O${i}` }));
+    await (await send(m, ok(others, 240), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() }))();
+    await (await sendFrom(m, '[data-testid=question-undo-form]', ok(others, 240), { kind: 'retractQuestionAnswer', ok: true, message: 'Answer taken back', ref: row().urn, question: row({ revSeq: 5 }) }))();
+    expect(bodyRows(m).length).toBe(201);
+    expect(m.target.querySelector('[data-testid=waiting-panel]')).not.toBeNull();
+    expect(rowText(m)).not.toContain('Answered');
+  });
   it('keeps an undone row when the re-read failed', async () => {
     const m = await mount(ok([row()]));
     await open(m);
