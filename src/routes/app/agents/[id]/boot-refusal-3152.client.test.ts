@@ -12,7 +12,7 @@ import { captureUnhandledRejections, mountComponent, tick, type Mounted } from '
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { page, setStubPage, resetStubPage } from '$lib/test/stubs/app-stores';
 import { beginEnhanced, submitEnhanced, submitEnhancedWithResult, resetKitAppliedResults } from '$lib/test/stubs/app-forms';
-import { navigationHooks, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
+import { navigationCalls, navigationHooks, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import type { BootSourceView, CompiledView } from '$lib/server/boot-source';
 import Page from './+page.svelte';
 import { pageData } from './page-fixture';
@@ -190,5 +190,79 @@ describe('portal#3152: the refusal outlasts the reload', () => {
     const unhandled = await captureUnhandledRejections(() => press(root, props, result(409, MISMATCH)));
     expect(alerts(root, MISMATCH)).toHaveLength(1);
     expect(unhandled).toEqual([]);
+  });
+
+  const tabButton = (root: HTMLElement, name: string) => [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === name)!;
+  async function goTo(root: HTMLElement, name: string) { tabButton(root, name).click(); await settle(); }
+
+  it('is not carried to another tab, and not restored on return', async () => {
+    const { root, props } = await open();
+    await press(root, props, result(409, MISMATCH));
+    await goTo(root, 'Profile');
+    expect(alerts(root, MISMATCH)).toHaveLength(0);
+    await goTo(root, 'Boot prompt');
+    expect(alerts(root, MISMATCH)).toHaveLength(0);
+    expect(root.textContent).not.toContain(MISMATCH);
+  });
+
+  it('an answer to a press made before the reader left the tab is dropped, and does not pull them back', async () => {
+    const { root, reload } = await open();
+    const land = await beginEnhanced(approveForm(root)!);
+    await goTo(root, 'Profile');
+    await goTo(root, 'Boot prompt');
+    await goTo(root, 'Profile');
+    await land(result(409, MISMATCH));
+    await settle();
+    expect(tabButton(root, 'Profile').getAttribute('aria-selected')).toBe('true');
+    expect(navigationCalls.filter((c) => c.fn === 'invalidateAll')).toHaveLength(1);
+    await goTo(root, 'Boot prompt');
+    expect(root.textContent).not.toContain(MISMATCH);
+    await reload(view(compiled(6)));
+    expect(root.textContent).not.toContain(MISMATCH);
+  });
+
+  it.each([
+    ['compiled-only', { mode: 'compiled-only', compiled: compiled(5) } as unknown as BootSourceView],
+    ['source-unreadable', { mode: 'source-unreadable' } as unknown as BootSourceView],
+  ])('an answer that arrives after the tab left source mode (%s) is still shown', async (_n, next) => {
+    const { root, reload } = await open();
+    const land = await beginEnhanced(approveForm(root)!);
+    await reload(next);
+    await land(result(403, DENIED));
+    await settle();
+    expect(alerts(root, DENIED)).toHaveLength(1);
+  });
+
+  it.each(['source', 'compiled-only'])('is dropped by an approved read in %s mode', async (mode) => {
+    const { root, props, reload } = await open();
+    await press(root, props, result(409, MISMATCH));
+    await reload({ ...view(compiled(6, { pending: false, approvedRevision: 6 })), mode } as BootSourceView);
+    expect(root.textContent).not.toContain(MISMATCH);
+  });
+
+  it.each(['source', 'compiled-only'])('a refusal arriving after an approved read is not shown (%s mode)', async (mode) => {
+    const { root, reload } = await open();
+    const land = await beginEnhanced(approveForm(root)!);
+    await reload({ ...view(compiled(5, { pending: false, approvedRevision: 5 })), mode } as BootSourceView);
+    await land(result(403, DENIED));
+    await settle();
+    expect(root.textContent).not.toContain(DENIED);
+  });
+
+  it('a 409 reloads once and resubmits nothing; only a new press sends the revision then on screen', async () => {
+    const { root, props, reload } = await open();
+    const sent: string[] = [];
+    const send = () => { const f = new FormData(approveForm(root)!); sent.push(`${f.get('nodeId')}@${f.get('revision')}`); };
+    const { vi } = await import('vitest');
+    const auto = vi.spyOn(HTMLFormElement.prototype, 'requestSubmit').mockImplementation(() => {});
+    try {
+      send();
+      await press(root, props, result(409, MISMATCH));
+      expect(navigationCalls.filter((c) => c.fn === 'invalidateAll')).toHaveLength(1);
+      await reload(view(compiled(6)));
+      expect(auto).not.toHaveBeenCalled();
+      send();
+      expect(sent).toEqual(['c1@5', 'c1@6']);
+    } finally { auto.mockRestore(); }
   });
 });
