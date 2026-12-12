@@ -16,7 +16,7 @@ async function get(token: string | null, agentId = 'agent-a', search = '') {
 }
 
 const mem = (id: string, owner: string) => ({
-  id, urn: `hrn:mem:${owner}.com:${id}`, name: `Memory ${id}`, visibility: 'ORG', class: 'knowledge',
+  id, urn: `hrn:mem:${owner}.com:${id}`, name: `Memory ${id}`, visibility: 'ORGANIZATION', class: 'knowledge',
   // More than the picker asks for: the endpoint must not pass it on.
   organization: { name: `${owner} Inc` }, userId: 'u-secret',
 });
@@ -94,7 +94,7 @@ describe('GET /app/agents/[id]/memory-pool (portal#3066)', () => {
     serve();
     const res = await get('tok');
     expect(res.headers.get('cache-control')).toBe('no-store');
-    const picked = (id: string, owner: string) => ({ id, urn: `hrn:mem:${owner}.com:${id}`, name: `Memory ${id}`, visibility: 'ORG', class: 'knowledge' });
+    const picked = (id: string, owner: string) => ({ id, urn: `hrn:mem:${owner}.com:${id}`, name: `Memory ${id}`, visibility: 'ORGANIZATION', class: 'knowledge' });
     expect(await res.json()).toEqual({
       orgs: [{ name: 'Acme', memories: [picked('a1', 'acme'), picked('a2', 'acme')], subscriptions: [{ memory: picked('b-shared', 'beta') }] }],
     });
