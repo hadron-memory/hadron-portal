@@ -103,4 +103,16 @@ describe('buildNavItems', () => {
   it('a consumer with no active org still gets the org-less Memories link', () => {
     expect(memoriesHref({ activeOrgId: undefined, isConsumerMode: true })).toBe('/app/memories');
   });
+
+  it('portal#3091: "Waiting on me" sits right after "My memories", for everyone', () => {
+    for (const data of [
+      { activeOrgId: 'org-1', isConsumerMode: false },
+      { activeOrgId: 'personal-1', isConsumerMode: true },
+      { activeOrgId: null, isConsumerMode: false },
+    ]) {
+      const items = buildNavItems(data);
+      const i = items.findIndex((x) => x.href === '/app/memories');
+      expect(items[i + 1]).toMatchObject({ href: '/app/questions', label: 'Waiting on me' });
+    }
+  });
 });
