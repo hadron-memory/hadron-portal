@@ -1110,6 +1110,12 @@
   // #992: Approve and Verify. Both forms are `novalidate` and post the DOM's
   // FormData, so Approve sends the revision on screen from its hidden input;
   // the store is kept in step too, so client state never disagrees with it.
+  // portal#3144: a refused approval (409 or 403) is held in page-owned state, keyed by the node it was sent from. The
+  // reload that follows rebinds superForm from the fresh loader form and clears its message, so the text must not
+  // live only there (hrn:node:hadronmemory.com:hadron-portal:findings:invalidateall-drops-failed-action-form).
+  // It is text for the person to read: nothing here resubmits, and the button keeps naming the revision on screen.
+  let heldApprove = $state<{ nodeId: string; text: string } | null>(null);
+  let approveSentFrom: string | null = null;
   const initialApproveForm = untrack(() => submittedForm<NodeApproveForm>(form, 'approveNode') as NodeApproveSuperform | null ?? data.approveForm);
   const {
     form: approveFormData,
@@ -1118,7 +1124,11 @@
     submitting: approveSubmitting,
     enhance: approveEnhance,
   } = superForm<NodeApproveForm, App.Superforms.Message, NodeApproveForm>(initialApproveForm, {
-    onSubmit: requests.submit('approve'),
+    onSubmit: (event) => {
+      heldApprove = null;
+      approveSentFrom = untrack(() => node.id);
+      requests.submit('approve')(event);
+    },
     onError: ownedOnError((): MessageSink => approveMessage, postFailureText({ kind: 'change', what: t('form.node-approve.unconfirmed', 'the approval was recorded') })),
     validators: zod4Client(nodeApproveSchema),
     clearOnSubmit: 'none',
@@ -1127,7 +1137,14 @@
     onResult: (event) => {
       requests.settled('approve')();
       const { result } = event;
-      if (result.type === 'failure' && (result.status === 409 || result.status === 403)) void invalidateAll();
+      if (result.type === 'failure' && (result.status === 409 || result.status === 403)) {
+        // Only for the node the press was made on: an answer that lands after the reader moved on is not theirs to see.
+        const said = (result.data as { form?: { message?: App.Superforms.Message } } | undefined)?.form?.message;
+        if (said?.type === 'error' && !said.unconfirmed && approveSentFrom !== null && approveSentFrom === untrack(() => node.id)) {
+          heldApprove = { nodeId: approveSentFrom, text: said.text };
+        }
+        void invalidateAll();
+      }
     },
   });
   $effect(() => {
@@ -1268,7 +1285,12 @@
     $convertToTaskMessage,
     $convertToTaskErrors,
   ) ?? unconfirmedPostText($convertToTaskMessage));
-  const approveActionError = $derived(scopedActionError<NodeApproveForm>(form, 'approveNode', $approveMessage, $approveErrors, ['_kind', 'revision']) ?? unconfirmedPostText($approveMessage));
+  // The held refusal is hidden once a read shows the node approved (someone else approved it), and never crosses nodes.
+  const heldApproveText = () => (heldApprove && heldApprove.nodeId === node.id && approvalState?.state !== 'APPROVED' ? heldApprove.text : null);
+  const approveActionError = $derived(scopedActionError<NodeApproveForm>(form, 'approveNode', $approveMessage, $approveErrors, ['_kind', 'revision']) ?? unconfirmedPostText($approveMessage) ?? heldApproveText());
+  $effect(() => {
+    if (heldApprove && heldApprove.nodeId !== node.id) heldApprove = null;
+  });
   const approveActionSuccess = $derived(scopedActionSuccess<NodeApproveForm>(form, 'approveNode', $approveMessage));
   const verifyActionError = $derived(scopedActionError<NodeVerifyForm>(form, 'verifyNode', $verifyMessage, $verifyErrors) ?? unconfirmedPostText($verifyMessage));
   const verifyActionSuccess = $derived(scopedActionSuccess<NodeVerifyForm>(form, 'verifyNode', $verifyMessage));

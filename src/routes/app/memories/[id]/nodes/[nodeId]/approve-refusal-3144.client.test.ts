@@ -24,7 +24,7 @@ vi.mock('$lib/server/guards', () => ({ requireNonConsumer: vi.fn().mockResolvedV
 const REFUSAL = 'This node changed since you opened it. Review it, then approve again.';
 const DENIED = 'Only a decider can approve.';
 let revision = 4;
-let approvalState: 'NOT_APPROVED' | 'APPROVED' = 'NOT_APPROVED';
+let approvalState: 'NOT_APPROVED' | 'APPROVED' | 'NOT_APPLICABLE' = 'NOT_APPROVED';
 let asQuestion = false;
 
 const node = () => ({
@@ -135,7 +135,7 @@ describe('portal#3144: the refusal outlasts the reload', () => {
   it('node page, 403: still shown after a reload that takes the Approve button away', async () => {
     const { target } = await mountPage();
     const form = await waitForApprove(target);
-    approvalState = 'APPROVED';
+    approvalState = 'NOT_APPLICABLE';
     await press(form, refusal(403, DENIED));
     await reload();
     await vi.waitFor(() => expect(approveForm(target)).toBeNull());
@@ -149,5 +149,36 @@ describe('portal#3144: the refusal outlasts the reload', () => {
     await reload();
     await reload();
     expect(alertsWith(target, REFUSAL)).toHaveLength(1);
+  });
+
+  it('hidden once a later read shows the node approved by someone else', async () => {
+    const { target } = await mountPage();
+    const form = await waitForApprove(target);
+    await press(form, refusal(409, REFUSAL));
+    approvalState = 'APPROVED';
+    await reload();
+    await vi.waitFor(() => expect(alertsWith(target, REFUSAL)).toHaveLength(0));
+  });
+
+  it('cleared when the next press starts, and never shown as a success', async () => {
+    const { target } = await mountPage();
+    const form = await waitForApprove(target);
+    await press(form, refusal(409, REFUSAL));
+    await reload();
+    const second = await waitForApprove(target);
+    await press(second, { type: 'failure', status: 409, data: { form: { id: 'approveNode', valid: true, posted: true, errors: {}, data: { _kind: 'approveNode', revision: 4 }, message: { type: 'success', text: 'Revision 4 approved.' } } } } as never);
+    expect(alertsWith(target, REFUSAL)).toHaveLength(0);
+  });
+
+  it('not carried to another node, and not restored on return', async () => {
+    const { target } = await mountPage();
+    const form = await waitForApprove(target);
+    await press(form, refusal(409, REFUSAL));
+    const here = props.data as { node: { id: string } };
+    const away = { ...(props.data as object), node: { ...here.node, id: 'other-pk' } };
+    props.data = away; props.form = null; await settle();
+    expect(alertsWith(target, REFUSAL)).toHaveLength(0);
+    props.data = { ...(props.data as object), node: here.node }; await settle();
+    expect(alertsWith(target, REFUSAL)).toHaveLength(0);
   });
 });
