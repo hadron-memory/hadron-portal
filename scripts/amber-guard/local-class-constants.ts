@@ -2,7 +2,8 @@ import ts from 'typescript';
 
 type SvelteNode = { type?: string; start?: number; end?: number; name?: string; [key: string]: unknown };
 type SvelteAst = { instance: unknown; module: unknown; fragment: unknown };
-type Value = { values: string[]; usedLocal: boolean };
+type Variant = { text: string; local: boolean[]; emptyBoundaries: number[] };
+type Value = { values: string[]; usedLocal: boolean; variants: Variant[] };
 const LIMIT = 128;
 
 /** Resolve only unambiguous immutable, file-local strings. Unknown is never safe. */
@@ -70,13 +71,18 @@ export function localClassConstants(source: string, tree: SvelteAst) {
   };
   walk(tree.fragment);
 
+  const make = (variants: Variant[], usedLocal = false): Value => ({ variants, values: [...new Set(variants.map((v) => v.text))], usedLocal });
+  const literal = (text: string): Variant => ({ text, local: Array(text.length).fill(false), emptyBoundaries: [] });
   const combine = (a: Value | null, b: Value | null, join: (x: string, y: string) => string): Value | null => {
-    if (!a || !b || a.values.length * b.values.length > LIMIT) return null;
-    return { values: [...new Set(a.values.flatMap((x) => b.values.map((y) => join(x,y))))], usedLocal: a.usedLocal || b.usedLocal };
+    if (!a || !b || a.variants.length * b.variants.length > LIMIT) return null;
+    return make(a.variants.flatMap((x) => b.variants.map((y) => {
+      const text = join(x.text, y.text);
+      return { text, local: [...x.local, ...y.local, ...Array(text.length - x.text.length - y.text.length).fill(false)], emptyBoundaries: [...x.emptyBoundaries, ...y.emptyBoundaries.map((i) => i + x.text.length)] };
+    })), a.usedLocal || b.usedLocal);
   };
   const evaluate = (n: ts.Expression, seen: Set<string>, allowFalsy = true): Value | null => {
     if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isTypeAssertionExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n)) return evaluate(n.expression, seen, allowFalsy);
-    if (ts.isStringLiteralLike(n)) return { values: [n.text], usedLocal: false };
+    if (ts.isStringLiteralLike(n)) return make([literal(n.text)]);
     // JS `+` is numeric until a string participates; treating every literal as
     // a string could turn 100 + 500 into 100500 and hide an amber-600 token.
     if (ts.isNumericLiteral(n)) return null;
@@ -86,26 +92,26 @@ export function localClassConstants(source: string, tree: SvelteAst) {
       const name = n.text; const decl = declarations.get(name);
       if (!decl || bindingCounts.get(name) !== 1 || writes.has(name) || seen.has(name)) return null;
       const value = evaluate(decl[0], new Set([...seen,name]), allowFalsy);
-      return value ? { values: value.values, usedLocal: true } : null;
+      return value ? make(value.variants.map((v) => ({ text: v.text, local: Array(v.text.length).fill(true), emptyBoundaries: v.text.length ? [] : [0] })), true) : null;
     }
     if (ts.isConditionalExpression(n)) {
       const a = evaluate(n.whenTrue, seen, allowFalsy), b = evaluate(n.whenFalse, seen, allowFalsy);
-      if (!a || !b || a.values.length + b.values.length > LIMIT) return null;
-      return { values: [...new Set([...a.values,...b.values])], usedLocal: a.usedLocal || b.usedLocal };
+      if (!a || !b || a.variants.length + b.variants.length > LIMIT) return null;
+      return make([...a.variants, ...b.variants], a.usedLocal || b.usedLocal);
     }
     if (ts.isBinaryExpression(n)) {
       if (n.operatorToken.kind === ts.SyntaxKind.PlusToken) return combine(evaluate(n.left,seen,false),evaluate(n.right,seen,false),(a,b)=>a+b);
       if (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
         if (!allowFalsy) return null;
-        const right=evaluate(n.right,seen,allowFalsy); return right ? {values:['',...right.values],usedLocal:right.usedLocal} : null;
+        const right=evaluate(n.right,seen,allowFalsy); return right ? make([literal(''), ...right.variants], right.usedLocal) : null;
       }
       if (n.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
-        const a=evaluate(n.left,seen,allowFalsy), b=evaluate(n.right,seen,allowFalsy); if (!a || !b || a.values.length+b.values.length>LIMIT) return null;
-        return {values:[...new Set([...a.values,...b.values])],usedLocal:a.usedLocal||b.usedLocal};
+        const a=evaluate(n.left,seen,allowFalsy), b=evaluate(n.right,seen,allowFalsy); if (!a || !b || a.variants.length+b.variants.length>LIMIT) return null;
+        return make([...a.variants,...b.variants], a.usedLocal || b.usedLocal);
       }
     }
     if (ts.isTemplateExpression(n)) {
-      let value: Value | null = {values:[n.head.text],usedLocal:false};
+      let value: Value | null = make([literal(n.head.text)]);
       for (const span of n.templateSpans) value=combine(value,evaluate(span.expression,seen,false),(a,b)=>a+b+span.literal.text);
       return value;
     }
