@@ -29,6 +29,7 @@ describe('same-file class constants', () => {
       `<script>const a = 'text-zinc-900'; let { outside } = $props();</script><p class={outside || a}>x</p>`,
       `<script>const a = b; const b = a;</script><p class={a}>x</p>`,
       `<script>const prefix = 'text-amber-'; const suffix = 100 + 500;</script><p class={prefix + suffix}>x</p>`,
+      `<script>const prefix = 'text-amber-5'; const suffix = false + false;</script><p class={prefix + suffix}>x</p>`,
     ]) expect(unresolved(source).length, source).toBeGreaterThan(0);
     expect(inspectSource('src/example.ts', "const c = `${'text-' + 'amber'}${tone}`;").some((x) => x.kind === 'unresolved')).toBe(true);
     expect(inspectSource('src/example.ts', "const c = ['text-' + 'amber-', tone].join('');").some((x) => x.kind === 'unresolved')).toBe(true);

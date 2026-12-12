@@ -80,7 +80,8 @@ export function localClassConstants(source: string, tree: SvelteAst) {
     // JS `+` is numeric until a string participates; treating every literal as
     // a string could turn 100 + 500 into 100500 and hide an amber-600 token.
     if (ts.isNumericLiteral(n)) return null;
-    if (n.kind === ts.SyntaxKind.FalseKeyword || n.kind === ts.SyntaxKind.NullKeyword) return { values: [''], usedLocal: false };
+    // Boolean/null addition also performs numeric coercion (false + false = 0).
+    if (n.kind === ts.SyntaxKind.FalseKeyword || n.kind === ts.SyntaxKind.TrueKeyword || n.kind === ts.SyntaxKind.NullKeyword) return null;
     if (ts.isIdentifier(n)) {
       const name = n.text; const decl = declarations.get(name);
       if (!decl || bindingCounts.get(name) !== 1 || writes.has(name) || seen.has(name)) return null;
