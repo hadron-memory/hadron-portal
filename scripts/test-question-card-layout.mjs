@@ -22,6 +22,7 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import { watchViteReloads } from './lib/vite-reload-guard.mjs';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { chromium } from 'playwright';
@@ -143,8 +144,12 @@ const server = await createServer({
       res.end(await s.transformIndexHtml('/__question', '<html><body class="bg-white dark:bg-zinc-950"><div id="before-card" tabindex="-1"></div><main class="text-zinc-900 dark:text-zinc-100" style="margin:16px;min-width:0"></main><div id="after-card" tabindex="0"></div><script type="module" src="/__question-entry.ts"></script></body></html>'));
     }); },
   }], resolve: { alias: { $lib: resolve(repoRoot, 'src/lib'), ...aliases, '$env/dynamic/public': resolve(repoRoot, 'src/lib/test/stubs/env-dynamic-public.ts') } },
+  // portal#3114: found late from a cold cacheDir, which can reload the page mid-mount (portal#2818).
+  optimizeDeps: { include: ['@sveltejs/kit'] },
   server: { host: '127.0.0.1', port: 0 },
 });
+const reloads = watchViteReloads(server);
+const reloadMark = reloads.mark();
 let browser;
 try {
   await server.listen();
@@ -416,5 +421,10 @@ try {
   assert.equal(await page.getByRole('alert').count(), 1, 'exactly one alert region');
 
   assert.deepEqual(errors, [], 'page and console errors');
+  // A run that measured clean across a reload is refused too.
+  const reloaded = reloads.explain(reloadMark, 'question card');
+  if (reloaded) throw reloaded;
   console.log('PASS: question card in real Chromium: the eight shots (pending/answered × 390/1280 × light/dark), impersonation hides every decider act, the authorizes badge, both typed refusal texts announced in place by the same live regions, the reload flag driving invalidateAll through guarded() in both directions, another decider\'s answer never says Your answer, the stranger viewer, focus kept on the pressed button through a write, and the keyboard/screen-reader pass to the Withdraw summary.');
+} catch (e) {
+  throw reloads.explain(reloadMark, 'question card', e);
 } finally { await browser?.close(); await server.close(); }
