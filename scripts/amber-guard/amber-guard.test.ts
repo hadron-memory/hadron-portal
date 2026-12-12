@@ -37,6 +37,7 @@ describe('amber text guard', () => {
     expect(inspectSource('src/example.ts', "const c = ['text', 'amber', tone].join('-');").some((x) => x.kind === 'unresolved')).toBe(true);
     expect(inspectSource('src/example.svelte', '<div>{@html html}</div>').some((x) => x.kind === 'unresolved')).toBe(true);
     expect(inspectSource('src/example.ts', 'el.innerHTML = html;').some((x) => x.kind === 'unresolved')).toBe(true);
+    expect(inspectSource('src/example.ts', 'el.style.color = colorFromServer;').some((x) => x.kind === 'unresolved')).toBe(true);
   });
 
   it('finds weak colors in script-built classes while ignoring dark variants', () => {
@@ -47,7 +48,9 @@ describe('amber text guard', () => {
 
   it('flags direct amber text colors as well as utility classes', () => {
     expect(inspectSource('src/example.css', '.notice { color: var(--color-amber-600); }').some((x) => x.kind === 'weak')).toBe(true);
+    expect(inspectSource('src/example.css', '.notice { color: var(--color-amber-600, #123456); }').some((x) => x.kind === 'weak')).toBe(true);
     expect(inspectSource('src/example.svelte', '<p style="color: #c46700">notice</p>').some((x) => x.kind === 'weak')).toBe(true);
+    expect(inspectSource('src/example.ts', "el.style.color = '#c46700';").some((x) => x.kind === 'weak')).toBe(true);
   });
 
   it('detects encoded class tokens in script and Svelte attributes', () => {

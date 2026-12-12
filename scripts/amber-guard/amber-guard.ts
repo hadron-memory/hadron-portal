@@ -53,7 +53,7 @@ export function inspectSource(file: string, source: string): Finding[] {
     if (prefix.split(':').includes('dark')) continue;
     findings.push({ file, kind: 'weak', signature: `${match[0]} @ ${signature(source, match.index)}` });
   }
-  for (const match of source.matchAll(/\bcolor\s*:\s*(?:var\(\s*--color-amber-(?:50|[1-7]00)\s*\)|#(?:ffd166|ffb703|fb8500|e07600|c46700)\b)/gi)) {
+  for (const match of source.matchAll(/\bcolor\s*:\s*(?:var\(\s*--color-amber-(?:50|[1-7]00)(?:\s*,[^)]*)?\s*\)|#(?:ffd166|ffb703|fb8500|e07600|c46700)\b)/gi)) {
     findings.push({ file, kind: 'weak', signature: `${normalize(match[0])} @ ${signature(source, match.index)}` });
   }
   // A partial dynamically built text class cannot be proven safe from tokens.
@@ -102,6 +102,13 @@ export function inspectSource(file: string, source: string): Finding[] {
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
         const value = staticTsString(node);
         if (value !== null) encodedTokens(value, offset + node.getStart(ast), offset + node.end);
+      }
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left) && node.left.name.text === 'color' && ts.isPropertyAccessExpression(node.left.expression) && node.left.expression.name.text === 'style') {
+        if (ts.isStringLiteralLike(node.right) && /^(?:#(?:ffd166|ffb703|fb8500|e07600|c46700)|var\(\s*--color-amber-(?:50|[1-7]00)(?:\s*,[^)]*)?\s*\))$/i.test(node.right.text)) {
+          findings.push({ file, kind: 'weak', signature: `style color @ ${normalize(source.slice(offset + node.getStart(ast), offset + node.end))}` });
+        } else if (!closedTs(node.right)) {
+          findings.push({ file, kind: 'unresolved', signature: `dynamic style color @ ${normalize(source.slice(offset + node.getStart(ast), offset + node.end))}` });
+        }
       }
       if (ts.isTemplateExpression(node)) {
         const parts = node.templateSpans.map((span) => staticTsString(span.expression));
