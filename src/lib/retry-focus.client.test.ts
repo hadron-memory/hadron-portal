@@ -109,4 +109,19 @@ describe('RetryFocus', () => {
     await rf.run(button, async () => { button.remove(); await tick(); }, () => hidden, () => region);
     expect(document.activeElement).toBe(region);
   });
+
+  it('focus that leaves the control and comes back before the read ends is still the control\'s', async () => {
+    const rf = new RetryFocus();
+    const button = el();
+    const other = el();
+    const target = el('div');
+    button.focus();
+    let release!: () => void;
+    const run = rf.run(button, async () => { await new Promise<void>((r) => (release = r)); button.remove(); }, () => target, () => null);
+    other.focus();
+    button.focus();
+    release();
+    await run;
+    expect(document.activeElement).toBe(target);
+  });
 });

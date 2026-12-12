@@ -59,7 +59,8 @@ export class RetryFocus {
     this.active.add(key);
     // Focus the reader sent elsewhere while the read ran is theirs: a later removal of that element must not hand it back.
     let movedAway = false;
-    const onFocusIn = (e: FocusEvent) => { if (e.target !== control) movedAway = true; };
+    // Coming back to the control ends the departure: that focus is the control's again.
+    const onFocusIn = (e: FocusEvent) => { movedAway = e.target !== control; };
     document.addEventListener('focusin', onFocusIn);
     let ownedFocus = false;
     try {
@@ -77,12 +78,17 @@ export class RetryFocus {
     if (control.isConnected || !ownedFocus) return;
     // A target that cannot take focus (a link in a collapsed pane) is no target: fall through to the region.
     for (const to of [target(), region()]) {
-      if (!to) continue;
+      if (!to || !isShown(to)) continue;
       if (!to.hasAttribute('tabindex') && !isNativelyFocusable(to)) to.setAttribute('tabindex', '-1');
       to.focus();
       if (document.activeElement === to) return;
     }
   }
+}
+
+/** Never hand focus to something the reader cannot see. jsdom has no layout, so it reports everything shown. */
+function isShown(el: HTMLElement): boolean {
+  return typeof el.checkVisibility === 'function' ? el.checkVisibility() : true;
 }
 
 function isNativelyFocusable(el: HTMLElement): boolean {

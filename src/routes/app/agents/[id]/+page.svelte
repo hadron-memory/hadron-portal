@@ -1604,7 +1604,7 @@
       <p role="alert" class="empty:hidden rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="agent-system-nodes-error">{#if systemFeed.status === 'error'}{t('agent.chatbot.load-failed', 'Could not load this agent’s conversations.')}{/if}</p>
       {#if systemFeed.status === 'error' || systemRetry.pending}
         <button type="button" aria-disabled={systemRetry.ariaDisabled()} class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 aria-disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-800"
-          onclick={(e) => systemRetry.run(e.currentTarget, () => systemFeed.retry(), () => chatbotRoot?.querySelector<HTMLElement>('[data-testid="agent-chatbot-overview"] tbody tr'), () => chatbotRoot?.querySelector<HTMLElement>('[data-testid="agent-system-nodes-status"]'))}>{t('agent.chatbot.retry', 'Retry')}</button>
+          onclick={(e) => systemRetry.run(e.currentTarget, () => systemFeed.retry(), () => chatbotRoot?.querySelector<HTMLElement>('[data-testid="agent-chatbot-subtabs"] button'), () => chatbotRoot?.querySelector<HTMLElement>('[data-testid="agent-system-nodes-status"]'))}>{t('agent.chatbot.retry', 'Retry')}</button>
       {/if}
       <!-- Sub-tab bar -->
       <div class="flex flex-wrap items-center gap-1 border-b border-zinc-200 dark:border-zinc-800" data-testid="agent-chatbot-subtabs">
@@ -1631,7 +1631,7 @@
 
       <!-- Sub-tab: Overview (conversations + partials) -->
       {#if activeSubTab === 'index'}
-        <div class="space-y-6" data-testid="agent-chatbot-overview">
+        <div class="space-y-6">
           <section>
             <div class="mb-3 flex items-center justify-between">
               <h2 class="font-semibold text-zinc-900 dark:text-white">Conversations</h2>

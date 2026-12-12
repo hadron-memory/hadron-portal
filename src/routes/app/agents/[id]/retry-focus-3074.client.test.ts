@@ -89,9 +89,9 @@ const surfaces: Surface[] = [
     isRetried: (u) => u.searchParams.get('scope') === 'system',
     open: async () => { const m = await mountAgent(); click(m.target, 'Chatbot Control'); await settle(); return m.target; },
     ok: json({ nodes: LIST, nextCursor: null }),
-    // The first conversation row the read added, not the Overview tab that was there before it.
-    target: (root) => [...root.querySelectorAll('[data-testid="agent-chatbot-overview"] tbody tr')].find((tr) => tr.textContent?.includes('Setup')) ?? null,
-    empty: { response: json({ nodes: [], nextCursor: null }), region: 'agent-system-nodes-status' },
+    // Holger-approved policy: the first sub-tab of the Chatbot Control bar, asserted by identity.
+    target: (root) => byId(root, 'agent-chatbot-subtabs')?.querySelector('button') ?? null,
+    // No empty case: the Overview tab is always there, so an empty list still lands on the first sub-tab.
   },
   {
     name: 'conversation body',
