@@ -162,3 +162,59 @@ describe('remaining small amber notices (#3083)', () => {
     expect(ratio('amber-400', 'zinc-950')).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+// #3099: audited small-text sites, including inherited text-sm/text-xs and
+// default 16px text. Each class string pins the unchanged dark and other classes.
+const SMALL_TEXT_SITES: Array<{ file: string; before: string; after: string; count: number }> = [
+  { file: "src/lib/components/AgentInheritanceSettings.svelte", before: "class=\"text-sm text-amber-600 dark:text-amber-400\"", after: "class=\"text-sm text-amber-800 dark:text-amber-400\"", count: 2 },
+  { file: "src/lib/components/LazyNodesBrowser.svelte", before: "class=\"empty:m-0 text-sm text-amber-700 dark:text-amber-400\"", after: "class=\"empty:m-0 text-sm text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/lib/components/LazyNodesBrowser.svelte", before: "class=\"text-sm text-amber-700 dark:text-amber-400\"", after: "class=\"text-sm text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/lib/components/NodeDiscussion.svelte", before: "class={anchor.current ? 'text-zinc-500 dark:text-zinc-400' : 'font-medium text-amber-700 dark:text-amber-400'}", after: "class={anchor.current ? 'text-zinc-500 dark:text-zinc-400' : 'font-medium text-amber-800 dark:text-amber-400'}", count: 1 },
+  { file: "src/lib/components/NodeList.svelte", before: "class={hit.anchor.current ? '' : 'text-amber-700 dark:text-amber-400'}", after: "class={hit.anchor.current ? '' : 'text-amber-800 dark:text-amber-400'}", count: 1 },
+  { file: "src/lib/components/NodeSignatures.svelte", before: "class=\"text-amber-700 dark:text-amber-300\"", after: "class=\"text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/lib/components/NodeSkillExport.svelte", before: "class=\"text-amber-700 dark:text-amber-400\"", after: "class=\"text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/lib/components/ServedPrompt.svelte", before: "class=\"text-amber-700 dark:text-amber-300\"", after: "class=\"text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/lib/components/ServedPrompt.svelte", before: "class=\"text-sm text-amber-700 dark:text-amber-300\"", after: "class=\"text-sm text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/lib/components/SkillBundleDownload.svelte", before: "class=\"text-amber-700 dark:text-amber-400\"", after: "class=\"text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/lib/components/SkillExportEditor.svelte", before: "class=\"list-disc space-y-0.5 pl-4 text-amber-700 dark:text-amber-400\"", after: "class=\"list-disc space-y-0.5 pl-4 text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/lib/components/SkillExportEditor.svelte", before: "class=\"text-amber-700 dark:text-amber-400\"", after: "class=\"text-amber-800 dark:text-amber-400\"", count: 3 },
+  { file: "src/lib/components/TeamChatSearch.svelte", before: "class=\"text-amber-700 dark:text-amber-300\"", after: "class=\"text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/lib/components/action-register/ActionRegisterList.svelte", before: "class=\"font-medium text-amber-700 dark:text-amber-300\"", after: "class=\"font-medium text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/lib/components/agent-tasks/NotParticipant.svelte", before: "class=\"mt-2 text-sm text-amber-700 dark:text-amber-300\"", after: "class=\"mt-2 text-sm text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/lib/components/agent-tasks/TaskHistory.svelte", before: "class=\"font-medium text-amber-700 dark:text-amber-300\"", after: "class=\"font-medium text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/lib/components/agent-tasks/TaskReview.svelte", before: "class=\"text-sm font-medium {readiness.ready ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}\"", after: "class=\"text-sm font-medium {readiness.ready ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300'}\"", count: 1 },
+  { file: "src/lib/components/agent-tasks/TasksAlarms.svelte", before: "class=\"font-medium text-amber-700 dark:text-amber-300\"", after: "class=\"font-medium text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/lib/components/agent-tester/RouteTrace.svelte", before: "class=\"text-amber-600 dark:text-amber-400\"", after: "class=\"text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/lib/components/agent-tester/RouteTrace.svelte", before: "class=\"text-amber-700 dark:text-amber-300\"", after: "class=\"text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/lib/components/assets/AttachAssetDialog.svelte", before: "class=\"shrink-0 text-amber-600 dark:text-amber-400\"", after: "class=\"shrink-0 text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/lib/components/assets/NodeAssetCard.svelte", before: "class=\"text-amber-600 dark:text-amber-400\"", after: "class=\"text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/lib/components/tickers/TickersNotParticipant.svelte", before: "class=\"mt-2 text-sm text-amber-700 dark:text-amber-300\"", after: "class=\"mt-2 text-sm text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/routes/app/agents/[id]/+page.svelte", before: "class=\"text-sm font-medium text-amber-700 dark:text-amber-400\"", after: "class=\"text-sm font-medium text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/routes/app/agents/[id]/AgentMemberRolesEditor.svelte", before: "class=\"text-sm text-amber-700 dark:text-amber-400\"", after: "class=\"text-sm text-amber-800 dark:text-amber-400\"", count: 2 },
+  { file: "src/routes/app/apps/[appId]/+page.svelte", before: "class=\"text-sm text-amber-700 dark:text-amber-300\"", after: "class=\"text-sm text-amber-800 dark:text-amber-300\"", count: 2 },
+  { file: "src/routes/app/apps/[appId]/AppChannelsBody.svelte", before: "class=\"mt-2 text-sm text-amber-700 dark:text-amber-300\"", after: "class=\"mt-2 text-sm text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/routes/app/apps/[appId]/AppMembersPanel.svelte", before: "class=\"basis-full min-w-0 max-w-full text-sm text-amber-700 dark:text-amber-400\"", after: "class=\"basis-full min-w-0 max-w-full text-sm text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/routes/app/apps/[appId]/AppMembersPanel.svelte", before: "class=\"mt-1 text-sm text-amber-600 dark:text-amber-400\"", after: "class=\"mt-1 text-sm text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/routes/app/apps/[appId]/AppMembersPanel.svelte", before: "class=\"text-sm text-amber-600 dark:text-amber-400\"", after: "class=\"text-sm text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/routes/app/apps/[appId]/questions/+page.svelte", before: "class=\"mt-2 text-amber-700 dark:text-amber-300\"", after: "class=\"mt-2 text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/routes/app/apps/[appId]/questions/+page.svelte", before: "class=\"text-sm text-amber-700 dark:text-amber-300\"", after: "class=\"text-sm text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/routes/app/assets/+page.svelte", before: "class=\"text-sm text-amber-600 dark:text-amber-400\"", after: "class=\"text-sm text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/routes/app/memories/[id]/assets/+page.svelte", before: "class=\"text-sm text-amber-600 dark:text-amber-400\"", after: "class=\"text-sm text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/routes/app/memories/[id]/nodes/[nodeId]/+page.svelte", before: "class=\"italic text-zinc-400 dark:text-zinc-500 {row.required ? 'text-amber-600 dark:text-amber-400' : ''}\"", after: "class=\"italic text-zinc-400 dark:text-zinc-500 {row.required ? 'text-amber-800 dark:text-amber-400' : ''}\"", count: 1 },
+  { file: "src/routes/app/memories/[id]/nodes/[nodeId]/+page.svelte", before: "class=\"mt-1 block text-amber-600 dark:text-amber-400\"", after: "class=\"mt-1 block text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/routes/app/memories/[id]/nodes/[nodeId]/+page.svelte", before: "class=\"mt-3 text-sm text-amber-700 dark:text-amber-400\"", after: "class=\"mt-3 text-sm text-amber-800 dark:text-amber-400\"", count: 2 },
+  { file: "src/routes/app/memories/[id]/nodes/[nodeId]/+page.svelte", before: "class=\"text-amber-700 dark:text-amber-400\"", after: "class=\"text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/routes/app/orgs/[id]/memories/+page.svelte", before: "class=\"text-sm text-amber-700 dark:text-amber-300\"", after: "class=\"text-sm text-amber-800 dark:text-amber-300\"", count: 1 },
+  { file: "src/routes/app/orgs/[id]/runs/+page.svelte", before: "class=\"text-sm text-amber-600 dark:text-amber-400\"", after: "class=\"text-sm text-amber-800 dark:text-amber-400\"", count: 1 },
+  { file: "src/routes/app/orgs/[id]/tasks/+page.svelte", before: "class=\"text-sm text-amber-600 dark:text-amber-400\"", after: "class=\"text-sm text-amber-800 dark:text-amber-400\"", count: 1 },
+];
+
+describe('small amber text on untinted backgrounds (#3099)', () => {
+  for (const { file, before, after, count } of SMALL_TEXT_SITES) {
+    it(`${file}: replaces the light class and retains the other classes`, () => {
+      const source = readFileSync(file, 'utf8');
+      expect(source.split(before)).toHaveLength(1);
+      expect(source.split(after).length - 1).toBeGreaterThanOrEqual(count);
+    });
+  }
+});
