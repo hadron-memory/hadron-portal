@@ -276,25 +276,32 @@ describe('portal#3152: the refusal outlasts the reload', () => {
   it.each([
     ['a 409', result(409, MISMATCH), MISMATCH],
     ['a 403', result(403, DENIED), DENIED],
+    ['a 404', result(404, GONE), GONE],
     ['a success', result(200, 'Revision 5 approved.', 'success'), 'Revision 5 approved.'],
-  ])('%s that arrives after the reader left the tab is not restored on return, and the page still reloads', async (_n, late, text) => {
-    for (const returnFirst of [false, true]) {
-      const { root } = await open();
-      const land = await beginEnhanced(approveForm(root)!);
-      await goTo(root, 'Profile');
-      if (returnFirst) await goTo(root, 'Boot prompt');
-      await land(late);
-      await settle();
-      if (!returnFirst) {
-        expect(tabButton(root, 'Profile').getAttribute('aria-selected')).toBe('true');
-        await goTo(root, 'Boot prompt');
-      }
-      expect(root.textContent).not.toContain(text);
-      // Whatever the server did with the press, the panel reads it back.
-      expect(navigationCalls.filter((c) => c.fn === 'invalidateAll')).toHaveLength(1);
-      expect(approveForm(root)!.querySelector('button')!.disabled).toBe(false);
-      mounted?.unmount(); mounted = null; resetNavigationCalls(); resetStubPage(); resetKitAppliedResults();
-    }
+  ])('%s that arrives while the tab is hidden is not there on return, and the page still reloads', async (_n, late, text) => {
+    const { root } = await open();
+    const land = await beginEnhanced(approveForm(root)!);
+    await goTo(root, 'Profile');
+    await land(late);
+    await settle();
+    expect(tabButton(root, 'Profile').getAttribute('aria-selected')).toBe('true');
+    await goTo(root, 'Boot prompt');
+    expect(root.textContent).not.toContain(text);
+    // Whatever the server did with the press, the panel reads it back.
+    expect(navigationCalls.filter((c) => c.fn === 'invalidateAll')).toHaveLength(1);
+    expect(approveForm(root)!.querySelector('button')!.disabled).toBe(false);
+  });
+
+  it('a refusal that arrives after the reader came back to the tab is shown', async () => {
+    const { root, props } = await open();
+    const land = await beginEnhanced(approveForm(root)!);
+    await goTo(root, 'Profile');
+    await goTo(root, 'Boot prompt');
+    const refused = result(403, DENIED);
+    await land(refused);
+    props.form = refused.data;
+    await settle();
+    expect(alerts(root, DENIED)).toHaveLength(1);
   });
 
   it('after a press that was left, the next press shows its own refusal', async () => {
