@@ -109,7 +109,71 @@ for (const c of cases) {
     d.resolve(page([]));
     await vi.waitFor(() => expect(control.isConnected).toBe(false));
     await vi.waitFor(() => expect(active()).not.toBe(document.body));
+    // The folder's own empty row (it says so itself) when the folder has no rows, else the tree's status line.
+    if (c.name.includes('Retry')) {
+      expect(active()!.closest('li')).not.toBeNull();
+      expect(active()!.textContent!.trim()).not.toBe('');
+    } else {
+      expect(active()).toBe(mounted!.target.querySelector('[data-testid="tree-note"]'));
+      expect(active()!.textContent).toBe('No more nodes.');
+    }
     expect(active()!.getAttribute('tabindex')).toBe('-1');
-    expect(mounted!.target.contains(active())).toBe(true);
+  });
+
+  it(`${c.name}: a failed read can be activated again and reads the same page`, async () => {
+    const d = deferred();
+    const control = await reach(c, d.promise);
+    control.click();
+    await vi.waitFor(() => expect(control.getAttribute('aria-disabled')).toBe('true'));
+    d.resolve(failure());
+    await vi.waitFor(() => expect(control.hasAttribute('aria-disabled')).toBe(false));
+    const failedKey = reads[reads.length - 1];
+    queue(c.parent, c.after, page([]));
+    control.click();
+    await vi.waitFor(() => expect(reads[reads.length - 1]).toBe(failedKey));
+    expect(reads.filter((k) => k === failedKey).length).toBeGreaterThanOrEqual(2);
   });
 }
+
+it('Load more that is followed by another page still moves focus to the first item it added', async () => {
+  const d = deferred();
+  queue('', null, page([row('t1')], 'c1'));
+  queue('', 'c1', d.promise);
+  mount();
+  await vi.waitFor(() => expect(button('Load more nodes')).toBeDefined());
+  const control = button('Load more nodes')!;
+  control.focus();
+  control.click();
+  await vi.waitFor(() => expect(control.getAttribute('aria-disabled')).toBe('true'));
+  d.resolve(page([row('t2'), row('t3')], 'c2'));
+  await vi.waitFor(() => expect(control.isConnected).toBe(false));
+  await vi.waitFor(() => expect(active()?.getAttribute('aria-label')).toBe('Expand'));
+  expect(active()!.closest('li')).toBe(itemRow('t2'));
+  expect(button('Load more nodes')).toBeDefined();
+});
+
+it('a reader who moved focus elsewhere while it read is neither refocused nor scrolled', async () => {
+  const d = deferred();
+  queue('', null, page(Array.from({ length: 40 }, (_, i) => row(`t${i}`)), 'c1'));
+  queue('', 'c1', d.promise);
+  mount();
+  await vi.waitFor(() => expect(mounted!.target.querySelector('[data-testid="tree-scroller"]')).not.toBeNull());
+  const scroller = mounted!.target.querySelector<HTMLElement>('[data-testid="tree-scroller"]')!;
+  scroller.scrollTop = 40 * 32;
+  scroller.dispatchEvent(new Event('scroll'));
+  await vi.waitFor(() => expect(button('Load more nodes')).toBeDefined());
+  const control = button('Load more nodes')!;
+  control.focus();
+  control.click();
+  await vi.waitFor(() => expect(control.getAttribute('aria-disabled')).toBe('true'));
+  // The reader goes elsewhere: focus moves to another control and the tree is scrolled back to the top.
+  const elsewhere = mounted!.target.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!;
+  elsewhere.focus();
+  scroller.scrollTop = 0;
+  scroller.dispatchEvent(new Event('scroll'));
+  d.resolve(page(Array.from({ length: 30 }, (_, i) => row(`u${i}`))));
+  await vi.waitFor(() => expect(control.isConnected).toBe(false));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(active()).toBe(elsewhere);
+  expect(scroller.scrollTop).toBe(0);
+});
