@@ -46,7 +46,8 @@
       const base = i >= 0 ? shown[i] : kept[q.id];
       if (!base) return;
       const merged: WaitingRow = { ...base, ...q, viewerId: base.viewerId, impersonating: base.impersonating };
-      if (i >= 0) shown[i] = merged;
+      // A new array, never `shown[i] = merged`: the table keeps its rows until the data's identity changes (QA F8).
+      if (i >= 0) shown = shown.map((r, n) => (n === i ? merged : r));
       if (f.kind === 'answerQuestion') {
         kept[q.id] = merged;
         answeredHere[q.id] = true;
