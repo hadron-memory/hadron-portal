@@ -371,9 +371,6 @@ jobs:
       - name: Generate the SvelteKit tsconfig
         run: pnpm exec svelte-kit sync
 
-      - name: Deliberate failure (portal#3090 Done when 3, removed before the freeze)
-        run: exit 1
-
       # #1932: full-graph Check exceeded the hosted ~2 GiB default. The
       # measured 4 GiB bound is Check-only; its preload reports sampled heap
       # and process peak RSS in the job summary; either warns above 75%
