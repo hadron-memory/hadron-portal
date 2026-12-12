@@ -349,22 +349,16 @@ describe('/api/nodes/search (#429)', () => {
   });
 
   it.each([
-    [10_000, 500],
+    [10_000, 200],
     [0, 1],
     [-5, 1],
     [7.9, 7],
-    ['20', 500],
-    [Number.NaN, 500],
+    ['20', 200],
+    [Number.NaN, 200],
   ])('portal#1433: clamps a requested limit of %s to %s', async (limit, sent) => {
     mockRequest.mockResolvedValue(findNodesResult(0));
     await POST(ev({ query: 'x', memoryIds: ['m1'], limit }));
     expect(mockRequest.mock.calls[0][1]).toMatchObject({ limit: sent });
-  });
-
-  it('flags capped when the result hits the limit', async () => {
-    mockRequest.mockResolvedValue(findNodesResult(500));
-    const res = await POST(ev({ query: 'foo', memoryIds: ['m1'] }));
-    expect((await res.json()).capped).toBe(true);
   });
 
   // ── #589 (server #719/#725): objectType facet + where predicate + sortProperty ──
@@ -580,7 +574,7 @@ it('#1158: optional passages cannot replace node ranking or introduce another no
   const body = await (await POST(ev({query: 'facts', mode: 'fuzzy', memoryIds: ['m1']}))).json();
   expect(body.nodes.map((n: {id: string}) => n.id)).toEqual(['abstract', 'content']);
   expect(body.snippets).toEqual({content: 'matching passage'});
-  expect(mockRequest.mock.calls[1][1]).toMatchObject({granularity: 'chunk', memoryIds: ['m1'], limit: 500});
+  expect(mockRequest.mock.calls[1][1]).toMatchObject({granularity: 'chunk', memoryIds: ['m1'], limit: 200});
 });
 
 it('#1158: a failed optional passage request preserves successful nodes', async () => {
@@ -601,4 +595,135 @@ it('#1207 LOCAL P3: transient embedding recovery must not make a keyword-labelle
   expect(body.nodes.map((n: {id: string}) => n.id)).toEqual(['keyword-hit']);
   expect(mockRequest.mock.calls[1][1]).toMatchObject({mode: 'keyword', granularity: null});
   expect(body.note).toContain('Showing keyword matches instead');
+});
+
+/**
+ * #3098 — hadron-server clamps `findNodes` `limit` to 200, so the row count
+ * alone cannot tell 200 matches from more. The fake clamps and pages as the
+ * server does; a fake that hands back whatever was asked cannot show the bug.
+ */
+type FindVars = { mode?: string | null; limit?: number | null; offset?: number | null };
+
+function serveMatches(matches: number, vars: FindVars) {
+  const limit = Math.min(200, Math.max(1, vars.limit ?? 10));
+  const offset = vars.offset ?? 0;
+  const length = Math.max(0, Math.min(limit, matches - offset));
+  return {
+    findNodes: {
+      hits: Array.from({ length }, (_, i) => ({ node: { id: `n${offset + i}` } })),
+      passages: [],
+      total: null,
+      reason: null,
+      degraded: null,
+    },
+  };
+}
+
+describe('#3098: the first-N flag at the server page cap', () => {
+  const search = async (body: Record<string, unknown> = {}) =>
+    (await POST(ev({ query: 'kelp', memoryIds: ['m1'], ...body }))).json();
+  const calls = () => mockRequest.mock.calls.map(([, vars]) => vars as Record<string, unknown>);
+
+  it.each([
+    [199, 199, false],
+    [200, 200, false],
+    [201, 200, true],
+  ])('with %i matches returns %i rows, capped %s', async (matches, rows, capped) => {
+    mockRequest.mockImplementation(async (_q: string, vars: FindVars) => serveMatches(matches, vars));
+    const body = await search();
+    expect(body.nodes).toHaveLength(rows);
+    expect(body.capped).toBe(capped);
+  });
+
+  it('asks for the number the server serves', async () => {
+    mockRequest.mockImplementation(async (_q: string, vars: FindVars) => serveMatches(3, vars));
+    await search();
+    expect(calls()).toHaveLength(1);
+    expect(calls()[0]).toMatchObject({ limit: 200 });
+  });
+
+  it('does not probe below a full page', async () => {
+    mockRequest.mockImplementation(async (_q: string, vars: FindVars) => serveMatches(199, vars));
+    await search();
+    expect(calls()).toHaveLength(1);
+  });
+
+  it('probes one row past the page with the same query, filters and sort', async () => {
+    mockRequest.mockImplementation(async (_q: string, vars: FindVars) => serveMatches(201, vars));
+    await search({ sort: 'updatedAt', filter: { createdBy: 'u1', nodeTypes: ['info'], tags: ['t'] } });
+    expect(calls()).toHaveLength(2);
+    expect(calls()[1]).toEqual({ ...calls()[0], limit: 1, offset: 200 });
+  });
+
+  it('probes with the keyword mode it fell back to, not the semantic one it asked for', async () => {
+    mockRequest.mockImplementation(async (_q: string, vars: FindVars) =>
+      vars.mode === 'vector'
+        ? { findNodes: { hits: [], passages: [], total: 0, reason: 'no_vector_index', degraded: null } }
+        : serveMatches(201, vars),
+    );
+    const body = await search({ mode: 'fuzzy' });
+    expect(body.capped).toBe(true);
+    expect(calls().map((c) => [c.mode, c.offset ?? 0])).toEqual([['vector', 0], ['keyword', 0], ['keyword', 200]]);
+  });
+
+  it('probes a semantic search by node, apart from the snippet read', async () => {
+    mockRequest.mockImplementation(async (_q: string, vars: FindVars) => serveMatches(201, vars));
+    await search({ mode: 'fuzzy' });
+    expect(calls().filter((c) => c.offset === 200)).toEqual([
+      expect.objectContaining({ mode: 'vector', granularity: 'node', limit: 1 }),
+    ]);
+  });
+
+  it('leaves a typeahead judged against its own limit, with no probe', async () => {
+    mockRequest.mockImplementation(async (_q: string, vars: FindVars) => serveMatches(201, vars));
+    const body = await search({ limit: 20 });
+    expect(body.capped).toBe(true);
+    expect(calls()).toHaveLength(1);
+  });
+
+  // A probe can succeed, return no row, and still not have looked: its `reason`
+  // and `degraded` say so. The first page is read whole, the probe is not.
+  type Envelope = { reason?: string | null; degraded?: string | null };
+  const serveProbe = (probe: Envelope, first: Envelope = {}) =>
+    mockRequest.mockImplementation(async (_q: string, vars: FindVars) => ({
+      findNodes: { ...serveMatches(200, vars).findNodes, ...(vars.offset ? probe : first) },
+    }));
+
+  it.each([
+    ['stopped early', 'fuzzy', { reason: 'stopped_early', degraded: 'stopped_early' }],
+    ['stopped early among other codes', 'fuzzy', { degraded: 'scope_narrowed, stopped_early' }],
+    ['did not run for want of embeddings', 'fuzzy', { reason: 'embedding_unavailable' }],
+    ['did not run for want of an index', 'fuzzy', { reason: 'no_vector_index' }],
+  ])('flags a full page when the empty probe %s', async (_label, mode, probe) => {
+    serveProbe(probe);
+    const body = await search({ mode });
+    expect(body.nodes).toHaveLength(200);
+    expect(body.capped).toBe(true);
+  });
+
+  it.each([
+    ['says nothing', 'fuzzy', {}, {}],
+    ['only left an encrypted memory out', 'exact', { degraded: 'encrypted_data_left_out' }, { degraded: 'encrypted_data_left_out' }],
+  ])('leaves a full page unflagged when the empty probe %s', async (_label, mode, probe, first) => {
+    serveProbe(probe, first);
+    const body = await search({ mode });
+    expect(body.nodes).toHaveLength(200);
+    expect(calls().filter((c) => c.offset === 200)).toHaveLength(1);
+    expect(body.capped).toBe(false);
+  });
+
+  // Regex search is rate limited, so the second read can be refused after the
+  // first succeeded. Unknown is flagged, never shown as the whole list.
+  it('keeps the rows and flags them when the probe is refused', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockRequest.mockImplementation(async (_q: string, vars: FindVars) => {
+      if (vars.offset) throw new Error('RATE_LIMITED');
+      return serveMatches(200, vars);
+    });
+    const res = await POST(ev({ query: 'ke.p', mode: 'regex', memoryIds: ['m1'] }));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.nodes).toHaveLength(200);
+    expect(body.capped).toBe(true);
+  });
 });

@@ -468,3 +468,70 @@ describe('setExport action — #879', () => {
     expect((out as { data: { exportFailed: { detail: string } } }).data.exportFailed.detail).toContain('strict collection');
   });
 });
+
+/**
+ * #3098 — the server serves at most 200 rows however many are asked, so the
+ * fake clamps and pages as the server does.
+ */
+describe('org tasks load() — #3098 the first-N flag at the server page cap', () => {
+  type Vars = { limit?: number; offset?: number };
+
+  function serveTasks(matches: number, opts: { probeThrows?: boolean; unresolvable?: number } = {}) {
+    const all = Array.from({ length: matches }, (_, i) => {
+      const row = node(`n${i}`, `tasks:${i}`);
+      // A row the loader drops for want of a URN; it still counts as served.
+      return i < (opts.unresolvable ?? 0) ? { ...row, memory: null } : row;
+    });
+    const reads: Vars[] = [];
+    mockRequest.mockImplementation(async (query: string, vars: Vars) => {
+      if (query === ORG_SYSTEM_MEMORY_IDS_QUERY) return { memories: { items: [], total: 0 } };
+      if (query === ORG_TASK_MEMORY_IDS_QUERY) return { organization: { id: 'org-1', memories: [{ id: 'mem-1' }] } };
+      if (query === RUNNABLE_NODES_QUERY) {
+        reads.push(vars);
+        const offset = vars.offset ?? 0;
+        if (offset && opts.probeThrows) throw new Error('boom');
+        const limit = Math.min(200, Math.max(1, vars.limit ?? 10));
+        return { findNodes: { hits: all.slice(offset, offset + limit).map((n) => ({ node: n })) } };
+      }
+      throw new Error('Unexpected query');
+    });
+    return reads;
+  }
+
+  const run = async () => (await (await importLoad())(ev())) as { tasks: unknown[]; truncated: boolean; failed: boolean };
+
+  it.each([
+    [199, 199, false],
+    [200, 200, false],
+    [201, 200, true],
+  ])('with %i tasks lists %i, truncated %s', async (matches, rows, truncated) => {
+    serveTasks(matches);
+    const data = await run();
+    expect(data.tasks).toHaveLength(rows);
+    expect(data.truncated).toBe(truncated);
+  });
+
+  it('asks for 200, then one row past it with the same scope', async () => {
+    const reads = serveTasks(201);
+    await run();
+    expect(reads).toEqual([
+      { limit: 200, memoryIds: ['mem-1'] },
+      { limit: 1, offset: 200, memoryIds: ['mem-1'] },
+    ]);
+  });
+
+  it('decides the flag from the served rows, before unresolvable ones are dropped', async () => {
+    serveTasks(201, { unresolvable: 2 });
+    const data = await run();
+    expect(data.tasks).toHaveLength(198);
+    expect(data.truncated).toBe(true);
+  });
+
+  it('keeps the list and flags it when the probe fails', async () => {
+    serveTasks(200, { probeThrows: true });
+    const data = await run();
+    expect(data.failed).toBe(false);
+    expect(data.tasks).toHaveLength(200);
+    expect(data.truncated).toBe(true);
+  });
+});
