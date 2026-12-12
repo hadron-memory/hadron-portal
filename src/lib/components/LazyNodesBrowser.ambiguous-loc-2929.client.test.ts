@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mountComponent, type Mounted } from '$lib/test/mountComponent';
 import LazyNodesBrowser from './LazyNodesBrowser.svelte';
+import { segment as treeSegment, page, failure } from '$lib/test/fixtures/tree-browser-pages';
 
 const OWN = 'mem-1', BASE = 'mem-base', OTHER = 'mem-other';
-const segment = (memoryId: string, loc = 'a') => ({ id: `segment:${memoryId}:${loc}`, loc, name: loc, description: null, nodeType: '', tags: [], memoryId, hasNode: false });
-const page = (rows: unknown[]) => new Response(JSON.stringify({ rows, hasMore: false, endCursor: null, shadows: [] }));
-const failure = () => new Response('unavailable', { status: 503 });
+const segment = (memoryId: string, loc = 'a') => treeSegment(memoryId, loc);
 let mounted: Mounted<Record<string, unknown>> | undefined;
 let topRows: unknown[];
 let topReply: (() => Promise<Response>) | undefined;
 let folderReply: () => Promise<Response>;
+let requests: string[];
+let unexpected: string[];
 const expanders = () => [...mounted!.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')];
 const entries = (id: string) => [...mounted!.target.querySelectorAll(`[data-testid="${id}"] > span`)].map((s) => s.textContent);
 async function open(count: number) {
@@ -21,6 +22,7 @@ async function openAll(count: number) {
   for (const button of expanders()) button.click();
 }
 beforeEach(() => {
+  requests = []; unexpected = [];
   topRows = [segment(OWN), segment(BASE)];
   topReply = undefined;
   folderReply = async () => failure();
@@ -28,11 +30,14 @@ beforeEach(() => {
   window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
   vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost');
-    expect(url.pathname).toBe(`/app/memories/${OWN}/nodes/children`);
+    requests.push(url.href);
+    if (url.pathname === `/app/memories/${OWN}/nodes/memory-name` && [BASE, OTHER].includes(url.searchParams.get('ref') ?? '') && [...url.searchParams.keys()].length === 1) return Promise.resolve(new Response(JSON.stringify({ name: null })));
+    const validPage = url.pathname === `/app/memories/${OWN}/nodes/children` && ['', 'a'].includes(url.searchParams.get('parent') ?? '<missing>') && [...url.searchParams.keys()].every((key) => key === 'parent');
+    if (!validPage) { unexpected.push(url.href); return Promise.resolve(failure()); }
     return url.searchParams.get('parent') === '' ? (topReply?.() ?? Promise.resolve(page(topRows))) : folderReply();
   });
 });
-afterEach(() => { mounted?.unmount(); mounted = undefined; vi.unstubAllGlobals(); });
+afterEach(() => { mounted?.unmount(); mounted = undefined; vi.unstubAllGlobals(); expect(unexpected).toEqual([]); expect(requests.some((s) => new URL(s).pathname.endsWith('/nodes/children'))).toBe(true); });
 
 it('distinguishes simultaneous failed folders at the same loc', async () => {
   await openAll(2);
@@ -54,8 +59,9 @@ it('clears only the retried folder announcement after a successful retry', async
   folderReply = async () => ++calls <= 2 ? failure() : page([segment(OWN, 'a:child')]);
   await openAll(2);
   await vi.waitFor(() => expect(entries('tree-failed')).toHaveLength(2));
-  const retry = [...mounted!.target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Retry')!;
-  retry.click();
+  const retry = mounted!.target.querySelector<HTMLButtonElement>('button[aria-label="Retry folder a"]');
+  expect(retry).not.toBeNull();
+  retry!.click();
   await vi.waitFor(() => expect(entries('tree-failed')).toEqual(['Could not load inherited folder a.']));
 });
 it('keeps the existing inherited wording for two inherited memories at one loc', async () => {

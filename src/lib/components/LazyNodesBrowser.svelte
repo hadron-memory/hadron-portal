@@ -206,14 +206,13 @@
   // The visible verbs stay short; the accessible name identifies the folder
   // and whether it comes from an inherited memory. TOP is not a folder loc.
   const folderActionName = (action: 'retry' | 'more', memory: string, loc: string) => {
-    if (loc === TOP) return action === 'retry' ? t('nodes-tab.retry', 'Retry') : t('nodes-tab.more-nodes', 'Load more nodes');
+    const verb = action === 'retry' ? t('nodes-tab.retry', 'Retry') : t('nodes-tab.more-nodes', 'Load more nodes');
+    if (loc === TOP) return verb;
     const inherited = memory !== memoryId;
-    if (action === 'retry') return inherited
-      ? t('nodes-tab.retry-inherited-folder', 'Retry inherited folder {loc}', { loc })
-      : t('nodes-tab.retry-folder', 'Retry folder {loc}', { loc });
-    return inherited
-      ? t('nodes-tab.more-inherited-folder', 'Load more nodes in inherited folder {loc}', { loc })
-      : t('nodes-tab.more-folder', 'Load more nodes in folder {loc}', { loc });
+    const context = action === 'retry'
+      ? (inherited ? t('nodes-tab.inherited-folder-context', 'inherited folder {loc}', { loc }) : t('nodes-tab.folder-context', 'folder {loc}', { loc }))
+      : (inherited ? t('nodes-tab.in-inherited-folder-context', 'in inherited folder {loc}', { loc }) : t('nodes-tab.in-folder-context', 'in folder {loc}', { loc }));
+    return `${verb} ${context}`;
   };
 
   // Bounded window: only the rows in (and just around) the scroller's viewport are mounted.
