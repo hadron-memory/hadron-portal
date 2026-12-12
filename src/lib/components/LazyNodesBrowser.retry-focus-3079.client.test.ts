@@ -129,9 +129,11 @@ for (const c of cases) {
     await vi.waitFor(() => expect(control.hasAttribute('aria-disabled')).toBe(false));
     const failedKey = reads[reads.length - 1];
     queue(c.parent, c.after, page([]));
+    const before = reads.length;
     control.click();
-    await vi.waitFor(() => expect(reads[reads.length - 1]).toBe(failedKey));
-    expect(reads.filter((k) => k === failedKey).length).toBeGreaterThanOrEqual(2);
+    // The second activation must make a NEW read, and of the same page.
+    await vi.waitFor(() => expect(reads.length).toBe(before + 1));
+    expect(reads[before]).toBe(failedKey);
   });
 }
 
