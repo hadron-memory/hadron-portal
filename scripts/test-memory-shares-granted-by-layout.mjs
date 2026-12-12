@@ -21,8 +21,9 @@ const STACK = /<div class="flex max-w-full min-w-0 flex-col">/;
 const MUTANTS = {
   // main's markup before the fix: a row with no bounded wrapper around the chip
   'pre-fix': [[STACK, '<div class="flex min-w-0 items-center gap-2">'], [CHIP, '<Urn value={row.grantorUrn} type="user" size={8} compact />']],
-  // the column back to 160px: too narrow for the chip's touch targets
-  'narrow-column': [[/('Shared by'\),\s*size: )200/, (_, head) => `${head}160`]],
+  // the column narrowed from URN_CHIP_COLUMN_PX to 160px: too narrow for the chip's touch targets (portal#3130).
+  // This kills a narrowing to 160px at 390 wide; it does not detect every shrink: 200px and 240px survive.
+  'narrow-column': [[/('Shared by'\),\s*size: )URN_CHIP_COLUMN_PX/, (_, head) => `${head}160`]],
   // NOT mutants: dropping the stack's own `max-w-full` or the chip wrapper survives, because the Urn root
   // already carries `min-w-0 max-w-full` and a column flex stretches its children. They are kept for
   // fidelity to PartyLabel (#2506), not because a measurement needs them.
