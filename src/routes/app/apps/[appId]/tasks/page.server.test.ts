@@ -147,6 +147,17 @@ describe('board loader', () => {
       await expect(loadBoard('?status=all&page=9')).rejects.toMatchObject({ status: 303, location: '/app/apps/app-1/tasks?status=all' });
     });
 
+    it('following the stale-page redirect lands on page 1 with the filter kept (portal#3112)', async () => {
+      request.mockImplementation(answer([], 0, false));
+      const redirect = await loadBoard('?status=all&page=9').catch((e) => e);
+      request.mockClear();
+      request.mockImplementation(answer([{ id: 't1' }], 1, false));
+      const r = (await loadBoard(new URL(redirect.location, 'http://localhost').search)) as any;
+      expect(r.board.value).toMatchObject({ page: 1, total: 1 });
+      expect(r.filter).toBe('all');
+      expect(boardVars()).toMatchObject({ offset: 0 });
+    });
+
     it('page 1 of an empty board is an empty board, not a redirect loop', async () => {
       request.mockImplementation(answer([], 0, false));
       const r = (await loadBoard()) as any;

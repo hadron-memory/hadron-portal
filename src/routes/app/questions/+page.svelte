@@ -221,7 +221,7 @@
       {#if shown.length === 0}
         <p data-testid="waiting-empty">{t('waiting.empty', 'Nothing is waiting on you.')}</p>
         {#if data.impersonating !== null}
-          <p class="text-amber-700 dark:text-amber-300">{data.impersonating ? t('waiting.impersonating', 'Questions are not shown while viewing as {user}.', { user: data.impersonating }) : t('waiting.impersonating.other', 'Questions are not shown while viewing as another user.')}</p>
+          <p class="text-amber-800 dark:text-amber-300">{data.impersonating ? t('waiting.impersonating', 'Questions are not shown while viewing as {user}.', { user: data.impersonating }) : t('waiting.impersonating.other', 'Questions are not shown while viewing as another user.')}</p>
         {/if}
       {:else}
         <!-- Rows answered here stay on screen after the server stops counting them. -->
