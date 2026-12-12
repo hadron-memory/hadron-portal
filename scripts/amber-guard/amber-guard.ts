@@ -229,14 +229,22 @@ export function inspectSource(file: string, source: string): Finding[] {
         if (resolved.some(({ part, value }) => !closed(part.expression) && !value?.usedLocal)) {
           findings.push({ file, kind: 'unresolved', signature: `dynamic class @ ${normalize(source.slice(node.start, node.end))}` });
         }
-        const weak = new Set<string>();
-        const inspectResolved = (values: string[]) => {
-          for (const item of values) for (const token of item.matchAll(/(?<![\w-])text-amber-(?:50|[1-7]00)(?![\w-])/g)) {
-            const prefix = item.slice(0, token.index).match(/([^\s"'`{}]+:)$/)?.[1] ?? '';
-            if (!prefix.split(':').includes('dark')) weak.add(token[0]);
+        const weak = new Map<string, number>();
+        const countResolved = (values: string[]) => {
+          const maximum = new Map<string, number>();
+          for (const item of values) {
+            const counts = new Map<string, number>();
+            for (const token of item.matchAll(/(?<![\w-])text-amber-(?:50|[1-7]00)(?![\w-])/g)) {
+              const prefix = item.slice(0, token.index).match(/([^\s"'`{}]+:)$/)?.[1] ?? '';
+              if (!prefix.split(':').includes('dark')) counts.set(token[0], (counts.get(token[0]) ?? 0) + 1);
+            }
+            for (const [token,count] of counts) maximum.set(token, Math.max(maximum.get(token) ?? 0, count));
           }
+          return maximum;
         };
-        for (const { value } of resolved) if (value?.usedLocal) inspectResolved(value.values);
+        for (const { value } of resolved) if (value?.usedLocal) {
+          for (const [token,count] of countResolved(value.values)) weak.set(token, (weak.get(token) ?? 0) + count);
+        }
         // Tokens can be assembled across several adjacent attribute parts.
         // Bound the cross product and fail closed if it cannot be enumerated.
         if (resolved.some(({ value }) => value?.usedLocal)) {
@@ -249,12 +257,12 @@ export function inspectSource(file: string, source: string): Finding[] {
             if (!value || whole.length * value.length > 128) { complete = false; break; }
             whole = whole.flatMap((left) => value.map((right) => left + right));
           }
-          if (complete) inspectResolved(whole);
+          if (complete) for (const [token,count] of countResolved(whole)) weak.set(token, Math.max(weak.get(token) ?? 0, count));
           else if (!resolved.some(({ part, value }) => !closed(part.expression) && !value?.usedLocal)) {
             findings.push({ file, kind: 'unresolved', signature: `dynamic class @ ${normalize(source.slice(node.start, node.end))}` });
           }
         }
-        for (const token of weak) findings.push({ file, kind: 'weak', signature: `resolved ${token} @ ${normalize(source.slice(node.start, node.end))}` });
+        for (const [token, count] of weak) for (let i = 0; i < count; i++) findings.push({ file, kind: 'weak', signature: `resolved ${token} @ ${normalize(source.slice(node.start, node.end))}` });
         const scanValues = (value: unknown): void => {
           if (!value || typeof value !== 'object') return;
           if (Array.isArray(value)) { value.forEach(scanValues); return; }

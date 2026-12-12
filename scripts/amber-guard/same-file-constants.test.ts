@@ -42,6 +42,11 @@ describe('same-file class constants', () => {
     const source = `<script>const prefix = 'text-'; const suffix = 'amber-600';</script><p class={'dark:' + prefix + suffix}>x</p>`;
     expect(inspectSource('src/example.svelte', source).filter((x) => x.kind === 'weak')).toEqual([]);
   });
+  it('counts repeated resolved weak tokens independently', () => {
+    const source = `<script>const prefix = 'text-'; const suffix = 'amber-600'; const a = prefix + suffix;</script><p class="{a} {a}">x</p>`;
+    const resolved = inspectSource('src/example.svelte', source).filter((x) => x.signature.startsWith('resolved text-amber-600 @'));
+    expect(resolved).toHaveLength(2);
+  });
   it('fails closed when branch combinations exceed the bound', () => {
     const parts = Array.from({ length: 8 }, (_, i) => `(x${i} ? a : b)`).join(' + ');
     const source = `<script>const a = 'a'; const b = 'b';</script><p class={${parts}}>x</p>`;
