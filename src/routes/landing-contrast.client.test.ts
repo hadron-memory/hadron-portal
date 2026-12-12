@@ -150,7 +150,8 @@ describe('landing page brand colouring (#3142)', () => {
     expect(foreground(el, 'dark')).toEqual(token(dark));
   });
 
-  // cor:brd:010:01 wants the stop in the ramp. It is pinned at Tailwind's own value, so no other amber-800 use changes.
+  // hrn:node:hadronmemory.com:specs:cor:brd:010:01 wants the stop in the ramp. It is pinned at Tailwind's own
+  // value, so no other amber-800 use changes.
   it('declares amber-800 in the ramp at the value it already rendered', () => {
     expect(declared(appCss, 'amber-800')).toBeDefined();
     expect(declared(appCss, 'amber-800')).toBe(declared(tailwind, 'amber-800'));
