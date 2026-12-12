@@ -1,11 +1,13 @@
 <script lang="ts">
   const brandColors = ['#8ecae6', '#219ebc', '#023047', '#ffb703', '#fb8500'];
 
-  // Non-amber brand text takes its colour from a primary-ramp stop per theme, so it clears 4.5:1 on its card (#3142).
-  // The hex values above still paint borders and circle fills. Amber text keeps its inline colour until #3140.
+  // Brand text takes its colour from a ramp stop per theme, so it clears 4.5:1 on its card (#3142, #3140).
+  // The hex values above still paint borders and circle fills.
   const sky = 'text-indigo-700 dark:text-indigo-200'; // on brandColors[0]
   const blue = 'text-indigo-700 dark:text-indigo-400'; // on brandColors[1]
   const navy = 'text-indigo-900 dark:text-indigo-300'; // on brandColors[2]
+  const gold = 'text-amber-800 dark:text-amber-400'; // on brandColors[3]
+  const orange = 'text-amber-800 dark:text-amber-500'; // on brandColors[4]
   // A step circle's fill is the same in both themes, so its digit is too.
   const onBlue = 'text-indigo-950';
   const onAmber = 'text-indigo-900';
@@ -25,6 +27,7 @@
       title: 'Give your AI the context to actually help',
       body: 'Connect any AI tool over MCP or GraphQL. Your AI reads the context it needs before acting and saves what it learns back — so it can answer, act, and automate against how your organization really works.',
       color: brandColors[3],
+      textClass: gold,
       digitClass: onAmber,
     },
     {
@@ -32,6 +35,7 @@
       title: 'Turn knowledge into working automations',
       body: 'Turn memory nodes into active tasks, chain them into flows, and package the result into agents and chatbots. Build your own AI assistant — or craft sophisticated agents you can offer to clients.',
       color: brandColors[4],
+      textClass: orange,
       digitClass: onAmber,
     },
   ];
@@ -65,11 +69,13 @@
       title: 'Fact evolution',
       body: 'Facts change over time. Hadron tracks revisions, so your AI knows what was true then and what is true now.',
       color: brandColors[4],
+      textClass: orange,
     },
     {
       title: 'Tasks, flows & agents',
       body: 'Turn nodes into active tasks, chain them into flows, and package them into agents and chatbots you run yourself or offer to clients.',
       color: brandColors[3],
+      textClass: gold,
     },
   ];
 
@@ -176,7 +182,7 @@
     </p>
     <div class="grid gap-8 sm:grid-cols-2">
       <div>
-        <h3 class="mb-2 font-semibold" style="color: {brandColors[4]};">Make AI genuinely useful</h3>
+        <h3 class="mb-2 font-semibold text-amber-800 dark:text-amber-500">Make AI genuinely useful</h3>
         <p class="text-sm text-zinc-600 dark:text-zinc-400">
           Bundle your institutional knowledge into composable Memories — Lego-style — and
           hand each project or agent the exact set it needs to do its job. No more blank
@@ -202,7 +208,7 @@
       <div class="flex flex-col rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900" style="border-top: 3px solid {pillar.color};">
         <div class="mb-3 flex items-center gap-3">
           <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold {pillar.digitClass}" style="background: {pillar.color};">{i + 1}</span>
-          <span class="text-xs font-semibold uppercase tracking-wide {pillar.textClass}" style={pillar.textClass ? undefined : `color: ${pillar.color}`}>{pillar.step}</span>
+          <span class="text-xs font-semibold uppercase tracking-wide {pillar.textClass}">{pillar.step}</span>
         </div>
         <h3 class="mb-2 font-semibold text-zinc-900 dark:text-white">{pillar.title}</h3>
         <p class="text-sm text-zinc-600 dark:text-zinc-400">{pillar.body}</p>
@@ -217,7 +223,7 @@
   <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
     {#each capabilities as cap}
       <div class="rounded-xl border-l-4 bg-white p-6 shadow-sm dark:bg-zinc-900" style="border-left-color: {cap.color};">
-        <h3 class="mb-2 font-semibold {cap.textClass}" style={cap.textClass ? undefined : `color: ${cap.color}`}>{cap.title}</h3>
+        <h3 class="mb-2 font-semibold {cap.textClass}">{cap.title}</h3>
         <p class="text-sm text-zinc-600 dark:text-zinc-400">{cap.body}</p>
       </div>
     {/each}
