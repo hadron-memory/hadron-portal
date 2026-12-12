@@ -11,7 +11,7 @@ import { flushSync } from 'svelte';
 import { captureUnhandledRejections, mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { page, setStubPage, resetStubPage } from '$lib/test/stubs/app-stores';
-import { beginEnhanced, submitEnhanced, submitEnhancedWithResult, resetKitAppliedResults, lastRequestSignal } from '$lib/test/stubs/app-forms';
+import { beginEnhanced, submitEnhanced, submitEnhancedWithResult, resetKitAppliedResults } from '$lib/test/stubs/app-forms';
 import { navigationCalls, navigationHooks, resetNavigationCalls } from '$lib/test/stubs/app-navigation';
 import type { BootSourceView, CompiledView } from '$lib/server/boot-source';
 import Page from './+page.svelte';
@@ -217,9 +217,8 @@ describe('portal#3152: the refusal outlasts the reload', () => {
     const land = await beginEnhanced(form);
     await reload(view(compiled(5)), { agentId: 'b' });
     await reload(view(compiled(5)));
-    // Kit never applies the result of an aborted request.
-    expect(lastRequestSignal(form).aborted).toBe(true);
-    if (!lastRequestSignal(form).aborted) await land(result(409, MISMATCH));
+    // The old answer is delivered as kit would: not at all if the request was aborted.
+    await land(result(409, MISMATCH));
     await settle();
     expect(root.textContent).not.toContain(MISMATCH);
   });
@@ -229,8 +228,10 @@ describe('portal#3152: the refusal outlasts the reload', () => {
     const { vi } = await import('vitest');
     const posts: string[] = [];
     let answer: ((r: ReturnType<typeof result>) => Promise<void>) | undefined;
+    const post = (url: string, body?: FormData) => posts.push(`${String(url).split('?/')[1]} ${body?.get('nodeId')}@${body?.get('revision')}`);
+    // A POST the page's own code made, outside a form submit, counts too.
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') { const f = init.body as FormData | undefined; posts.push(`${String(url).split('?/')[1]} ${f?.get('nodeId')}@${f?.get('revision')}`); }
+      if (init?.method === 'POST') post(url, init.body as FormData | undefined);
       return { ok: false, json: async () => ({}) };
     }));
     // What kit does with a submit: run the callback and, unless it cancelled, send the request.
@@ -238,10 +239,11 @@ describe('portal#3152: the refusal outlasts the reload', () => {
       event.preventDefault();
       const form = event.target as HTMLFormElement;
       let cancelled = false;
-      const land = await beginEnhanced(form, { onCancel: () => (cancelled = true) });
+      let body: FormData | undefined;
+      const land = await beginEnhanced(form, { onCancel: () => (cancelled = true), onSend: (sent) => (body = sent) });
       if (cancelled) return;
       answer = land;
-      await fetch(form.getAttribute('action')!, { method: 'POST', body: new FormData(form) });
+      post(form.getAttribute('action')!, body);
     };
     document.addEventListener('submit', kit);
     const requestSubmit = vi.spyOn(HTMLFormElement.prototype, 'requestSubmit').mockImplementation(function (this: HTMLFormElement) {
@@ -253,16 +255,55 @@ describe('portal#3152: the refusal outlasts the reload', () => {
       approveForm(root)!.requestSubmit();
       await settle();
       expect(posts).toEqual(['approveBootPrompt c1@5']);
+      // The page's own `invalidateAll` is what brings revision 6 in.
+      let reloaded: Promise<void> | undefined;
+      navigationHooks.onInvalidateAll = () => (reloaded = reload(view(compiled(6))));
       const refused = result(409, MISMATCH);
       await answer!(refused);
       props.form = refused.data;
       await settle();
       expect(navigationCalls.filter((c) => c.fn === 'invalidateAll')).toHaveLength(1);
-      await reload(view(compiled(6)));
+      await reloaded;
+      props.form = null;
+      await settle();
       expect(posts).toHaveLength(1);
       approveForm(root)!.requestSubmit();
       await settle();
       expect(posts).toEqual(['approveBootPrompt c1@5', 'approveBootPrompt c1@6']);
     } finally { document.removeEventListener('submit', kit); requestSubmit.mockRestore(); vi.unstubAllGlobals(); }
+  });
+
+  it.each([
+    ['a 409', result(409, MISMATCH), MISMATCH],
+    ['a 403', result(403, DENIED), DENIED],
+    ['a success', result(200, 'Revision 5 approved.', 'success'), 'Revision 5 approved.'],
+  ])('%s that arrives after the reader left the tab is not restored on return, and the page still reloads', async (_n, late, text) => {
+    for (const returnFirst of [false, true]) {
+      const { root } = await open();
+      const land = await beginEnhanced(approveForm(root)!);
+      await goTo(root, 'Profile');
+      if (returnFirst) await goTo(root, 'Boot prompt');
+      await land(late);
+      await settle();
+      if (!returnFirst) {
+        expect(tabButton(root, 'Profile').getAttribute('aria-selected')).toBe('true');
+        await goTo(root, 'Boot prompt');
+      }
+      expect(root.textContent).not.toContain(text);
+      // Whatever the server did with the press, the panel reads it back.
+      expect(navigationCalls.filter((c) => c.fn === 'invalidateAll')).toHaveLength(1);
+      expect(approveForm(root)!.querySelector('button')!.disabled).toBe(false);
+      mounted?.unmount(); mounted = null; resetNavigationCalls(); resetStubPage(); resetKitAppliedResults();
+    }
+  });
+
+  it('after a press that was left, the next press shows its own refusal', async () => {
+    const { root, props } = await open();
+    const land = await beginEnhanced(approveForm(root)!);
+    await goTo(root, 'Profile');
+    await land(result(409, MISMATCH));
+    await goTo(root, 'Boot prompt');
+    await press(root, props, result(403, DENIED));
+    expect(alerts(root, DENIED)).toHaveLength(1);
   });
 });
