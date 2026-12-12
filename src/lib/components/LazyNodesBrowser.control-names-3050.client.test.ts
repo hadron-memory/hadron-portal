@@ -86,7 +86,7 @@ it('names both same-loc Retry controls and each retries its own folder', async (
 });
 
 it('names same-loc Load more controls and preserves their cursors', async () => {
-  // Initial same-loc requests share one URL; fixture responses follow expansion order.
+  // Initial replies follow expansion order; the next-page replies follow the reverse click order.
   replies.push(page([segment(OWN, 'shared:own-first')], 'own-cursor'), page([segment(BASE, 'shared:base-first')], 'base-cursor'), page([segment(BASE, 'shared:base-next')]), page([segment(OWN, 'shared:own-next')]));
   await open();
   await vi.waitFor(() => expect(controls('Load more nodes')).toHaveLength(2));
