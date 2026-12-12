@@ -9,6 +9,11 @@ markup changed, and no exception was removed: the guard still cannot resolve the
 26 entries are kept. 12 can produce a low-contrast value and are filed as #3160.
 None of the values is light-mode `text-amber-50…700`.
 
+**Recount after #3147 merged.** All 38 entries are unchanged on the merged baseline. #3147
+added three local class bindings on the landing page (`pillar.digitClass`,
+`pillar.textClass`, `cap.textClass`). They are not in this list: their baseline entries
+carry their own reasons, and the landing contrast test measures them.
+
 ## How the ratios were read
 
 Each `(light / dark)` pair is computed from the Tailwind palette with the overrides in
