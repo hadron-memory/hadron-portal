@@ -361,12 +361,6 @@ describe('/api/nodes/search (#429)', () => {
     expect(mockRequest.mock.calls[0][1]).toMatchObject({ limit: sent });
   });
 
-  it('flags capped when a row exists past a full page', async () => {
-    mockRequest.mockResolvedValue(findNodesResult(200));
-    const res = await POST(ev({ query: 'foo', memoryIds: ['m1'] }));
-    expect((await res.json()).capped).toBe(true);
-  });
-
   // ── #589 (server #719/#725): objectType facet + where predicate + sortProperty ──
 
   it('#589: forwards objectType as a filter-only fetch (no query)', async () => {
@@ -685,6 +679,37 @@ describe('#3098: the first-N flag at the server page cap', () => {
     const body = await search({ limit: 20 });
     expect(body.capped).toBe(true);
     expect(calls()).toHaveLength(1);
+  });
+
+  // A probe can succeed, return no row, and still not have looked: its `reason`
+  // and `degraded` say so. The first page is read whole, the probe is not.
+  type Envelope = { reason?: string | null; degraded?: string | null };
+  const serveProbe = (probe: Envelope, first: Envelope = {}) =>
+    mockRequest.mockImplementation(async (_q: string, vars: FindVars) => ({
+      findNodes: { ...serveMatches(200, vars).findNodes, ...(vars.offset ? probe : first) },
+    }));
+
+  it.each([
+    ['stopped early', 'fuzzy', { reason: 'stopped_early', degraded: 'stopped_early' }],
+    ['stopped early among other codes', 'fuzzy', { degraded: 'scope_narrowed, stopped_early' }],
+    ['did not run for want of embeddings', 'fuzzy', { reason: 'embedding_unavailable' }],
+    ['did not run for want of an index', 'fuzzy', { reason: 'no_vector_index' }],
+  ])('flags a full page when the empty probe %s', async (_label, mode, probe) => {
+    serveProbe(probe);
+    const body = await search({ mode });
+    expect(body.nodes).toHaveLength(200);
+    expect(body.capped).toBe(true);
+  });
+
+  it.each([
+    ['says nothing', 'fuzzy', {}, {}],
+    ['only left an encrypted memory out', 'exact', { degraded: 'encrypted_data_left_out' }, { degraded: 'encrypted_data_left_out' }],
+  ])('leaves a full page unflagged when the empty probe %s', async (_label, mode, probe, first) => {
+    serveProbe(probe, first);
+    const body = await search({ mode });
+    expect(body.nodes).toHaveLength(200);
+    expect(calls().filter((c) => c.offset === 200)).toHaveLength(1);
+    expect(body.capped).toBe(false);
   });
 
   // Regex search is rate limited, so the second read can be refused after the
