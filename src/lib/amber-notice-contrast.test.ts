@@ -217,4 +217,11 @@ describe('small amber text on untinted backgrounds (#3099)', () => {
       expect(source.split(after).length - 1).toBeGreaterThanOrEqual(count);
     });
   }
+
+  it('JSON numbers inherit text-xs and use the AA light class', () => {
+    const source = readFileSync('src/routes/app/memories/[id]/nodes/[nodeId]/+page.svelte', 'utf8');
+    expect(source).toContain("number: 'text-amber-800 dark:text-amber-400'");
+    expect(source).not.toContain("number: 'text-amber-600 dark:text-amber-400'");
+    expect(source.match(/<pre class="[^"]*text-xs[^"]*"[^>]*>\{#each highlighted(?:Data|Properties) as tok\}/g)).toHaveLength(2);
+  });
 });
