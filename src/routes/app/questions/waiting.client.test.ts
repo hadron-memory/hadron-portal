@@ -129,6 +129,7 @@ describe('answering in place', () => {
     await open(m);
     expect(m.target.querySelector('[data-testid=question-options] form')).toBeNull();
     expect(m.target.querySelector('[data-testid=question-text-form]')).toBeNull();
+    expect(m.target.querySelector('[data-testid=question-undo-form]')).not.toBeNull();
   });
   it('a signed-tier question offers "Answer on its page" as a link, not an answer control', async () => {
     const m = await mount(ok([row({ tier: 'SIGNED' })]));
@@ -272,5 +273,186 @@ describe('one card per question', () => {
     await open(m);
     await open(m);
     expect(m.target.querySelector('[data-testid=waiting-panel]')).toBeNull();
+  });
+});
+
+/** The same real order for Undo: `update()` re-reads, then the result is applied. `sendFrom` posts whichever card form is named. */
+const sendFrom = async (m: Mounted<any>, selector: string, waiting: unknown, result: Record<string, unknown>) => {
+  const form = m.target.querySelector<HTMLFormElement>(selector)!;
+  form.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+  form.querySelector<HTMLButtonElement>('button[type=submit]')!.focus();
+  form.requestSubmit();
+  const failed = result.ok === false;
+  const finish = await beginEnhanced(form, {
+    update: async () => {
+      if (!failed) { m.props.data = { waiting, impersonating: null }; await tick(3); }
+      m.props.form = result;
+    },
+  });
+  return async () => { await finish({ type: failed ? 'failure' : 'success', status: failed ? 409 : 200, data: result }); await tick(4); };
+};
+/** A refusal as kit runs it: the result is applied first, and a `reload` one then re-reads (`guarded`'s `invalidateAll`). */
+const refuse = async (m: Mounted<any>, waiting: unknown, over: Record<string, unknown> = {}) => {
+  const finish = await send(m, waiting, { kind: 'answerQuestion', ok: false, ref: row().urn, error: CONFLICT, code: 'NODE_WRITE_CONFLICT', ...over });
+  return async () => { await finish(); m.props.data = { waiting, impersonating: null }; await tick(4); };
+};
+const CONFLICT = 'This question changed since you opened it. It has been reloaded: check it and answer again.';
+const rowText = (m: Mounted<any>, i = 0) => bodyRows(m)[i].textContent!.replace(/\s+/g, ' ');
+const panelText = (m: Mounted<any>) => m.target.querySelector('[data-testid=waiting-panel]')!.textContent!.replace(/\s+/g, ' ');
+const noControls = (m: Mounted<any>) => {
+  const panel = m.target.querySelector('[data-testid=waiting-panel]')!;
+  expect(panel.querySelector('form')).toBeNull();
+  expect(panel.querySelector('textarea, input')).toBeNull();
+  expect(panel.querySelector('[data-testid=question-not-allowed]')).toBeNull();
+  expect(panel.textContent).not.toContain('Pending');
+};
+
+describe('a row that stopped waiting (portal#3109 items 1-2)', () => {
+  it('marks a refused row the next read no longer lists, with one notice and no controls', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    await (await refuse(m, ok([])))();
+    expect(rowText(m)).toContain('No longer waiting');
+    expect(rowText(m)).not.toContain('Not saved');
+    const button = bodyRows(m)[0].querySelector('[data-testid=waiting-answer]')!;
+    expect(button.textContent!.trim()).toBe('Open');
+    expect(button.getAttribute('aria-label')).toBe('Open: Ship the migration?');
+    expect(panelText(m)).toContain('No longer waiting. Open the question to see what happened.');
+    expect(panelText(m)).not.toContain('answer again');
+    expect(m.target.querySelector('[data-testid=waiting-panel] a')!.getAttribute('href')).toBe(row().portalUrl);
+    noControls(m);
+    expect(text(m)).toContain('Nothing else is waiting on you.');
+  });
+  it('keeps any refusal text other than the conflict, and offers no link the server did not give', async () => {
+    const m = await mount(ok([row({ portalUrl: null })]));
+    await open(m);
+    await (await refuse(m, ok([]), { error: 'This question was withdrawn.', code: 'QUESTION_WITHDRAWN' }))();
+    expect(panelText(m)).toContain('This question was withdrawn.');
+    expect(m.target.querySelector('[data-testid=waiting-panel] a')).toBeNull();
+    noControls(m);
+  });
+  it('moves focus to the notice when the card that held it is replaced', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const finish = await refuse(m, ok([]));
+    m.target.querySelector<HTMLButtonElement>('[data-testid=question-options] button')!.focus();
+    await finish();
+    expect(document.activeElement).toBe(m.target.querySelector('#question-card-title'));
+  });
+  it('marks nothing while the write is in flight', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const finish = await refuse(m, ok([]), { error: 'Only one of its deciders can do that.', code: 'QUESTION_NOT_DECIDER' });
+    await finish();
+    expect(rowText(m)).toContain('No longer waiting');
+    const n = await mount(ok([row()]));
+    await open(n);
+    await (await refuse(n, ok([row()]), { error: 'Only one of its deciders can do that.', code: 'QUESTION_NOT_DECIDER' }))();
+    const second = await refuse(n, ok([]));
+    n.props.data = { waiting: ok([]), impersonating: null };
+    await tick(3);
+    expect(rowText(n)).not.toContain('No longer waiting');
+    await second();
+    expect(rowText(n)).toContain('No longer waiting');
+  });
+  it('takes neither a capped nor a failed or too-large read as evidence', async () => {
+    for (const read of [ok([], 240), { kind: 'failed' }, { kind: 'too-large' }]) {
+      const m = await mount(ok([row()]));
+      await open(m);
+      await (await refuse(m, read))();
+      expect(rowText(m)).not.toContain('No longer waiting');
+      expect(rowText(m)).toContain('Not saved');
+    }
+  });
+  it('unmarks a row a later read lists again', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    await (await refuse(m, ok([])))();
+    m.props.data = { waiting: ok([row({ revSeq: 6 })]), impersonating: null };
+    await tick(3);
+    expect(rowText(m)).not.toContain('No longer waiting');
+    expect(m.target.querySelector('[data-testid=question-card]')).not.toBeNull();
+  });
+  it('does not mark an accepted answer whose undo is refused', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    await (await send(m, ok([]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() }))();
+    await (await sendFrom(m, '[data-testid=question-undo-form]', ok([]), { kind: 'retractQuestionAnswer', ok: false, ref: row().urn, error: 'There is no answer to take back.' }))();
+    expect(rowText(m)).not.toContain('No longer waiting');
+    expect(rowText(m)).toContain('Not saved');
+  });
+});
+
+describe('a refusal that arrives while another question is open (portal#3109 item 3)', () => {
+  it('marks its row "Not saved" and still shows the refusal after a second result', async () => {
+    const m = await mount(ok([row(), second()]));
+    await open(m, 0);
+    const finish = await send(m, ok([row(), second()]), { kind: 'answerQuestion', ok: false, ref: row().urn, error: 'Only one of its deciders can do that.' });
+    await open(m, 1);
+    await finish();
+    expect(rowText(m, 0)).toContain('Not saved');
+    expect(rowText(m, 1)).not.toContain('Not saved');
+    expect(cardText(m)).not.toContain('Only one of its deciders');
+    await (await send(m, ok([row()]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: second().urn, question: { ...answeredRow(), id: 'q2', urn: second().urn } }))();
+    await open(m, 0);
+    expect(m.target.querySelector('[data-testid=question-error]')!.textContent).toContain('Only one of its deciders');
+    expect(rowText(m, 0)).toContain('Not saved');
+  });
+  it('clears the mark and the text when a later write on that question succeeds', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    await (await send(m, ok([row()]), { kind: 'answerQuestion', ok: false, ref: row().urn, error: 'Only one of its deciders can do that.' }))();
+    expect(rowText(m)).toContain('Not saved');
+    await (await send(m, ok([]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() }))();
+    expect(rowText(m)).not.toContain('Not saved');
+    expect(m.target.querySelector('[data-testid=question-error]')!.textContent!.trim()).toBe('');
+  });
+});
+
+describe('Undo in the order a real post runs (portal#3109 items 4 and 6)', () => {
+  const answerFirst = async () => {
+    const m = await mount(ok([row(), second()]));
+    await open(m);
+    await (await send(m, ok([second()]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() }))();
+    return m;
+  };
+  const undone = { kind: 'retractQuestionAnswer', ok: true, message: 'Answer taken back', ref: row().urn, question: row({ revSeq: 5 }) };
+  it('returns the row to the list as an open question', async () => {
+    const m = await answerFirst();
+    await (await sendFrom(m, '[data-testid=question-undo-form]', ok([row({ revSeq: 5 }), second()]), undone))();
+    expect(bodyRows(m).length).toBe(2);
+    expect(rowText(m)).not.toContain('Answered');
+    expect(bodyRows(m)[0].querySelector('[data-testid=waiting-answer]')!.textContent!.trim()).toBe('Answer');
+  });
+  it('drops a row the re-read no longer lists and leaves focus on the page heading', async () => {
+    const m = await answerFirst();
+    await (await sendFrom(m, '[data-testid=question-undo-form]', ok([second()]), undone))();
+    expect(bodyRows(m).length).toBe(1);
+    expect(m.target.querySelector('[data-testid=waiting-panel]')).toBeNull();
+    expect(document.activeElement).toBe(m.target.querySelector('h1'));
+  });
+});
+
+describe('a late result (portal#3109 item 6)', () => {
+  it('appears when its question is reopened', async () => {
+    const m = await mount(ok([row(), second()]));
+    await open(m, 0);
+    const finish = await send(m, ok([second()]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() });
+    await open(m, 1);
+    await finish();
+    await open(m, 0);
+    expect(m.target.querySelector('[data-testid=question-status]')!.textContent).toContain('Answered A');
+  });
+});
+
+describe('the answered mark (portal#3109 item 7)', () => {
+  it('says "Answered" once in the two states whose label already says it, and keeps the state elsewhere', async () => {
+    for (const [state, label] of [['ANSWERED_UNCONFIRMED', 'Answered, not confirmed'], ['STALE', 'Answered, approval out of date'], ['DECIDED', 'Decided']]) {
+      const m = await mount(ok([row()]));
+      await open(m);
+      await (await send(m, ok([]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: { ...answeredRow(), state } }))();
+      expect(rowText(m)).toContain(label);
+      expect(rowText(m).match(/Answered/g)?.length, state).toBe(1);
+    }
   });
 });

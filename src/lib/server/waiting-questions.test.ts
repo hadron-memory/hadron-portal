@@ -87,9 +87,20 @@ describe('answering from the list', () => {
     expect(r.data.error).toContain(text);
     expect(r.data.error).not.toContain('server prose');
   });
+  it.each(['NODE_WRITE_CONFLICT', 'SOMETHING_NEW'])('a %s refusal names the question it was raised on', async (code) => {
+    request.mockRejectedValue(gqlError(code));
+    const r = await answerWaitingQuestion(ctx({ ref: 'x', optionKey: 'A', revision: '3' }), () => client);
+    expect(r).toMatchObject({ data: { ref: 'x' } });
+  });
+  it('a known refusal carries its code, so the list can tell a conflict from the rest', async () => {
+    request.mockRejectedValue(gqlError('NODE_WRITE_CONFLICT'));
+    const r = await answerWaitingQuestion(ctx({ ref: 'x', optionKey: 'A', revision: '3' }), () => client);
+    expect(r).toMatchObject({ data: { code: 'NODE_WRITE_CONFLICT' } });
+  });
   it('an impersonated session never reaches the server', async () => {
     const r = await answerWaitingQuestion(ctx({ ref: 'x', optionKey: 'A', revision: '3' }, { locals: { token: 't', impersonation: { id: 'u2' } } }), () => client);
     expect(request).not.toHaveBeenCalled();
-    expect(r).toMatchObject({ status: 403 });
+    // The refusal names its question, so the list shows it on that row and no other.
+    expect(r).toMatchObject({ status: 403, data: { ref: 'x' } });
   });
 });
