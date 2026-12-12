@@ -129,6 +129,7 @@ describe('answering in place', () => {
     await open(m);
     expect(m.target.querySelector('[data-testid=question-options] form')).toBeNull();
     expect(m.target.querySelector('[data-testid=question-text-form]')).toBeNull();
+    expect(m.target.querySelector('[data-testid=question-undo-form]')).not.toBeNull();
   });
   it('a signed-tier question offers "Answer on its page" as a link, not an answer control', async () => {
     const m = await mount(ok([row({ tier: 'SIGNED' })]));
@@ -272,5 +273,316 @@ describe('one card per question', () => {
     await open(m);
     await open(m);
     expect(m.target.querySelector('[data-testid=waiting-panel]')).toBeNull();
+  });
+});
+
+/** The same real order for Undo: `update()` re-reads, then the result is applied. `sendFrom` posts whichever card form is named. */
+const sendFrom = async (m: Mounted<any>, selector: string, waiting: unknown, result: Record<string, unknown>) => {
+  const form = m.target.querySelector<HTMLFormElement>(selector)!;
+  form.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+  form.querySelector<HTMLButtonElement>('button[type=submit]')!.focus();
+  form.requestSubmit();
+  const failed = result.ok === false;
+  const finish = await beginEnhanced(form, {
+    update: async () => {
+      if (!failed) { m.props.data = { waiting, impersonating: null }; await tick(3); }
+      m.props.form = result;
+    },
+  });
+  return async () => { await finish({ type: failed ? 'failure' : 'success', status: failed ? 409 : 200, data: result }); await tick(4); };
+};
+/** A refusal as kit runs it: the result is applied first, and a `reload` one then re-reads (`guarded`'s `invalidateAll`). */
+const refuse = async (m: Mounted<any>, waiting: unknown, over: Record<string, unknown> = {}) => {
+  const finish = await send(m, waiting, { kind: 'answerQuestion', ok: false, ref: row().urn, error: CONFLICT, code: 'NODE_WRITE_CONFLICT', ...over });
+  return async () => { await finish(); m.props.data = { waiting, impersonating: null }; await tick(4); };
+};
+const CONFLICT = 'This question changed since you opened it. It has been reloaded: check it and answer again.';
+const rowText = (m: Mounted<any>, i = 0) => bodyRows(m)[i].textContent!.replace(/\s+/g, ' ');
+const panelText = (m: Mounted<any>) => m.target.querySelector('[data-testid=waiting-panel]')!.textContent!.replace(/\s+/g, ' ');
+const noControls = (m: Mounted<any>) => {
+  const panel = m.target.querySelector('[data-testid=waiting-panel]')!;
+  expect(panel.querySelector('form')).toBeNull();
+  expect(panel.querySelector('textarea, input')).toBeNull();
+  expect(panel.querySelector('[data-testid=question-not-allowed]')).toBeNull();
+  expect(panel.textContent).not.toContain('Pending');
+};
+
+describe('a row that stopped waiting (portal#3109 items 1-2)', () => {
+  it('marks a refused row the next read no longer lists, with one notice and no controls', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    await (await refuse(m, ok([])))();
+    expect(rowText(m)).toContain('No longer waiting');
+    expect(rowText(m)).not.toContain('Not saved');
+    const button = bodyRows(m)[0].querySelector('[data-testid=waiting-answer]')!;
+    expect(button.textContent!.trim()).toBe('Open');
+    expect(button.getAttribute('aria-label')).toBe('Open: Ship the migration?');
+    expect(panelText(m)).toContain('No longer waiting. Open the question to see what happened.');
+    expect(panelText(m)).not.toContain('answer again');
+    expect(m.target.querySelector('[data-testid=waiting-panel] a')!.getAttribute('href')).toBe(row().portalUrl);
+    noControls(m);
+    expect(text(m)).toContain('Nothing else is waiting on you.');
+  });
+  it('keeps any refusal text other than the conflict, and offers no link the server did not give', async () => {
+    const m = await mount(ok([row({ portalUrl: null })]));
+    await open(m);
+    await (await refuse(m, ok([]), { error: 'This question was withdrawn.', code: 'QUESTION_WITHDRAWN' }))();
+    expect(panelText(m)).toContain('This question was withdrawn.');
+    // Read with the heading the focus lands on: the notice mounts with its text, so a live region would not announce it.
+    const described = m.target.querySelector('#question-card-title')!.getAttribute('aria-describedby')!.split(' ');
+    expect(described.map((id) => m.target.querySelector(`#${id}`)!.textContent).join(' ')).toContain('This question was withdrawn.');
+    expect(m.target.querySelector('[data-testid=waiting-panel] a')).toBeNull();
+    noControls(m);
+  });
+  it('moves focus to the notice when the card that held it is replaced', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const finish = await refuse(m, ok([]));
+    m.target.querySelector<HTMLButtonElement>('[data-testid=question-options] button')!.focus();
+    await finish();
+    expect(document.activeElement).toBe(m.target.querySelector('#question-card-title'));
+  });
+  it('marks nothing while the write is in flight', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const finish = await refuse(m, ok([]), { error: 'Only one of its deciders can do that.', code: 'QUESTION_NOT_DECIDER' });
+    await finish();
+    expect(rowText(m)).toContain('No longer waiting');
+    const n = await mount(ok([row()]));
+    await open(n);
+    await (await refuse(n, ok([row()]), { error: 'Only one of its deciders can do that.', code: 'QUESTION_NOT_DECIDER' }))();
+    const second = await refuse(n, ok([]));
+    n.props.data = { waiting: ok([]), impersonating: null };
+    await tick(3);
+    expect(rowText(n)).not.toContain('No longer waiting');
+    await second();
+    expect(rowText(n)).toContain('No longer waiting');
+  });
+  it('takes neither a capped nor a failed or too-large read as evidence', async () => {
+    for (const read of [ok([], 240), { kind: 'failed' }, { kind: 'too-large' }]) {
+      const m = await mount(ok([row()]));
+      await open(m);
+      await (await refuse(m, read))();
+      expect(rowText(m)).not.toContain('No longer waiting');
+      expect(rowText(m)).toContain('Not saved');
+    }
+  });
+  it('unmarks a row a later read lists again', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    await (await refuse(m, ok([])))();
+    m.props.data = { waiting: ok([row({ revSeq: 6 })]), impersonating: null };
+    await tick(3);
+    expect(rowText(m)).not.toContain('No longer waiting');
+    expect(m.target.querySelector('[data-testid=question-card]')).not.toBeNull();
+  });
+  it('does not mark an accepted answer whose undo is refused', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    await (await send(m, ok([]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() }))();
+    await (await sendFrom(m, '[data-testid=question-undo-form]', ok([]), { kind: 'retractQuestionAnswer', ok: false, ref: row().urn, error: 'There is no answer to take back.' }))();
+    expect(rowText(m)).not.toContain('No longer waiting');
+    expect(rowText(m)).toContain('Not saved');
+  });
+});
+
+describe('a refusal that arrives while another question is open (portal#3109 item 3)', () => {
+  it('marks its row "Not saved" and still shows the refusal after a second result', async () => {
+    const m = await mount(ok([row(), second()]));
+    await open(m, 0);
+    const finish = await send(m, ok([row(), second()]), { kind: 'answerQuestion', ok: false, ref: row().urn, error: 'Only one of its deciders can do that.' });
+    await open(m, 1);
+    await finish();
+    expect(rowText(m, 0)).toContain('Not saved');
+    expect(rowText(m, 1)).not.toContain('Not saved');
+    expect(cardText(m)).not.toContain('Only one of its deciders');
+    await (await send(m, ok([row()]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: second().urn, question: { ...answeredRow(), id: 'q2', urn: second().urn } }))();
+    await open(m, 0);
+    expect(m.target.querySelector('[data-testid=question-error]')!.textContent).toContain('Only one of its deciders');
+    expect(rowText(m, 0)).toContain('Not saved');
+  });
+  it('clears the mark and the text when a later write on that question succeeds', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    await (await send(m, ok([row()]), { kind: 'answerQuestion', ok: false, ref: row().urn, error: 'Only one of its deciders can do that.' }))();
+    expect(rowText(m)).toContain('Not saved');
+    await (await send(m, ok([]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() }))();
+    expect(rowText(m)).not.toContain('Not saved');
+    expect(m.target.querySelector('[data-testid=question-error]')!.textContent!.trim()).toBe('');
+  });
+});
+
+describe('Undo in the order a real post runs (portal#3109 items 4 and 6)', () => {
+  const answerFirst = async () => {
+    const m = await mount(ok([row(), second()]));
+    await open(m);
+    await (await send(m, ok([second()]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() }))();
+    return m;
+  };
+  const undone = { kind: 'retractQuestionAnswer', ok: true, message: 'Answer taken back', ref: row().urn, question: row({ revSeq: 5 }) };
+  it('returns the row to the list as an open question', async () => {
+    const m = await answerFirst();
+    await (await sendFrom(m, '[data-testid=question-undo-form]', ok([row({ revSeq: 5 }), second()]), undone))();
+    expect(bodyRows(m).length).toBe(2);
+    expect(rowText(m)).not.toContain('Answered');
+    expect(bodyRows(m)[0].querySelector('[data-testid=waiting-answer]')!.textContent!.trim()).toBe('Answer');
+  });
+  it('drops a row the re-read no longer lists and leaves focus on the page heading', async () => {
+    const m = await answerFirst();
+    await (await sendFrom(m, '[data-testid=question-undo-form]', ok([second()]), undone))();
+    expect(bodyRows(m).length).toBe(1);
+    expect(m.target.querySelector('[data-testid=waiting-panel]')).toBeNull();
+    expect(document.activeElement).toBe(m.target.querySelector('h1'));
+  });
+});
+
+describe('a late result (portal#3109 item 6)', () => {
+  it('appears when its question is reopened', async () => {
+    const m = await mount(ok([row(), second()]));
+    await open(m, 0);
+    const finish = await send(m, ok([second()]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() });
+    await open(m, 1);
+    await finish();
+    await open(m, 0);
+    expect(m.target.querySelector('[data-testid=question-status]')!.textContent).toContain('Answered A');
+  });
+});
+
+describe('the answered mark (portal#3109 item 7)', () => {
+  it('says "Answered" once in the two states whose label already says it, and keeps the state elsewhere', async () => {
+    for (const [state, label] of [['ANSWERED_UNCONFIRMED', 'Answered, not confirmed'], ['STALE', 'Answered, approval out of date'], ['DECIDED', 'Decided']]) {
+      const m = await mount(ok([row()]));
+      await open(m);
+      await (await send(m, ok([]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: { ...answeredRow(), state } }))();
+      expect(rowText(m)).toContain(label);
+      expect(rowText(m).match(/Answered/g)?.length, state).toBe(1);
+    }
+  });
+});
+
+describe('writes still out, and reads that say nothing (portal#3109)', () => {
+  const NOT_DECIDER = 'Only one of its deciders can do that.';
+  it('does not count a press the card refused as a second write', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const finish = await refuse(m, ok([]));
+    await tick(2);
+    const form = m.target.querySelector<HTMLFormElement>('[data-testid=question-options] form')!;
+    await expect(beginEnhanced(form)).rejects.toThrow('no result handler');
+    await finish();
+    expect(rowText(m)).toContain('No longer waiting');
+  });
+  it('shows the refusal after two submits on one card before it re-renders', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    // Nothing is `aria-disabled` yet, so only the card's own `focus.pending` stands between the second submit and a request.
+    const forms = [...m.target.querySelectorAll<HTMLFormElement>('[data-testid=question-options] form')];
+    for (const f of forms) f.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+    forms[0].requestSubmit();
+    const first = beginEnhanced(forms[0]);
+    forms[1].requestSubmit();
+    const second = beginEnhanced(forms[1]);
+    await expect(second).rejects.toThrow('no result handler');
+    const finish = await first;
+    const result = { kind: 'answerQuestion', ok: false, ref: row().urn, error: 'Only one of its deciders can do that.' };
+    m.props.form = result;
+    await finish({ type: 'failure', status: 403, data: result });
+    await tick(4);
+    expect(m.target.querySelector('[data-testid=question-error]')!.textContent).toContain('Only one of its deciders');
+  });
+  it('does not count a submit that starts no request', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const form = m.target.querySelector<HTMLFormElement>('[data-testid=question-options] form')!;
+    form.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+    form.requestSubmit();
+    await (await refuse(m, ok([])))();
+    expect(rowText(m)).toContain('No longer waiting');
+  });
+  it('settles a write that fails in transport, so a retry is judged on its own answer', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const form = m.target.querySelector<HTMLFormElement>('[data-testid=question-options] form')!;
+    form.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+    form.requestSubmit();
+    const lost = await beginEnhanced(form);
+    await lost({ type: 'error', error: new Error('offline') } as never);
+    await tick(4);
+    await (await refuse(m, ok([])))();
+    expect(rowText(m)).toContain('No longer waiting');
+  });
+  it('holds a kept refusal back while the question is sending again, so a repeat is announced', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const said = () => m.target.querySelector('[data-testid=question-error]')!.textContent!.trim();
+    const result = { kind: 'answerQuestion', ok: false, ref: row().urn, error: NOT_DECIDER };
+    await (await send(m, ok([row()]), result))();
+    expect(said()).toBe(NOT_DECIDER);
+    const finish = await send(m, ok([row()]), result);
+    await tick(2);
+    expect(said()).toBe('');
+    expect(rowText(m)).toContain('Not saved');
+    await finish();
+    expect(said()).toBe(NOT_DECIDER);
+  });
+  it('keeps an undone row a capped re-read leaves out, since it may be past the cap', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const others = Array.from({ length: 200 }, (_, i) => row({ id: `o${i}`, urn: `hrn:node:acme.com:m:o${i}`, code: `O${i}` }));
+    await (await send(m, ok(others, 240), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() }))();
+    await (await sendFrom(m, '[data-testid=question-undo-form]', ok(others, 240), { kind: 'retractQuestionAnswer', ok: true, message: 'Answer taken back', ref: row().urn, question: row({ revSeq: 5 }) }))();
+    expect(bodyRows(m).length).toBe(201);
+    expect(m.target.querySelector('[data-testid=waiting-panel]')).not.toBeNull();
+    expect(rowText(m)).not.toContain('Answered');
+  });
+  describe('an undone row that reads cannot yet speak for', () => {
+    const others = Array.from({ length: 200 }, (_, i) => row({ id: `o${i}`, urn: `hrn:node:acme.com:m:o${i}`, code: `O${i}` }));
+    const reread = async (m: Mounted<any>, waiting: unknown) => { m.props.data = { waiting, impersonating: null }; await tick(4); };
+    const mine = (m: Mounted<any>) => m.target.querySelectorAll(`[data-testid=waiting-answer][data-question-id="${row().id}"]`).length;
+    const undoneOnCappedRead = async () => {
+      const m = await mount(ok([row()]));
+      await open(m);
+      await (await send(m, ok(others, 240), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() }))();
+      await (await sendFrom(m, '[data-testid=question-undo-form]', ok(others, 240), { kind: 'retractQuestionAnswer', ok: true, message: 'Answer taken back', ref: row().urn, question: row({ revSeq: 5 }) }))();
+      return m;
+    };
+    it('stays through later capped, failed and too-large reads', async () => {
+      const m = await undoneOnCappedRead();
+      await reread(m, ok([...others], 240));
+      expect(mine(m)).toBe(1);
+      for (const read of [{ kind: 'failed' }, { kind: 'too-large' }]) {
+        await reread(m, read);
+        await reread(m, ok([...others], 240));
+        expect(mine(m)).toBe(1);
+      }
+    });
+    it('leaves once a read of the whole list leaves it out', async () => {
+      const m = await undoneOnCappedRead();
+      await reread(m, ok([...others], 240));
+      await reread(m, ok([second()]));
+      expect(mine(m)).toBe(0);
+      await reread(m, ok([...others], 240));
+      expect(mine(m)).toBe(0);
+    });
+    it('is handed back to the reads once one lists it', async () => {
+      const m = await undoneOnCappedRead();
+      await reread(m, ok([row({ revSeq: 5 }), ...others], 240));
+      expect(mine(m)).toBe(1);
+      // Held no longer: like any other row, a capped read that leaves it out takes it off the page.
+      await reread(m, ok([...others], 240));
+      expect(mine(m)).toBe(0);
+    });
+    it('is kept and marked like any tried row when a later answer to it is refused', async () => {
+      const m = await undoneOnCappedRead();
+      await (await refuse(m, ok([])))();
+      expect(rowText(m)).toContain('No longer waiting');
+    });
+  });
+  it('keeps an undone row when the re-read failed', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    await (await send(m, ok([]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() }))();
+    await (await sendFrom(m, '[data-testid=question-undo-form]', { kind: 'failed' }, { kind: 'retractQuestionAnswer', ok: true, message: 'Answer taken back', ref: row().urn, question: row({ revSeq: 5 }) }))();
+    expect(bodyRows(m).length).toBe(1);
   });
 });

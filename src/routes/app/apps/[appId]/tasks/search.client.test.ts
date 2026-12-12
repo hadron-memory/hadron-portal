@@ -150,3 +150,19 @@ describe('task board native search', () => {
     expect(m.target.textContent).toContain('You don’t take part'); expect(m.target.querySelector('form')).toBeNull();
   });
 });
+
+// portal#3133 guard: the URL still wins over an unsubmitted pick whenever the page's data is replaced.
+describe('party pickers follow the URL after mount (portal#3133)', () => {
+  const candidates = { workers: [{ id: 'w1', name: 'Dara', role: null, urn: null }, { id: 'w2', name: 'Iris', role: null, urn: null }], people: [], peopleWithheld: false, peopleFailed: false };
+  it('drops an unsubmitted pick on a refresh and empties on Clear', async () => {
+    const m = await mount({ owner: 'worker:w1', candidates });
+    const owner = () => m.target.querySelector<HTMLSelectElement>('#task-board-owner')!;
+    const go = async (next: Record<string, unknown>) => { (m.instance.navigate as (n: unknown) => void)(data(next)); await tick(3); };
+    owner().value = 'worker:w2'; owner().dispatchEvent(new Event('change', { bubbles: true })); await tick(2);
+    expect(owner().value).toBe('worker:w2');
+    await go({ owner: 'worker:w1', candidates, loadedAt: '2026-10-29T01:00:00Z' });
+    expect(owner().value).toBe('worker:w1');
+    await go({ candidates });
+    expect(owner().value).toBe('');
+  });
+});
