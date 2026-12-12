@@ -35,27 +35,58 @@
   let kept = $state<Record<string, WaitingRow>>({});
   let answeredHere = $state<Record<string, true>>({});
   let selectedId = $state<string | null>(null);
+  let heading = $state<HTMLElement>();
 
-  // The write was answered: put the updated question in its row. An answer stays on screen; an undo hands the row back to the read.
+  // portal#3109: what the writes tried here came back with, by question id, until a later one succeeds or the page is left.
+  // A refusal is kept here and not read from `form`, which holds only the latest result.
+  type Refusal = { kind: string; error: string; conflict: boolean };
+  let refusals = $state<Record<string, Refusal>>({});
+  // Writes sent and not yet answered. A row is never marked "No longer waiting" while one is out.
+  let writing = $state<Record<string, number>>({});
+  // A refused row a later read no longer lists (withdrawn, or answered by someone else; the portal does not ask which).
+  let stopped = $state<Record<string, boolean>>({});
+
+  // A write was answered. A refusal is kept against its question; a success puts the updated question in its row, where an
+  // answer stays on screen and an undo hands the row back to the read.
   $effect(() => {
-    const f = form as { kind?: string; ok?: boolean; question?: QuestionCardData } | null | undefined;
-    if (!f?.ok || !f.question) return;
+    const f = form as { kind?: string; ok?: boolean; error?: string; code?: string; ref?: string; question?: QuestionCardData } | null | undefined;
+    if (!f?.kind) return;
     untrack(() => {
-      const q = f.question!;
-      const i = shown.findIndex((r) => r.id === q.id);
-      const base = i >= 0 ? shown[i] : kept[q.id];
-      if (!base) return;
-      const merged: WaitingRow = { ...base, ...q, viewerId: base.viewerId, impersonating: base.impersonating };
-      // A new array, never `shown[i] = merged`: the table keeps its rows until the data's identity changes (QA F8).
-      if (i >= 0) shown = shown.map((r, n) => (n === i ? merged : r));
-      if (f.kind === 'answerQuestion') {
-        kept[q.id] = merged;
-        answeredHere[q.id] = true;
-      } else {
-        delete kept[q.id];
-        delete answeredHere[q.id];
+      const row = f.question
+        ? (shown.find((r) => r.id === f.question!.id) ?? kept[f.question.id])
+        : (shown.find((r) => r.urn === f.ref) ?? Object.values(kept).find((r) => r.urn === f.ref));
+      if (!row) return;
+      if (writing[row.id]) writing[row.id]--;
+      if (!f.ok) {
+        if (f.error) refusals[row.id] = { kind: f.kind!, error: f.error, conflict: f.code === 'NODE_WRITE_CONFLICT' };
+        return;
       }
+      if (!f.question) return;
+      delete refusals[row.id];
+      delete stopped[row.id];
+      const merged: WaitingRow = { ...row, ...f.question, viewerId: row.viewerId, impersonating: row.impersonating };
+      if (f.kind === 'answerQuestion') {
+        kept[row.id] = merged;
+        answeredHere[row.id] = true;
+      } else {
+        delete kept[row.id];
+        delete answeredHere[row.id];
+      }
+      // The read ran before this result, so one that no longer lists an undone question has not dropped its row yet.
+      const gone = f.kind !== 'answerQuestion' && data.waiting.kind === 'ok' && !data.waiting.items.some((r) => r.id === row.id);
+      // A new array, never `shown[i] = merged`: the table keeps its rows until the data's identity changes (QA F8).
+      shown = gone ? shown.filter((r) => r.id !== row.id) : shown.map((r) => (r.id === row.id ? merged : r));
     });
+  });
+  // Only a successful read of the whole list says a question is no longer waiting: a failed, too-large or capped one says
+  // nothing either way. An answer accepted from here leaves the list too, and is not this case.
+  $effect(() => {
+    const read = data.waiting;
+    if (read.kind !== 'ok' || read.total > read.items.length) return;
+    const listed = new Set(read.items.map((r) => r.id));
+    for (const id of Object.keys(refusals)) {
+      if (!writing[id] && !answeredHere[id]) stopped[id] = !listed.has(id);
+    }
   });
   // The read came back: its rows, with the rows kept here put back where they were.
   $effect(() => {
@@ -74,12 +105,40 @@
   function onPanelSubmit(e: SubmitEvent) {
     const ref = (e.target as HTMLFormElement).querySelector<HTMLInputElement>('input[name=ref]')?.value;
     const row = shown.find((r) => r.urn === ref);
-    if (row) kept[row.id] = $state.snapshot(row) as WaitingRow;
+    if (!row) return;
+    kept[row.id] = $state.snapshot(row) as WaitingRow;
+    // A press the card refuses (`aria-disabled`) sends nothing, so it is not a write in flight.
+    if ((e as SubmitEvent).submitter?.getAttribute('aria-disabled') !== 'true') writing[row.id] = (writing[row.id] ?? 0) + 1;
   }
 
   const selected = $derived(shown.find((r) => r.id === selectedId) ?? null);
+  const selectedStopped = $derived(!!selected && !!stopped[selected.id]);
   // A result belongs to the question it was raised on (the action echoes its ref), not to whichever one is open when it arrives.
-  const result = $derived(selected && (form as { ref?: string } | null | undefined)?.ref === selected.urn ? questionResultOf(form) : null);
+  // A question's refusal outlives later results; it is held back while that question is sending again, so a repeat is announced.
+  const result = $derived.by(() => {
+    if (!selected) return null;
+    const refused = refusals[selected.id];
+    if (refused) return writing[selected.id] ? null : { kind: refused.kind, ok: false, error: refused.error };
+    return (form as { ref?: string } | null | undefined)?.ref === selected.urn ? questionResultOf(form) : null;
+  });
+
+  // The open card can be replaced by the notice, or leave with its row. Focus that went with it goes to the notice, or to the
+  // page heading; focus the reader put elsewhere is left there.
+  async function catchFocus(to: () => HTMLElement | null | undefined) {
+    await tick();
+    if (!document.activeElement || document.activeElement === document.body) to()?.focus();
+  }
+  $effect(() => {
+    if (selectedStopped) untrack(() => void catchFocus(() => document.getElementById('question-card-title')));
+  });
+  $effect(() => {
+    if (selectedId !== null && !selected) {
+      untrack(() => {
+        selectedId = null;
+        void catchFocus(() => heading);
+      });
+    }
+  });
 
   async function toggle(id: string) {
     if (selectedId === id) return close(id);
@@ -116,7 +175,13 @@
     const o = r.options.find((x) => x.key === r.recommendation?.key);
     return o ? `${o.key}: ${o.label}` : (r.recommendation?.key ?? '');
   };
-  const answerHere = (r: WaitingRow) => r.tier !== 'SIGNED' || r.answered;
+  const answerHere = (r: WaitingRow) => r.tier !== 'SIGNED' || r.answered || !!stopped[r.id];
+  const opens = (r: WaitingRow) => r.answered || !!stopped[r.id];
+  // These two states' labels already begin "Answered" (portal#3109).
+  const answeredMark = (state: string) => {
+    const label = STATE_LABEL[state] ?? state;
+    return state === 'ANSWERED_UNCONFIRMED' || state === 'STALE' ? label : `${t('waiting.answered', 'Answered')} · ${label}`;
+  };
 
   // The server sorts: no column sorts or searches this one page.
   const col = (c: PortalColumnDef<WaitingRow>): PortalColumnDef<WaitingRow> => ({ ...c, enableSorting: false, enableGlobalFilter: false });
@@ -148,7 +213,7 @@
 <svelte:head><title>{t('waiting.head', 'Waiting on me')} · Hadron</title></svelte:head>
 
 <div class="space-y-4">
-  <h1 class="text-xl font-bold text-zinc-900 dark:text-white">{t('waiting.title', 'Waiting on me')}</h1>
+  <h1 bind:this={heading} tabindex="-1" class="rounded text-xl font-bold text-zinc-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-white">{t('waiting.title', 'Waiting on me')}</h1>
 
   <!-- One live region, always mounted: its text comes and goes inside it, so a change is announced once (portal#2344). -->
   <LiveRegion class="space-y-1 text-sm text-zinc-600 dark:text-zinc-300">
@@ -191,7 +256,8 @@
         {#if c.column.id === 'title'}
           <div class="flex min-w-0 flex-col gap-0.5">
             {#if row.portalUrl}<a href={row.portalUrl} class="[overflow-wrap:anywhere] font-medium text-indigo-600 hover:underline dark:text-indigo-300">{row.title}</a>{:else}<span class="[overflow-wrap:anywhere] font-medium">{row.title}</span>{/if}
-            {#if answeredHere[row.id]}<span class="text-xs font-medium text-emerald-700 dark:text-emerald-300">{t('waiting.answered', 'Answered')} · {STATE_LABEL[row.state] ?? row.state}</span>{/if}
+            {#if answeredHere[row.id]}<span class="text-xs font-medium text-emerald-700 dark:text-emerald-300">{answeredMark(row.state)}</span>{/if}
+            {#if stopped[row.id]}<span data-testid="waiting-stopped" class="text-xs font-medium text-amber-700 dark:text-amber-300">{t('waiting.no-longer', 'No longer waiting')}</span>{:else if refusals[row.id]}<span data-testid="waiting-not-saved" class="text-xs font-medium text-red-700 dark:text-red-300">{t('waiting.not-saved', 'Not saved')}</span>{/if}
             {#if others(row).length > 0}<span class="text-xs text-zinc-600 dark:text-zinc-400">{t('waiting.shared-with', 'Shared with {names}', { names: others(row).map(personName).join(', ') })}</span>{/if}
           </div>
         {:else if c.column.id === 'priority'}
@@ -217,12 +283,12 @@
             <button
               type="button"
               data-testid="waiting-answer"
-              aria-label={(row.answered ? t('waiting.open.label', 'Open: {title}', { title: row.title }) : t('waiting.answer.label', 'Answer: {title}', { title: row.title }))}
+              aria-label={(opens(row) ? t('waiting.open.label', 'Open: {title}', { title: row.title }) : t('waiting.answer.label', 'Answer: {title}', { title: row.title }))}
               aria-expanded={selectedId === row.id}
               data-question-id={row.id}
               onclick={() => toggle(row.id)}
               class="pointer-coarse:min-h-11 rounded border border-zinc-300 px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            >{row.answered ? t('waiting.open', 'Open') : t('waiting.answer', 'Answer')}</button>
+            >{opens(row) ? t('waiting.open', 'Open') : t('waiting.answer', 'Answer')}</button>
           {:else if row.portalUrl}
             <a href={row.portalUrl} class="text-xs text-indigo-600 hover:underline dark:text-indigo-300">{t('waiting.signed', 'Answer on its page')}</a>
           {:else}
@@ -243,16 +309,27 @@
           class="pointer-coarse:min-h-11 rounded border border-zinc-300 px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
         >{t('waiting.close', 'Close')}</button>
       </div>
-      <!-- One card per question: what was typed for one is never sent to another. -->
-      {#key selected.id}
-        <QuestionCard
-          question={selected}
-          canAct={selected.viewerMayAnswer && !selected.impersonating && selected.tier !== 'SIGNED'}
-          {result}
-          actionRef={selected.urn}
-          withdraw={false}
-        />
-      {/key}
+      {#if selectedStopped}
+        <!-- Not the card: its snapshot would still say "Pending" and offer controls. Nothing here says the reader may not answer. -->
+        {@const refused = refusals[selected.id]}
+        <section data-testid="waiting-notice" aria-labelledby="question-card-title" class="mb-4 min-w-0 rounded-lg border border-zinc-200 p-3 text-sm sm:p-4 dark:border-zinc-800">
+          <h2 id="question-card-title" tabindex="-1" aria-describedby="waiting-notice-text" class="break-words text-base font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">{t('question.card.heading-code', 'Question {code}', { code: selected.code })}</h2>
+          <p id="waiting-notice-text" class="mt-2">{t('waiting.no-longer.panel', 'No longer waiting. Open the question to see what happened.')}</p>
+          {#if refused && !refused.conflict}<p role="alert" data-testid="question-error" class="mt-2 text-xs text-red-700 dark:text-red-300">{refused.error}</p>{/if}
+          {#if selected.portalUrl}<p class="mt-2"><a href={selected.portalUrl} class="pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center text-indigo-600 hover:underline dark:text-indigo-300">{t('waiting.open-question', 'Open the question')}</a></p>{/if}
+        </section>
+      {:else}
+        <!-- One card per question: what was typed for one is never sent to another. -->
+        {#key selected.id}
+          <QuestionCard
+            question={selected}
+            canAct={selected.viewerMayAnswer && !selected.impersonating && selected.tier !== 'SIGNED'}
+            {result}
+            actionRef={selected.urn}
+            withdraw={false}
+          />
+        {/key}
+      {/if}
     </div>
   {/if}
 </div>

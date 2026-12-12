@@ -456,3 +456,39 @@ describe('the answered mark (portal#3109 item 7)', () => {
     }
   });
 });
+
+describe('writes still out, and reads that say nothing (portal#3109)', () => {
+  const NOT_DECIDER = 'Only one of its deciders can do that.';
+  it('does not count a press the card refused as a second write', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const finish = await refuse(m, ok([]));
+    await tick(2);
+    const form = m.target.querySelector<HTMLFormElement>('[data-testid=question-options] form')!;
+    form.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+    form.requestSubmit(form.querySelector('button'));
+    await finish();
+    expect(rowText(m)).toContain('No longer waiting');
+  });
+  it('holds a kept refusal back while the question is sending again, so a repeat is announced', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const said = () => m.target.querySelector('[data-testid=question-error]')!.textContent!.trim();
+    const result = { kind: 'answerQuestion', ok: false, ref: row().urn, error: NOT_DECIDER };
+    await (await send(m, ok([row()]), result))();
+    expect(said()).toBe(NOT_DECIDER);
+    const finish = await send(m, ok([row()]), result);
+    await tick(2);
+    expect(said()).toBe('');
+    expect(rowText(m)).toContain('Not saved');
+    await finish();
+    expect(said()).toBe(NOT_DECIDER);
+  });
+  it('keeps an undone row when the re-read failed', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    await (await send(m, ok([]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() }))();
+    await (await sendFrom(m, '[data-testid=question-undo-form]', { kind: 'failed' }, { kind: 'retractQuestionAnswer', ok: true, message: 'Answer taken back', ref: row().urn, question: row({ revSeq: 5 }) }))();
+    expect(bodyRows(m).length).toBe(1);
+  });
+});
