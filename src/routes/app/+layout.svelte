@@ -6,6 +6,7 @@
   import { t } from '$lib/i18n/t';
   import OrgSwitcher from '$lib/components/OrgSwitcher.svelte';
   import ImpersonationBanner from '$lib/components/ImpersonationBanner.svelte';
+  import { impersonationName } from '$lib/impersonation-label';
   import { buildNavItems } from '$lib/nav';
   import { APP_SHELL_ROW, APP_SHELL_CONTENT, appShellNavClass } from '$lib/layout/app-shell';
   let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
@@ -53,7 +54,7 @@
 
 {#if data.impersonation}
   <ImpersonationBanner
-    targetName={data.user?.name ?? data.user?.handle ?? data.user?.id ?? ''}
+    targetName={impersonationName(data.user)}
     expiresAt={data.impersonation.expiresAt}
   />
 {/if}

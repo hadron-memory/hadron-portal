@@ -53,8 +53,8 @@ describe('the Tickers section', () => {
   });
 
   it('carries the impersonated name, and the load time, for the section to show', async () => {
-    request.mockImplementation(async () => ({ tickers: [], appDeliverySettings: delivery, appTickerSettings: settings }));
-    const r = await loadList({ token: 't', user: { id: 'u1', name: 'Ada' }, impersonation: { by: 'admin' } });
+    request.mockImplementation(async () => ({ tickers: [], appDeliverySettings: delivery, appTickerSettings: settings, me: { name: 'Ada', handle: null } }));
+    const r = await loadList({ token: 't', user: { id: 'u1' }, impersonation: { by: 'admin' } });
     expect(r.impersonating).toBe('Ada');
     expect(typeof r.loadedAt).toBe('string');
   });

@@ -38,6 +38,8 @@
   --color-amber-500: #fb8500;
   --color-amber-600: #e07600;
   --color-amber-700: #c46700;
+  /* Tailwind's own amber-800, declared so the ramp holds the stop light-theme amber text uses (#3140). */
+  --color-amber-800: oklch(47.3% 0.137 46.201);
 }
 
 /*

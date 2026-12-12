@@ -1,4 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import { impersonationLabel } from '$lib/server/impersonation-label';
 import { gqlClient } from '$lib/server/api';
 import { loadTasksApp } from '$lib/server/agent-tasks';
 import {
@@ -26,7 +27,7 @@ export const load: PageServerLoad = async ({ params, locals, cookies }) => {
     signing,
     pending: pending.rows,
     pendingUnchecked: pending.unchecked,
-    impersonating: locals.impersonation ? (locals.user?.name ?? locals.user?.email ?? locals.user?.id ?? null) : null,
+    impersonating: await impersonationLabel(locals),
   };
 };
 

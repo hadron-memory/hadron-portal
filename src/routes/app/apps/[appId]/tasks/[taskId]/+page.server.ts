@@ -1,5 +1,6 @@
 import { readTaskPriority } from '$lib/agent-tasks/planning';
 import { error, redirect, isHttpError } from '@sveltejs/kit';
+import { impersonationLabel } from '$lib/server/impersonation-label';
 import { gqlClient } from '$lib/server/api';
 import {
   AGENT_TASK_DETAIL_QUERY,
@@ -91,7 +92,7 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
     canWrite,
     // portal#1571: who is signed in, so Hand back is offered only to the started task's own assignee.
     viewerId: locals.user?.id ?? null,
-    impersonating: locals.impersonation ? (locals.user?.name ?? locals.user?.email ?? locals.user?.id ?? null) : null,
+    impersonating: await impersonationLabel(locals),
     // tasks/new redirects here with ?created=1 (design §6).
     created: url.searchParams.get('created') === '1',
   };

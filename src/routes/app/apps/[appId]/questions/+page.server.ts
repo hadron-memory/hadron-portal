@@ -1,4 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import { impersonationLabel } from '$lib/server/impersonation-label';
 import { gqlClient } from '$lib/server/api';
 import { loadTasksApp, loadWriteCandidates } from '$lib/server/agent-tasks';
 import { extractGqlError, extractGqlErrorCode } from '$lib/server/gqlError';
@@ -65,7 +66,7 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
     people,
     setup,
     navigation: questions.kind === 'ok' ? questionsNavigation(basePath, filter, questions.value.items.length, questions.value.total) : null,
-    impersonating: locals.impersonation ? (locals.user?.name ?? locals.user?.email ?? locals.user?.id ?? null) : null,
+    impersonating: await impersonationLabel(locals),
   };
 };
 
