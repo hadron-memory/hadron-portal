@@ -40,8 +40,9 @@
    * portal#3091: `actionRef` is for a page with no node route to name the question (the "Waiting on me" list). When given, every
    * form posts it as a hidden `ref`; the node page gives none, and its actions read the ref from the route. `withdraw={false}` leaves
    * the Withdraw control out, for a surface that does not offer it (the list does not; the question's own page does).
+   * portal#3109: `onsend` is told a write is going out, and the function it returns is called when that request is over.
    */
-  let { question, canAct, result = null, approval = null, actionRef = undefined, withdraw = true }: { question: QuestionCardView; canAct: boolean; result?: ActionResult; approval?: ApprovalProp | null; actionRef?: string; withdraw?: boolean } = $props();
+  let { question, canAct, result = null, approval = null, actionRef = undefined, withdraw = true, onsend = undefined }: { question: QuestionCardView; canAct: boolean; result?: ActionResult; approval?: ApprovalProp | null; actionRef?: string; withdraw?: boolean; onsend?: () => () => void } = $props();
 
   const STATE_LABEL = $derived<Record<string, string>>(questionStateLabels());
 
@@ -128,6 +129,7 @@
     if (focus.pending || submitter?.getAttribute('aria-disabled') === 'true') return cancel();
     // Made here, not inside `run`, so the release below does not depend on when `run` calls for it.
     let settle!: () => void;
+    const over = onsend?.();
     const written = new Promise<void>((resolve) => (settle = resolve));
     void focus.run(
       submitter ?? formElement,
@@ -142,6 +144,7 @@
         await update({ reset: r.type === 'success' });
         if (r.type === 'failure' && r.data?.reload) await invalidateAll();
       } finally {
+        over?.();
         settle();
       }
     };
