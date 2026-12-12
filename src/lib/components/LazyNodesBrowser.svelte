@@ -892,7 +892,7 @@
         {/each}
       </ul>
     </div>
-    <p bind:this={noteEl} tabindex="-1" role="status" class="empty:hidden text-xs text-zinc-500" data-testid="tree-note">{treeNote}</p>
+    <LiveRegion data-testid="tree-note-region">{#if treeNote}<p bind:this={noteEl} tabindex="-1" class="text-xs text-zinc-500" data-testid="tree-note">{treeNote}</p>{/if}</LiveRegion>
   {:else}
     <div class="flex flex-wrap items-center gap-2">
       <input
