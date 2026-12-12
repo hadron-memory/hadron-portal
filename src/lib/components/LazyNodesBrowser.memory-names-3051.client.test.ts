@@ -67,12 +67,12 @@ it('looks up each node-less inherited memory once per view and reuses the result
   await vi.waitFor(() => expect(entries('tree-failed')).toEqual(['Could not load folder a.', 'Could not load folder a from Atlas.', 'Could not load folder b.', 'Could not load folder b from Atlas.']));
   expect(lookups).toEqual([BASE]);
 });
-it('caches a failed name lookup and keeps the folder usable with the fallback', async () => {
+it('caches an unreadable name lookup and keeps the folder usable with the fallback', async () => {
   rows = [segment(OWN, 'a', null), segment(BASE, 'a', null), segment(OWN, 'b', null), segment(BASE, 'b', null)];
   let lookups = 0;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost');
-    if (url.pathname.endsWith('/nodes/memory-name')) { lookups++; return failure(); }
+    if (url.pathname.endsWith('/nodes/memory-name')) { lookups++; return new Response(JSON.stringify({ name: null })); }
     if (url.pathname.endsWith('/nodes/children')) return url.searchParams.get('parent') === '' ? page(rows) : failure();
     throw new Error('unexpected endpoint');
   });
