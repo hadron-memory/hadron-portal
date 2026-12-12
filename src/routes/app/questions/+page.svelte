@@ -59,7 +59,6 @@
         ? (shown.find((r) => r.id === f.question!.id) ?? kept[f.question.id])
         : (shown.find((r) => r.urn === f.ref) ?? Object.values(kept).find((r) => r.urn === f.ref));
       if (!row) return;
-      if (writing[row.id]) writing[row.id]--;
       if (!f.ok) {
         if (f.error) refusals[row.id] = { kind: f.kind!, error: f.error, conflict: f.code === 'NODE_WRITE_CONFLICT' };
         return;
@@ -108,10 +107,13 @@
   function onPanelSubmit(e: SubmitEvent) {
     const ref = (e.target as HTMLFormElement).querySelector<HTMLInputElement>('input[name=ref]')?.value;
     const row = shown.find((r) => r.urn === ref);
-    if (!row) return;
-    kept[row.id] = $state.snapshot(row) as WaitingRow;
-    // A press the card refuses (`aria-disabled`) sends nothing, so it is not a write in flight.
-    if ((e as SubmitEvent).submitter?.getAttribute('aria-disabled') !== 'true') writing[row.id] = (writing[row.id] ?? 0) + 1;
+    if (row) kept[row.id] = $state.snapshot(row) as WaitingRow;
+  }
+  // Counted where the request starts and ends (the card's enhance), never from the DOM: a press that sends nothing, or a
+  // request that brings no result back, would otherwise leave the row "in flight" for good.
+  function sending(id: string) {
+    writing[id] = (writing[id] ?? 0) + 1;
+    return () => void writing[id]--;
   }
 
   const selected = $derived(shown.find((r) => r.id === selectedId) ?? null);
@@ -178,7 +180,7 @@
     const o = r.options.find((x) => x.key === r.recommendation?.key);
     return o ? `${o.key}: ${o.label}` : (r.recommendation?.key ?? '');
   };
-  const answerHere = (r: WaitingRow) => r.tier !== 'SIGNED' || r.answered || !!stopped[r.id];
+  const opensPanel = (r: WaitingRow) => r.tier !== 'SIGNED' || r.answered || !!stopped[r.id];
   const opens = (r: WaitingRow) => r.answered || !!stopped[r.id];
   // These two states' labels already begin "Answered" (portal#3109).
   const answeredMark = (state: string) => {
@@ -282,7 +284,7 @@
         {:else if c.column.id === 'recommended'}
           {#if row.recommendation}<span class="[overflow-wrap:anywhere]">{recommended(row)}</span>{:else}<span class="text-zinc-500">—</span>{/if}
         {:else if c.column.id === 'answer'}
-          {#if answerHere(row)}
+          {#if opensPanel(row)}
             <button
               type="button"
               data-testid="waiting-answer"
@@ -330,6 +332,7 @@
             {result}
             actionRef={selected.urn}
             withdraw={false}
+          onsend={() => sending(selected.id)}
           />
         {/key}
       {/if}
