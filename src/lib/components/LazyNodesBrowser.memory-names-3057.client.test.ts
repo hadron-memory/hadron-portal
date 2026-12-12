@@ -74,13 +74,25 @@ it('F2: a name answer settling after destroy does not write the destroyed viewâ€
 });
 
 // BLIND F6a. Mutant: treat a null name as a usable source label (e.g. readTreeMemoryName returns String(body.name)).
+// The reply's json() is instrumented so the assertions run only after the lookup's answer was consumed and its
+// callback has had its turn; otherwise they could pass against the reserving null placeholder alone.
 it('F6: a successful `name: null` reply falls back like an unreadable memory and never renders "null"', async () => {
   const lookups: string[] = [];
-  stubFetch([segment(OWN, 'a', null), segment(BASE, 'a', null)], async () => new Response(JSON.stringify({ name: null })), lookups);
+  let consumed!: () => void;
+  const answered = new Promise<void>((resolve) => { consumed = resolve; });
+  stubFetch([segment(OWN, 'a', null), segment(BASE, 'a', null)], async () => {
+    const reply = new Response(JSON.stringify({ name: null }));
+    const read = reply.json.bind(reply);
+    reply.json = async () => { const body = await read(); consumed(); return body; };
+    return reply;
+  }, lookups);
   mount();
   await openAll(2);
-  await vi.waitFor(() => expect(entries('tree-failed')).toEqual(['Could not load folder a.', 'Could not load inherited folder a.']));
-  await vi.waitFor(() => expect(lookups).toEqual([BASE]));
+  await vi.waitFor(() => expect(entries('tree-failed')).toHaveLength(2));
+  await answered;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(lookups).toEqual([BASE]);
+  expect(entries('tree-failed')).toEqual(['Could not load folder a.', 'Could not load inherited folder a.']);
   expect(mounted!.target.textContent).not.toContain('null');
   expect(mounted!.target.textContent).not.toContain(BASE);
 });
