@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
+import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import Page from './+page.svelte';
 
 const mounted: Mounted<any>[] = [];
@@ -24,7 +25,7 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 const ok = (items: unknown[], total = items.length) => ({ kind: 'ok', items, total });
 const mount = async (waiting: unknown, over: Record<string, unknown> = {}) => {
-  const m = mountComponent(Page as never, { data: { waiting, impersonating: null, ...over }, form: null } as never) as Mounted<any>;
+  const m = mountComponent(Page as never, reactiveProps<Record<string, unknown>>({ data: { waiting, impersonating: null, ...over }, form: null }) as never) as Mounted<any>;
   mounted.push(m); await tick(4); return m;
 };
 const text = (m: Mounted<any>) => m.target.textContent!.replace(/\s+/g, ' ');
@@ -113,12 +114,24 @@ describe('answering in place', () => {
     expect(forms.length).toBeGreaterThan(1);
     for (const f of forms) expect(f.querySelector<HTMLInputElement>('input[name=ref]')!.value).toBe('hrn:node:acme.com:m:q1');
   });
+  it('an answered signed-tier row opens its card to undo, but the card offers no new answer', async () => {
+    const m = await mount(ok([row({ tier: 'SIGNED', answered: true, state: 'ANSWERED_UNCONFIRMED' })]));
+    await open(m);
+    expect(m.target.querySelector('[data-testid=question-options] form')).toBeNull();
+  });
   it('a signed-tier question offers "Answer on its page" as a link, not an answer control', async () => {
     const m = await mount(ok([row({ tier: 'SIGNED' })]));
     const r = bodyRows(m)[0];
     expect(r.querySelector('button[data-testid=waiting-answer]')).toBeNull();
     const a = [...r.querySelectorAll('a')].find((x) => x.textContent!.includes('Answer on its page'))!;
     expect(a.getAttribute('href')).toBe(row().portalUrl);
+  });
+  it('the panel offers no Withdraw, even to a decider, and no answer control to a session that cannot answer', async () => {
+    const m = await mount(ok([row({ viewerMayAnswer: false })]));
+    await open(m);
+    expect(m.target.querySelector('[data-testid=question-withdraw]')).toBeNull();
+    expect(m.target.querySelector('[data-testid=question-options] form')).toBeNull();
+    expect(m.target.querySelector('[data-testid=question-not-allowed]')).not.toBeNull();
   });
   it('a refusal shows on the panel and the row stays', async () => {
     const m = await mount(ok([row()]));

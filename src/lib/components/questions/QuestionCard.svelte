@@ -33,7 +33,12 @@
    * No `approval` prop, no approval block. There is no Sign here: signature evidence is deferred in the epic.
    */
   type ApprovalProp = { view: ApprovalView; submitting: boolean; enhance: Action<HTMLFormElement>; error?: string | null; success?: string | null };
-  let { question, canAct, result = null, approval = null }: { question: QuestionCardView; canAct: boolean; result?: ActionResult; approval?: ApprovalProp | null } = $props();
+  /**
+   * portal#3091: `actionRef` is for a page with no node route to name the question (the "Waiting on me" list). When given, every
+   * form posts it as a hidden `ref`; the node page gives none, and its actions read the ref from the route. `withdraw={false}` leaves
+   * the Withdraw control out, for a surface that does not offer it (the list does not; the question's own page does).
+   */
+  let { question, canAct, result = null, approval = null, actionRef = undefined, withdraw = true }: { question: QuestionCardView; canAct: boolean; result?: ActionResult; approval?: ApprovalProp | null; actionRef?: string; withdraw?: boolean } = $props();
 
   const STATE_LABEL = $derived<Record<string, string>>(questionStateLabels());
 
@@ -132,7 +137,7 @@
 
 <section data-testid="question-card" aria-labelledby="question-card-title" class="mb-4 min-w-0 rounded-lg border border-zinc-200 p-3 sm:p-4 dark:border-zinc-800">
   <header class="flex flex-wrap items-center gap-2">
-    <h2 id="question-card-title" class="min-w-0 break-words text-base font-semibold">
+    <h2 id="question-card-title" tabindex="-1" class="min-w-0 break-words text-base font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">
       {t('question.card.heading-code', 'Question {code}', { code: question.code })}
     </h2>
     <span data-testid="question-state" class="rounded-full bg-zinc-100 px-2 py-0.5 text-xs dark:bg-zinc-800">{STATE_LABEL[question.state] ?? question.state}</span>
@@ -183,7 +188,8 @@
           {#if controls}
             <form method="POST" action="?/answerQuestion" use:enhance={guarded} class="mt-2">
               <input type="hidden" name="optionKey" value={o.key} />
-              <input type="hidden" name="revision" value={question.revSeq} />
+              {#if actionRef}<input type="hidden" name="ref" value={actionRef} />{/if}
+<input type="hidden" name="revision" value={question.revSeq} />
               <button type="submit" class={btn} disabled={posting || standing}>{t('question.card.answer-option', 'Answer {key}', { key: o.key })}</button>
             </form>
           {/if}
@@ -197,7 +203,8 @@
 
   {#if controls}
     <form method="POST" action="?/answerQuestion" use:enhance={guarded} class="mt-3 flex flex-col gap-2" data-testid="question-text-form">
-      <input type="hidden" name="revision" value={question.revSeq} />
+      {#if actionRef}<input type="hidden" name="ref" value={actionRef} />{/if}
+<input type="hidden" name="revision" value={question.revSeq} />
       <label class="text-xs font-medium" for="question-text">{t('question.card.text-label', 'Answer in your own words')}</label>
       <textarea id="question-text" name="text" rows="3" class={field}></textarea>
       {#if question.options.length > 0}
@@ -265,7 +272,8 @@
 
   {#if question.viewerIsDecider && !question.impersonating && ANSWERABLE.includes(question.state) && question.answered}
     <form method="POST" action="?/retractQuestionAnswer" use:enhance={guarded} class="mt-3 flex flex-col gap-2" data-testid="question-undo-form">
-      <input type="hidden" name="revision" value={question.revSeq} />
+      {#if actionRef}<input type="hidden" name="ref" value={actionRef} />{/if}
+<input type="hidden" name="revision" value={question.revSeq} />
       <label class="text-xs font-medium" for="question-undo-reason">{t('question.card.undo-reason', 'Reason')}</label>
       <input id="question-undo-reason" name="reason" type="text" class={field} />
       <div><button type="submit" class={btn} disabled={posting}>{t('question.card.undo', 'Undo')}</button></div>
@@ -282,11 +290,12 @@
     </p>
   {/if}
 
-  {#if mayWithdraw && !withdrawn && !problem}
+  {#if withdraw && mayWithdraw && !withdrawn && !problem}
     <details class="mt-3" data-testid="question-withdraw">
       <summary class="cursor-pointer text-xs pointer-coarse:min-h-11 pointer-coarse:flex pointer-coarse:items-center">{t('question.card.withdraw', 'Withdraw this question')}</summary>
       <form method="POST" action="?/withdrawQuestion" use:enhance={guarded} class="mt-2 flex flex-col gap-2">
-        <input type="hidden" name="revision" value={question.revSeq} />
+        {#if actionRef}<input type="hidden" name="ref" value={actionRef} />{/if}
+<input type="hidden" name="revision" value={question.revSeq} />
         <label class="text-xs font-medium" for="question-withdraw-reason">{t('question.card.withdraw-reason', 'Reason')}</label>
         <input id="question-withdraw-reason" name="reason" type="text" required class={field} />
         <div><button type="submit" class={btn} disabled={posting}>{t('question.card.withdraw-submit', 'Withdraw')}</button></div>

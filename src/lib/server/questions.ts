@@ -28,12 +28,18 @@ export async function loadQuestion(
 }
 
 export type QuestionActionKind = 'answerQuestion' | 'retractQuestionAnswer' | 'withdrawQuestion';
-export type QuestionActionResult = { kind: QuestionActionKind; ok: boolean; message?: string; error?: string; reload?: boolean };
+export type QuestionActionResult = { kind: QuestionActionKind; ok: boolean; message?: string; error?: string; reload?: boolean; question?: QuestionCardData };
 
 const refuse = (kind: QuestionActionKind, status: number, error: string, reload = false): ActionFailure<QuestionActionResult> =>
   fail(status, { kind, ok: false, error, reload });
 
-type Ctx = { request: Request; params: { nodeId: string }; locals: App.Locals; url: URL };
+type Ctx = { request: Request; params: { nodeId?: string }; locals: App.Locals; url: URL };
+
+/**
+ * portal#3091: a page with no node route (the "Waiting on me" list) names the question in the form, and wants the updated
+ * question back so it can keep an answered row on screen. The node page passes neither.
+ */
+export type QuestionActionOpts = { refFromForm?: boolean; returnQuestion?: boolean };
 
 /**
  * The shared spine of the three question actions, in the order the issue pins:
@@ -50,6 +56,7 @@ async function run(
   ctx: Ctx,
   build: (f: { revision: number; optionKey: string | null; text: string | null; reason: string | null }) => { doc: string; vars: Record<string, unknown>; ok: string } | { error: string },
   client: (token: string) => GraphQLClient,
+  opts: QuestionActionOpts = {},
 ) {
   const { request, params, locals, url } = ctx;
   if (!locals.token) throw redirect(303, signinRedirectFor(url));
@@ -63,11 +70,14 @@ async function run(
   };
   const revision = parseExpectedRevision(form.get('revision'));
   if (revision === null) return refuse(kind, 400, t('question.refusal.reload', 'Reload the page and try again.'));
+  const ref = opts.refFromForm ? str('ref') : (params.nodeId ?? null);
+  if (ref === null) return refuse(kind, 400, t('question.refusal.reload', 'Reload the page and try again.'));
   const built = build({ revision, optionKey: str('optionKey'), text: str('text'), reason: str('reason') });
   if ('error' in built) return refuse(kind, 400, built.error);
   try {
-    await client(locals.token).request(built.doc, { ref: params.nodeId, ...built.vars });
-    return { kind, ok: true, message: built.ok } satisfies QuestionActionResult;
+    const res = await client(locals.token).request<Record<string, QuestionCardData | undefined>>(built.doc, { ref, ...built.vars });
+    const question = opts.returnQuestion ? Object.values(res ?? {})[0] : undefined;
+    return { kind, ok: true, message: built.ok, ...(question ? { question } : {}) } satisfies QuestionActionResult;
   } catch (e) {
     const code = extractGqlErrorCode(e);
     const known = questionRefusal(code);
@@ -76,7 +86,7 @@ async function run(
   }
 }
 
-export const answerQuestionAction = (ctx: Ctx, client: (token: string) => GraphQLClient) =>
+export const answerQuestionAction = (ctx: Ctx, client: (token: string) => GraphQLClient, opts?: QuestionActionOpts) =>
   run('answerQuestion', ctx, ({ revision, optionKey, text, reason }) => {
     if (!optionKey && !text) return { error: t('question.refusal.empty', 'Pick an option or write an answer.') };
     return {
@@ -84,17 +94,17 @@ export const answerQuestionAction = (ctx: Ctx, client: (token: string) => GraphQ
       vars: { expectedRevision: revision, input: { ...(optionKey ? { optionKey } : {}), ...(text ? { text } : {}), ...(reason ? { reason } : {}), via: 'PORTAL' } },
       ok: optionKey ? t('question.status.answered', 'Answered {key}', { key: optionKey }) : t('question.status.answered-text', 'Answer sent'),
     };
-  }, client);
+  }, client, opts);
 
-export const retractQuestionAnswerAction = (ctx: Ctx, client: (token: string) => GraphQLClient) =>
+export const retractQuestionAnswerAction = (ctx: Ctx, client: (token: string) => GraphQLClient, opts?: QuestionActionOpts) =>
   run('retractQuestionAnswer', ctx, ({ revision, reason }) => ({
     doc: RETRACT_QUESTION_ANSWER_MUTATION,
     vars: { expectedRevision: revision, via: 'PORTAL', ...(reason ? { reason } : {}) },
     ok: t('question.status.retracted', 'Answer taken back'),
-  }), client);
+  }), client, opts);
 
-export const withdrawQuestionAction = (ctx: Ctx, client: (token: string) => GraphQLClient) =>
+export const withdrawQuestionAction = (ctx: Ctx, client: (token: string) => GraphQLClient, opts?: QuestionActionOpts) =>
   run('withdrawQuestion', ctx, ({ revision, reason }) => {
     if (!reason) return { error: t('question.refusal.reason-required', 'Say why you are withdrawing it.') };
     return { doc: WITHDRAW_QUESTION_MUTATION, vars: { expectedRevision: revision, reason }, ok: t('question.status.withdrawn', 'Question withdrawn') };
-  }, client);
+  }, client, opts);

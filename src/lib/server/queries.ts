@@ -6682,6 +6682,25 @@ export const WITHDRAW_QUESTION_MUTATION = /* GraphQL */ `
 `;
 
 /**
+ * portal#3091: the OPEN questions the caller decides, across every memory they can read (`awaitingMe`; the server
+ * returns nothing to an impersonated session). The card's fields, plus the memory's App, which the card does not carry:
+ * `appId` says whether the memory belongs to one at all, `app` is null when the caller may not read that App.
+ * hrn:node:hadronmemory.com:specs:cor:dmo:140:09.
+ */
+export const WAITING_QUESTIONS_QUERY = /* GraphQL */ `
+  ${QUESTION_CARD_FIELDS}
+  query WaitingQuestions($limit: Int, $sort: QuestionSort) {
+    questions(awaitingMe: true, limit: $limit, sort: $sort) {
+      total
+      items {
+        ...QuestionCardFields
+        node { memoryId memory { id appId app { id name urn } } }
+      }
+    }
+  }
+`;
+
+/**
  * portal#2464 (hadron-server#4777, hrn:node:hadronmemory.com:specs:cor:agt:060:16): the roles the App's
  * saturation alarms wake. Its own query, never APP_QUERY, so a refusal or a failed read costs this setting
  * alone. Readers are whoever may read the App's roster; anyone else gets APP_NOT_FOUND.

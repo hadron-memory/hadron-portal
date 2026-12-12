@@ -46,6 +46,7 @@ describe('buildNavItems', () => {
       '/app/dashboard',
       '/app/search',
       '/app/memories',
+      '/app/questions',
       '/app/agents',
       '/app/apps',
       '/app/orgs/personal-1/runs',
@@ -62,9 +63,9 @@ describe('buildNavItems', () => {
     const items = hrefs({ activeOrgId: 'org-1', isConsumerMode: false });
     expect(items).toContain('/app/orgs/org-1/agents');
     expect(items).toContain('/app/orgs/org-1/apps');
-    // Dashboard, Search, Memories (org), My memories, Files, Task Nodes,
+    // Dashboard, Search, Memories (org), My memories, Waiting on me, Files, Task Nodes,
     // Agents, Apps, App Runs.
-    expect(items).toHaveLength(9);
+    expect(items).toHaveLength(10);
   });
 
   it('App Runs sits directly below Apps and needs an active org', () => {
@@ -85,7 +86,7 @@ describe('buildNavItems', () => {
     // Files is org-independent too: its default "My files" slice is the caller's
     // own uploads, and the Organization slice degrades to an explanatory empty
     // state rather than needing an org to render.
-    expect(items).toEqual(['/app/dashboard', '/app/search', '/app/memories', '/app/assets']);
+    expect(items).toEqual(['/app/dashboard', '/app/search', '/app/memories', '/app/questions', '/app/assets']);
     expect(items.some((h) => h.startsWith('/app/orgs/'))).toBe(false);
   });
 
