@@ -241,7 +241,7 @@
           <div class="mb-1 flex items-center gap-2">
             <h3 class="font-semibold text-zinc-900 dark:text-white">{client.name}</h3>
             {#if client.soon}
-              <span class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">Soon</span>
+              <span class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-400">Soon</span>
             {/if}
           </div>
           <p class="text-sm text-zinc-600 dark:text-zinc-400">{client.body}</p>
