@@ -1678,7 +1678,7 @@
   const jsonTokenClass: Record<JsonTokenType, string> = {
     key: 'text-indigo-600 dark:text-indigo-400',
     string: 'text-emerald-600 dark:text-emerald-400',
-    number: 'text-amber-600 dark:text-amber-400',
+    number: 'text-amber-800 dark:text-amber-400',
     // true / false / null are the three JSON literals — color them together,
     // distinct from the de-emphasized structural punctuation.
     boolean: 'text-purple-600 dark:text-purple-400',
@@ -3711,7 +3711,7 @@
                     )}
                   </span>
                   {#if moveUrnIsOwnershipChain}
-                    <span class="mt-1 block text-amber-600 dark:text-amber-400">
+                    <span class="mt-1 block text-amber-800 dark:text-amber-400">
                       {t(
                         'node-actions.move-hint-ownership-chain',
                         'This memory is addressed by a legacy ownership chain: keep the :: separators exactly as they are. Flattening them does not fail — it addresses a different node.',
@@ -4253,7 +4253,7 @@
          region that stays mounted across tab switches; the note was the only thing either view showed. -->
     <LiveRegion>
       {#if activeTab === 'data' && (showDataSource ? dataDraft.unavailable : dataUnavailable)}
-        <p class="mt-3 text-sm text-amber-700 dark:text-amber-400">
+        <p class="mt-3 text-sm text-amber-800 dark:text-amber-400">
           {showDataSource
             ? t('node.data.source.unavailable', 'This node’s data is nested too deeply to show or edit as text here.')
             : t('node.data.unavailable', 'This node’s data is nested too deeply to show here.')}
@@ -4384,7 +4384,7 @@
                   {@const text = typedPropertyValueText(row)}
                   <span class="block truncate font-mono text-xs text-zinc-900 dark:text-white" title={text}>
                     {#if !row.present}
-                      <span class="italic text-zinc-400 dark:text-zinc-500 {row.required ? 'text-amber-600 dark:text-amber-400' : ''}">{text}</span>
+                      <span class="italic text-zinc-400 dark:text-zinc-500 {row.required ? 'text-amber-800 dark:text-amber-400' : ''}">{text}</span>
                     {:else}
                       {text}
                     {/if}
@@ -4413,7 +4413,7 @@
          region that stays mounted across tab switches, after the view that would have held the bag. -->
     <LiveRegion>
       {#if activeTab === 'properties' && (showPropertiesSource ? propertiesDraft.unavailable : propertiesUnavailable)}
-        <p class="mt-3 text-sm text-amber-700 dark:text-amber-400">
+        <p class="mt-3 text-sm text-amber-800 dark:text-amber-400">
           {showPropertiesSource
             ? t('node.properties.source.unavailable', 'This node’s properties are nested too deeply to show or edit as text here.')
             : t('node.properties.unavailable', 'This node’s properties are nested too deeply to show here.')}
@@ -4716,7 +4716,7 @@
           >{moreChildrenLoading ? t('node-detail.children-loading-more', 'Loading…') : t('node-detail.children-show-more', 'Show more')}</button>
           <span role="status" class="text-xs text-zinc-500 dark:text-zinc-400">
             {#if moreChildrenFailed}
-              <span data-testid="children-more-failed" class="text-amber-700 dark:text-amber-400">{t('node-detail.children-more-failed', "Couldn't load more children. Try again.")}</span>
+              <span data-testid="children-more-failed" class="text-amber-800 dark:text-amber-400">{t('node-detail.children-more-failed', "Couldn't load more children. Try again.")}</span>
             {:else}
               {t('node-detail.children-showing-first', 'Showing the first {count}', { count: children.length })}
             {/if}

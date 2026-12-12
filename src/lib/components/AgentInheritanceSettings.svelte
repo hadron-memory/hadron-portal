@@ -100,9 +100,9 @@
         <LiveRegion>
           {#if draftUnsaved}
             {#if currentBase?.agent}
-              <p class="text-sm text-amber-600 dark:text-amber-400">{t('agent.parent.unsaved-replace', 'Not saved yet — Save will replace {name} as the parent agent.', { name: currentBase.agent.name })}</p>
+              <p class="text-sm text-amber-800 dark:text-amber-400">{t('agent.parent.unsaved-replace', 'Not saved yet — Save will replace {name} as the parent agent.', { name: currentBase.agent.name })}</p>
             {:else}
-              <p class="text-sm text-amber-600 dark:text-amber-400">{t('agent.parent.unsaved-set', 'Not saved yet — Save will set {name} as the parent agent.', { name: displayAgent?.name ?? draftRef })}</p>
+              <p class="text-sm text-amber-800 dark:text-amber-400">{t('agent.parent.unsaved-set', 'Not saved yet — Save will set {name} as the parent agent.', { name: displayAgent?.name ?? draftRef })}</p>
             {/if}
           {/if}
         </LiveRegion>

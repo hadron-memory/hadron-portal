@@ -506,7 +506,7 @@
               >
                 {resolved ? t('comments.state.resolved', 'Resolved') : t('comments.state.open', 'Open')}
               </span>
-              <span class={anchor.current ? 'text-zinc-500 dark:text-zinc-400' : 'font-medium text-amber-700 dark:text-amber-400'}>
+              <span class={anchor.current ? 'text-zinc-500 dark:text-zinc-400' : 'font-medium text-amber-800 dark:text-amber-400'}>
                 {anchor.text}
               </span>
             </div>

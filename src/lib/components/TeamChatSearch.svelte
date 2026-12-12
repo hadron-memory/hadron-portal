@@ -187,7 +187,7 @@
     {:else if outcome === 'no-matches'}
       <p class="text-zinc-600 dark:text-zinc-300" data-testid="team-chat-search-none">{s.noMatches(activeQuery ?? '')}</p>
     {:else if outcome === 'scan-limit'}
-      <p class="text-amber-700 dark:text-amber-300" data-testid="team-chat-search-scan-limit">{s.scanLimit()}</p>
+      <p class="text-amber-800 dark:text-amber-300" data-testid="team-chat-search-scan-limit">{s.scanLimit()}</p>
     {/if}
   </div>
 

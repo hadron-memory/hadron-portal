@@ -4628,7 +4628,7 @@
 
         <LiveRegion>
           {#if keysState === 'failed'}
-            <p class="text-sm text-amber-700 dark:text-amber-300">{t('app.keys.load-failed', 'Couldn’t load this App’s keys.')}</p>
+            <p class="text-sm text-amber-800 dark:text-amber-300">{t('app.keys.load-failed', 'Couldn’t load this App’s keys.')}</p>
           {/if}
         </LiveRegion>
         {#if keysState === 'hidden' || keysState === 'failed'}
@@ -5206,7 +5206,7 @@
           {#if keysState === 'hidden'}
             <p class="text-sm text-zinc-500">{t('app.keys.hidden', 'Only the App’s managers can see its keys.')}</p>
           {:else if keysState === 'failed'}
-            <p class="text-sm text-amber-700 dark:text-amber-300">{t('app.keys.load-failed', 'Couldn’t load this App’s keys.')}</p>
+            <p class="text-sm text-amber-800 dark:text-amber-300">{t('app.keys.load-failed', 'Couldn’t load this App’s keys.')}</p>
           {/if}
         </LiveRegion>
         {#if keysState === 'hidden' || keysState === 'failed'}

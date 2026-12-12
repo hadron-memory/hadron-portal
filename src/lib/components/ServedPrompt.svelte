@@ -288,7 +288,7 @@
         </dl>
 
         {#if record.pruned}
-          <p class="text-sm text-amber-700 dark:text-amber-300" data-testid="served-pruned">
+          <p class="text-sm text-amber-800 dark:text-amber-300" data-testid="served-pruned">
             {t('served.pruned', 'This revision is no longer kept.')}
           </p>
         {/if}
@@ -311,7 +311,7 @@
                 <li class="flex flex-wrap gap-x-3">
                   <span>{t('served.prov.rev', 'rev {n}', { n: entry.revSeq })}</span>
                   <span class="break-all font-mono text-zinc-500">{entry.hash}</span>
-                  {#if entry.pruned}<span class="text-amber-700 dark:text-amber-300">{t('served.prov.pruned', 'no longer kept')}</span>{/if}
+                  {#if entry.pruned}<span class="text-amber-800 dark:text-amber-300">{t('served.prov.pruned', 'no longer kept')}</span>{/if}
                 </li>
               {/each}
             </ul>

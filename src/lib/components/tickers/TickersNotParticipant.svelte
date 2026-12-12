@@ -19,7 +19,7 @@
     {t('app.tickers.not-participant.body', 'Tickers are visible to the App’s owner and members. If you should see them, ask the App’s owner to add you.')}
   </p>
   {#if impersonating}
-    <p class="mt-2 text-sm text-amber-700 dark:text-amber-300">
+    <p class="mt-2 text-sm text-amber-800 dark:text-amber-300">
       {t('app.tickers.not-participant.impersonating', 'You’re viewing as {user}, who doesn’t take part.', { user: impersonating })}
     </p>
   {/if}

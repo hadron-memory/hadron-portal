@@ -337,11 +337,11 @@
       {#each checkGroups as g (g.hosts.join())}
         {@const hosts = hostList(g.hosts)}
         {#if g.check.status === 'unavailable'}
-          <p class="text-amber-700 dark:text-amber-400">
+          <p class="text-amber-800 dark:text-amber-400">
             {t('skill-export.check.unavailable', 'Couldn’t get the server’s check for {hosts}: {detail}', { hosts, detail: g.check.detail })}
           </p>
         {:else if g.check.status === 'not-judged'}
-          <p class="text-amber-700 dark:text-amber-400">
+          <p class="text-amber-800 dark:text-amber-400">
             {t('skill-export.check.not-judged', 'As saved, the server did not judge this export for {hosts}.', { hosts })}
           </p>
         {:else}
@@ -363,10 +363,10 @@
             <!-- Labelled, not told apart by colour alone: under the "won't
                  export" heading an unlabelled list reads as more reasons for
                  the refusal (measured against the real server on #882). -->
-            <p class="text-amber-700 dark:text-amber-400">
+            <p class="text-amber-800 dark:text-amber-400">
               {t('skill-export.check.warnings', 'Worth fixing, though it doesn’t stop the export ({hosts}):', { hosts })}
             </p>
-            <ul class="list-disc space-y-0.5 pl-4 text-amber-700 dark:text-amber-400">
+            <ul class="list-disc space-y-0.5 pl-4 text-amber-800 dark:text-amber-400">
               {#each g.check.warnings as message (message)}<li>{message}</li>{/each}
             </ul>
           {/if}

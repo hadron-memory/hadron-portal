@@ -534,7 +534,7 @@
           {#if effectiveState === 'loading'}
             <!-- announced by the LiveRegion above -->
           {:else if effectiveState === 'failed'}
-            <p class="mt-2 text-sm text-amber-700 dark:text-amber-300" role="alert">{t('app.channels.effective.failed', 'Couldn’t load that just now. This is an error, not an empty list. Try again.')}</p>
+            <p class="mt-2 text-sm text-amber-800 dark:text-amber-300" role="alert">{t('app.channels.effective.failed', 'Couldn’t load that just now. This is an error, not an empty list. Try again.')}</p>
           {:else if effective}
             {#if effective.rows.length === 0}
               <p class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{t('app.channels.effective.empty', 'They don’t take part in any channel you can see.')}</p>
