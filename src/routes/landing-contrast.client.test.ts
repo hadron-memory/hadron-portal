@@ -140,3 +140,15 @@ describe('landing page brand colouring (#3142)', () => {
     expect(ratio(token('indigo-900'), token('zinc-900'))).toBeCloseTo(1.28, 1);
   });
 });
+
+// #3153: the footer's muted text and the links that inherit it, in both themes.
+describe.each(['light', 'dark'] as const)('landing page footer contrast, %s (#3153)', (theme) => {
+  it('the footer text clears 4.5:1, and no link sets a resting colour of its own', () => {
+    const [footer] = all('footer');
+    expect(ratio(foreground(footer, theme), background(footer, theme))).toBeGreaterThanOrEqual(4.5);
+    const links = all('footer a');
+    expect(links.map((a) => a.textContent?.trim())).toEqual(['hadronmemory.com', 'Privacy', 'Terms']);
+    // So the ratio above is theirs too; a resting `text-*` on a link would need measuring itself.
+    expect(links.map((a) => [classColour(a, 'text', theme), a.style.color])).toEqual(links.map(() => [null, '']));
+  });
+});
