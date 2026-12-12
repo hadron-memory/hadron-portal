@@ -468,9 +468,29 @@ describe('writes still out, and reads that say nothing (portal#3109)', () => {
     const finish = await refuse(m, ok([]));
     await tick(2);
     const form = m.target.querySelector<HTMLFormElement>('[data-testid=question-options] form')!;
-    form.addEventListener('submit', (e) => e.preventDefault(), { once: true });
-    form.requestSubmit(form.querySelector('button'));
+    await expect(beginEnhanced(form)).rejects.toThrow('no result handler');
     await finish();
+    expect(rowText(m)).toContain('No longer waiting');
+  });
+  it('does not count a submit that starts no request', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const form = m.target.querySelector<HTMLFormElement>('[data-testid=question-options] form')!;
+    form.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+    form.requestSubmit();
+    await (await refuse(m, ok([])))();
+    expect(rowText(m)).toContain('No longer waiting');
+  });
+  it('settles a write that fails in transport, so a retry is judged on its own answer', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const form = m.target.querySelector<HTMLFormElement>('[data-testid=question-options] form')!;
+    form.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+    form.requestSubmit();
+    const lost = await beginEnhanced(form);
+    await lost({ type: 'error', error: new Error('offline') } as never);
+    await tick(4);
+    await (await refuse(m, ok([])))();
     expect(rowText(m)).toContain('No longer waiting');
   });
   it('holds a kept refusal back while the question is sending again, so a repeat is announced', async () => {

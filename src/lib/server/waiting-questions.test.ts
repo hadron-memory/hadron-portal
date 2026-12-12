@@ -91,6 +91,8 @@ describe('answering from the list', () => {
     request.mockRejectedValue(gqlError(code));
     const r = await answerWaitingQuestion(ctx({ ref: 'x', optionKey: 'A', revision: '3' }), () => client);
     expect(r).toMatchObject({ data: { ref: 'x' } });
+    // Only a known refusal carries its code.
+    expect((r as unknown as { data: { code?: string } }).data.code).toBe(code === 'NODE_WRITE_CONFLICT' ? code : undefined);
   });
   it('a known refusal carries its code, so the list can tell a conflict from the rest', async () => {
     request.mockRejectedValue(gqlError('NODE_WRITE_CONFLICT'));
