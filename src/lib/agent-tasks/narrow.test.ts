@@ -113,11 +113,8 @@ describe('owner and assignee (portal#3092)', () => {
       expect(parseNarrow(q('assignee=worker:w1'), f).narrow.assignee).toBe('worker:w1');
     }
   });
-  it('become the server’s AgentTaskPartyInput, one key each, only when set', () => {
-    expect(narrowArgs({ overdue: false, tags: [], unresolved: false, owner: 'worker:w1', assignee: 'user:u9' }))
-      .toEqual({ owner: { worker: 'w1' }, assignee: { user: 'u9' } });
-    expect(narrowArgs(NO_NARROW)).toEqual({});
-  });
+  // The party filters become AgentTaskPartyInput inside loadBoard's call (agent-tasks.test.ts), written out as
+  // literals so the graphql-validate input-key gate can read them.
   it('ride along every board link, and a page number only past the first page', () => {
     const n = { overdue: false, tags: [], unresolved: false, owner: 'worker:w1', assignee: 'user:u9' };
     const href = taskBoardHref('/app/apps/a', 'all', '', 'board', n, 3);

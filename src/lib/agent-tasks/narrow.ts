@@ -94,8 +94,6 @@ export function narrowArgs(n: BoardNarrow): {
   owner?: { worker: string } | { user: string }; assignee?: { worker: string } | { user: string };
 } {
   return {
-    ...(n.owner ? { owner: partyInput(n.owner) } : {}),
-    ...(n.assignee ? { assignee: partyInput(n.assignee) } : {}),
     ...(n.overdue ? { overdue: true as const } : {}),
     ...(n.tags.length ? { tagsAll: n.tags } : {}),
     // A finished subtask carries findings too, and the board reads roots only: list them across the tree.

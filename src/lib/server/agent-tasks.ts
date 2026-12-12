@@ -61,12 +61,23 @@ export async function loadBoard(
   narrow: BoardNarrow = NO_NARROW,
   page = 1,
 ): Promise<TaskRead<{ tasks: AgentTaskRow[]; total: number; hasMore: boolean; page: number; pageSize: number }> | { kind: 'invalid-search' }> {
+  const byFilter = boardFilterArgs(filter);
+  const narrowed = narrowArgs(narrow);
   try {
     const r = await client.request<{ agentTasksPage: { items: AgentTaskRow[]; total: number; hasMore: boolean } }>(AGENT_TASKS_BOARD_QUERY, {
       appRef,
-      ...boardFilterArgs(filter),
+      // portal#3092: every variable is written as a literal at the call so the input-key gate reads the party inputs.
+      ...(byFilter.status ? { status: byFilter.status } : {}),
+      ...(byFilter.queued ? { queued: true } : {}),
       ...(text.trim() ? { text: text.trim() } : {}),
-      ...narrowArgs(narrow),
+      ...(narrowed.overdue ? { overdue: true } : {}),
+      ...(narrowed.tagsAll ? { tagsAll: narrowed.tagsAll } : {}),
+      ...(narrowed.unresolvedFindings ? { unresolvedFindings: true, rootsOnly: false } : {}),
+      // portal#3092: written out at the call, where the input-key gate can read them (a spread it cannot).
+      ...(narrow.owner?.startsWith('worker:') ? { owner: { worker: narrow.owner.slice(7) } } : {}),
+      ...(narrow.owner?.startsWith('user:') ? { owner: { user: narrow.owner.slice(5) } } : {}),
+      ...(narrow.assignee?.startsWith('worker:') ? { assignee: { worker: narrow.assignee.slice(7) } } : {}),
+      ...(narrow.assignee?.startsWith('user:') ? { assignee: { user: narrow.assignee.slice(5) } } : {}),
       limit: BOARD_PAGE_SIZE,
       offset: (page - 1) * BOARD_PAGE_SIZE,
     });
