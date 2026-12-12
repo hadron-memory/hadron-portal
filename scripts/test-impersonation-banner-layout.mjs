@@ -5,7 +5,9 @@
 // "Viewing as" included, could not be scrolled to.
 //
 // Run:   pnpm test:impersonation-banner-layout
-// Knobs: BANNER_MUTANT=<name> (apply one source mutant; the run must FAIL), BANNER_SHOTS=<dir>.
+// Knobs: BANNER_MUTANT=<name> (apply one source mutant; the run must FAIL), BANNER_SHOTS=<dir>,
+//        BANNER_INJECT_RELOAD=1|error (end-to-end control: send the client a full reload during the first leg, with no
+//        navigation, and with `error` also throw; the run must exit 3, never pass and never report a kill).
 // Exit codes: 0 pass; 1 an assertion failed (with a mutant: KILLED, the wanted result); 2 a mutant
 // SURVIVED; 3 the run itself is unsound (bad knob, a mutant that did not apply, a reload under a leg).
 import { mkdir } from 'node:fs/promises';
@@ -113,6 +115,7 @@ function measure() {
     stopVisible: sb.left >= 0 && sb.right <= vw && sb.width >= stop.scrollWidth - 1,
     stopWidth: sb.width, stopScroll: stop.scrollWidth,
     expiryLines: tops.size,
+    stopHeight: sb.height,
     stopLines: (() => { const r = document.createRange(); r.selectNodeContents(stop); return new Set([...r.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top))).size; })(),
     startsWithDot: /^·/.test(expiry.textContent.trim()),
     text: banner.textContent.replace(/\s+/g, ' ').trim(),
@@ -135,6 +138,7 @@ const settle = (page) => page.evaluate(async () => {
   if (!(reloads.explain(probe, 'control') instanceof ViteReloadError)) unsound('the Vite reload watcher did not see a full reload; it proves nothing');
 }
 const runMark = reloads.mark();
+let injected = false;
 try {
   await server.listen();
   const origin = server.resolvedUrls.local[0];
@@ -165,6 +169,11 @@ try {
     }, { harness: HARNESS, name, ms });
     await page.locator('#fixture > div').waitFor();
     await settle(page);
+    if (process.env.BANNER_INJECT_RELOAD && !injected) {
+      injected = true;
+      server.environments.client.hot.send({ type: 'full-reload' });
+      if (process.env.BANNER_INJECT_RELOAD === 'error') throw new Error('injected error under a reload');
+    }
     if (process.env.BANNER_SHOTS) await page.screenshot({ path: `${process.env.BANNER_SHOTS}/banner-${leg.replaceAll('/', '-')}.png` });
     const m = await page.evaluate(measure);
     const check = (ok, msg) => { if (!ok) failures.push(`${leg}: ${msg}`); };
@@ -176,6 +185,7 @@ try {
     check(m.stopVisible, `Stop impersonating is clipped or squeezed (${m.stopWidth.toFixed(0)}px of ${m.stopScroll}px)`);
     check(m.expiryLines === 1, `the countdown wraps over ${m.expiryLines} lines`);
     check(!m.startsWithDot, 'the countdown starts with a separator dot, which can start a line');
+    if (width < 600) check(m.stopHeight >= 43.5, `on touch the Stop button is ${m.stopHeight.toFixed(0)}px tall, under the 44px target`);
     check(m.stopLines === 1, `the Stop label wraps over ${m.stopLines} lines`);
     if (kind.startsWith('short') && SHORT_HEIGHT[width]) check(m.height <= SHORT_HEIGHT[width] + 0.5, `the banner is ${m.height.toFixed(0)}px tall, taller than today's ${SHORT_HEIGHT[width]}px`);
     if (kind === 'spaced' && SPACED_HEIGHT[width]) check(m.height <= SPACED_HEIGHT[width] + 0.5, `the banner is ${m.height.toFixed(0)}px tall, taller than today's ${SPACED_HEIGHT[width]}px`);
