@@ -9,6 +9,7 @@ import { defaultSkillName, legacySuppliesClaude, taskExport, toggleSkillExport }
 import { composeNodeUrn } from '$lib/urn/compose-node-urn';
 import type { MemoryNode } from '$lib/types';
 import { orgTaskMemoryIds } from '$lib/server/org-task-memories';
+import { FIND_NODES_PAGE_MAX, hasRowsPastPage } from '$lib/server/find-nodes-page';
 import type { Actions, PageServerLoad } from './$types';
 import { limitRefusal } from '$lib/server/limit-refusal';
 
@@ -21,9 +22,6 @@ import { limitRefusal } from '$lib/server/limit-refusal';
 //
 // #879: the page is also the skill-export surface — a checkbox per row, and
 // one download for everything checked (the download is `./plugin`).
-
-// Cap the listing; flagged in the UI if we hit it.
-const LIMIT = 500;
 
 // Only the fields RUNNABLE_NODES_QUERY actually selects (not the full MemoryNode).
 type RunnableNode = Pick<MemoryNode, 'id' | 'memoryId' | 'loc' | 'name' | 'description' | 'nodeType' | 'properties'> & {
@@ -46,19 +44,23 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
   let nodes: RunnableNode[] = [];
   let failed = false;
-  try {
+  const read = async (page: { limit: number; offset?: number }) => {
     const data = await gqlClient(locals.token).request<{
       findNodes: { hits: Array<{ node: RunnableNode }> };
-    }>(RUNNABLE_NODES_QUERY, { limit: LIMIT, memoryIds });
-    nodes = (data?.findNodes?.hits ?? []).map((h) => h.node);
+    }>(RUNNABLE_NODES_QUERY, { limit: page.limit, offset: page.offset, memoryIds });
+    return (data?.findNodes?.hits ?? []).map((h) => h.node);
+  };
+  try {
+    // One labelled page: the most `findNodes` serves in a read.
+    nodes = await read({ limit: FIND_NODES_PAGE_MAX });
   } catch (err) {
     console.error('[org tasks] RUNNABLE_NODES_QUERY failed:', err);
     failed = true;
   }
 
-  // Truncation reflects the server cap — computed from the RAW count, before the
-  // resolvable-URN filter below (so dropped rows can't mask it).
-  const truncated = nodes.length >= LIMIT;
+  // Whether more tasks exist than the page holds — decided from the RAW count,
+  // before the resolvable-URN filter below (so dropped rows can't mask it).
+  const truncated = await hasRowsPastPage(nodes.length, () => read({ limit: 1, offset: FIND_NODES_PAGE_MAX }));
 
   const tasks = nodes
     // Drop any node we can't build a real node URN for: a bare loc would

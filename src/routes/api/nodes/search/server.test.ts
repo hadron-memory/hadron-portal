@@ -349,20 +349,20 @@ describe('/api/nodes/search (#429)', () => {
   });
 
   it.each([
-    [10_000, 500],
+    [10_000, 200],
     [0, 1],
     [-5, 1],
     [7.9, 7],
-    ['20', 500],
-    [Number.NaN, 500],
+    ['20', 200],
+    [Number.NaN, 200],
   ])('portal#1433: clamps a requested limit of %s to %s', async (limit, sent) => {
     mockRequest.mockResolvedValue(findNodesResult(0));
     await POST(ev({ query: 'x', memoryIds: ['m1'], limit }));
     expect(mockRequest.mock.calls[0][1]).toMatchObject({ limit: sent });
   });
 
-  it('flags capped when the result hits the limit', async () => {
-    mockRequest.mockResolvedValue(findNodesResult(500));
+  it('flags capped when a row exists past a full page', async () => {
+    mockRequest.mockResolvedValue(findNodesResult(200));
     const res = await POST(ev({ query: 'foo', memoryIds: ['m1'] }));
     expect((await res.json()).capped).toBe(true);
   });
@@ -580,7 +580,7 @@ it('#1158: optional passages cannot replace node ranking or introduce another no
   const body = await (await POST(ev({query: 'facts', mode: 'fuzzy', memoryIds: ['m1']}))).json();
   expect(body.nodes.map((n: {id: string}) => n.id)).toEqual(['abstract', 'content']);
   expect(body.snippets).toEqual({content: 'matching passage'});
-  expect(mockRequest.mock.calls[1][1]).toMatchObject({granularity: 'chunk', memoryIds: ['m1'], limit: 500});
+  expect(mockRequest.mock.calls[1][1]).toMatchObject({granularity: 'chunk', memoryIds: ['m1'], limit: 200});
 });
 
 it('#1158: a failed optional passage request preserves successful nodes', async () => {

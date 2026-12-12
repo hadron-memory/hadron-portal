@@ -4056,6 +4056,7 @@ export const NODE_FIND_QUERY = /* GraphQL */ `
     $tags: [String!]
     $sortProperty: NodePropertySort
     $limit: Int
+    $offset: Int
   ) {
     findNodes(
       query: $query
@@ -4069,6 +4070,7 @@ export const NODE_FIND_QUERY = /* GraphQL */ `
       # hard filter; ignored by the server for vector/hybrid retrieval.
       fields: $fields
       limit: $limit
+      offset: $offset
       filter: {
         memoryRefs: $memoryIds
         createdBy: $createdBy
@@ -5377,8 +5379,8 @@ export const MERGE_MEMORIES_MUTATION = /* GraphQL */ `
 // ---------------------------------------------------------------------------
 
 export const RUNNABLE_NODES_QUERY = /* GraphQL */ `
-  query RunnableNodes($limit: Int, $memoryIds: [ID!]) {
-    findNodes(filter: { memoryRefs: $memoryIds, isRunnable: true }, limit: $limit) {
+  query RunnableNodes($limit: Int, $offset: Int, $memoryIds: [ID!]) {
+    findNodes(filter: { memoryRefs: $memoryIds, isRunnable: true }, limit: $limit, offset: $offset) {
       hits {
         node {
           id
