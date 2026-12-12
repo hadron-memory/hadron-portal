@@ -1,0 +1,114 @@
+import ts from 'typescript';
+
+type SvelteNode = { type?: string; start?: number; end?: number; name?: string; [key: string]: unknown };
+type SvelteAst = { instance: unknown; module: unknown; fragment: unknown };
+type Value = { values: string[]; usedLocal: boolean };
+const LIMIT = 128;
+
+/** Resolve only unambiguous immutable, file-local strings. Unknown is never safe. */
+export function localClassConstants(source: string, tree: SvelteAst) {
+  const declarations = new Map<string, ts.Expression[]>();
+  const bindingCounts = new Map<string, number>();
+  const writes = new Set<string>();
+  const count = (name: string) => bindingCounts.set(name, (bindingCounts.get(name) ?? 0) + 1);
+  const tsNames = (name: ts.BindingName): string[] => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap((e) => ts.isBindingElement(e) ? tsNames(e.name) : []);
+  const writeTs = (node: ts.Node) => {
+    if (ts.isIdentifier(node)) writes.add(node.text);
+    else ts.forEachChild(node, writeTs);
+  };
+  for (const section of [tree.instance, tree.module]) {
+    if (!section) continue;
+    const content = (section as { content: { start: number; end: number } }).content;
+    const script = source.slice(content.start, content.end);
+    const ast = ts.createSourceFile('component.ts', script, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const visit = (n: ts.Node): void => {
+      if (ts.isVariableDeclaration(n)) {
+        const names = tsNames(n.name); names.forEach(count);
+        const list = n.parent;
+        if (names.length === 1 && ts.isIdentifier(n.name) && n.initializer && ts.isVariableDeclarationList(list) && (list.flags & ts.NodeFlags.Const) && ts.isVariableStatement(list.parent) && ts.isSourceFile(list.parent.parent)) {
+          declarations.set(n.name.text, [n.initializer]);
+        }
+      } else if (ts.isParameter(n)) tsNames(n.name).forEach(count);
+      else if ((ts.isFunctionDeclaration(n) || ts.isClassDeclaration(n)) && n.name) count(n.name.text);
+      else if (ts.isImportClause(n) && n.name) count(n.name.text);
+      else if (ts.isImportSpecifier(n) || ts.isNamespaceImport(n) || ts.isImportEqualsDeclaration(n)) count(n.name.text);
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment) writeTs(n.left);
+      if ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === ts.SyntaxKind.PlusPlusToken || n.operator === ts.SyntaxKind.MinusMinusToken)) writeTs(n.operand);
+      if ((ts.isForOfStatement(n) || ts.isForInStatement(n)) && !ts.isVariableDeclarationList(n.initializer)) writeTs(n.initializer);
+      ts.forEachChild(n, visit);
+    };
+    visit(ast);
+  }
+  // Svelte scopes (each/await/snippet/const and inline functions) can shadow a
+  // script constant. Reject that name everywhere instead of guessing its scope.
+  const pattern = (value: unknown, into: (name: string) => void): void => {
+    if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value)) { value.forEach((v) => pattern(v, into)); return; }
+    const n = value as SvelteNode;
+    if (n.type === 'Identifier' && n.name) { into(n.name); return; }
+    if (n.type === 'Property') { pattern(n.value, into); return; }
+    for (const [k,v] of Object.entries(n)) if (!['metadata','loc','start','end'].includes(k)) pattern(v, into);
+  };
+  const walk = (value: unknown): void => {
+    if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value)) { value.forEach(walk); return; }
+    const n = value as SvelteNode;
+    if (n.type === 'EachBlock') { pattern(n.context, count); if (typeof n.index === 'string') count(n.index); }
+    if (n.type === 'AwaitBlock') { pattern(n.value, count); pattern(n.error, count); }
+    if (n.type === 'SnippetBlock') { pattern(n.expression, count); pattern(n.parameters, count); }
+    if (n.type === 'VariableDeclarator') pattern(n.id, count);
+    if (['FunctionExpression','ArrowFunctionExpression','FunctionDeclaration'].includes(n.type ?? '')) { pattern(n.id, count); pattern(n.params, count); }
+    if (n.type === 'CatchClause') pattern(n.param, count);
+    if (n.type === 'LetDirective') pattern(n.expression, count);
+    if (n.type === 'BindDirective') pattern(n.expression, (name) => writes.add(name));
+    if (n.type === 'AssignmentExpression') pattern(n.left, (name) => writes.add(name));
+    if (n.type === 'UpdateExpression') pattern(n.argument, (name) => writes.add(name));
+    for (const [k,v] of Object.entries(n)) if (!['metadata','loc','start','end'].includes(k)) walk(v);
+  };
+  walk(tree.fragment);
+
+  const combine = (a: Value | null, b: Value | null, join: (x: string, y: string) => string): Value | null => {
+    if (!a || !b || a.values.length * b.values.length > LIMIT) return null;
+    return { values: [...new Set(a.values.flatMap((x) => b.values.map((y) => join(x,y))))], usedLocal: a.usedLocal || b.usedLocal };
+  };
+  const evaluate = (n: ts.Expression, seen: Set<string>): Value | null => {
+    if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isTypeAssertionExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n)) return evaluate(n.expression, seen);
+    if (ts.isStringLiteralLike(n)) return { values: [n.text], usedLocal: false };
+    if (ts.isNumericLiteral(n)) return { values: [n.text], usedLocal: false };
+    if (n.kind === ts.SyntaxKind.FalseKeyword || n.kind === ts.SyntaxKind.NullKeyword) return { values: [''], usedLocal: false };
+    if (ts.isIdentifier(n)) {
+      const name = n.text; const decl = declarations.get(name);
+      if (!decl || bindingCounts.get(name) !== 1 || writes.has(name) || seen.has(name)) return null;
+      const value = evaluate(decl[0], new Set([...seen,name]));
+      return value ? { values: value.values, usedLocal: true } : null;
+    }
+    if (ts.isConditionalExpression(n)) {
+      const a = evaluate(n.whenTrue, seen), b = evaluate(n.whenFalse, seen);
+      if (!a || !b || a.values.length + b.values.length > LIMIT) return null;
+      return { values: [...new Set([...a.values,...b.values])], usedLocal: a.usedLocal || b.usedLocal };
+    }
+    if (ts.isBinaryExpression(n)) {
+      if (n.operatorToken.kind === ts.SyntaxKind.PlusToken) return combine(evaluate(n.left,seen),evaluate(n.right,seen),(a,b)=>a+b);
+      if (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+        const right=evaluate(n.right,seen); return right ? {values:['',...right.values],usedLocal:right.usedLocal} : null;
+      }
+      if (n.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
+        const a=evaluate(n.left,seen), b=evaluate(n.right,seen); if (!a || !b || a.values.length+b.values.length>LIMIT) return null;
+        return {values:[...new Set([...a.values,...b.values])],usedLocal:a.usedLocal||b.usedLocal};
+      }
+    }
+    if (ts.isTemplateExpression(n)) {
+      let value: Value | null = {values:[n.head.text],usedLocal:false};
+      for (const span of n.templateSpans) value=combine(value,evaluate(span.expression,seen),(a,b)=>a+b+span.literal.text);
+      return value;
+    }
+    return null;
+  };
+  return (node: SvelteNode | undefined): Value | null => {
+    if (!node || typeof node.start !== 'number' || typeof node.end !== 'number') return null;
+    const ast=ts.createSourceFile('expression.ts',`(${source.slice(node.start,node.end)})`,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
+    if ((ast as ts.SourceFile & {parseDiagnostics?: readonly ts.Diagnostic[]}).parseDiagnostics?.length) return null;
+    const first=ast.statements[0];
+    return first && ts.isExpressionStatement(first) ? evaluate(first.expression,new Set()) : null;
+  };
+}
