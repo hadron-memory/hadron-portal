@@ -340,6 +340,20 @@ jobs:
       - name: Check memory share Shared-by cell containment (portal#2509)
         run: pnpm test:memory-shares-granted-by-layout
 
+      # portal#3132: the impersonation banner at 320/390/430px with a long name or handle (real Chromium,
+      # compiled CSS, the real component): no sideways scroll, Stop whole, countdown on one line.
+      - name: Check impersonation banner phone layout (portal#3132)
+        run: pnpm test:impersonation-banner-layout
+
+      # The script's own control: an injected full reload (alone, and with an error) must end in exit 3 (unsound),
+      # never in a pass and never in a reported kill.
+      - name: Check impersonation banner layout script treats a reload as unsound
+        run: |
+          for mode in 1 error; do
+            set +e; BANNER_INJECT_RELOAD=$mode node scripts/test-impersonation-banner-layout.mjs >/dev/null 2>&1; code=$?; set -e
+            test "$code" -eq 3 || { echo "BANNER_INJECT_RELOAD=$mode exited $code, wanted 3"; exit 1; }
+          done
+
       - name: Check disabled AI config row menu pointer access
         run: pnpm test:ai-config-row-menu
 
