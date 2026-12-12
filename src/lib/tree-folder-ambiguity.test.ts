@@ -26,3 +26,8 @@ it('never makes a folder without a source name a member of a group', () => {
   const folders = [null, null, '', '  ', 'Atlas'].map((name, i) => ({ key: `k${i}`, loc: 'a', name }));
   expect(sourceOrdinals(folders).size).toBe(0);
 });
+
+it('groups canonically equivalent names, composed or decomposed', () => {
+  const folders = ['Café', 'café'].map((name, i) => ({ key: `k${i}`, loc: 'a', name }));
+  expect([...sourceOrdinals(folders).values()]).toEqual([{ n: 1, total: 2 }, { n: 2, total: 2 }]);
+});
