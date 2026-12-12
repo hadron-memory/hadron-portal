@@ -161,6 +161,51 @@ describe('GET /api/agent-nodes', () => {
     expect(body.nextCursor).toBe(null);
   });
 
+  // portal#3071: the server leaves `system` nodes out of a findNodes read that names no type
+  // (hrn:node:hadronmemory.com:specs:cor:api:090:02), and conversations, stages and partials are `system` nodes.
+  describe('scope=system against the server\'s node-type default (#3071)', () => {
+    const typed = (id: string, loc: string, nodeType: string) => ({ ...node(id, 'mem-sys', loc), nodeType });
+    const stored = [
+      typed('c1', 'conversations:welcome', 'system'),
+      typed('s1', 'conversations:welcome:greet', 'system'),
+      typed('p1', 'prompts:partials:tone', 'system'),
+      typed('i1', 'welcome', 'info'),
+    ];
+    /** findNodes as the server answers it: a named type returns that type, no type leaves `system` out. */
+    function serveStored(rows = stored) {
+      mockRequest.mockImplementation((doc: string, vars: { nodeType?: string; offset: number; limit: number }) => {
+        if (doc === AGENT_NODES_SCOPE_QUERY) return Promise.resolve(scope({ systemMemoryId: 'mem-sys' }));
+        const named = /nodeType:\s*\$nodeType/.test(doc) ? vars.nodeType : undefined;
+        const match = rows.filter((n) => (named ? n.nodeType === named : n.nodeType !== 'system'));
+        return Promise.resolve(hits(...match.slice(vars.offset, vars.offset + vars.limit)));
+      });
+    }
+    const locs = async () => (await (await get('?agent=ag&scope=system')).json()).nodes.map((n: { loc: string }) => n.loc).sort();
+
+    it('returns the conversations, stages and partials, which are system nodes, with the other types', async () => {
+      serveStored();
+      expect(await locs()).toEqual(['conversations:welcome', 'conversations:welcome:greet', 'prompts:partials:tone', 'welcome']);
+    });
+
+    it('returns a node once when both reads answer it', async () => {
+      mockRequest.mockImplementation((doc: string, vars: { offset: number }) => Promise.resolve(
+        doc === AGENT_NODES_SCOPE_QUERY ? scope({ systemMemoryId: 'mem-sys' }) : vars.offset === 0 ? hits(typed('c1', 'conversations:welcome', 'system')) : hits(),
+      ));
+      expect(await locs()).toEqual(['conversations:welcome']);
+    });
+
+    it('fails the whole list when the system-type read fails, never a list without its conversations', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockRequest.mockImplementation((doc: string, vars: { nodeType?: string }) => {
+        if (doc === AGENT_NODES_SCOPE_QUERY) return Promise.resolve(scope({ systemMemoryId: 'mem-sys' }));
+        return vars.nodeType === 'system' ? Promise.reject(new Error('boom')) : Promise.resolve(hits());
+      });
+      const res = await get('?agent=ag&scope=system');
+      expect(res.status).toBe(502);
+      expect(await res.json()).not.toHaveProperty('nodes');
+    });
+  });
+
   it('the slim system list selects exactly what the row lists read, and no body field', () => {
     expect(nodeSelection(AGENT_SYSTEM_NODES_QUERY)).toEqual(['description', 'id', 'loc', 'memoryId', 'name', 'nodeType']);
     for (const body of ['content', 'abstract', 'data', 'tokens', 'outgoingEdges']) expect(AGENT_SYSTEM_NODES_QUERY).not.toMatch(new RegExp(`\\b${body}\\b`));

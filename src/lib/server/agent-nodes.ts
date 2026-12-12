@@ -107,13 +107,23 @@ async function firstPageTotal(
   return sum;
 }
 
-/** Chatbot Control's list: the system memory only, slim, drained (a system memory is small and bounded). */
+/**
+ * Chatbot Control's list: the system memory only, slim, drained (a system memory is small and bounded).
+ *
+ * Two reads (#3071), as the conversation editor makes (#874): `findNodes` leaves `system` nodes out of a read that
+ * names no type (hrn:node:hadronmemory.com:specs:cor:api:090:02), and conversations, stages and partials are `system`
+ * nodes; directly authored ones can be of other types. Either read failing fails the list.
+ */
 export async function readSystemNodes(client: GraphQLClient, scope: Scope): Promise<NodesPage> {
   if (!scope.systemMemoryId) return { nodes: [], nextCursor: null };
   const memoryMap = new Map(scope.memories.map((m) => [m.id, m]));
-  const { findNodes } = await drainFindNodes<{ node: MemoryNode }>(client, AGENT_SYSTEM_NODES_QUERY, { memoryIds: [scope.systemMemoryId] });
-  const nodes = findNodes.hits
-    .map((h) => h.node)
+  const memoryIds = [scope.systemMemoryId];
+  const [defaultNodes, systemNodes] = await Promise.all([
+    drainFindNodes<{ node: MemoryNode }>(client, AGENT_SYSTEM_NODES_QUERY, { memoryIds }),
+    drainFindNodes<{ node: MemoryNode }>(client, AGENT_SYSTEM_NODES_QUERY, { memoryIds, nodeType: 'system' }),
+  ]);
+  const byNodeId = new Map([...defaultNodes.findNodes.hits, ...systemNodes.findNodes.hits].map((h) => [h.node.id, h.node]));
+  const nodes = [...byNodeId.values()]
     .filter((n) => n.memoryId === scope.systemMemoryId)
     .map((n) => withMemory(memoryMap, n));
   return { nodes, nextCursor: null };

@@ -1625,7 +1625,7 @@
   <!-- Search status: server error (red) or a degrade note (amber, e.g. fuzzy
        with no vector index → "try Exact"). -->
   {#if serverResults !== null && (searchError || searchNote)}
-    <div class="text-xs {searchError ? 'text-red-500' : 'text-amber-600 dark:text-amber-400'}">
+    <div class="text-xs {searchError ? 'text-red-500' : 'text-amber-800 dark:text-amber-400'}">
       {searchError ?? searchNote}
       {#if !searchError && searchNeedsIndex && !multiMemory && basePath}
         <a class="underline" href={`${basePath}/settings#vector-index`}>{t('search.vector-settings', 'Open vector index settings')}</a>
@@ -1636,7 +1636,7 @@
   <!-- #429: the server result set is capped — say so instead of implying these
        are all the matches. -->
   {#if serverResults !== null && searchCapped}
-    <div class="text-xs text-amber-600 dark:text-amber-400">
+    <div class="text-xs text-amber-800 dark:text-amber-400">
       Showing the first {(serverResults?.length ?? 0).toLocaleString()} matches — narrow the filters to see fewer.
     </div>
   {/if}
@@ -1645,7 +1645,7 @@
        When a search hit record/system nodes that are currently hidden, say so
        and offer to reveal them — otherwise the result reads as a false empty. -->
   {#if hiddenSearchMatchCount > 0}
-    <div class="text-xs text-amber-600 dark:text-amber-400">
+    <div class="text-xs text-amber-800 dark:text-amber-400">
       {hiddenSearchMatchCount}
       {hiddenSearchMatchCount === 1 ? 'match is a record/system node' : 'matches are record/system nodes'}
       hidden by default.
@@ -1657,7 +1657,7 @@
        On a server-paged App, Memory/type/tag filters and text search use the
        server across the full authorized scope; the unfiltered tree/graph stay local. -->
   {#if serverResults === null && isTruncated}
-    <div class="text-xs text-amber-600 dark:text-amber-400">
+    <div class="text-xs text-amber-800 dark:text-amber-400">
       {#if serverPage}
         {t(
           'memory-browser.paged-notice',
