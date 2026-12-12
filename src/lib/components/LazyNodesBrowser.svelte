@@ -8,7 +8,7 @@
   // sort and paging apply to the rows loaded so far, and say so.
   import { onDestroy, onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { isAmbiguousInherited, treeMemoriesByLoc } from '$lib/tree-folder-ambiguity';
+  import { isAmbiguousInherited, sourceOrdinals, treeMemoriesByLoc } from '$lib/tree-folder-ambiguity';
   import NodeList from './NodeList.svelte';
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import ViewToggle from '$lib/components/ViewToggle.svelte';
@@ -186,6 +186,9 @@
     if (f.status === 'idle') void loadFolder(memory, loc);
   }
 
+  // The source name the viewer may see for a row's folder: the row's own, or the gated lookup's answer.
+  const rowSourceName = (node: TreeRow) => node.sourceMemoryName ?? (!node.hasNode ? branchMemoryNames.get(node.memoryId) : null) ?? null;
+
   type FlatRow =
     | { kind: 'node'; node: TreeRow; depth: number; open: boolean }
     | { kind: 'status'; status: 'loading' | 'failed' | 'more'; key: string; memory: string; loc: string; depth: number; sourceMemoryName: string | null }
@@ -200,7 +203,7 @@
       for (const node of f.rows) {
         const open = node.loc !== '' && folders.get(folderKey(node.memoryId, node.loc))?.expanded === true;
         out.push({ kind: 'node', node, depth, open });
-        if (open) walk(node.memoryId, node.loc, depth + 1, node.sourceMemoryName ?? (!node.hasNode ? branchMemoryNames.get(node.memoryId) : null) ?? null);
+        if (open) walk(node.memoryId, node.loc, depth + 1, rowSourceName(node));
       }
       if (f.status === 'loading') out.push({ kind: 'status', status: 'loading', key, memory, loc, depth, sourceMemoryName });
       else if (f.status === 'failed') out.push({ kind: 'status', status: 'failed', key, memory, loc, depth, sourceMemoryName });
@@ -217,10 +220,20 @@
   // plain text, because a virtualised row is re-keyed when its status changes and cannot hold a live region.
   const memoriesByLoc = $derived(treeMemoriesByLoc(flatRows));
   const ambiguousInherited = (memory: string, loc: string) => isAmbiguousInherited(memoriesByLoc, memoryId, memory, loc);
-  const loadingFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'loading' ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc), sourceMemoryName: r.sourceMemoryName?.trim() || null }] : [])));
+  // portal#3082: same-named inherited folders at one loc. `spokenSource` is what every announcement and control
+  // name below says for a folder's source, so they cannot drift apart.
+  const ordinals = $derived(sourceOrdinals(flatRows.flatMap((r) => (r.kind === 'node' && r.node.loc !== '' && r.node.memoryId !== memoryId
+    ? [{ key: folderKey(r.node.memoryId, r.node.loc), loc: r.node.loc, name: rowSourceName(r.node) }]
+    : []))));
+  const spokenSource = (key: string, sourceMemoryName: string | null) => {
+    const name = sourceMemoryName?.trim() || null;
+    const place = ordinals.get(key);
+    return name && place ? t('nodes-tab.source-ordinal', '{memory}, {n} of {total}', { memory: name, ...place }) : name;
+  };
+  const loadingFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'loading' ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc), sourceMemoryName: spokenSource(r.key, r.sourceMemoryName) }] : [])));
   // portal#2775: the folders whose read failed, for the one persistent alert region below. A row is
   // windowed in and out of the DOM, so its own text cannot be the live region.
-  const failedFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'failed' ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc), sourceMemoryName: r.sourceMemoryName?.trim() || null }] : [])));
+  const failedFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'failed' ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc), sourceMemoryName: spokenSource(r.key, r.sourceMemoryName) }] : [])));
 
   // The visible verbs stay short; the accessible name identifies the folder
   // and whether it comes from an inherited memory. TOP is not a folder loc.
@@ -228,7 +241,7 @@
     const verb = action === 'retry' ? t('nodes-tab.retry', 'Retry') : t('nodes-tab.more-nodes', 'Load more nodes');
     if (loc === TOP) return verb;
     const inherited = memory !== memoryId;
-    const source = ambiguousInherited(memory, loc) ? sourceMemoryName?.trim() || null : null;
+    const source = ambiguousInherited(memory, loc) ? spokenSource(folderKey(memory, loc), sourceMemoryName) : null;
     const vars = { verb, loc };
     const name = source
       ? (action === 'retry'
