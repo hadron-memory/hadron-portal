@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { isAmbiguousInherited, treeMemoriesByLoc } from './tree-folder-ambiguity';
+import { isAmbiguousInherited, sourceOrdinals, treeMemoriesByLoc } from './tree-folder-ambiguity';
 
 it('indexes visible rows once and answers many status lookups without rereading them', () => {
   let reads = 0;
@@ -20,4 +20,9 @@ it('uses the single index in the tree rather than scanning rows per status', () 
   const component = readFileSync(new URL('./components/LazyNodesBrowser.svelte', import.meta.url), 'utf8');
   expect(component).toContain('$derived(treeMemoriesByLoc(flatRows))');
   expect(component).not.toMatch(/flatRows\s*\.\s*some\s*\(/);
+});
+
+it('never makes a folder without a source name a member of a group', () => {
+  const folders = [null, null, '', '  ', 'Atlas'].map((name, i) => ({ key: `k${i}`, loc: 'a', name }));
+  expect(sourceOrdinals(folders).size).toBe(0);
 });

@@ -123,3 +123,9 @@ it.each([
   expect(names('Retry')).toEqual(['Retry inherited folder a', 'Retry inherited folder a', 'Retry folder a from Atlas']);
   expect(mounted!.target.innerHTML).not.toContain('private-base');
 });
+
+it('does not count the viewed memory\'s own folder, though its row carries a name', async () => {
+  topRows = [{ ...segment(OWN, 'a'), sourceMemoryName: 'Atlas' }, segment(ONE, 'a')];
+  await mountAndExpand();
+  await vi.waitFor(() => expect(names('Retry')).toEqual(['Retry folder a', 'Retry folder a from Atlas']));
+});
