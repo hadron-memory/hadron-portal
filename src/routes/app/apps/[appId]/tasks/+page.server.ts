@@ -1,8 +1,8 @@
 import { error, redirect, fail } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
-import { BOARD_LIMIT, loadAlarms, loadBoard, hydrateTaskRefs, loadComposition, loadRoster, loadTasksApp } from '$lib/server/agent-tasks';
+import { BOARD_PAGE_SIZE, loadAlarms, loadBoard, hydrateTaskRefs, loadComposition, loadRoster, loadTasksApp, loadWriteCandidates } from '$lib/server/agent-tasks';
 import { parseBoardFilter } from '$lib/agent-tasks/status';
-import { parseNarrow, parseTags } from '$lib/agent-tasks/narrow';
+import { parseNarrow, parsePartyParam, parseTags } from '$lib/agent-tasks/narrow';
 import { parseAlarmFilter, rosterTaskIds } from '$lib/agent-tasks/roster';
 import type { TaskRefs } from '$lib/agent-tasks/types';
 import { parseTaskView } from '$lib/agent-tasks/views';
@@ -31,6 +31,8 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
   const filter = parseBoardFilter(url.searchParams.get('status'));
   const { narrow, overdueDropped, unresolvedDropped } = parseNarrow(url.searchParams, filter);
   const alarmFilter = parseAlarmFilter(url.searchParams.get('alarms'));
+  // portal#3092: a positive whole number, else the first page. A blank value is canonicalized below.
+  const askedPage = /^[1-9]\d{0,5}$/.test(url.searchParams.get('page') ?? '') ? Number(url.searchParams.get('page')) : 1;
 
   // The App's header comes first and alone: a missing App is a 404 whatever
   // the task read would have said.
@@ -44,8 +46,24 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
   const blankTags = url.searchParams.has('tags') && parseTags(url.searchParams.get('tags')).length === 0;
   const strayOverdue = url.searchParams.has('overdue') && url.searchParams.get('overdue') !== '1';
   const strayUnresolved = url.searchParams.has('unresolved') && url.searchParams.get('unresolved') !== '1';
-  if (view === 'board' && (blankText || blankTags || strayOverdue || strayUnresolved)) {
+  // portal#3092: the party pickers send a blank "Anyone" and an `other` with a typed handle; the URL keeps
+  // only `owner=worker:<id>` / `owner=user:<ref>`, so a link names the party the same way everywhere.
+  const partyParams = ['owner', 'assignee'] as const;
+  const strayParty = partyParams.some((name) => {
+    // An orphaned `<name>Other` is stray too: the canonical URL never carries it.
+    if (url.searchParams.has(`${name}Other`)) return true;
+    return url.searchParams.has(name) && (parsePartyParam(url.searchParams, name) ?? null) !== url.searchParams.get(name);
+  });
+  const blankPage = url.searchParams.has('page') && !url.searchParams.get('page');
+  if (view === 'board' && (blankText || blankTags || strayOverdue || strayUnresolved || strayParty || blankPage)) {
     const canonical = new URL(url);
+    if (blankPage) canonical.searchParams.delete('page');
+    for (const name of partyParams) {
+      const party = parsePartyParam(url.searchParams, name);
+      canonical.searchParams.delete(name);
+      canonical.searchParams.delete(`${name}Other`);
+      if (party) canonical.searchParams.set(name, party);
+    }
     if (blankText) canonical.searchParams.delete('text');
     if (blankTags) canonical.searchParams.delete('tags');
     if (strayOverdue) canonical.searchParams.delete('overdue');
@@ -63,10 +81,12 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
     text,
     overdue: narrow.overdue,
     tags: narrow.tags,
+    owner: narrow.owner ?? null,
+    assignee: narrow.assignee ?? null,
     overdueDropped,
     unresolved: narrow.unresolved,
     unresolvedDropped,
-    boardLimit: BOARD_LIMIT,
+    boardPageSize: BOARD_PAGE_SIZE,
     alarmPaging: null as { previousHref: string | null; nextHref: string | null } | null,
     loadedAt: new Date().toISOString(),
     // §8: a non-participant who is impersonating is told whose view it is.
@@ -103,8 +123,19 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
     const refs = await hydrateTaskRefs(client, app.id, alarms.kind === 'ok' ? alarms.value.alarms.map((a) => a.taskId) : []);
     return { ...base, board: null, roster: null, composition: null, alarms, refs, alarmPaging };
   }
-  const board = await loadBoard(client, app.id, filter, text, narrow);
-  return { ...base, board, roster: null, composition: null, alarms: null, refs: {} as TaskRefs };
+  // portal#3092: the owner and assignee pickers' options. A failed read costs only options, never the board.
+  const [candidates, board] = await Promise.all([loadWriteCandidates(client, app.id), loadBoard(client, app.id, filter, text, narrow, askedPage)]);
+  // portal#3092: a page past the last one (tasks ended since the link was made) moves to the last page,
+  // not to an empty board that reads as "no tasks".
+  // An emptied list has one page, the first.
+  if (board.kind === 'ok' && askedPage > Math.max(1, Math.ceil(board.value.total / BOARD_PAGE_SIZE))) {
+    const last = Math.max(1, Math.ceil(board.value.total / BOARD_PAGE_SIZE));
+    const canonical = new URL(url);
+    if (last > 1) canonical.searchParams.set('page', String(last)); else canonical.searchParams.delete('page');
+    await parent();
+    throw redirect(303, canonical.pathname + canonical.search);
+  }
+  return { ...base, board, candidates, roster: null, composition: null, alarms: null, refs: {} as TaskRefs };
 };
 
 

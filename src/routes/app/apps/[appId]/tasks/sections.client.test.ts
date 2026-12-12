@@ -248,3 +248,59 @@ describe('task page: write pickers read when a panel opens (portal#2261)', () =>
     expect(sectionReads('memories')).toHaveLength(1);
   });
 });
+
+// portal#3092: the alarms in effect, above the history.
+describe('task page: alarms in effect (portal#3092)', () => {
+  const showAlarms = () => {
+    const o = observers.find((x) => x.target?.querySelector('[data-testid=lazy-section-region-alarms]'));
+    expect(o, 'a pending alarms section').toBeTruthy();
+    o!.cb([{ isIntersecting: true } as IntersectionObserverEntry], o as never);
+  };
+  const inEffect = (n: number) => Array.from({ length: n }, (_, i) => ({
+    id: `a${i}`, type: 'stall.no-progress', severity: 'ALARM', taskId: 't1', createdAt: '2026-12-12T08:00:00Z',
+    subjectWorker: dara, acknowledgedAt: null, acknowledgedBy: null, wakes: [],
+  }));
+
+  it('shows nothing, not even a loading line, until there is an alarm in effect', async () => {
+    const m = mount();
+    await tick(5);
+    await firstPaint();
+    expect(m.target.textContent).not.toContain('Alarms in effect');
+    expect(m.target.textContent).not.toMatch(/Loading alarms/);
+  });
+
+  it('reads once when shown, and an empty answer leaves the page without the block', async () => {
+    answers.alarms = { kind: 'ok', value: { alarms: [], hasMore: false } };
+    const m = mount();
+    await tick(5);
+    showAlarms();
+    await tick(10);
+    expect(sectionReads('alarms')).toHaveLength(1);
+    expect(m.target.textContent).not.toContain('Alarms in effect');
+  });
+
+  it('lists them above the history', async () => {
+    answers.alarms = { kind: 'ok', value: { alarms: inEffect(2), hasMore: false } };
+    const m = mount();
+    await tick(5);
+    showAlarms();
+    await tick(10);
+    const headings = [...m.target.querySelectorAll('h2')].map((h) => h.textContent?.trim());
+    expect(headings).toContain('Alarms in effect');
+    expect(headings.indexOf('Alarms in effect')).toBeLessThan(headings.indexOf('History'));
+  });
+
+  it('a failed read says so and Try again reads again, never an empty page that reads as no alarms', async () => {
+    const m = mount();
+    await tick(5);
+    showAlarms();
+    await tick(10);
+    expect(m.target.textContent).toMatch(/Couldn’t load the alarms in effect/);
+    answers.alarms = { kind: 'ok', value: { alarms: inEffect(1), hasMore: false } };
+    ([...m.target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Try again') as HTMLButtonElement).click();
+    await tick(10);
+    expect(sectionReads('alarms')).toHaveLength(2);
+    expect(m.target.textContent).toContain('Alarms in effect');
+    expect(m.target.textContent).not.toMatch(/Couldn’t load the alarms in effect/);
+  });
+});

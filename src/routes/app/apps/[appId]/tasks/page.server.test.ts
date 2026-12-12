@@ -28,25 +28,25 @@ async function loadBoard(search = '') {
 
 describe('board loader', () => {
   it('reads the board with the URL’s filter, defaulting to active', async () => {
-    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasks: [] }));
+    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasksPage: { items: [], total: 0, hasMore: false } }));
     const r = await loadBoard();
     expect(r.filter).toBe('active');
     expect(request).toHaveBeenCalledWith(AGENT_TASKS_BOARD_QUERY, expect.objectContaining({ appRef: 'app-1', status: ['PENDING', 'STARTED'] }));
     await loadBoard('?status=queued');
-    expect(request).toHaveBeenLastCalledWith(AGENT_TASKS_BOARD_QUERY, expect.objectContaining({ queued: true }));
+    expect(request.mock.calls.filter((c) => c[0] === AGENT_TASKS_BOARD_QUERY).at(-1)).toEqual([AGENT_TASKS_BOARD_QUERY, expect.objectContaining({ queued: true })]);
   });
 
   // portal#1427
   it('reads overdue and tags from the URL and sends only those', async () => {
-    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasks: [] }));
+    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasksPage: { items: [], total: 0, hasMore: false } }));
     const r = await loadBoard('?status=all&overdue=1&tags=ops,infra');
     expect(r).toMatchObject({ overdue: true, tags: ['ops', 'infra'], overdueDropped: false });
-    expect(request).toHaveBeenLastCalledWith(AGENT_TASKS_BOARD_QUERY, expect.objectContaining({ overdue: true, tagsAll: ['ops', 'infra'] }));
+    expect(request.mock.calls.filter((c) => c[0] === AGENT_TASKS_BOARD_QUERY).at(-1)).toEqual([AGENT_TASKS_BOARD_QUERY, expect.objectContaining({ overdue: true, tagsAll: ['ops', 'infra'] })]);
   });
 
   // portal#1643 (hadron-server#2663)
   it('Unresolved findings in Ended or All asks for unresolvedFindings across the whole tree, and says it is on', async () => {
-    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasks: [] }));
+    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasksPage: { items: [], total: 0, hasMore: false } }));
     for (const status of ['ended', 'all']) {
       const r = await loadBoard(`?status=${status}&unresolved=1`);
       expect(r).toMatchObject({ unresolved: true, unresolvedDropped: false });
@@ -54,7 +54,7 @@ describe('board loader', () => {
     }
   });
   it('Unresolved findings in Active, Queued or Backlog is dropped, not sent, and the page is told', async () => {
-    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasks: [] }));
+    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasksPage: { items: [], total: 0, hasMore: false } }));
     for (const status of ['active', 'queued', 'backlog']) {
       request.mockClear();
       const r = await loadBoard(`?status=${status}&unresolved=1`);
@@ -65,12 +65,12 @@ describe('board loader', () => {
     }
   });
   it('a stray unresolved value is canonicalised away with a redirect, like a stray overdue', async () => {
-    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasks: [] }));
+    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasksPage: { items: [], total: 0, hasMore: false } }));
     await expect(loadBoard('?status=ended&unresolved=yes')).rejects.toMatchObject({ status: 303, location: expect.not.stringContaining('unresolved') });
   });
 
   it('sends neither argument when the URL sets neither', async () => {
-    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasks: [] }));
+    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasksPage: { items: [], total: 0, hasMore: false } }));
     await loadBoard();
     const vars = request.mock.calls.find((c) => c[0] === AGENT_TASKS_BOARD_QUERY)![1];
     expect(vars).not.toHaveProperty('overdue');
@@ -78,7 +78,7 @@ describe('board loader', () => {
   });
 
   it('Overdue with Ended or Backlog is dropped, not sent, and the page is told', async () => {
-    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasks: [] }));
+    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasksPage: { items: [], total: 0, hasMore: false } }));
     for (const status of ['ended', 'backlog']) {
       request.mockClear();
       const r = await loadBoard(`?status=${status}&overdue=1`);
@@ -88,8 +88,87 @@ describe('board loader', () => {
   });
 
   it('a blank tags value is canonicalized away, like blank text', async () => {
-    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasks: [] }));
+    request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasksPage: { items: [], total: 0, hasMore: false } }));
     await expect(loadBoard('?status=all&tags=%20,')).rejects.toMatchObject({ status: 303, location: '/app/apps/app-1/tasks?status=all' });
+  });
+
+  // portal#3092
+  describe('owner, assignee and paging (portal#3092)', () => {
+    const answer = (items: unknown[] = [], total = items.length, hasMore = false) => async (q: string) => {
+      if (q === AGENT_TASKS_APP_QUERY) return { app };
+      if (q === AGENT_TASKS_BOARD_QUERY) return { agentTasksPage: { items, total, hasMore } };
+      if (q === TEAM_ROSTER_QUERY) return { teamRoster: { workers: [{ worker: { id: 'w1', name: 'Dara', urn: 'hrn:worker:acme.com:team:dara' }, role: 'eng', family: 'claude', freeFamilies: [], launchableFamilies: [], unavailableFamilies: [] }] } };
+      return { app: { members: [{ user: { id: 'u9', handle: 'ana', name: 'Ana' } }] } };
+    };
+    const boardVars = () => request.mock.calls.filter((c) => c[0] === AGENT_TASKS_BOARD_QUERY).at(-1)![1];
+
+    it('sends the owner and the assignee the URL names, and tells the page', async () => {
+      request.mockImplementation(answer());
+      const r = await loadBoard('?status=all&owner=worker:w1&assignee=user:u9');
+      expect(boardVars()).toMatchObject({ owner: { worker: 'w1' }, assignee: { user: 'u9' } });
+      expect(r).toMatchObject({ owner: 'worker:w1', assignee: 'user:u9' });
+    });
+
+    it('hands the pickers the App’s workers and people', async () => {
+      request.mockImplementation(answer());
+      const r = (await loadBoard()) as any;
+      expect(r.candidates.workers.map((w: any) => w.id)).toEqual(['w1']);
+      expect(r.candidates.people.map((p: any) => p.id)).toEqual(['u9']);
+    });
+
+    it('the picker’s blank "Anyone" and "Someone else…" are canonicalised into the URL', async () => {
+      request.mockImplementation(answer());
+      await expect(loadBoard('?status=all&owner=&assignee=other&assigneeOther=%40ana')).rejects.toMatchObject({
+        status: 303, location: '/app/apps/app-1/tasks?status=all&assignee=user%3Aana',
+      });
+    });
+
+    it('page 3 reads offset 100 and the page says which page it is, of how many', async () => {
+      request.mockImplementation(answer(Array.from({ length: 50 }, (_, i) => ({ id: `t${i}` })), 230, true));
+      const r = (await loadBoard('?page=3')) as any;
+      expect(boardVars()).toMatchObject({ limit: 50, offset: 100 });
+      expect(r.board.value).toMatchObject({ page: 3, total: 230, hasMore: true });
+    });
+
+    it.each(['0', '-2', 'x', '1.5', ''])('a bad page (%s) is page 1', async (v) => {
+      request.mockImplementation(answer());
+      if (v === '' ) { await expect(loadBoard(`?page=${v}`)).rejects.toMatchObject({ status: 303 }); return; }
+      await loadBoard(`?page=${v}`);
+      expect(boardVars()).toMatchObject({ offset: 0 });
+    });
+
+    it('a page past the last one moves to the last page, not an empty board', async () => {
+      request.mockImplementation(answer([], 230, false));
+      await expect(loadBoard('?status=all&page=9')).rejects.toMatchObject({ status: 303, location: '/app/apps/app-1/tasks?status=all&page=5' });
+    });
+
+    it('a stale later page of an emptied list moves to page 1, keeping the filters (review F2)', async () => {
+      request.mockImplementation(answer([], 0, false));
+      await expect(loadBoard('?status=all&page=9')).rejects.toMatchObject({ status: 303, location: '/app/apps/app-1/tasks?status=all' });
+    });
+
+    it('page 1 of an empty board is an empty board, not a redirect loop', async () => {
+      request.mockImplementation(answer([], 0, false));
+      const r = (await loadBoard()) as any;
+      expect(r.board.value.total).toBe(0);
+    });
+
+    it('an orphaned ownerOther is dropped; a canonical party survives the cleanup (review F7)', async () => {
+      request.mockImplementation(answer());
+      await expect(loadBoard('?ownerOther=ana')).rejects.toMatchObject({ status: 303, location: '/app/apps/app-1/tasks' });
+      await expect(loadBoard('?owner=worker:w1&assigneeOther=ana')).rejects.toMatchObject({ status: 303, location: '/app/apps/app-1/tasks?owner=worker%3Aw1' });
+    });
+
+    it('a failed candidate read costs only the picker options, never the board (review F8)', async () => {
+      request.mockImplementation(async (q: string) => {
+        if (q === AGENT_TASKS_APP_QUERY) return { app };
+        if (q === AGENT_TASKS_BOARD_QUERY) return { agentTasksPage: { items: [{ id: 't1' }], total: 1, hasMore: false } };
+        throw new Error('roster down');
+      });
+      const r = (await loadBoard()) as any;
+      expect(r.board.kind).toBe('ok');
+      expect(r.candidates.workers).toEqual([]);
+    });
   });
 
   it('a missing App is a 404', async () => {
@@ -170,10 +249,10 @@ describe('views (slice 2)', () => {
   const answer = async (q: string) => {
     if (q === AGENT_TASKS_APP_QUERY) return { app };
     if (q === TEAM_COMPOSITION_QUERY) return { teamComposition: { appId: 'app-1', asOf: '2026-10-16T00:00:00Z', lanes: [] } };
-    if (q === TEAM_ROSTER_QUERY) return { teamRoster: { asOf: '2026-10-16T00:00:00Z', workers: [{ startedTasks: ['t1'], pendingTasks: [], waitingOn: [], unreactedChildTask: null, alarms: [] }] } };
+    if (q === TEAM_ROSTER_QUERY) return { teamRoster: { asOf: '2026-10-16T00:00:00Z', workers: [{ worker: { id: 'w1', name: 'Dara', urn: null }, role: 'eng', family: 'claude', freeFamilies: [], launchableFamilies: [], unavailableFamilies: [], startedTasks: ['t1'], pendingTasks: [], waitingOn: [], unreactedChildTask: null, alarms: [] }] } };
     if (q === AGENT_TASK_REF_QUERY) return { agentTask: { id: 't1', appId: 'app-1', handle: 'AT3', title: 'Ship it' } };
     if (q === AGENT_ALARMS_QUERY || q === AGENT_ALARMS_IN_EFFECT_QUERY) return { agentTeamEvents: [] };
-    if (q === AGENT_TASKS_BOARD_QUERY) return { agentTasks: [] };
+    if (q === AGENT_TASKS_BOARD_QUERY) return { agentTasksPage: { items: [], total: 0, hasMore: false } };
     throw new Error('unexpected');
   };
 

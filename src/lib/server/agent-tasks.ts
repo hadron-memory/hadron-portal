@@ -10,6 +10,7 @@ import {
   AGENT_TASK_EVENTS_QUERY,
   AGENT_TASK_TREE_QUERY,
   AGENT_TASKS_BOARD_QUERY,
+  TASK_ALARMS_IN_EFFECT_QUERY,
   AGENT_TASK_REF_QUERY,
   APP_PEOPLE_QUERY,
   PULL_REQUEST_READINESS_QUERY,
@@ -20,6 +21,7 @@ import {
 import { rosterOf } from '$lib/withheld';
 import { REVIEW_EVENT_TYPES, reviewFacts, type PullRequestReadiness, type TaskReviewOutcome } from '$lib/agent-tasks/review';
 import { boardFilterArgs, type BoardFilter } from '$lib/agent-tasks/status';
+import { BOARD_PAGE_SIZE } from '$lib/agent-tasks/paging';
 import { NO_NARROW, narrowArgs, type BoardNarrow } from '$lib/agent-tasks/narrow';
 import type { AgentAlarm, AgentTaskRow, AgentTeamEvent, TaskRead, TaskRefs, TeamComposition, TeamRoster, WriteCandidates } from '$lib/agent-tasks/types';
 import { TASK_NOT_FOUND_MESSAGE } from '$lib/server/task-not-found';
@@ -44,14 +46,12 @@ function classify<T>(e: unknown, what: string): TaskRead<T> {
   return { kind: 'failed' };
 }
 
-/** The board reads up to this many roots; the server's cap. */
-export const BOARD_LIMIT = 200;
+export { BOARD_PAGE_SIZE };
 
 /**
- * The board's roots for one filter. `agentTasks` has no total, so a full page
- * is reported as `capped`: the view says there may be more rather than
- * claiming the list is whole
- * (hrn:node:hadronmemory.com:hadron-portal:review:short-page-is-not-end-of-data).
+ * One page of the board's roots for one filter. `agentTasksPage` says the `total` and whether `hasMore`
+ * from the same snapshot as the rows, so the view states a real count and never infers an end from a
+ * short page (hrn:node:hadronmemory.com:hadron-portal:review:short-page-is-not-end-of-data).
  */
 export async function loadBoard(
   client: GraphQLClient,
@@ -59,16 +59,30 @@ export async function loadBoard(
   filter: BoardFilter,
   text = '',
   narrow: BoardNarrow = NO_NARROW,
-): Promise<TaskRead<{ tasks: AgentTaskRow[]; capped: boolean }> | { kind: 'invalid-search' }> {
+  page = 1,
+): Promise<TaskRead<{ tasks: AgentTaskRow[]; total: number; hasMore: boolean; page: number; pageSize: number }> | { kind: 'invalid-search' }> {
+  const byFilter = boardFilterArgs(filter);
+  const narrowed = narrowArgs(narrow);
   try {
-    const r = await client.request<{ agentTasks: AgentTaskRow[] }>(AGENT_TASKS_BOARD_QUERY, {
+    const r = await client.request<{ agentTasksPage: { items: AgentTaskRow[]; total: number; hasMore: boolean } }>(AGENT_TASKS_BOARD_QUERY, {
       appRef,
-      ...boardFilterArgs(filter),
+      // portal#3092: every variable is written as a literal at the call so the input-key gate reads the party inputs.
+      ...(byFilter.status ? { status: byFilter.status } : {}),
+      ...(byFilter.queued ? { queued: true } : {}),
       ...(text.trim() ? { text: text.trim() } : {}),
-      ...narrowArgs(narrow),
-      limit: BOARD_LIMIT,
+      ...(narrowed.overdue ? { overdue: true } : {}),
+      ...(narrowed.tagsAll ? { tagsAll: narrowed.tagsAll } : {}),
+      ...(narrowed.unresolvedFindings ? { unresolvedFindings: true, rootsOnly: false } : {}),
+      // portal#3092: written out at the call, where the input-key gate can read them (a spread it cannot).
+      ...(narrow.owner?.startsWith('worker:') ? { owner: { worker: narrow.owner.slice(7) } } : {}),
+      ...(narrow.owner?.startsWith('user:') ? { owner: { user: narrow.owner.slice(5) } } : {}),
+      ...(narrow.assignee?.startsWith('worker:') ? { assignee: { worker: narrow.assignee.slice(7) } } : {}),
+      ...(narrow.assignee?.startsWith('user:') ? { assignee: { user: narrow.assignee.slice(5) } } : {}),
+      limit: BOARD_PAGE_SIZE,
+      offset: (page - 1) * BOARD_PAGE_SIZE,
     });
-    return { kind: 'ok', value: { tasks: r.agentTasks, capped: r.agentTasks.length >= BOARD_LIMIT } };
+    const { items, total, hasMore } = r.agentTasksPage;
+    return { kind: 'ok', value: { tasks: items, total, hasMore, page, pageSize: BOARD_PAGE_SIZE } };
   } catch (e) {
     if (text.trim() && extractGqlErrorCode(e) === 'BAD_USER_INPUT') return { kind: 'invalid-search' };
     return classify(e, `board read for ${appRef}`);
@@ -144,6 +158,43 @@ export async function loadHistory(
     return { kind: 'ok', value: { events, capped: over } };
   } catch (e) {
     return classify(e, `history read for ${taskId}`);
+  }
+}
+
+/** One read of a task's alarms in effect; the server's cap. */
+export const TASK_ALARMS_PAGE_SIZE = 200;
+/** A task with more than this many alarms in effect is read to the bound, then told there are more. */
+export const TASK_ALARMS_MAX_PAGES = 5;
+
+/**
+ * portal#3092 — a task's alarms in effect (hrn:node:hadronmemory.com:specs:cor:agt:050:20: unacknowledged, escalation
+ * not stopped), newest first. The server decides what is in effect and every App participant reads it
+ * (hrn:node:hadronmemory.com:specs:cor:agt:050:21), so this reads no state of its own and re-filters nothing. It follows `hasMore` by
+ * the oldest id read, to a bound; a stream still more than the bound reports `hasMore`, and any failed
+ * read, the first or a later one, is a failure, never a shorter list that reads as fewer alarms.
+ */
+export async function loadTaskAlarmsInEffect(
+  client: GraphQLClient,
+  appRef: string,
+  taskId: string,
+): Promise<TaskRead<{ alarms: AgentAlarm[]; hasMore: boolean }>> {
+  try {
+    const alarms: AgentAlarm[] = [];
+    let before: string | undefined;
+    let hasMore = false;
+    for (let i = 0; i < TASK_ALARMS_MAX_PAGES; i++) {
+      const r = await client.request<{ agentTeamEventsPage: { events: AgentAlarm[]; hasMore: boolean } }>(
+        TASK_ALARMS_IN_EFFECT_QUERY, { appRef, taskRef: taskId, before, limit: TASK_ALARMS_PAGE_SIZE });
+      alarms.push(...r.agentTeamEventsPage.events);
+      hasMore = r.agentTeamEventsPage.hasMore;
+      if (!hasMore) break;
+      // A page that says there is more but holds nothing gives no cursor to continue from: the read is incomplete.
+      if (r.agentTeamEventsPage.events.length === 0) return { kind: 'failed' };
+      before = r.agentTeamEventsPage.events[r.agentTeamEventsPage.events.length - 1].id;
+    }
+    return { kind: 'ok', value: { alarms, hasMore } };
+  } catch (e) {
+    return classify(e, `alarms-in-effect read for ${taskId}`);
   }
 }
 
