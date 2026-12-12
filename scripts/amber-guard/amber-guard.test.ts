@@ -48,6 +48,9 @@ describe('amber text guard', () => {
     expect(inspectSource('src/example.ts', "el['className'] = classFromServer;").some((x) => x.kind === 'unresolved')).toBe(true);
     expect(inspectSource('src/example.ts', "el.setAttribute('class', classFromServer);").some((x) => x.kind === 'unresolved')).toBe(true);
     expect(inspectSource('src/example.ts', "el.setAttribute(attributeName, classFromServer);").some((x) => x.kind === 'unresolved')).toBe(true);
+    expect(inspectSource('src/example.ts', 'el.classList.add(classFromServer);').some((x) => x.kind === 'unresolved')).toBe(true);
+    expect(inspectSource('src/example.ts', "el.insertAdjacentHTML('beforeend', html);").some((x) => x.kind === 'unresolved')).toBe(true);
+    expect(inspectSource('src/example.tsx', '<p {...props}>Hi</p>').some((x) => x.kind === 'unresolved')).toBe(true);
     expect(inspectSource('src/example.tsx', '<p className={classFromServer}>Hi</p>').some((x) => x.kind === 'unresolved')).toBe(true);
     expect(inspectSource('src/example.ts', "const c = ['text', 'amber', tone].join('-');").some((x) => x.kind === 'unresolved')).toBe(true);
     expect(inspectSource('src/example.svelte', '<div>{@html html}</div>').some((x) => x.kind === 'unresolved')).toBe(true);
@@ -69,6 +72,7 @@ describe('amber text guard', () => {
   });
 
   it('detects encoded class tokens in script and Svelte attributes', () => {
+    expect(inspectSource('src/example.ts', String.raw`const c = 'dark:text-amber-600 text-\u0061mber-600';`).filter((x) => x.kind === 'weak')).toHaveLength(1);
     expect(inspectSource('src/example.ts', String.raw`const c = 'text-\u0061mber-600';`).some((x) => x.kind === 'weak')).toBe(true);
     expect(inspectSource('src/example.svelte', '<p class="text-&#97;mber-600">x</p>').some((x) => x.kind === 'weak')).toBe(true);
     expect(inspectSource('static/example.html', '<p class="text-&#97;mber-600">x</p>').some((x) => x.kind === 'unresolved')).toBe(true);
@@ -84,6 +88,7 @@ describe('amber text guard', () => {
     const exception = { ...one[0], reason: 'Existing tracked site.' };
     expect(validateFindings([...one, ...one], [exception])).not.toEqual([]);
     expect(validateFindings([], [exception])).not.toEqual([]);
+    expect(validateFindings(one, [{ ...exception, count: 0 }])).not.toEqual([]);
   });
 
   it('fails on unparseable Svelte and script input', () => {

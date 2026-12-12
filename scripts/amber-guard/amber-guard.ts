@@ -40,9 +40,19 @@ const signature = (source: string, start: number) => normalize(source.slice(sour
 export function inspectSource(file: string, source: string): Finding[] {
   const findings: Finding[] = [];
   const encodedTokens = (value: string, start: number, end: number): void => {
+    const raw = source.slice(start, end);
+    const rawCounts = new Map<string, number>();
+    for (const token of raw.matchAll(/(?<![\w-])text-amber-(?:50|[1-7]00)(?![\w-])/g)) {
+      const prefix = raw.slice(0, token.index).match(/([^\s"'`{}]+:)$/)?.[1] ?? '';
+      const key = prefix + token[0];
+      rawCounts.set(key, (rawCounts.get(key) ?? 0) + 1);
+    }
     for (const token of value.matchAll(/(?<![\w-])text-amber-(?:50|[1-7]00)(?![\w-])/g)) {
       const prefix = value.slice(0, token.index).match(/([^\s"'`{}]+:)$/)?.[1] ?? '';
-      if (prefix.split(':').includes('dark') || source.slice(start, end).includes(token[0])) continue;
+      if (prefix.split(':').includes('dark')) continue;
+      const key = prefix + token[0];
+      const count = rawCounts.get(key) ?? 0;
+      if (count) { rawCounts.set(key, count - 1); continue; }
       findings.push({ file, kind: 'weak', signature: `encoded ${token[0]} @ ${normalize(source.slice(start, end))}` });
     }
   };

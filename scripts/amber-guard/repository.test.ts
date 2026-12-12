@@ -18,6 +18,9 @@ describe('repository discovery', () => {
     writeFileSync(join(dir, 'new.svelte'), '<p class="text-sm text-amber-600">new</p>');
     writeFileSync(join(dir, 'color.ts'), "export const c = 'text-amber-700';");
     writeFileSync(join(dir, 'sample.test.ts'), "const example = 'text-amber-500';");
+    writeFileSync(join(dir, 'types.d.ts'), "declare const x: 'text-amber-500';");
+    mkdirSync(join(root, 'src', 'lib', 'test'), { recursive: true });
+    writeFileSync(join(root, 'src', 'lib', 'test', 'helper.ts'), "const x = 'text-amber-500';");
     mkdirSync(join(root, 'static'));
     writeFileSync(join(root, 'static', 'page.html'), '<p class="text-amber-600">static</p>');
     const found = inspectRepository(root);

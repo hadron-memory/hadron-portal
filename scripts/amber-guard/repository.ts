@@ -2,8 +2,8 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { inspectSource, type Finding } from './amber-guard';
 
-// src/ and static/ are the shipped portal source and assets; test/spec files,
-// declarations and test harnesses do not supply user-facing classes.
+// Scan src/ and static/, excluding test/spec files, declarations and the
+// src/lib/test/ helpers. Other harness files remain in the scan.
 // Unexpected symlinks fail closed.
 export function inspectRepository(root: string): Finding[] {
   const findings: Finding[] = [];
