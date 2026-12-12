@@ -3398,8 +3398,8 @@ export const AGENT_NODES_QUERY = /* GraphQL */ `
 // portal#3064 slice 2: Chatbot Control's row lists read id, loc, name, description and nodeType, and nothing else; no
 // content, abstract, data, tokens or edges. `memoryId` is kept so the list is filtered to the system memory.
 export const AGENT_SYSTEM_NODES_QUERY = /* GraphQL */ `
-  query AgentSystemNodes($limit: Int, $offset: Int, $memoryIds: [ID!]) {
-    findNodes(filter: { memoryRefs: $memoryIds }, limit: $limit, offset: $offset) {
+  query AgentSystemNodes($limit: Int, $offset: Int, $memoryIds: [ID!], $nodeType: String) {
+    findNodes(filter: { memoryRefs: $memoryIds, nodeType: $nodeType }, limit: $limit, offset: $offset) {
       hits {
         node {
           id
