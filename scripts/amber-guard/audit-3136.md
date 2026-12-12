@@ -57,7 +57,7 @@ Widths, heights, offsets and padding from numbers, constants or literals.
 
 ### B. Landing page brand literals (7 entries)
 
-**Acceptance:** after #3140, amber text takes ramp classes with `dark:` stops (`cor:brd:010:01`), with no new hex or side palette; the remaining bindings (borders, fills, tile tint) have reasons that name them as non-text.
+**Acceptance:** after #3140, amber text takes ramp classes with `dark:` stops (`hrn:node:hadronmemory.com:specs:cor:brd:010:01`), with no new hex or side palette; the remaining bindings (borders, fills, tile tint) have reasons that name them as non-text.
 **Depends on:** #3140.
 
 | File | Exact baseline signature | Count | Producer | Render context | Declarations that can result | Type and trust boundary |
