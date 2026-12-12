@@ -351,7 +351,7 @@
             {result}
             actionRef={selected.urn}
             withdraw={false}
-          onsend={() => sending(selected.id)}
+            onsend={() => sending(selected.id)}
           />
         {/key}
       {/if}
