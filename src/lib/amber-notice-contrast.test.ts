@@ -236,3 +236,11 @@ it('the queued task chip uses the AA light amber and preserves its dark class', 
   expect(classes).toContain('dark:text-amber-300');
   expect(classes.some((c) => c.startsWith('bg-amber-'))).toBe(false);
 });
+
+it('the fixed text also clears AA on the explicit neutral and alarm surfaces', () => {
+  // White is the lightest possible opaque surface; red-50 is the task-history alarm card.
+  expect((1.05) / (token('amber-800') + 0.05)).toBeGreaterThanOrEqual(4.5);
+  expect(ratio('amber-800', 'red-50')).toBeGreaterThanOrEqual(4.5);
+  expect(ratio('amber-300', 'red-950')).toBeGreaterThanOrEqual(4.5);
+  expect(ratio('amber-400', 'zinc-900')).toBeGreaterThanOrEqual(4.5);
+});
