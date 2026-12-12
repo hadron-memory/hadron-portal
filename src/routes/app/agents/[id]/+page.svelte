@@ -609,8 +609,9 @@
   });
 
   // portal#3152: a refused Approve is held here, above the boot tab, so the reload that follows it (and a
-  // tab that leaves source mode) cannot take it away. It belongs to one Agent: nothing is restored on return,
-  // and a late answer is dropped by superforms, which empties its handlers when the Agent's tab is torn down.
+  // tab that leaves source mode) cannot take it away. It belongs to one Agent: nothing is restored on return.
+  // A late answer cannot put one here: a torn-down tab's handlers are emptied, and the next Agent's form has
+  // another id, so superforms does not apply the result to it either.
   let bootRefusal = $state<string | null>(null);
   const bootAgentId = $derived(data.agent.id);
   $effect.pre(() => {
