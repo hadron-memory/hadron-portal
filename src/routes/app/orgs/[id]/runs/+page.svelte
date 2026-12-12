@@ -255,7 +255,7 @@
     </div>
   {:else}
     {#if data.truncated}
-      <p class="text-sm text-amber-600 dark:text-amber-400">
+      <p class="text-sm text-amber-800 dark:text-amber-400">
         {data.sort
           ? t(
               data.dir === 'asc' ? 'org-runs.truncated.duration-asc' : 'org-runs.truncated.duration-desc',

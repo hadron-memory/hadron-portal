@@ -16,13 +16,13 @@ const row = (i: number) => ({
   source: null, owner: { id: 'u1', kind: 'USER', name: 'Test', urn: null }, assignee: null,
   startBy: null, createdAt: '2026-10-29T00:00:00Z', updatedAt: null, tags: [],
 });
-const data = (over: Record<string, unknown> = {}, tasks = 3, capped = false) => ({
+const data = (over: Record<string, unknown> = {}, tasks = 3) => ({
   app: { id: 'app-1', name: 'Team', urn: 'hrn:app:acme.com:team', organizationId: null },
   view: 'board', filter: 'ended', text: 'needle', boardLimit: 200, loadedAt: '2026-10-29T00:00:00Z', impersonating: null,
-  board: { kind: 'ok', value: { capped, tasks: Array.from({ length: tasks }, (_, i) => row(i)) } }, ...over,
+  board: { kind: 'ok', value: { tasks: Array.from({ length: tasks }, (_, i) => row(i)) } }, ...over,
 });
-async function mount(over = {}, tasks = 3, capped = false) {
-  const m = mountComponent(Harness as never, { initial: data(over, tasks, capped) } as never) as Mounted<any>;
+async function mount(over = {}, tasks = 3) {
+  const m = mountComponent(Harness as never, { initial: data(over, tasks) } as never) as Mounted<any>;
   mounted.push(m); await tick(4); return m;
 }
 const live = (m: Mounted<any>) => [...m.target.querySelectorAll('[role=status]')];
@@ -34,10 +34,11 @@ describe('loaded-count wording (portal#1403)', () => {
     expect(text(m)).toContain(copy);
     expect(text(m)).not.toMatch(/\d+ tasks shown/);
   });
-  it('stays a loaded count, never an exact total, when capped', async () => {
-    const m = await mount({}, 200, true);
-    expect(text(m)).toContain('Tasks shown: 200');
-    expect(live(m)[0].textContent).not.toMatch(/\bof \d+|total/i);
+  // portal#3092: the server counts now (agentTasksPage), so a paged board states the range of its total.
+  it('past one page, names the range it shows and the server’s total', async () => {
+    const m = mountComponent(Harness as never, { initial: data({ board: { kind: 'ok', value: { tasks: Array.from({ length: 50 }, (_, i) => row(i)), total: 230, hasMore: true, page: 1, pageSize: 50 } } }) } as never) as Mounted<any>;
+    mounted.push(m); await tick(4);
+    expect(text(m)).toContain('Tasks shown: 1–50 of 230');
   });
 });
 
@@ -48,13 +49,12 @@ describe('one coherent live region (portal#1403)', () => {
   // guarantee is about the region that carries the count, not the whole page.
   const countRegions = (m: Mounted<any>) => live(m).filter((r) => /Tasks shown/.test(r.textContent ?? ''));
 
-  it('count, cap notice and empty explanation share ONE status region (empty + capped)', async () => {
-    const m = await mount({}, 0, true);
+  it('count and empty explanation share ONE status region', async () => {
+    const m = await mount({}, 0);
     expect(countRegions(m)).toHaveLength(1);
     const t = countRegions(m)[0].textContent!;
     expect(t).toContain('Tasks shown: 0');
     expect(t).toContain('No matching tasks');
-    expect(t).toContain('There may be more');
   });
   it('a plain loaded board announces through one region too', async () => {
     const m = await mount({}, 3);
@@ -86,15 +86,11 @@ describe('no-match copy names the scope and the way out (portal#1403)', () => {
   });
 });
 
-describe('cap notice fits the state (portal#1403)', () => {
-  it('with a search it says narrow the search', async () => {
-    const m = await mount({}, 200, true);
-    expect(text(m)).toContain('There may be more; narrow the search.');
-  });
-  it('with no search it points at the status filter or a search', async () => {
-    const m = await mount({ text: '' }, 200, true);
-    expect(text(m)).toContain('There may be more; narrow the status filter or search.');
-    expect(text(m)).not.toContain('narrow the search.');
+describe('no cap notice (portal#3092)', () => {
+  // The first-200 cap and its "There may be more" notice are gone: the board pages past 200.
+  it('a full page says nothing about a cap', async () => {
+    const m = await mount({ text: '' }, 50);
+    expect(text(m)).not.toContain('There may be more');
   });
 });
 

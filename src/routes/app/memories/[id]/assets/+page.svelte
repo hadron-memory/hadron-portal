@@ -171,7 +171,7 @@
     </LiveRegion>
 
     {#if data.truncated}
-      <p class="text-sm text-amber-600 dark:text-amber-400">
+      <p class="text-sm text-amber-800 dark:text-amber-400">
         {t('memory-assets.truncated', 'Showing {shown} of {total} files. Search and sorting apply to these {shown}.', { shown: rows.length, total: data.total })}
       </p>
     {/if}

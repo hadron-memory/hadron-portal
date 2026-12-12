@@ -561,7 +561,7 @@
                           <span>{t('node-list.comment-on', 'on')} <span data-testid="comment-hit-target" class="font-medium">{n.comment.target.name}</span></span>
                           <Urn value={n.comment.target.urn} type="node" size={8} />
                         </div>
-                        <div data-testid="comment-hit-anchor" class={hit.anchor.current ? '' : 'text-amber-700 dark:text-amber-400'}>{hit.anchor.text}</div>
+                        <div data-testid="comment-hit-anchor" class={hit.anchor.current ? '' : 'text-amber-800 dark:text-amber-400'}>{hit.anchor.text}</div>
                       </div>
                     {/if}
                     {#if snippets?.[n.id]}

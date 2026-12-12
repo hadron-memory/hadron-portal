@@ -19,6 +19,7 @@
     value = $bindable(''),
     other = '',
     leading = [],
+    fallbackOptions = [],
     workers,
     people,
     peopleWithheld = false,
@@ -33,6 +34,8 @@
     value?: string;
     other?: string;
     leading?: Option[];
+    /** Options the lists do not hold but the current value names (a worker no longer listed), kept so a resubmit sends the same party. */
+    fallbackOptions?: Option[];
     workers: { id: string; name: string; role: string | null; urn: string | null }[];
     people: { id: string; handle: string | null; name: string | null }[];
     /** portal#1148: the member roster is withheld from this viewer; say so rather than offer no People silently. */
@@ -62,6 +65,9 @@
   >
     {#if !leading.length}<option value="" disabled selected={value === ''}>{t('app.tasks.write.choose', 'Choose…')}</option>{/if}
     {#each leading as o (o.value)}
+      <option value={o.value} selected={value === o.value}>{o.label}</option>
+    {/each}
+    {#each fallbackOptions as o (o.value)}
       <option value={o.value} selected={value === o.value}>{o.label}</option>
     {/each}
     {#if shownWorkers.length}

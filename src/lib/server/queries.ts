@@ -6015,9 +6015,14 @@ export const AGENT_TASKS_APP_QUERY = /* GraphQL */ `
 
 export const AGENT_TASKS_BOARD_QUERY = /* GraphQL */ `
   ${AGENT_TASK_ROW_FIELDS}
-  query AgentTasksBoard($appRef: ID!, $status: [AgentTaskStatus!], $queued: Boolean, $limit: Int, $text: String, $overdue: Boolean, $tagsAll: [String!], $rootsOnly: Boolean = true, $unresolvedFindings: Boolean) {
-    agentTasks(appRef: $appRef, rootsOnly: $rootsOnly, status: $status, queued: $queued, limit: $limit, text: $text, overdue: $overdue, tagsAll: $tagsAll, unresolvedFindings: $unresolvedFindings) {
-      ...AgentTaskRowFields
+  query AgentTasksBoard($appRef: ID!, $status: [AgentTaskStatus!], $queued: Boolean, $limit: Int, $offset: Int, $text: String, $overdue: Boolean, $tagsAll: [String!], $rootsOnly: Boolean = true, $unresolvedFindings: Boolean, $owner: AgentTaskPartyInput, $assignee: AgentTaskPartyInput) {
+    # portal#3092: the paged read. total and hasMore come from one snapshot with the rows, under the same read gate.
+    agentTasksPage(appRef: $appRef, rootsOnly: $rootsOnly, status: $status, queued: $queued, limit: $limit, offset: $offset, text: $text, overdue: $overdue, tagsAll: $tagsAll, unresolvedFindings: $unresolvedFindings, owner: $owner, assignee: $assignee) {
+      items {
+        ...AgentTaskRowFields
+      }
+      total
+      hasMore
     }
   }
 `;
@@ -6272,6 +6277,30 @@ export const AGENT_ALARMS_IN_EFFECT_QUERY = /* GraphQL */ `
       acknowledgedBy { id kind name urn }
       wakes { chainIndex dueAt wokenAt owner { id kind name urn } }
       payload
+    }
+  }
+`;
+
+
+// portal#3092: one task's alarms in effect (hrn:node:hadronmemory.com:specs:cor:agt:050:20), read apart from its history. The server applies
+// the in-effect filter before cutting the page, so a short page is the whole list and hasMore says otherwise.
+// Its own document, like the App-wide read above, so a server older than the argument costs only this block.
+export const TASK_ALARMS_IN_EFFECT_QUERY = /* GraphQL */ `
+  query TaskAlarmsInEffect($appRef: ID!, $taskRef: ID!, $before: ID, $limit: Int) {
+    agentTeamEventsPage(appRef: $appRef, taskRef: $taskRef, alarmsInEffect: true, newestFirst: true, before: $before, limit: $limit) {
+      events {
+        id
+        type
+        severity
+        taskId
+        createdAt
+        subjectWorker { id kind name urn }
+        acknowledgedAt
+        acknowledgedBy { id kind name urn }
+        wakes { chainIndex dueAt wokenAt owner { id kind name urn } }
+        payload
+      }
+      hasMore
     }
   }
 `;
@@ -6700,6 +6729,25 @@ export const WITHDRAW_QUESTION_MUTATION = /* GraphQL */ `
   ${QUESTION_CARD_FIELDS}
   mutation WithdrawQuestion($ref: ID!, $reason: String!, $expectedRevision: Int!) {
     withdrawQuestion(ref: $ref, reason: $reason, expectedRevision: $expectedRevision) { ...QuestionCardFields }
+  }
+`;
+
+/**
+ * portal#3091: the OPEN questions the caller decides, across every memory they can read (`awaitingMe`; the server
+ * returns nothing to an impersonated session). The card's fields, plus the memory's App, which the card does not carry:
+ * `appId` says whether the memory belongs to one at all, `app` is null when the caller may not read that App.
+ * hrn:node:hadronmemory.com:specs:cor:dmo:140:09.
+ */
+export const WAITING_QUESTIONS_QUERY = /* GraphQL */ `
+  ${QUESTION_CARD_FIELDS}
+  query WaitingQuestions($limit: Int, $sort: QuestionSort) {
+    questions(awaitingMe: true, limit: $limit, sort: $sort) {
+      total
+      items {
+        ...QuestionCardFields
+        node { memory { id appId app { id name urn } } }
+      }
+    }
   }
 `;
 

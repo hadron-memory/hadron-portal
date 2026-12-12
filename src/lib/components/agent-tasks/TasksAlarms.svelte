@@ -310,7 +310,7 @@
           <span class="text-zinc-700 dark:text-zinc-300">{row.status}</span>
         {:else}
           <div class="flex flex-col gap-1">
-            <span class="font-medium text-amber-700 dark:text-amber-300">{row.status}</span>
+            <span class="font-medium text-amber-800 dark:text-amber-300">{row.status}</span>
             {#if !impersonating}
               <form method="POST" action={acknowledgeHref()}>
                 <input type="hidden" name="eventId" value={a.id} />

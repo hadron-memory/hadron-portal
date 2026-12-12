@@ -1,6 +1,6 @@
 import { error, isHttpError, json } from '@sveltejs/kit';
 import { gqlClient } from '$lib/server/api';
-import { canonicalTaskRef, loadHistory, loadReview, loadWriteCandidates } from '$lib/server/agent-tasks';
+import { canonicalTaskRef, loadHistory, loadReview, loadTaskAlarmsInEffect, loadWriteCandidates } from '$lib/server/agent-tasks';
 import { taskClonesPage, taskDependencies } from '$lib/server/task-planning';
 import { taskFindingsPage } from '$lib/server/task-findings';
 import { fetchAllItems } from '$lib/server/paginate';
@@ -30,6 +30,9 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
     const { appId, taskId } = await canonicalTaskRef(client, params.appId, params.taskId);
     const failed = { kind: 'failed' } as const;
     switch (section) {
+      case 'alarms':
+        // portal#3092: a hung read is the section's failed value, so the block says it couldn't load rather than nothing.
+        return json(await withTimeout(loadTaskAlarmsInEffect(client, appId, taskId), OPTIONAL_LIST_TIMEOUT_MS, failed), { headers });
       case 'history':
         // portal#2263 (Jack P2#3): a hung history read is the section's failed value, never an endless "Loading…".
         return json(await withTimeout(loadHistory(client, appId, taskId), OPTIONAL_LIST_TIMEOUT_MS, failed), { headers });

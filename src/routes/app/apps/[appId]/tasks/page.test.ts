@@ -154,13 +154,15 @@ describe('board', () => {
     expect(html).toMatch(/href="\/app\/apps\/app-1\/tasks"[^>]*>Active</);
   });
 
-  it('starts on a page size the rows-per-page menu offers (20)', () => {
-    expect(board()).toMatch(/<option value="20"[^>]*selected/);
+  it('offers no rows-per-page menu: the server pager is the only pagination (portal#3092)', () => {
+    expect(board()).not.toMatch(/<option value="20"/);
   });
 
-  it('a full page says there may be more', () => {
-    const html = board({ board: { kind: 'ok', value: { capped: true, tasks: [task()] } } });
-    expect(html).toContain('There may be more; narrow the status filter or search.');
+  it('a board with more pages names the range, the total and Next page (portal#3092)', () => {
+    const html = board({ board: { kind: 'ok', value: { tasks: [task()], total: 230, hasMore: true, page: 1, pageSize: 50 } } });
+    expect(html).toContain('Tasks shown: 1–1 of 230');
+    expect(html).toContain('Next page');
+    expect(html).not.toContain('There may be more');
   });
 
   it('a failed read is an alert, never an empty list', () => {

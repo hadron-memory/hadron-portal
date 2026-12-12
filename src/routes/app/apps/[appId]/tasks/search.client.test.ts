@@ -8,7 +8,7 @@ afterEach(() => { while (mounted.length) mounted.pop()!.unmount(); localStorage.
 const data = (over: Record<string, unknown> = {}) => ({
   app: { id: 'app-1', name: 'Team', urn: 'hrn:app:acme.com:team', organizationId: null },
   view: 'board', filter: 'all', text: 'description-needle', boardLimit: 200, loadedAt: '2026-10-29T00:00:00Z', impersonating: null,
-  board: { kind: 'ok', value: { capped: false, tasks: Array.from({ length: 45 }, (_, i) => ({
+  board: { kind: 'ok', value: { capped: false, tasks: Array.from({ length: 130 }, (_, i) => ({
     id: `t${i}`, title: `Task ${i}`, parentTaskId: null, status: 'STARTED', queued: false, waitingOnChildren: false,
     source: null, owner: { id: 'u1', kind: 'USER', name: 'Test', urn: null }, assignee: null,
     startBy: null, createdAt: '2026-10-29T00:00:00Z', updatedAt: null, tags: [],
@@ -74,36 +74,56 @@ describe('task board native search', () => {
     expect(new FormData(f).get('text')).toBe('');
     expect(input.disabled).toBe(false);
   });
-  it.each([{ text: 'new' }, { text: '' }, { filter: 'ended' }, { app: { id: 'app-2', name: 'Other', urn: 'hrn:app:acme.com:other', organizationId: null } }])('resets page position on search/clear/status/App navigation (%j)', async (next) => {
-    const m = await mount();
-    button(m, 'Next').click(); await tick(2);
-    expect(m.target.textContent).toContain('Page 2 of 3');
-    (m.instance.navigate as (next: unknown) => void)(data(next)); await tick(3);
-    expect(m.target.textContent).toContain('Page 1 of 3');
-    expect(m.target.querySelector<HTMLInputElement>('[name=text]')?.value).toBe(next.text ?? 'description-needle');
+  // portal#3092: the server pager is the only pagination; the table's own footer and rows-per-page control are off.
+  it('has no local rows-per-page control, and shows every row of a server page', async () => {
+    const m = await mount({ board: { kind: 'ok', value: { tasks: data().board.value.tasks.slice(0, 50), total: 130, hasMore: true, page: 1, pageSize: 50 } } });
+    expect(m.target.querySelector('[data-testid=table-footer]')).toBeNull();
+    expect(m.target.querySelector('select[aria-label*="per page" i], select[aria-label*="rows" i]')).toBeNull();
+    expect(m.target.querySelectorAll('tbody tr')).toHaveLength(50);
   });
-  it('keeps page position for a refresh of the same slice', async () => {
-    const m = await mount(); button(m, 'Next').click(); await tick(2);
-    (m.instance.navigate as (next: unknown) => void)(data({ loadedAt: '2026-10-29T01:00:00Z' })); await tick(3);
-    expect(m.target.textContent).toContain('Page 2 of 3');
+  // portal#3112: the old local-pager tests started from page 1 of one big slice; these start from a later SERVER page.
+  const laterPage = (over: Record<string, unknown> = {}) => data({
+    board: { kind: 'ok', value: { tasks: data().board.value.tasks.slice(0, 50), total: 230, hasMore: true, page: 3, pageSize: 50 } }, ...over,
   });
-  it('keeps the current page reachable when a same-slice refresh shrinks to one page', async () => {
-    const m = await mount(); button(m, 'Next').click(); await tick(2);
-    expect(m.target.textContent).toContain('Page 2 of 3');
-    const next = data(); next.board.value.tasks = next.board.value.tasks.slice(0, 2);
-    (m.instance.navigate as (next: unknown) => void)(next); await tick(3);
-    expect(m.target.querySelectorAll('tbody tr')).toHaveLength(2);
-    expect(m.target.textContent).toContain('Task 0');
+  it('from a later server page, search, clear and the status buckets start again at page 1', async () => {
+    const m = await mount(laterPage({ text: 'needle' }));
+    expect(m.target.textContent).toContain('Page 3 of 5');
+    const f = m.target.querySelector('form')!;
+    expect(f.querySelector('[name=page]')).toBeNull();
+    for (const label of ['Clear', 'Ended']) {
+      const a = [...m.target.querySelectorAll('a')].find((x) => x.textContent === label)!;
+      expect(new URL(a.href).searchParams.has('page')).toBe(false);
+    }
   });
-  it('clamps to the last remaining page rather than discarding a valid range', async () => {
-    const m = await mount(); button(m, 'Next').click(); await tick(2);
-    button(m, 'Next').click(); await tick(2);
-    expect(m.target.textContent).toContain('Page 3 of 3');
-    const next = data(); next.board.value.tasks = next.board.value.tasks.slice(0, 25);
-    (m.instance.navigate as (next: unknown) => void)(next); await tick(3);
-    expect(m.target.querySelectorAll('tbody tr')).toHaveLength(5);
-    expect(m.target.textContent).toContain('Page 2 of 2');
-    expect(m.target.textContent).toContain('Task 20');
+  it('from a later server page, the pager links keep the filters and move one page', async () => {
+    const m = await mount(laterPage({ text: 'needle' }));
+    const hrefs = Object.fromEntries(['Previous page', 'Next page'].map((l) => [l, new URL([...m.target.querySelectorAll('a')].find((x) => x.textContent === l)!.href)]));
+    expect(hrefs['Previous page'].searchParams.get('page')).toBe('2');
+    expect(hrefs['Next page'].searchParams.get('page')).toBe('4');
+    for (const u of Object.values(hrefs)) { expect(u.searchParams.get('text')).toBe('needle'); expect(u.searchParams.get('status')).toBe('all'); }
+  });
+  it('from a later server page, an App change or a refresh shows the rows it was given', async () => {
+    const rows = (tag: string) => data().board.value.tasks.slice(0, 50).map((t: any, i: number) => ({ ...t, id: `${tag}${i}`, title: `${tag} row ${i}` }));
+    const page = (tag: string, over: Record<string, unknown> = {}) => laterPage({ board: { kind: 'ok', value: { tasks: rows(tag), total: 230, hasMore: true, page: 3, pageSize: 50 } }, ...over });
+    const m = await mount(page('first'));
+    expect(m.target.textContent).toContain('first row 0');
+    (m.instance.navigate as (next: unknown) => void)(page('other', { app: { id: 'app-2', name: 'Other', urn: 'hrn:app:acme.com:other', organizationId: null } })); await tick(3);
+    expect(m.target.querySelectorAll('tbody tr')).toHaveLength(50);
+    expect(m.target.textContent).toContain('other row 0');
+    expect(m.target.textContent).not.toContain('first row 0');
+    expect(m.target.textContent).toContain('Page 3 of 5');
+    (m.instance.navigate as (next: unknown) => void)(page('fresh', { app: { id: 'app-2', name: 'Other', urn: 'hrn:app:acme.com:other', organizationId: null }, loadedAt: '2026-10-29T01:00:00Z' })); await tick(3);
+    expect(m.target.querySelectorAll('tbody tr')).toHaveLength(50);
+    expect(m.target.textContent).toContain('fresh row 0');
+    expect(m.target.textContent).not.toContain('other row 0');
+    expect(m.target.textContent).toContain('Page 3 of 5');
+  });
+  it('names an unlisted worker in the owner and assignee pickers as a worker (portal#3112)', async () => {
+    const m = await mount({ owner: 'worker:gone1', assignee: 'worker:gone2', candidates: { workers: [], people: [], peopleWithheld: false, peopleFailed: false } });
+    const sel = (id: string) => m.target.querySelector<HTMLSelectElement>(`#${id}`)!;
+    expect(sel('task-board-owner').selectedOptions[0].textContent).toBe('gone1 (worker)');
+    expect(sel('task-board-assignee').selectedOptions[0].textContent).toBe('gone2 (worker)');
+    expect(sel('task-board-owner').value).toBe('worker:gone1');
   });
   it('does not apply a legacy saved local filter over server description matches', async () => {
     const saved = await localStorageViewStore.create('app-tasks:board', 'Legacy', { globalFilter: 'unmatchable-title' } as never);

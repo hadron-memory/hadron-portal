@@ -4,7 +4,7 @@
  * BEFORE any section read, and a section the endpoint doesn't know is a 400 that reads nothing.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AGENT_TASK_EVENTS_QUERY, AGENT_TASK_REF_QUERY, AGENT_TASKS_APP_QUERY, MEMORIES_QUERY, TEAM_ROSTER_QUERY, APP_PEOPLE_QUERY } from '$lib/server/queries';
+import { TASK_ALARMS_IN_EFFECT_QUERY, AGENT_TASK_EVENTS_QUERY, AGENT_TASK_REF_QUERY, AGENT_TASKS_APP_QUERY, MEMORIES_QUERY, TEAM_ROSTER_QUERY, APP_PEOPLE_QUERY } from '$lib/server/queries';
 import { OPTIONAL_LIST_TIMEOUT_MS } from '$lib/server/with-timeout';
 import { GET } from './[taskId]/sections/+server';
 
@@ -22,6 +22,7 @@ beforeEach(() => {
     if (q === AGENT_TASKS_APP_QUERY) return { app };
     if (q === AGENT_TASK_REF_QUERY) return { agentTask: { id: 't1', appId: 'app-1' } };
     if (q === AGENT_TASK_EVENTS_QUERY) return { agentTeamEvents: [] };
+    if (q === TASK_ALARMS_IN_EFFECT_QUERY) return { agentTeamEventsPage: { events: [], hasMore: false } };
     if (q === TEAM_ROSTER_QUERY) return { teamRoster: { workers: [{ worker: { id: 'w1', name: 'Dara', urn: 'hrn:worker:a:b:dara' }, role: 'eng', family: 'claude', freeFamilies: [], launchableFamilies: [], unavailableFamilies: [] }] } };
     if (q === APP_PEOPLE_QUERY) return { app: { members: [] } };
     if (q === MEMORIES_QUERY) return { memories: [] };
@@ -101,5 +102,26 @@ describe('sections endpoint (portal#2261)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('alarms section (portal#3092)', () => {
+  it('reads the task’s alarms in effect, private and uncached', async () => {
+    const r = await get('alarms');
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(await r.json()).toEqual({ kind: 'ok', value: { alarms: [], hasMore: false } });
+    expect(request.mock.calls.map((c) => c[0])).toContain(TASK_ALARMS_IN_EFFECT_QUERY);
+  });
+  it('an unreadable task is the neutral 404 before the alarms read', async () => {
+    request.mockImplementation(async (q: string) => { if (q === AGENT_TASKS_APP_QUERY) return { app }; if (q === AGENT_TASK_REF_QUERY) return { agentTask: null }; throw new Error('read past the gate'); });
+    await expect(get('alarms')).rejects.toMatchObject({ status: 404 });
+  });
+  it('a failing read is the failed VALUE, never an empty list', async () => {
+    request.mockImplementation(async (q: string) => {
+      if (q === AGENT_TASKS_APP_QUERY) return { app };
+      if (q === AGENT_TASK_REF_QUERY) return { agentTask: { id: 't1', appId: 'app-1' } };
+      throw new Error('down');
+    });
+    expect(await (await get('alarms')).json()).toEqual({ kind: 'failed' });
   });
 });

@@ -11,6 +11,10 @@ import { SvelteSet } from 'svelte/reactivity';
  *   to the surface's status region (given `tabindex="-1"` so it can take focus).
  * - Focus the reader moved elsewhere while the read ran is left where it is.
  *
+ * A form submit (portal#3111) passes `keepControl`: kit resets focus to <body> when it applies a successful action, so
+ * the control can still be there and no longer focused, and focus goes back to it. A press elsewhere on the page while
+ * the write ran counts as the reader leaving, even when it lands on nothing focusable.
+ *
  * The surface renders its control while `status === 'error' || retry.pending`, so the control is not unmounted by the
  * `loading` state the read passes through, and binds `aria-disabled={retry.ariaDisabled()}`.
  */
@@ -53,6 +57,7 @@ export class RetryFocus {
     target: () => MaybePromise<HTMLElement | null | undefined>,
     region: () => MaybePromise<HTMLElement | null | undefined>,
     key = '',
+    { keepControl = false }: { keepControl?: boolean } = {},
   ): Promise<void> {
     if (this.active.has(key)) return;
     const generation = this.generation;
@@ -61,8 +66,11 @@ export class RetryFocus {
     // The listener stays on through the final render (`tick()`), so focus assigned there counts too.
     let movedAway = false;
     // Coming back to the control ends the departure: that focus is the control's again.
-    const onFocusIn = (e: FocusEvent) => { movedAway = e.target !== control; };
+    // <body> taking focus is kit's reset after an action, never the reader's move.
+    const onFocusIn = (e: FocusEvent) => { if (e.target !== document.body) movedAway = e.target !== control; };
+    const onPointerDown = (e: Event) => { movedAway = !control.contains(e.target as Node); };
     document.addEventListener('focusin', onFocusIn);
+    if (keepControl) document.addEventListener('pointerdown', onPointerDown, true);
     try {
       try {
         await read();
@@ -72,15 +80,16 @@ export class RetryFocus {
       await tick();
       if (generation !== this.generation || movedAway) return;
       // Still in the document: the read failed (or left the control), and it kept its own focus.
-      if (control.isConnected) return;
+      if (control.isConnected && !keepControl) return;
       // Decide once, right before the handoff. Focus on <body> is eligible however Retry was activated: Safari does not
       // focus a button on a mouse click, and #3074 moves focus on success all the same. Focus anywhere else is the reader's.
       const at = document.activeElement;
       if (at && at !== document.body) return;
       // A target that cannot take focus (a link in a collapsed pane) is no target: fall through to the region.
       // A target may need the surface to change first (a row scrolled into a virtual window), so it can wait; the reader's
-      // focus is checked again after the wait, and nothing has moved on their behalf before then.
-      for (const find of [target, region]) {
+      // focus is checked again after the wait, and nothing has moved on their behalf before then. The control itself is the
+      // first candidate while it is still in the document (a form submit that kept it, portal#3111).
+      for (const find of [() => (control.isConnected ? control : null), target, region]) {
         const to = await find();
         // The surface may have been replaced while the lookup waited: its target belongs to the old one.
         if (generation !== this.generation || movedAway) return;
@@ -93,6 +102,7 @@ export class RetryFocus {
       }
     } finally {
       document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('pointerdown', onPointerDown, true);
     }
   }
 }

@@ -51,7 +51,7 @@
               · {t('node.signatures.passkey', 'passkey "{label}"', { label: r.passkeyLabel })}
             </span>
             {#if r.passkeyRevokedAt}
-              <span data-testid="signature-passkey-revoked" class="text-amber-700 dark:text-amber-300">
+              <span data-testid="signature-passkey-revoked" class="text-amber-800 dark:text-amber-300">
                 · {t('node.signatures.passkey-revoked', 'passkey revoked on {when}', { when: new Date(r.passkeyRevokedAt).toLocaleString() })}
               </span>
             {/if}

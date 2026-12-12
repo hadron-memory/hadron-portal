@@ -637,7 +637,7 @@
            absent — the picker is withheld rather than offered over an
            incomplete catalogue. -->
       {#if data.availableMemoriesDegraded}
-        <p role="alert" class="text-sm text-amber-700 dark:text-amber-300">{t('org-memories.available.load-failed', "Couldn't load the public memories list just now — this is a temporary error, not an empty catalogue. Try refreshing the page.")}</p>
+        <p role="alert" class="text-sm text-amber-800 dark:text-amber-300">{t('org-memories.available.load-failed', "Couldn't load the public memories list just now — this is a temporary error, not an empty catalogue. Try refreshing the page.")}</p>
       {:else if data.availableMemories.length === 0}
         <p class="text-sm text-zinc-500">No public memories available to subscribe to.</p>
       {:else}

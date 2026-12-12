@@ -152,7 +152,7 @@
     </p>
     <LiveRegion>
     {#if duplicate}
-      <p class="text-sm text-amber-700 dark:text-amber-400">{t('agent.member-roles.duplicate', '“{role}” is already in the list.', { role: duplicate })}</p>
+      <p class="text-sm text-amber-800 dark:text-amber-400">{t('agent.member-roles.duplicate', '“{role}” is already in the list.', { role: duplicate })}</p>
     {/if}
     </LiveRegion>
     <p class="sr-only" role="status" aria-live="polite">{announcement}</p>
@@ -164,7 +164,7 @@
     <LiveRegion>
       {#if !fieldError && !failure}
         {#if empty}
-          <p class="text-sm text-amber-700 dark:text-amber-400">{t('agent.member-roles.at-least-one', 'An Agent needs at least one role.')}</p>
+          <p class="text-sm text-amber-800 dark:text-amber-400">{t('agent.member-roles.at-least-one', 'An Agent needs at least one role.')}</p>
         {:else if saved && !changed}
           <p class="text-sm text-emerald-700 dark:text-emerald-400">{saved}</p>
         {/if}

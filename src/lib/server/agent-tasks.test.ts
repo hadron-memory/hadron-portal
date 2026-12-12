@@ -5,8 +5,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GraphQLClient } from 'graphql-request';
-import { AGENT_TASK_DETAIL_QUERY, APP_PEOPLE_QUERY, AGENT_ALARMS_QUERY, AGENT_ALARMS_IN_EFFECT_QUERY, AGENT_TASK_ANCESTOR_QUERY, AGENT_TASK_EVENTS_QUERY, AGENT_TASK_REF_QUERY, AGENT_TASKS_BOARD_QUERY, PULL_REQUEST_READINESS_QUERY, TASK_REVIEW_EVENTS_QUERY, TEAM_ROSTER_QUERY } from '$lib/server/queries';
-import { loadWriteCandidates, ALARMS_PAGE_SIZE, BOARD_LIMIT, HISTORY_LIMIT, loadAlarms, loadAncestors, loadBoard, loadHistory, loadReview, loadRoster, loadTree, hydrateTaskRefs, canonicalTaskId, HYDRATE_CONCURRENCY } from './agent-tasks';
+import { AGENT_TASK_DETAIL_QUERY, APP_PEOPLE_QUERY, AGENT_ALARMS_QUERY, AGENT_ALARMS_IN_EFFECT_QUERY, AGENT_TASK_ANCESTOR_QUERY, AGENT_TASK_EVENTS_QUERY, AGENT_TASK_REF_QUERY, AGENT_TASKS_BOARD_QUERY, TASK_ALARMS_IN_EFFECT_QUERY, PULL_REQUEST_READINESS_QUERY, TASK_REVIEW_EVENTS_QUERY, TEAM_ROSTER_QUERY } from '$lib/server/queries';
+import { loadWriteCandidates, ALARMS_PAGE_SIZE, BOARD_PAGE_SIZE, HISTORY_LIMIT, loadAlarms, loadAncestors, loadBoard, loadHistory, loadReview, loadRoster, loadTree, loadTaskAlarmsInEffect, TASK_ALARMS_PAGE_SIZE, TASK_ALARMS_MAX_PAGES, hydrateTaskRefs, canonicalTaskId, HYDRATE_CONCURRENCY } from './agent-tasks';
 import { selectsFieldPath } from '$lib/test/graphql-selection';
 
 const request = vi.fn();
@@ -18,42 +18,75 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
+const pageOf = (items: unknown[] = [], total = items.length, hasMore = false) => ({ agentTasksPage: { items, total, hasMore } });
+
 describe('loadBoard', () => {
-  it('reads roots only, with the filter’s arguments and the cap', async () => {
-    request.mockResolvedValueOnce({ agentTasks: [] });
+  it('reads one server page of roots, with the filter’s arguments, page size 50 and offset 0', async () => {
+    request.mockResolvedValueOnce(pageOf());
     await loadBoard(client, 'app-1', 'backlog');
-    expect(request).toHaveBeenCalledWith(AGENT_TASKS_BOARD_QUERY, { appRef: 'app-1', status: ['BACKLOG'], limit: BOARD_LIMIT });
+    expect(request).toHaveBeenCalledWith(AGENT_TASKS_BOARD_QUERY, { appRef: 'app-1', status: ['BACKLOG'], limit: BOARD_PAGE_SIZE, offset: 0 });
+    expect(BOARD_PAGE_SIZE).toBe(50);
     // portal#1643: roots only stays the default (a variable defaulting to true), so no filter sends it.
     expect(AGENT_TASKS_BOARD_QUERY).toContain('$rootsOnly: Boolean = true');
     expect(AGENT_TASKS_BOARD_QUERY).toContain('rootsOnly: $rootsOnly');
+    // portal#3092: the paged read, which carries total and hasMore from one snapshot.
+    expect(AGENT_TASKS_BOARD_QUERY).toContain('agentTasksPage(');
+    expect(AGENT_TASKS_BOARD_QUERY).toMatch(/items\s*{\s*\.\.\.AgentTaskRowFields/);
+    expect(AGENT_TASKS_BOARD_QUERY).toMatch(/\btotal\b/);
+    expect(AGENT_TASKS_BOARD_QUERY).toMatch(/\bhasMore\b/);
+  });
+
+  // portal#3092: past the first 200, by offset.
+  it('page N reads offset (N-1) * 50', async () => {
+    request.mockResolvedValueOnce(pageOf());
+    await loadBoard(client, 'app-1', 'all', '', undefined, 5);
+    expect(request.mock.calls[0][1]).toMatchObject({ limit: 50, offset: 200 });
+  });
+
+  it('reports the page, the total and hasMore the server gave, never a guess from the row count', async () => {
+    request.mockResolvedValueOnce(pageOf(Array.from({ length: 50 }, (_, i) => ({ id: `t${i}` })), 230, true));
+    expect(await loadBoard(client, 'app-1', 'all', '', undefined, 2)).toMatchObject({ kind: 'ok', value: { total: 230, hasMore: true, page: 2 } });
+    request.mockResolvedValueOnce(pageOf([{ id: 't1' }], 1, false));
+    expect(await loadBoard(client, 'app-1', 'all')).toMatchObject({ kind: 'ok', value: { total: 1, hasMore: false, page: 1 } });
   });
 
   // portal#1427: each filter sends only its own argument, and none when unset.
   it('sends no overdue or tag argument when nothing is narrowed', async () => {
-    request.mockResolvedValueOnce({ agentTasks: [] });
+    request.mockResolvedValueOnce(pageOf());
     await loadBoard(client, 'app-1', 'all', '', { overdue: false, tags: [], unresolved: false });
     const vars = request.mock.calls[0][1];
-    expect(Object.keys(vars).sort()).toEqual(['appRef', 'limit']);
+    expect(Object.keys(vars).sort()).toEqual(['appRef', 'limit', 'offset']);
   });
 
   it('sends overdue: true and tagsAll, ANDed with the bucket and the text', async () => {
-    request.mockResolvedValueOnce({ agentTasks: [] });
+    request.mockResolvedValueOnce(pageOf());
     await loadBoard(client, 'app-1', 'queued', ' hello ', { overdue: true, tags: ['ops', 'infra'], unresolved: false });
     expect(request).toHaveBeenCalledWith(AGENT_TASKS_BOARD_QUERY, {
-      appRef: 'app-1', queued: true, text: 'hello', overdue: true, tagsAll: ['ops', 'infra'], limit: BOARD_LIMIT,
+      appRef: 'app-1', queued: true, text: 'hello', overdue: true, tagsAll: ['ops', 'infra'], limit: BOARD_PAGE_SIZE, offset: 0,
     });
   });
 
+  // portal#3092: workers and people, as the server's AgentTaskPartyInput.
+  it('sends the owner and the assignee as a worker or a person, with the other filters', async () => {
+    request.mockResolvedValueOnce(pageOf());
+    await loadBoard(client, 'app-1', 'active', '', { overdue: false, tags: [], unresolved: false, owner: 'worker:w1', assignee: 'user:u9' });
+    expect(request.mock.calls[0][1]).toMatchObject({ owner: { worker: 'w1' }, assignee: { user: 'u9' } });
+    expect(AGENT_TASKS_BOARD_QUERY).toContain('$owner: AgentTaskPartyInput');
+    expect(AGENT_TASKS_BOARD_QUERY).toContain('$assignee: AgentTaskPartyInput');
+    expect(AGENT_TASKS_BOARD_QUERY).toMatch(/owner: \$owner/);
+    expect(AGENT_TASKS_BOARD_QUERY).toMatch(/assignee: \$assignee/);
+  });
+
   it('never sends overdue: false', async () => {
-    request.mockResolvedValueOnce({ agentTasks: [] });
+    request.mockResolvedValueOnce(pageOf());
     await loadBoard(client, 'app-1', 'active', '', { overdue: false, tags: ['a'], unresolved: false });
     expect(request.mock.calls[0][1]).not.toHaveProperty('overdue');
   });
 
   it('unresolved findings asks the server for unresolvedFindings across the tree, ANDed with the bucket', async () => {
-    request.mockResolvedValueOnce({ agentTasks: [] });
+    request.mockResolvedValueOnce(pageOf());
     await loadBoard(client, 'app-1', 'ended', '', { overdue: false, tags: [], unresolved: true });
-    expect(request).toHaveBeenCalledWith(AGENT_TASKS_BOARD_QUERY, { appRef: 'app-1', status: ['FINISHED', 'CANCELLED'], unresolvedFindings: true, rootsOnly: false, limit: BOARD_LIMIT });
+    expect(request).toHaveBeenCalledWith(AGENT_TASKS_BOARD_QUERY, { appRef: 'app-1', status: ['FINISHED', 'CANCELLED'], unresolvedFindings: true, rootsOnly: false, limit: BOARD_PAGE_SIZE, offset: 0 });
     expect(AGENT_TASKS_BOARD_QUERY).toContain('$unresolvedFindings: Boolean');
     expect(AGENT_TASKS_BOARD_QUERY).toMatch(/unresolvedFindings: \$unresolvedFindings/);
   });
@@ -68,13 +101,6 @@ describe('loadBoard', () => {
   it('a failed narrowed read stays a failure, not an empty board', async () => {
     request.mockRejectedValueOnce(gqlError('FORBIDDEN'));
     expect(await loadBoard(client, 'app-1', 'active', '', { overdue: true, tags: [], unresolved: false })).toEqual({ kind: 'failed' });
-  });
-
-  it('a full page is reported as capped, a short one is not', async () => {
-    request.mockResolvedValueOnce({ agentTasks: Array.from({ length: BOARD_LIMIT }, (_, i) => ({ id: `t${i}` })) });
-    expect(await loadBoard(client, 'app-1', 'all')).toMatchObject({ kind: 'ok', value: { capped: true } });
-    request.mockResolvedValueOnce({ agentTasks: [{ id: 't1' }] });
-    expect(await loadBoard(client, 'app-1', 'all')).toMatchObject({ kind: 'ok', value: { capped: false } });
   });
 
   it('APP_NOT_FOUND means the viewer doesn’t take part', async () => {
@@ -524,5 +550,64 @@ describe('loadReview (portal#1697)', () => {
     request.mockReset();
     request.mockRejectedValue(new Error('boom'));
     expect(await loadReview(client, 'app-1', 't1')).toEqual({ kind: 'failed' });
+  });
+});
+
+// portal#3092: the alarms in effect on one task, apart from its history.
+describe('loadTaskAlarmsInEffect', () => {
+  const alarms = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `a${from + i}`, type: 'stall.no-progress', acknowledgedAt: null }));
+  const page = (events: unknown[], hasMore = false) => ({ agentTeamEventsPage: { events, hasMore } });
+
+  it('asks the server for this task’s alarms in effect, newest first, and for nothing else', async () => {
+    request.mockResolvedValueOnce(page([]));
+    await loadTaskAlarmsInEffect(client, 'app-1', 't1');
+    expect(request).toHaveBeenCalledWith(TASK_ALARMS_IN_EFFECT_QUERY, { appRef: 'app-1', taskRef: 't1', before: undefined, limit: TASK_ALARMS_PAGE_SIZE });
+    expect(TASK_ALARMS_IN_EFFECT_QUERY).toContain('agentTeamEventsPage(');
+    expect(TASK_ALARMS_IN_EFFECT_QUERY).toMatch(/alarmsInEffect: true/);
+    expect(TASK_ALARMS_IN_EFFECT_QUERY).toMatch(/newestFirst: true/);
+    expect(TASK_ALARMS_IN_EFFECT_QUERY).toMatch(/\bhasMore\b/);
+    // The in-effect verdict is the server's: no client re-filter needs the acknowledgement fields to decide, but they are read so a row can never be mislabelled.
+    expect(TASK_ALARMS_IN_EFFECT_QUERY).toMatch(/acknowledgedAt/);
+  });
+
+  it('none in effect is an empty list the page can tell from a failed read', async () => {
+    request.mockResolvedValueOnce(page([]));
+    expect(await loadTaskAlarmsInEffect(client, 'app-1', 't1')).toEqual({ kind: 'ok', value: { alarms: [], hasMore: false } });
+  });
+
+  it('follows hasMore by the oldest id read, until the server says there is no more', async () => {
+    request.mockResolvedValueOnce(page(alarms(200), true)).mockResolvedValueOnce(page(alarms(3, 200), false));
+    const r = await loadTaskAlarmsInEffect(client, 'app-1', 't1');
+    expect(r).toMatchObject({ kind: 'ok', value: { hasMore: false } });
+    expect(r.kind === 'ok' && r.value.alarms).toHaveLength(203);
+    expect(request.mock.calls[1][1]).toMatchObject({ before: 'a199' });
+  });
+
+  it('stops at the bound and says there is more, never reads without end', async () => {
+    let n = 0;
+    request.mockImplementation(async () => {
+      if (n === TASK_ALARMS_MAX_PAGES) throw new Error('read past the bound');
+      return page(alarms(200, 200 * n++), true);
+    });
+    const r = await loadTaskAlarmsInEffect(client, 'app-1', 't1');
+    expect(r).toMatchObject({ kind: 'ok', value: { hasMore: true } });
+    expect(request).toHaveBeenCalledTimes(TASK_ALARMS_MAX_PAGES);
+  });
+
+  it('a failed read is a failure, never an empty list that reads as no alarms', async () => {
+    request.mockRejectedValueOnce(new Error('down'));
+    expect(await loadTaskAlarmsInEffect(client, 'app-1', 't1')).toEqual({ kind: 'failed' });
+    request.mockResolvedValueOnce(page(alarms(200), true)).mockRejectedValueOnce(new Error('down'));
+    expect(await loadTaskAlarmsInEffect(client, 'app-1', 't1')).toEqual({ kind: 'failed' });
+  });
+
+  it('an empty page that says hasMore gives no cursor: a failure, never a silently shorter list', async () => {
+    request.mockResolvedValueOnce(page([], true));
+    expect(await loadTaskAlarmsInEffect(client, 'app-1', 't1')).toEqual({ kind: 'failed' });
+  });
+
+  it('APP_NOT_FOUND is a non-participant', async () => {
+    request.mockRejectedValueOnce(gqlError('APP_NOT_FOUND'));
+    expect(await loadTaskAlarmsInEffect(client, 'app-1', 't1')).toEqual({ kind: 'not-participant' });
   });
 });

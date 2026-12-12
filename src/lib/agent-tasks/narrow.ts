@@ -12,7 +12,17 @@ import type { BoardFilter } from './status';
  * listed tags, because every other control on the board narrows and a second
  * tag should too.
  */
-export type BoardNarrow = { overdue: boolean; tags: string[]; unresolved: boolean };
+export type BoardNarrow = {
+  overdue: boolean;
+  tags: string[];
+  unresolved: boolean;
+  /**
+   * portal#3092: a party the owner or assignee must be, as the picker spells it: `worker:<id>` or
+   * `user:<id or handle>`. Absent when unset (a worker or a person, never both kinds at once).
+   */
+  owner?: string;
+  assignee?: string;
+};
 
 export const NO_NARROW: BoardNarrow = { overdue: false, tags: [], unresolved: false };
 
@@ -30,6 +40,25 @@ export function overdueApplies(filter: BoardFilter): boolean {
   return filter === 'active' || filter === 'queued' || filter === 'all';
 }
 
+/** The longest party reference the filter sends; the server's own bound is the authority. */
+const PARTY_REF_MAX = 200;
+
+/**
+ * portal#3092: one party filter from a URL, in the spelling the picker's native form sends. The list
+ * choice arrives as `worker:<id>` / `user:<id>`; "Someone else…" arrives as `other` with a typed
+ * handle in `<name>Other`, and is a person (every worker of the App is in the list). Anything that
+ * names no party is unset, never an error.
+ */
+export function parsePartyParam(params: URLSearchParams, name: 'owner' | 'assignee'): string | undefined {
+  const choice = (params.get(name) ?? '').trim();
+  if (choice === 'other') {
+    const ref = (params.get(`${name}Other`) ?? '').trim().replace(/^@/, '');
+    return ref && ref.length <= PARTY_REF_MAX ? `user:${ref}` : undefined;
+  }
+  const m = /^(worker|user):(.+)$/.exec(choice);
+  return m && m[2].length <= PARTY_REF_MAX ? choice : undefined;
+}
+
 /** A comma-separated list: trimmed, blanks and repeats dropped, order kept. */
 export function parseTags(raw: string | null): string[] {
   return [...new Set((raw ?? '').split(',').map((s) => s.trim()).filter(Boolean))];
@@ -45,10 +74,20 @@ export function parseNarrow(params: URLSearchParams, filter: BoardFilter): { nar
   const overdue = asked && overdueApplies(filter);
   const askedUnresolved = params.get('unresolved') === '1';
   const unresolved = askedUnresolved && unresolvedApplies(filter);
-  return { narrow: { overdue, tags: parseTags(params.get('tags')), unresolved }, overdueDropped: asked && !overdue, unresolvedDropped: askedUnresolved && !unresolved };
+  const owner = parsePartyParam(params, 'owner');
+  const assignee = parsePartyParam(params, 'assignee');
+  return {
+    narrow: { overdue, tags: parseTags(params.get('tags')), unresolved, ...(owner ? { owner } : {}), ...(assignee ? { assignee } : {}) },
+    overdueDropped: asked && !overdue,
+    unresolvedDropped: askedUnresolved && !unresolved,
+  };
 }
 
-/** The server arguments: only what is set, and `overdue` only ever as `true`. */
+/**
+ * The server arguments: only what is set, and `overdue` only ever as `true`. The owner and assignee are
+ * not here: `loadBoard` turns `worker:<id>` / `user:<ref>` into AgentTaskPartyInput at the request, one owner
+ * of that decoding, written as literals the graphql-validate input-key gate can read.
+ */
 export function narrowArgs(n: BoardNarrow): { overdue?: true; tagsAll?: string[]; unresolvedFindings?: true; rootsOnly?: false } {
   return {
     ...(n.overdue ? { overdue: true as const } : {}),
