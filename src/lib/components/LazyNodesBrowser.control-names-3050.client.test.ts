@@ -14,6 +14,7 @@ let replies: Response[];
 let requests: string[];
 let unexpected: string[];
 let injectWrongPath: boolean;
+let injectWrongParam: boolean;
 let expectedUnexpected: string[];
 let route: (url: URL) => Response | Promise<Response>;
 const controls = (text: string) => [...mounted!.target.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.textContent?.trim() === text);
@@ -31,13 +32,14 @@ async function open() {
   inheritedExpander!.click();
 }
 beforeEach(() => {
-  replies = []; requests = []; unexpected = []; expectedUnexpected = []; injectWrongPath = false;
+  replies = []; requests = []; unexpected = []; expectedUnexpected = []; injectWrongPath = false; injectWrongParam = false;
   route = (url) => url.searchParams.get('parent') === '' ? page([segment(OWN), segment(BASE)]) : replies.shift() ?? failure();
   window.localStorage.clear();
   window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost');
     if (injectWrongPath) url.pathname = '/wrong-path';
+    if (injectWrongParam) url.searchParams.set('wrong', '1');
     requests.push(url.href);
     if (url.pathname === `/app/memories/${OWN}/nodes/memory-name` && url.searchParams.get('ref') === BASE && [...url.searchParams.keys()].length === 1) return new Response(JSON.stringify({ name: null }));
     const parent = url.searchParams.get('parent');
@@ -164,4 +166,13 @@ it('keeps translated visible verbs in own, inherited, and top action names', asy
   controls('Reintentar')[0].click();
   await vi.waitFor(() => expect(controls('Cargar más')).toHaveLength(1));
   includesVisibleLabel(controls('Cargar más')[0]);
+});
+
+
+it('reports the full unexpected URL when a request has a wrong parameter', async () => {
+  injectWrongParam = true;
+  expectedUnexpected = [`http://localhost/app/memories/${OWN}/nodes/children?parent=&wrong=1`];
+  mounted = mountComponent(LazyNodesBrowser as never, { memoryId: OWN } as never) as Mounted<Record<string, unknown>>;
+  await vi.waitFor(() => expect(controls('Retry')).toHaveLength(1));
+  expect(unexpected).toEqual(expectedUnexpected);
 });
