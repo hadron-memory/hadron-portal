@@ -103,12 +103,19 @@ describe('task board native search', () => {
     for (const u of Object.values(hrefs)) { expect(u.searchParams.get('text')).toBe('needle'); expect(u.searchParams.get('status')).toBe('all'); }
   });
   it('from a later server page, an App change or a refresh shows the rows it was given', async () => {
-    const m = await mount(laterPage());
-    (m.instance.navigate as (next: unknown) => void)(laterPage({ app: { id: 'app-2', name: 'Other', urn: 'hrn:app:acme.com:other', organizationId: null } })); await tick(3);
+    const rows = (tag: string) => data().board.value.tasks.slice(0, 50).map((t: any, i: number) => ({ ...t, id: `${tag}${i}`, title: `${tag} row ${i}` }));
+    const page = (tag: string, over: Record<string, unknown> = {}) => laterPage({ board: { kind: 'ok', value: { tasks: rows(tag), total: 230, hasMore: true, page: 3, pageSize: 50 } }, ...over });
+    const m = await mount(page('first'));
+    expect(m.target.textContent).toContain('first row 0');
+    (m.instance.navigate as (next: unknown) => void)(page('other', { app: { id: 'app-2', name: 'Other', urn: 'hrn:app:acme.com:other', organizationId: null } })); await tick(3);
     expect(m.target.querySelectorAll('tbody tr')).toHaveLength(50);
+    expect(m.target.textContent).toContain('other row 0');
+    expect(m.target.textContent).not.toContain('first row 0');
     expect(m.target.textContent).toContain('Page 3 of 5');
-    (m.instance.navigate as (next: unknown) => void)(laterPage({ loadedAt: '2026-10-29T01:00:00Z' })); await tick(3);
+    (m.instance.navigate as (next: unknown) => void)(page('fresh', { app: { id: 'app-2', name: 'Other', urn: 'hrn:app:acme.com:other', organizationId: null }, loadedAt: '2026-10-29T01:00:00Z' })); await tick(3);
     expect(m.target.querySelectorAll('tbody tr')).toHaveLength(50);
+    expect(m.target.textContent).toContain('fresh row 0');
+    expect(m.target.textContent).not.toContain('other row 0');
     expect(m.target.textContent).toContain('Page 3 of 5');
   });
   it('names an unlisted worker in the owner and assignee pickers as a worker (portal#3112)', async () => {
