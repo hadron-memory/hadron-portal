@@ -28,6 +28,7 @@
   import { objectTypeNames, readMemorySchema } from '$lib/schema/memory-schema';
   import { keepPropertyColumns, propertyColumnChoices, type NodePropertiesRow } from '$lib/node-properties';
   import { createNodeColumns } from '$lib/node-columns.svelte';
+  import { RetryFocus, firstShown } from '$lib/retry-focus.svelte';
 
   // portal#2705: `viewerId` scopes the saved views (browser storage is per profile, not per person);
   // with no id there is no strip, never a shared key.
@@ -191,8 +192,46 @@
 
   type FlatRow =
     | { kind: 'node'; node: TreeRow; depth: number; open: boolean }
-    | { kind: 'status'; status: 'loading' | 'failed' | 'more'; key: string; memory: string; loc: string; depth: number; sourceMemoryName: string | null }
+    | { kind: 'status'; status: 'loading' | 'failed' | 'more'; key: string; memory: string; loc: string; depth: number; sourceMemoryName: string | null; pending?: boolean; failed?: boolean }
     | { kind: 'status'; status: 'empty'; key: string; memory: string; loc: string; depth: number };
+
+  // portal#3079: one focus policy for the tree's Retry and Load more, shared with the Agent page (portal#3074).
+  const retryFocus = new RetryFocus();
+  // Which control a folder's in-flight read was started from; set before the read, so the row keeps that control.
+  const controlKind = new Map<string, 'failed' | 'more'>();
+  let scroller = $state<HTMLElement>();
+  // The mounted elements a read may hand focus to, registered by attachment so no id is written into the markup.
+  const itemEls = new Map<string, HTMLElement>();
+  const statusEls = new Map<string, HTMLElement>();
+  const register = (map: Map<string, HTMLElement>, key: string) => (el: HTMLElement) => {
+    map.set(key, el);
+    return () => { if (map.get(key) === el) map.delete(key); };
+  };
+
+  /** Run a folder's Retry or Load more under the focus policy: the first item the read added, else the folder's status. */
+  function activate(control: HTMLElement, kind: 'failed' | 'more', memory: string, loc: string) {
+    const key = folderKey(memory, loc);
+    if (retryFocus.isPending(key)) return;
+    controlKind.set(key, kind);
+    const known = new Set((folders.get(key)?.rows ?? []).map((r) => r.id));
+    let added: string | undefined;
+    void retryFocus.run(
+      control,
+      async () => {
+        await loadFolder(memory, loc);
+        added = folders.get(key)?.rows.find((r) => !known.has(r.id))?.id;
+        // The added row may sit above the mounted window: mount it so it can take focus.
+        const at = added === undefined ? -1 : flatRows.findIndex((r) => r.kind === 'node' && r.node.id === added);
+        if (at >= 0 && (at < first || at >= last)) {
+          scrollTop = at * rowHeight;
+          if (scroller) scroller.scrollTop = scrollTop;
+        }
+      },
+      () => (added === undefined ? null : itemEls.get(added)),
+      () => statusEls.get(key) ?? scroller,
+      key,
+    ).finally(() => controlKind.delete(key));
+  }
 
   const flatRows = $derived.by(() => {
     const out: FlatRow[] = [];
@@ -205,7 +244,14 @@
         out.push({ kind: 'node', node, depth, open });
         if (open) walk(node.memoryId, node.loc, depth + 1, rowSourceName(node));
       }
-      if (f.status === 'loading') out.push({ kind: 'status', status: 'loading', key, memory, loc, depth, sourceMemoryName });
+      // portal#3079: a Retry or Load more that is reading keeps its row, and so its button, mounted (aria-disabled, never
+      // removed), so the focus the reader put there survives the read.
+      const control = controlKind.get(key);
+      if (f.status === 'loading' && control && retryFocus.isPending(key)) out.push({ kind: 'status', status: control, key, memory, loc, depth, sourceMemoryName, pending: true });
+      else if (f.status === 'loading') out.push({ kind: 'status', status: 'loading', key, memory, loc, depth, sourceMemoryName });
+      // portal#3079: a later page that fails keeps the Load more button the reader used (present, still focused), with the
+      // failure said beside it; only a first page that fails offers Retry.
+      else if (f.status === 'failed' && f.after !== null && f.hasMore) out.push({ kind: 'status', status: 'more', key, memory, loc, depth, sourceMemoryName, failed: true });
       else if (f.status === 'failed') out.push({ kind: 'status', status: 'failed', key, memory, loc, depth, sourceMemoryName });
       // A folder keeps only its own memory's rows of a page that spans several, so a page can add none while more remain.
       else if (f.status === 'done' && f.rows.length === 0 && !f.hasMore) out.push({ kind: 'status', status: 'empty', key, memory, loc, depth });
@@ -230,10 +276,10 @@
     const place = ordinals.get(key);
     return name && place ? t('nodes-tab.source-ordinal', '{memory}, {n} of {total}', { memory: name, ...place }) : name;
   };
-  const loadingFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'loading' ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc), sourceMemoryName: spokenSource(r.key, r.sourceMemoryName) }] : [])));
+  const loadingFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status !== 'empty' && (r.status === 'loading' || r.pending) ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc), sourceMemoryName: spokenSource(r.key, r.sourceMemoryName) }] : [])));
   // portal#2775: the folders whose read failed, for the one persistent alert region below. A row is
   // windowed in and out of the DOM, so its own text cannot be the live region.
-  const failedFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status === 'failed' ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc), sourceMemoryName: spokenSource(r.key, r.sourceMemoryName) }] : [])));
+  const failedFolders = $derived(flatRows.flatMap((r) => (r.kind === 'status' && r.status !== 'empty' && (r.status === 'failed' || r.failed) && !r.pending ? [{ key: r.key, loc: r.loc, inherited: ambiguousInherited(r.memory, r.loc), sourceMemoryName: spokenSource(r.key, r.sourceMemoryName) }] : [])));
 
   // The visible verbs stay short; the accessible name identifies the folder
   // and whether it comes from an inherited memory. TOP is not a folder loc.
@@ -780,6 +826,7 @@
     <div
       class="max-h-[28rem] overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800"
       data-testid="tree-scroller"
+      bind:this={scroller}
       onscroll={(e) => { scrollTop = e.currentTarget.scrollTop; viewport = e.currentTarget.clientHeight || FALLBACK_VIEWPORT; }}
     >
       <ul data-testid="tree-list" aria-label={t('nodes-tab.tree', 'Tree')} style:height="{flatRows.length * rowHeight}px" style:padding-top="{first * rowHeight}px" style:box-sizing="border-box">
@@ -793,12 +840,13 @@
                 type="button"
                 class="inline-flex h-5 w-5 shrink-0 items-center justify-center text-zinc-500 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-expanded={row.open}
+                {@attach row.node.hasNode ? undefined : register(itemEls, row.node.id)}
                 aria-label={row.open ? t('nodes-tab.collapse', 'Collapse') : t('nodes-tab.expand', 'Expand')}
                 onclick={() => toggle(row.node.memoryId, row.node.loc)}
               >{row.open ? '▾' : '▸'}</button>
               {/if}
               {#if row.node.hasNode}
-                <a data-testid="tree-node" href={nodeHref(row.node)} class="min-w-0 truncate text-zinc-900 hover:underline dark:text-white" title={row.node.loc}>
+                <a data-testid="tree-node" {@attach register(itemEls, row.node.id)} href={nodeHref(row.node)} class="min-w-0 truncate text-zinc-900 hover:underline dark:text-white" title={row.node.loc}>
                   {row.node.name || row.node.loc || t('nodes-tab.root-node', '(root node)')}
                 </a>
               {:else}
@@ -813,12 +861,17 @@
             {:else if row.status === 'loading'}
               <span class="text-xs text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</span>
             {:else if row.status === 'failed'}
-              <span class="text-xs text-red-600 dark:text-red-400">{t('nodes-tab.failed', 'Could not load this page.')}</span>
-              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" aria-label={folderActionName('retry', row.memory, row.loc, row.sourceMemoryName)} onclick={() => loadFolder(row.memory, row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
+              {#if row.pending}
+                <span class="text-xs text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</span>
+              {:else}
+                <span class="text-xs text-red-600 dark:text-red-400">{t('nodes-tab.failed', 'Could not load this page.')}</span>
+              {/if}
+              <button type="button" class="text-xs text-indigo-500 hover:underline aria-disabled:opacity-60 pointer-coarse:min-h-11 pointer-coarse:px-2" aria-disabled={row.pending ? 'true' : undefined} aria-label={folderActionName('retry', row.memory, row.loc, row.sourceMemoryName)} onclick={(e) => activate(e.currentTarget, 'failed', row.memory, row.loc)}>{t('nodes-tab.retry', 'Retry')}</button>
             {:else if row.status === 'empty'}
-              <span class="text-xs text-zinc-500">{row.loc === TOP ? noneText : t('nodes-tab.no-children', 'No child nodes.')}</span>
+              <span class="text-xs text-zinc-500" {@attach register(statusEls, row.key)} tabindex="-1">{row.loc === TOP ? noneText : t('nodes-tab.no-children', 'No child nodes.')}</span>
             {:else}
-              <button type="button" class="text-xs text-indigo-500 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2" aria-label={folderActionName('more', row.memory, row.loc, row.sourceMemoryName)} onclick={() => loadFolder(row.memory, row.loc)}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
+              {#if row.pending}<span class="text-xs text-zinc-500">{t('nodes-tab.loading', 'Loading…')}</span>{:else if row.failed}<span class="text-xs text-red-600 dark:text-red-400">{t('nodes-tab.failed', 'Could not load this page.')}</span>{/if}
+              <button type="button" class="text-xs text-indigo-500 hover:underline aria-disabled:opacity-60 pointer-coarse:min-h-11 pointer-coarse:px-2" aria-disabled={row.pending ? 'true' : undefined} aria-label={folderActionName('more', row.memory, row.loc, row.sourceMemoryName)} onclick={(e) => activate(e.currentTarget, 'more', row.memory, row.loc)}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
             {/if}
           </li>
         {/each}
