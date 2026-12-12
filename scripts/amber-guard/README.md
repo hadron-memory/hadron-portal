@@ -8,7 +8,7 @@ The tested dynamic Svelte class and style expressions, attribute spreads, dynami
 
 A static source scan cannot prove all runtime values: an existing allowlisted expression can receive a different value from an unchanged external source, imported helper, or component prop passed from a different site. Weak literals and common partial class construction are still scanned, but an arbitrarily generated runtime string can evade the static scan. Do not treat a green run as computed-style or accessibility verification; review dynamic producers and browser behavior where they matter.
 
-HTML entities outside the tested `text-` prefix case may evade detection in HTML, SVG or Markdown. Direct CSS color matches can include dark-only rules, nested concatenations can produce duplicate findings, and a line-anchored exception may not notice removal of a supporting background on another line. These limits are tracked in #3119 and #3137.
+Only the tested `text-` prefix entity case in HTML is flagged; other HTML entities and entities in SVG or Markdown may evade detection. A class split between literal attribute text and a conditional interpolation can pass; class writes in `on:`, `use:`, `{@attach}`, spread, `{@render}`, `{@const}` and block expressions are not all inspected; conditional weak text colors in a `style` value or `style.setProperty` can pass; and `setAttribute('style', value)` is not checked. Direct CSS color matches can include dark-only rules, nested concatenations can produce duplicate findings, and a line-anchored exception may not notice removal of a supporting background on another line. These limits are tracked in #3119 and #3137.
 
 ## Handling a failure
 
