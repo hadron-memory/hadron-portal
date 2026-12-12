@@ -45,4 +45,56 @@ describe('RetryFocus', () => {
     expect(target.getAttribute('tabindex')).toBe('-1');
     expect(document.activeElement).toBe(target);
   });
+
+  it('a read for one key does not block another key', async () => {
+    const rf = new RetryFocus();
+    const gates: Record<string, () => void> = {};
+    const reads: string[] = [];
+    const go = (key: string) => rf.run(el(), () => { reads.push(key); return new Promise<void>((r) => (gates[key] = r)); }, () => null, () => null, key);
+    const a = go('a');
+    const b = go('b');
+    expect(reads).toEqual(['a', 'b']);
+    expect(rf.isPending('a') && rf.isPending('b')).toBe(true);
+    await go('a');
+    expect(reads).toEqual(['a', 'b']);
+    gates.a(); gates.b();
+    await Promise.all([a, b]);
+    expect(rf.pending).toBe(false);
+  });
+
+  it('invalidate drops the pending state and the old read never moves focus', async () => {
+    const rf = new RetryFocus();
+    const button = el();
+    const target = el('div');
+    button.focus();
+    let release!: () => void;
+    const run = rf.run(button, async () => { await new Promise<void>((r) => (release = r)); button.remove(); }, () => target, () => null, 'k');
+    expect(rf.isPending('k')).toBe(true);
+    rf.invalidate();
+    expect(rf.isPending('k')).toBe(false);
+    // The replacement surface can retry the same key meanwhile; the old read finishing must not clear that.
+    let release2!: () => void;
+    const second = rf.run(el(), () => new Promise<void>((r) => (release2 = r)), () => null, () => null, 'k');
+    release();
+    await run;
+    expect(rf.isPending('k')).toBe(true);
+    expect(document.activeElement).not.toBe(target);
+    release2();
+    await second;
+    expect(rf.isPending('k')).toBe(false);
+  });
+
+  it('focus the reader moved elsewhere, then removed, is not taken back', async () => {
+    const rf = new RetryFocus();
+    const button = el();
+    const other = el();
+    const target = el('div');
+    button.focus();
+    let release!: () => void;
+    const run = rf.run(button, async () => { await new Promise<void>((r) => (release = r)); other.remove(); button.remove(); }, () => target, () => null);
+    other.focus();
+    release();
+    await run;
+    expect(document.activeElement).not.toBe(target);
+  });
 });

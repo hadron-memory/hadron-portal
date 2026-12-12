@@ -28,6 +28,11 @@
     const f = feed;
     untrack(() => { void f.load(); });
   });
+  // A retry in flight for the old feed must not keep the button disabled, or move focus, for the new one.
+  $effect(() => {
+    void feed;
+    untrack(() => retry.invalidate());
+  });
 </script>
 
 <div bind:this={root}>

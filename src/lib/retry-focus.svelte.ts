@@ -1,4 +1,5 @@
 import { tick } from 'svelte';
+import { SvelteSet } from 'svelte/reactivity';
 
 /**
  * portal#3074 / #3079: one focus policy for a control that asks for a read again (Retry, Load more).
@@ -14,21 +15,33 @@ import { tick } from 'svelte';
  * `loading` state the read passes through, and binds `aria-disabled={retry.ariaDisabled()}`.
  */
 export class RetryFocus {
-  /** The key of the read in flight, or null. One instance can serve several items (one key each, e.g. a node loc). */
-  private activeKey = $state<string | null>(null);
+  /** The keys of the reads in flight. One instance serves several items (one key each, e.g. a node loc), so a read for one
+   *  item never blocks another item's Retry. */
+  private active = new SvelteSet<string>();
+  /** Bumped by `invalidate()`: a read that started under an older generation no longer owns the surface. */
+  private generation = 0;
 
   /** A read for `key` is in flight (any read when no key is given). */
   isPending(key?: string): boolean {
-    return key === undefined ? this.activeKey !== null : this.activeKey === key;
+    return key === undefined ? this.active.size > 0 : this.active.has(key);
   }
 
   /** Short for `isPending()`, for the common single-item surface. */
   get pending(): boolean {
-    return this.activeKey !== null;
+    return this.active.size > 0;
   }
 
   ariaDisabled(key?: string): 'true' | undefined {
     return this.isPending(key) ? 'true' : undefined;
+  }
+
+  /**
+   * The surface now shows something else (a new feed, another scope). Reads still in flight stop counting as pending and
+   * never move focus: what they would focus belongs to the old surface.
+   */
+  invalidate(): void {
+    this.generation++;
+    this.active.clear();
   }
 
   /**
@@ -41,8 +54,13 @@ export class RetryFocus {
     region: () => HTMLElement | null | undefined,
     key = '',
   ): Promise<void> {
-    if (this.activeKey !== null) return;
-    this.activeKey = key;
+    if (this.active.has(key)) return;
+    const generation = this.generation;
+    this.active.add(key);
+    // Focus the reader sent elsewhere while the read ran is theirs: a later removal of that element must not hand it back.
+    let movedAway = false;
+    const onFocusIn = (e: FocusEvent) => { if (e.target !== control) movedAway = true; };
+    document.addEventListener('focusin', onFocusIn);
     let ownedFocus = false;
     try {
       await read();
@@ -50,9 +68,11 @@ export class RetryFocus {
       const at = document.activeElement;
       ownedFocus = at === control || (at === document.body && !control.isConnected);
     } finally {
-      this.activeKey = null;
+      document.removeEventListener('focusin', onFocusIn);
+      if (generation === this.generation) this.active.delete(key);
     }
     await tick();
+    if (generation !== this.generation || movedAway) return;
     // Still in the document: the read failed (or left the control), and it kept its own focus.
     if (control.isConnected || !ownedFocus) return;
     const to = target() ?? region();
