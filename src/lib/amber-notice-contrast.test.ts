@@ -112,6 +112,20 @@ describe('12px amber notices (#3072)', () => {
   });
 });
 
+// #3116: the saved-view modified bullet sits on a transparent tab, over the page
+// background (zinc-50) or a white card, so zinc-50 is the darker of the two.
+it('the saved-view modified marker clears 4.5:1 in light and keeps its dark colour', () => {
+  const lines = readFileSync('src/lib/components/table/ViewTabs.svelte', 'utf8')
+    .split('\n')
+    .filter((l) => l.includes('>•</span>'));
+  expect(lines).toHaveLength(1);
+  const classes = lines[0].match(/class="([^"]*text-amber[^"]*)"/)![1].split(/\s+/);
+  const light = classes.filter((c) => /^text-amber-\d{2,3}$/.test(c));
+  expect(light).toHaveLength(1);
+  expect(ratio(light[0].slice('text-'.length), 'zinc-50')).toBeGreaterThanOrEqual(4.5);
+  expect(classes).toContain('dark:text-amber-500');
+});
+
 // #3083: the remaining 10-12px amber notices on the page background. Counted per
 // file: lines that are small text, amber, and not inside a tinted bg-amber box.
 const REMAINING: Record<string, number> = {
