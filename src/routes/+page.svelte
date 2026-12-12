@@ -109,7 +109,7 @@
     {
       title: 'Onboarding & training',
       description: 'Turn tribal knowledge into structured, guided flows. New people — and new agents — ramp on how your organization actually works.',
-      color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
+      color: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
     },
     {
       title: 'Consultants & agencies',

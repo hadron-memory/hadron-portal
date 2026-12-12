@@ -1254,7 +1254,7 @@
                         <span class="text-zinc-500 italic">{t('agent.imports.unreadable', 'An agent you can’t view')}</span>
                       {/if}
                       {#if imp.required}
-                        <span class="ml-2 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700 dark:bg-amber-900 dark:text-amber-300">required</span>
+                        <span class="ml-2 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800 dark:bg-amber-900 dark:text-amber-300">required</span>
                       {:else}
                         <span class="ml-2 rounded-md bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">optional</span>
                       {/if}

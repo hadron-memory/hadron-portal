@@ -633,7 +633,7 @@
         {:else if org.githubAppId}
           <p class="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
             App ID: <code class="font-mono text-zinc-900 dark:text-zinc-200">{org.githubAppId}</code>
-            <span class="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-900 dark:text-amber-300">Missing private key</span>
+            <span class="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-900 dark:text-amber-300">Missing private key</span>
           </p>
         {/if}
         <form method="POST" action="?/updateGithubApp" use:githubAppEnhance class="max-w-lg space-y-3" novalidate>

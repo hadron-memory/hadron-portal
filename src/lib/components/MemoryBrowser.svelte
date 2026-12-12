@@ -1545,7 +1545,7 @@
     <button type="button" onclick={() => (includeDeleted = !includeDeleted)}
       title="Include soft-deleted nodes (audit / restore)"
       class="rounded-lg border px-3 py-1.5 text-xs font-medium transition
-        {includeDeleted ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300' : 'border-zinc-300 text-zinc-600 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-400 dark:hover:border-zinc-600'}"
+        {includeDeleted ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300' : 'border-zinc-300 text-zinc-600 hover:border-zinc-400 dark:border-zinc-700 dark:text-zinc-400 dark:hover:border-zinc-600'}"
     >Include deleted</button>
 
     {#if searching}
