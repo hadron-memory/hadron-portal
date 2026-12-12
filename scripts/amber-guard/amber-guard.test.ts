@@ -75,7 +75,7 @@ describe('amber text guard', () => {
     expect(inspectSource('src/example.ts', String.raw`const c = 'dark:text-amber-600 text-\u0061mber-600';`).filter((x) => x.kind === 'weak')).toHaveLength(1);
     expect(inspectSource('src/example.ts', String.raw`const c = 'text-\u0061mber-600';`).some((x) => x.kind === 'weak')).toBe(true);
     expect(inspectSource('src/example.svelte', '<p class="text-&#97;mber-600">x</p>').some((x) => x.kind === 'weak')).toBe(true);
-    expect(inspectSource('static/example.html', '<p class="text-&#97;mber-600">x</p>').some((x) => x.kind === 'unresolved')).toBe(true);
+    expect(inspectSource('static/example.html', '<p class="text-&#97;mber-600">x</p>').filter((x) => x.kind === 'weak')).toHaveLength(1);
     expect(inspectSource('src/example.ts', "const c = 'te' + 'xt-amber-600';").some((x) => x.kind === 'weak')).toBe(true);
     expect(inspectSource('src/example.svelte', "<p class={'te' + 'xt-amber-600'}>x</p>").some((x) => x.kind === 'weak')).toBe(true);
     expect(inspectSource('src/example.json', String.raw`{"class":"text-\u0061mber-600"}`).some((x) => x.kind === 'weak')).toBe(true);
