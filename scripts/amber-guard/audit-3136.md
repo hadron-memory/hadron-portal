@@ -13,10 +13,10 @@ This is an inventory read from source, with scope for follow-up work. No style, 
 
 ## Notes
 
-- **T, column sizes.** `columnSizing` is restored from a saved view in the viewer's own localStorage, and `normalizeView` checks only that it is an object. In `@tanstack/table-core` 9.1.2, `column_getSize` returns `Math.min(Math.max(minSize, size), maxSize)`, which is always a number (possibly `NaN`), so no string reaches the style. A malformed saved size gives `NaN`, and one such column also makes the table total `NaN`. CSS does not accept `NaNpx` as a width, so such a declaration has no effect. No fallback for this was found on the restore path; the resulting layout was not checked in a browser.
+- **T, column sizes.** `columnSizing` is restored from a saved view in the viewer's own localStorage, and `normalizeView` checks only that it is an object. In `@tanstack/table-core` 9.1.2, `column_getSize` returns `Math.min(Math.max(minSize, size), maxSize)`, which is always a number (possibly `NaN`), so no string reaches the style. A malformed saved size gives `NaN`, and one such column also makes the table total `NaN`. CSS does not accept `NaNpx`, so the browser drops that declaration, and no fallback was found on the restore path. In a headless Chromium sample of a fixed-layout table with inline widths, the column with `NaNpx` shrank to 13 px beside 200 px and 100 px columns, and the table lost its full width. The portal's own pages, and the `DataTable` custom-property form, were not driven.
 - **S, dashboard spans.** The save action clamps `span` and `rowSpan` (`clampInt`). The read path (`toPlacements`) passes the server's values through; their type rests on the schema's `Int!`.
 - **C, computed contrast** of `#0d1117` on the six `TopicGraph` badge backgrounds: 7.1:1 to 10.7:1. Computed from the hex values, not measured in a browser.
-- **D, `TopicGraph` lookup.** The badge reads `domainColors[selectedTopic.domain].bg` with no fallback (the canvas code in the same file uses `?? defaultColor`). The map is built from `data.topics`, so a topic selected from the current data has a key. `selectedTopic` is not refreshed when `data` changes without a remount, so a domain that has left the map would make the badge throw. This is read from source, not reproduced.
+- **D, `TopicGraph` lookup.** The badge reads `domainColors[selectedTopic.domain].bg` with no fallback (the canvas code in the same file uses `?? defaultColor`). The map is built from `data.topics`, so a topic selected from the current data has a key. `selectedTopic` is not refreshed when `data` changes without a remount, so a domain that has left the map makes the badge throw. It can happen: `MemoryBrowser` re-mounts the graph by node count and filters, so a same-sized node page reaches the mounted graph. Reproduced in a component test, not in a running app; filed as #3178.
 
 ## Follow-up slices
 
@@ -74,13 +74,13 @@ Widths, heights, offsets and padding from numbers, constants or literals.
 ### C. Closed data-colour palettes (3 entries)
 
 Categorical colours, outside the brand palette spec.
-**Acceptance:** a test pins the `TopicGraph` badge at 4.5:1 or better for all six pairs; the badge falls back to a palette entry for a domain that is not in the map, with a test that changes `data` while a topic is selected (note D); each reason names its closed set. Moving these into the brand ramps is a UX decision and is not part of this slice.
-**Depends on:** nothing.
+**Acceptance:** a test pins the `TopicGraph` badge at 4.5:1 or better for all six pairs; each reason names its closed set. Moving these into the brand ramps is a UX decision and is not part of this slice.
+**Depends on:** nothing. The missing-domain throw is #3178, not part of this slice.
 
 | File | Exact baseline signature | Count | Producer | Render context | Declarations that can result | Type and trust boundary |
 | --- | --- | ---: | --- | --- | --- | --- |
 | `src/lib/components/MemoryBrowser.svelte` | `dynamic style @ style="background: {memoryReadOnlyMap[urn] ? '#8b949e' : (memoryColorMap[urn] ?? '#8b949e')};"` | 1 | `'#8b949e'`, or `memoryColorMap[urn]` from the six literals in `memoryColors` | 8 px dot beside a memory name in the filter list; no text inside | `background` | closed set; the memory URN (server data) is only the lookup key |
-| `src/lib/components/TopicGraph.svelte` | `dynamic style @ style="background: {domainColors[selectedTopic.domain].bg}; color: {domainColors[selectedTopic.domain].font};"` | 1 | `domainColors[domain]`: one of six literal `{bg, font}` pairs; `font` is always `#0d1117` | domain badge (12 px semibold) in the selected-topic panel | `background`, **`color`** (note C) | closed values; the key is the domain, which `MemoryBrowser` sets to a node type, a memory name or `'all'` (note D) |
+| `src/lib/components/TopicGraph.svelte` | `dynamic style @ style="background: {domainColors[selectedTopic.domain].bg}; color: {domainColors[selectedTopic.domain].font};"` | 1 | `domainColors[domain]`: one of six literal `{bg, font}` pairs; `font` is always `#0d1117` | domain badge (12 px semibold) in the selected-topic panel | `background`, **`color`** (note C) | closed values; the key is the domain, which `MemoryBrowser` sets to a node type, a memory name or `'all'`. The lookup finds it for a topic picked from the current data, and can miss after `data` changes (note D, #3178) |
 | `src/lib/components/UsageActivityChart.svelte` | `dynamic style @ style="fill: var(--series-{key})"` | 1 | `key` from the literal `['reads', 'writes']` | SVG end-point circle | `fill` | closed set; `--series-*` are literals in the component |
 
 ### D. Boundaries with no runtime check (3 entries)
