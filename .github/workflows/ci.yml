@@ -260,6 +260,12 @@ jobs:
       - name: Install grant report layout
         run: pnpm test:install-grant-report-layout
 
+      # portal#3114: a forced Vite reload is named as one, and a broken layout still fails as itself.
+      - name: Check install grant report failure controls
+        env:
+          REQUIRE_CHROMIUM_CONTROLS: '1'
+        run: pnpm exec vitest run scripts/test-install-grant-report-controls.test.ts
+
       # portal#2367: DataTable fill sizing and document scroll ownership in real Chromium,
       # inside the app shell's own classes, light and dark, phone and desktop.
       - name: Check DataTable fill layout
