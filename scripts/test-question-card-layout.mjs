@@ -210,7 +210,7 @@ try {
     await card.waitFor();
     assert.equal((await page.locator('[data-testid=question-state]').textContent()).trim(), 'Pending', `state chip (${ctx})`);
     assert.equal(await page.getByRole('region', { name: 'Question SCHEDULE-7' }).count(), 1, `the card is a named region (${ctx})`);
-    assert.equal(await card.locator('[data-testid=question-option] button:not([disabled])').count(), 3, `three answer buttons offered (${ctx})`);
+    assert.equal(await card.locator('[data-testid=question-option] button:not([disabled]):not([aria-disabled])').count(), 3, `three answer buttons offered (${ctx})`);
     assert.ok(await card.getByText('Recommended').first().isVisible(), `recommendation chip (${ctx})`);
     assert.equal(await card.getByText('Authorizes work').count(), 0, `no authorizes badge without authorizes (${ctx})`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `document overflow (${ctx})`);
@@ -336,6 +336,29 @@ try {
   navCalls = await page.evaluate(async () => (await import('/src/lib/test/stubs/app-navigation.ts')).navigationCalls.map((c) => c.fn));
   assert.deepEqual(navCalls, ['invalidateAll'], 'a failure without the flag (QUESTION_FORBIDDEN) adds no invalidateAll — the cleared array is unchanged');
 
+  // portal#3111: a write keeps keyboard focus on the pressed button. Only a real browser proves the in-flight half:
+  // Chromium blurs a focused button that becomes `disabled`, and jsdom does not. The success half runs kit's own focus
+  // reset, which the stand-in's applyAction reproduces.
+  await page.evaluate(() => window.scenario('pending'));
+  const pressed = card.locator('[data-testid=question-option][data-key=A] button');
+  await pressed.focus();
+  const painted = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const stillOnPressed = () => pressed.evaluate((b) => document.activeElement === b);
+  await page.evaluate(async () => {
+    const { applyAction, beginEnhanced } = await import('/src/lib/test/stubs/app-forms.ts');
+    window.finishAnswer = await beginEnhanced(document.querySelector('[data-testid=question-option][data-key=A] form'), {
+      update: async () => { await applyAction({ type: 'success', status: 200, data: {} }); },
+    });
+  });
+  // Locked either way, so a card that used `disabled` fails on the focus assert below and not on this wait.
+  await card.locator('[data-testid=question-option][data-key=A] button:is(:disabled, [aria-disabled=true])').waitFor();
+  await painted();
+  assert.ok(await stillOnPressed(), 'in flight: focus stays on the pressed button');
+  await page.evaluate(() => window.finishAnswer({ type: 'success', status: 200, data: {} }));
+  await card.locator('[data-testid=question-option][data-key=A] button:not([aria-disabled])').waitFor();
+  await painted();
+  assert.ok(await stillOnPressed(), 'answered: focus is back on the pressed button after the reset to <body>');
+
   // Ask 3: the keyboard and screen-reader pass. Focus the sentinel BEFORE the card first (a
   // programmatic .focus() target; document.body.focus() is a no-op — body is not focusable
   // without a tabindex — and would not reset Chromium's sequential-focus starting point),
@@ -393,5 +416,5 @@ try {
   assert.equal(await page.getByRole('alert').count(), 1, 'exactly one alert region');
 
   assert.deepEqual(errors, [], 'page and console errors');
-  console.log('PASS: question card in real Chromium: the eight shots (pending/answered × 390/1280 × light/dark), impersonation hides every decider act, the authorizes badge, both typed refusal texts announced in place by the same live regions, the reload flag driving invalidateAll through guarded() in both directions, another decider\'s answer never says Your answer, the stranger viewer, and the keyboard/screen-reader pass to the Withdraw summary.');
+  console.log('PASS: question card in real Chromium: the eight shots (pending/answered × 390/1280 × light/dark), impersonation hides every decider act, the authorizes badge, both typed refusal texts announced in place by the same live regions, the reload flag driving invalidateAll through guarded() in both directions, another decider\'s answer never says Your answer, the stranger viewer, focus kept on the pressed button through a write, and the keyboard/screen-reader pass to the Withdraw summary.');
 } finally { await browser?.close(); await server.close(); }
