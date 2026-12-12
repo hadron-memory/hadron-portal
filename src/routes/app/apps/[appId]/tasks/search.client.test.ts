@@ -121,9 +121,17 @@ describe('task board native search', () => {
   it('names an unlisted worker in the owner and assignee pickers as a worker (portal#3112)', async () => {
     const m = await mount({ owner: 'worker:gone1', assignee: 'worker:gone2', candidates: { workers: [], people: [], peopleWithheld: false, peopleFailed: false } });
     const sel = (id: string) => m.target.querySelector<HTMLSelectElement>(`#${id}`)!;
-    expect(sel('task-board-owner').selectedOptions[0].textContent).toBe('gone1 (worker)');
-    expect(sel('task-board-assignee').selectedOptions[0].textContent).toBe('gone2 (worker)');
+    expect(sel('task-board-owner').selectedOptions[0].textContent).toBe('Worker gone1');
+    expect(sel('task-board-assignee').selectedOptions[0].textContent).toBe('Worker gone2');
     expect(sel('task-board-owner').value).toBe('worker:gone1');
+  });
+  // portal#3135: a closed picker clips its END, so with a real 32-character id the kind must lead.
+  it('leads with the word Worker for a full-length id, in both pickers', async () => {
+    const owner = 'a'.repeat(32), assignee = 'b'.repeat(32);
+    const m = await mount({ owner: `worker:${owner}`, assignee: `worker:${assignee}`, candidates: { workers: [], people: [], peopleWithheld: false, peopleFailed: false } });
+    const text = (id: string) => m.target.querySelector<HTMLSelectElement>(`#${id}`)!.selectedOptions[0].textContent;
+    expect(text('task-board-owner')).toBe(`Worker ${owner}`);
+    expect(text('task-board-assignee')).toBe(`Worker ${assignee}`);
   });
   it('does not apply a legacy saved local filter over server description matches', async () => {
     const saved = await localStorageViewStore.create('app-tasks:board', 'Legacy', { globalFilter: 'unmatchable-title' } as never);
