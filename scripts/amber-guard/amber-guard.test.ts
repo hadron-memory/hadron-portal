@@ -23,6 +23,8 @@ describe('amber text guard', () => {
     const dynamic = inspectSource('src/example.svelte', '<p class={classesFor(user)}>Hi</p>');
     expect(dynamic.some((x) => x.kind === 'unresolved')).toBe(true);
     expect(validateFindings(dynamic, [])).not.toEqual([]);
+    const changed = inspectSource('src/example.svelte', '<p class={otherClasses(user)}>Hi</p>');
+    expect(validateFindings(changed, [{ ...dynamic[0], reason: 'Existing unresolved binding.' }])).not.toEqual([]);
     const split = inspectSource('src/example.ts', "export const c = 'text-amber-' + tone;");
     expect(split.some((x) => x.kind === 'unresolved')).toBe(true);
     expect(inspectSource('src/example.ts', "const c = 'text' + '-amber-' + tone;").some((x) => x.kind === 'unresolved')).toBe(true);
@@ -55,6 +57,8 @@ describe('amber text guard', () => {
     expect(inspectSource('src/example.ts', "const c = 'te' + 'xt-amber-600';").some((x) => x.kind === 'weak')).toBe(true);
     expect(inspectSource('src/example.svelte', "<p class={'te' + 'xt-amber-600'}>x</p>").some((x) => x.kind === 'weak')).toBe(true);
     expect(inspectSource('src/example.json', String.raw`{"class":"text-\u0061mber-600"}`).some((x) => x.kind === 'weak')).toBe(true);
+    expect(inspectSource('src/example.ts', "const c = `${'text'}-${'amber'}-${'600'}`;").some((x) => x.kind === 'weak')).toBe(true);
+    expect(inspectSource('src/example.svelte', "<p class={`${'text'}-${'amber'}-${'600'}`}>x</p>").some((x) => x.kind === 'unresolved')).toBe(true);
   });
 
   it('does not let one exception excuse another occurrence or a stale exception', () => {

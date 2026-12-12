@@ -15,7 +15,9 @@ function closed(expression: Node | undefined): boolean {
     case 'ConditionalExpression': return closed(expression.consequent as Node) && closed(expression.alternate as Node);
     case 'LogicalExpression': return closed(expression.left as Node) && closed(expression.right as Node);
     case 'BinaryExpression': return expression.operator === '+' && closed(expression.left as Node) && closed(expression.right as Node);
-    case 'TemplateLiteral': return (expression.expressions as Node[]).every(closed);
+    // Interpolation can assemble tokens across several fragments. Keep it
+    // unresolved rather than treating each fragment as a complete class.
+    case 'TemplateLiteral': return (expression.expressions as Node[]).length === 0;
     default: return false;
   }
 }
@@ -100,6 +102,13 @@ export function inspectSource(file: string, source: string): Finding[] {
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
         const value = staticTsString(node);
         if (value !== null) encodedTokens(value, offset + node.getStart(ast), offset + node.end);
+      }
+      if (ts.isTemplateExpression(node)) {
+        const parts = node.templateSpans.map((span) => staticTsString(span.expression));
+        if (parts.every((part) => part !== null)) {
+          const value = node.head.text + node.templateSpans.map((span, index) => parts[index] + span.literal.text).join('');
+          encodedTokens(value, offset + node.getStart(ast), offset + node.end);
+        }
       }
       if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'join' && ts.isArrayLiteralExpression(node.expression.expression)) {
         const parts = node.expression.expression.elements;
