@@ -3791,7 +3791,7 @@
                     class="mt-0.5 rounded border-zinc-300 text-red-600 focus:ring-red-500 dark:border-zinc-600 dark:bg-zinc-800" />
                   <span>
                     {t('node-actions.delete.also-descendants', 'Also delete its descendants')}
-                    <span class="block text-xs text-amber-600 dark:text-amber-400">
+                    <span class="block text-xs text-amber-800 dark:text-amber-400">
                       {t('node-actions.delete.also-descendants.hint',
                         'Deleting this node deletes all {count} descendant node(s) with it.',
                         { count: deleteRefusedDescendants })}
@@ -5305,7 +5305,7 @@
                   <input type="checkbox" name="recursive" value="true" bind:checked={$deleteFormData.recursive}
                     class="rounded border-zinc-300 text-red-600 focus:ring-red-500 dark:border-zinc-600 dark:bg-zinc-800" />
                   {t('node-actions.delete.also-descendants', 'Also delete its descendants')}
-                  <span class="text-xs text-amber-600 dark:text-amber-400">
+                  <span class="text-xs text-amber-800 dark:text-amber-400">
                     {t('node-actions.delete.also-descendants.hint',
                       'Deleting this node deletes all {count} descendant node(s) with it.',
                       { count: deleteRefusedDescendants })}

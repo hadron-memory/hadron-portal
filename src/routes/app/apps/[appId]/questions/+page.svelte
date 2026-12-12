@@ -170,7 +170,7 @@
         {#if data.people.withheld}
           <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{t('app.questions.people.withheld', 'The member list is not shown to you, so only your own and everyone’s questions can be chosen.')}</p>
         {:else if data.people.failed}
-          <p class="mt-1 text-xs text-amber-700 dark:text-amber-300">{t('app.questions.people.failed', 'Couldn’t load the members, so they are not listed here.')}</p>
+          <p class="mt-1 text-xs text-amber-800 dark:text-amber-300">{t('app.questions.people.failed', 'Couldn’t load the members, so they are not listed here.')}</p>
         {/if}
       </div>
       <div class="min-w-0 basis-40">

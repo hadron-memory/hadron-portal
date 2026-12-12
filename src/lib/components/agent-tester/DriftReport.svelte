@@ -139,7 +139,7 @@
             {/if}
           {/if}
           {#if r.baselineRefused}
-            <p class="mt-2 text-[10px] text-amber-700 dark:text-amber-300">
+            <p class="mt-2 text-[10px] text-amber-800 dark:text-amber-300">
               {t('agent-tester.drift.baseline-refused', 'Baseline not updated')}: {r.baselineRefused}
             </p>
           {/if}

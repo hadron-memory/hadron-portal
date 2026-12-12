@@ -3606,7 +3606,7 @@
           </div>
         {/if}
         {#if tabData.selectedChatTruncated}
-          <p class="mt-2 text-xs text-amber-700 dark:text-amber-400">
+          <p class="mt-2 text-xs text-amber-800 dark:text-amber-400">
             <!-- #793 (@codex on PR #797): the window MOVED, so this sentence
                  had to. `loadChatMessages` used to return the first page and
                  now returns the newest, which turned an accurate caption into a
@@ -4611,7 +4611,7 @@
           {/if}
           <LiveRegion>
             {#if tabData.keyScopes?.kind === 'failed'}
-              <p class="mb-3 text-xs text-amber-700 dark:text-amber-300">{t('app.keys.scopes.failed', 'Couldn’t load what these keys may do, so the Scopes column isn’t shown.')}</p>
+              <p class="mb-3 text-xs text-amber-800 dark:text-amber-300">{t('app.keys.scopes.failed', 'Couldn’t load what these keys may do, so the Scopes column isn’t shown.')}</p>
             {/if}
           </LiveRegion>
         </div>

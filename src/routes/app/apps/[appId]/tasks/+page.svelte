@@ -323,7 +323,7 @@
            dropped notice IS the guidance (same id, still a status), not a second line. -->
       <LiveRegion class="w-full" data-testid="overdue-note-region">
         {#if data.overdueDropped}
-          <p id="task-overdue-guidance" class="w-full text-xs text-amber-700 dark:text-amber-300" data-testid="overdue-dropped">{t('app.tasks.narrow.overdue.dropped', 'Overdue was turned off: it does not apply to {bucket} tasks.', { bucket: boardFilterLabel(data.filter) })}</p>
+          <p id="task-overdue-guidance" class="w-full text-xs text-amber-800 dark:text-amber-300" data-testid="overdue-dropped">{t('app.tasks.narrow.overdue.dropped', 'Overdue was turned off: it does not apply to {bucket} tasks.', { bucket: boardFilterLabel(data.filter) })}</p>
         {:else}
           <p id="task-overdue-guidance" class="w-full text-xs text-zinc-500 dark:text-zinc-400">
             {overdueOffered
@@ -334,7 +334,7 @@
       </LiveRegion>
       <LiveRegion class="w-full" data-testid="unresolved-note-region">
         {#if data.unresolvedDropped}
-          <p id="task-unresolved-guidance" class="w-full text-xs text-amber-700 dark:text-amber-300" data-testid="unresolved-dropped">{t('app.tasks.narrow.unresolved.dropped', 'Unresolved findings was turned off: it does not apply to {bucket} tasks.', { bucket: boardFilterLabel(data.filter) })}</p>
+          <p id="task-unresolved-guidance" class="w-full text-xs text-amber-800 dark:text-amber-300" data-testid="unresolved-dropped">{t('app.tasks.narrow.unresolved.dropped', 'Unresolved findings was turned off: it does not apply to {bucket} tasks.', { bucket: boardFilterLabel(data.filter) })}</p>
         {:else}
           <p id="task-unresolved-guidance" class="w-full text-xs text-zinc-500 dark:text-zinc-400">
             {unresolvedOffered
@@ -411,7 +411,7 @@
                    (a finish-by-only overdue) and never computed from the browser clock.
                    Task-level verdict, task-level place (portal#2248 review): the boolean
                    does not say which deadline passed, so it never attaches to a date cell. -->
-              {#if row.task.overdue}<span data-testid="overdue-mark" class="text-xs font-medium text-amber-700 dark:text-amber-300">{t('app.tasks.overdue', 'overdue')}</span>{/if}
+              {#if row.task.overdue}<span data-testid="overdue-mark" class="text-xs font-medium text-amber-800 dark:text-amber-300">{t('app.tasks.overdue', 'overdue')}</span>{/if}
             </span>
           {:else if cell.column.id === 'title'}
             <div class="flex min-w-0 flex-col">

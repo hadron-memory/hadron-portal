@@ -188,7 +188,7 @@
 
   <LiveRegion>
     {#if linkNote}
-      <p class="mt-2 text-xs {linkNote.warn ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-400'}">{linkNote.text}</p>
+      <p class="mt-2 text-xs {linkNote.warn ? 'text-amber-800 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-400'}">{linkNote.text}</p>
     {/if}
   </LiveRegion>
 

@@ -72,7 +72,7 @@
        per-host setup to it. The edit page's raw properties show every host. -->
   <a
     href={editHref}
-    class="text-xs text-amber-700 hover:underline dark:text-amber-400"
+    class="text-xs text-amber-800 hover:underline dark:text-amber-400"
     title={t('tasks.export.divergent-title', 'Claude and Codex are set differently for this task. Change them on the node.')}
   >{note}</a>
 {:else if exportState.kind === 'legacy'}
@@ -81,7 +81,7 @@
        over it — a silent override. The server's own advice is to move it. -->
   <a
     href={editHref}
-    class="text-xs text-amber-700 hover:underline dark:text-amber-400"
+    class="text-xs text-amber-800 hover:underline dark:text-amber-400"
     title={t(
       'tasks.export.legacy-title',
       'Declared with the older top-level “skill” or “claudeSkill” setting. The server still reads it as Claude’s; move it to the current export setting on the node.',
@@ -157,7 +157,7 @@
 {#if unknownNote}
   <a
     href={editHref}
-    class="mt-1 block text-xs text-amber-700 hover:underline dark:text-amber-400"
+    class="mt-1 block text-xs text-amber-800 hover:underline dark:text-amber-400"
     title={t(
       'tasks.export.unknown-title',
       'Only {keys} are export keys; nothing reads any other key under exports. Rename or remove it on the node.',

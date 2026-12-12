@@ -51,7 +51,7 @@
     {t('node.role.create-help', 'What this node is for, e.g. spec, review or spec.feature. Not the node type or object type. Leave it empty for none.')}
   </p>
   {#if caseHint}
-    <p id="createRoleCase" data-testid="create-role-case-hint" class="mt-1 text-xs text-amber-700 dark:text-amber-400">
+    <p id="createRoleCase" data-testid="create-role-case-hint" class="mt-1 text-xs text-amber-800 dark:text-amber-400">
       {t('node.role.case-hint', 'Roles are case-sensitive. This memory declares “{role}”.', { role: caseHint })}
     </p>
   {/if}

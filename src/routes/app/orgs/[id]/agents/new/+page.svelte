@@ -108,7 +108,7 @@
         <p id="slugError" class="mt-1 text-xs text-red-600 dark:text-red-400">{slugError}</p>
       {/if}
       {#if colonWarning}
-        <p id="slugWarning" class="mt-1 text-xs text-amber-600 dark:text-amber-400">Colons are used as URN delimiters and should not appear in the slug.</p>
+        <p id="slugWarning" class="mt-1 text-xs text-amber-800 dark:text-amber-400">Colons are used as URN delimiters and should not appear in the slug.</p>
       {/if}
     </div>
 

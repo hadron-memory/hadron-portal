@@ -167,7 +167,7 @@
             {#if row.head}
               <code class="font-mono text-xs" title={row.head}>{shortHead(row.head)}</code>
               {#if readiness && atOlderHead(row, readiness.head)}
-                <span class="block text-xs text-amber-700 dark:text-amber-300">{t('app.tasks.review.older-head', 'Older head')}</span>
+                <span class="block text-xs text-amber-800 dark:text-amber-300">{t('app.tasks.review.older-head', 'Older head')}</span>
               {/if}
             {:else}
               <span class="text-zinc-500 dark:text-zinc-400">—</span>

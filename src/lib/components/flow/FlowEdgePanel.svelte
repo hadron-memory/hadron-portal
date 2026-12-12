@@ -245,7 +245,7 @@
           class={inputClass}
         />
         {#if isRoutingName(String($formData.name ?? ''))}
-          <p class="mt-1 text-xs text-amber-600 dark:text-amber-400">
+          <p class="mt-1 text-xs text-amber-800 dark:text-amber-400">
             {t(
               'edge-editor.routing.name-warning',
               'Names starting with “next” make this a routing edge — turn on Flow routing above to edit the order and label instead of the raw name.',
