@@ -18,16 +18,16 @@ describe('/app/questions loader', () => {
     expect(data.impersonating).toBeNull();
   });
   it('signals an impersonated session so the page can say why the list is empty', async () => {
-    request.mockResolvedValue({ questions: { total: 0, items: [] } });
+    request.mockResolvedValue({ questions: { total: 0, items: [] }, me: { name: 'Bob', handle: null } });
     const { load } = await import('./+page.server');
-    const data = (await load(ev({ token: 't', user: { id: 'u2', name: 'Bob' }, impersonation: { id: 'u2' } }))) as unknown as { impersonating: string | null };
+    const data = (await load(ev({ token: 't', user: { id: 'u2' }, impersonation: { id: 'u2' } }))) as unknown as { impersonating: string | null };
     expect(data.impersonating).toBe('Bob');
   });
   it('never hands an impersonated user’s id to the page', async () => {
     request.mockResolvedValue({ questions: { total: 0, items: [] } });
     const { load } = await import('./+page.server');
     const data = (await load(ev({ token: 't', user: { id: 'u2' }, impersonation: { id: 'u2' } }))) as unknown as { impersonating: string | null };
-    expect(data.impersonating).toBe('');
+    expect(data.impersonating).toBe('another user');
   });
   it('answers and undoes through actions that name the question in the form and hand it back with its ref', async () => {
     const { actions } = await import('./+page.server');

@@ -1,4 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
+import { impersonationLabel } from '$lib/server/impersonation-label';
 import { gqlClient } from '$lib/server/api';
 import { loadTasksApp } from '$lib/server/agent-tasks';
 import { loadAppTickerSettings, loadSubscribers, loadTicker, loadTickerRoster, loadTickerTask } from '$lib/server/tickers';
@@ -70,7 +71,7 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
     // native POST reloads the view it came from.
     after,
     loadedAt: new Date().toISOString(),
-    impersonating: locals.impersonation ? (locals.user?.name ?? locals.user?.email ?? locals.user?.id ?? null) : null,
+    impersonating: await impersonationLabel(locals),
   };
 };
 

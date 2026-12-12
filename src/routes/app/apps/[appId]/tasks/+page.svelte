@@ -175,7 +175,7 @@
       // A worker the roster read does not list (it failed, or they left) keeps its own option: "Someone else…"
       // would send the id as a person, and a resubmit would silently filter by a different party.
       const listed = candidates.workers.some((w) => `worker:${w.id}` === ref);
-      return { value: ref, other: '', fallbackOptions: listed ? [] : [{ value: ref, label: t('app.tasks.narrow.party.unlisted-worker', '{id} (worker)', { id: ref.slice(7) }) }] };
+      return { value: ref, other: '', fallbackOptions: listed ? [] : [{ value: ref, label: t('app.tasks.narrow.party.unlisted-worker', 'Worker {id}', { id: ref.slice(7) }) }] };
     }
     const listed = candidates.people.some((p) => `user:${p.id}` === ref);
     return listed ? { value: ref, other: '', fallbackOptions: [] } : { value: 'other', other: ref.slice(5), fallbackOptions: [] };

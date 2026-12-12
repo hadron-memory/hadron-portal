@@ -1,6 +1,7 @@
-// #3142: the landing page's non-amber brand text and the digits in its step circles clear WCAG AA (4.5:1) in both themes.
+// #3142, #3140: the landing page's brand text, amber included, and the digits in its step circles clear WCAG AA (4.5:1)
+// in both themes.
 // The page is mounted, and each colour is resolved from the mounted element: its own class or inline colour over every
-// background between it and the page. Amber *text* on a card is #3140 and is not asserted here.
+// background between it and the page.
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mountComponent } from '$lib/test/mountComponent';
@@ -31,13 +32,16 @@ function oklch(l: number, c: number, hDeg: number): Rgb {
 
 const hex = (value: string): Rgb => [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16)) as Rgb;
 
-// An app.css override wins over Tailwind's default, as it does in the built stylesheet.
+const declared = (sheet: string, name: string) => sheet.match(new RegExp(`--color-${name}:\\s*([^;]+);`))?.[1].trim();
+
+// An app.css override wins over Tailwind's default, as it does in the built stylesheet. A value this cannot read throws
+// rather than falling back to the default.
 function token(name: string): Rgb {
   if (name === 'white') return [255, 255, 255];
-  const own = appCss.match(new RegExp(`--color-${name}:\\s*(#[0-9a-fA-F]{6});`));
-  if (own) return hex(own[1]);
-  const m = tailwind.match(new RegExp(`--color-${name}:\\s*oklch\\(\\s*([\\d.]+)%\\s+([\\d.]+)\\s+([\\d.]+)`));
-  if (!m) throw new Error(`no colour token for ${name}`);
+  const value = declared(appCss, name) ?? declared(tailwind, name);
+  if (value && /^#[0-9a-fA-F]{6}$/.test(value)) return hex(value);
+  const m = value?.match(/^oklch\(\s*([\d.]+)%\s+([\d.]+)\s+([\d.]+)\s*\)$/);
+  if (!m) throw new Error(`no readable colour token for ${name}: ${value}`);
   return oklch(Number(m[1]) / 100, Number(m[2]), Number(m[3]));
 }
 
@@ -107,8 +111,22 @@ const BRAND_TEXT: Array<[string, string]> = [
   ['h3', 'MCP & API native'],
 ];
 
+// #3140: the sites that were inline amber, each with its ramp stop in the dark theme.
+const AMBER_TEXT: Array<[string, string, string]> = [
+  ['h3', 'Make AI genuinely useful', 'amber-500'],
+  ['span', 'Make it AI-native', 'amber-400'],
+  ['span', 'Automate & build agents', 'amber-500'],
+  ['h3', 'Fact evolution', 'amber-500'],
+  ['h3', 'Tasks, flows & agents', 'amber-400'],
+];
+
 describe.each(['light', 'dark'] as const)('landing page contrast, %s (#3142)', (theme) => {
   it.each(BRAND_TEXT)('%s "%s" clears 4.5:1', (selector, text) => {
+    const el = withText(selector, text);
+    expect(ratio(foreground(el, theme), background(el, theme))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(AMBER_TEXT)('%s "%s" clears 4.5:1 (#3140)', (selector, text) => {
     const el = withText(selector, text);
     expect(ratio(foreground(el, theme), background(el, theme))).toBeGreaterThanOrEqual(4.5);
   });
@@ -125,6 +143,20 @@ describe('landing page brand colouring (#3142)', () => {
     expect(withText(selector, text).style.color).toBe('');
   });
 
+  it.each(AMBER_TEXT)('%s "%s" is amber-800 in light and keeps its hue in dark (#3140)', (selector, text, dark) => {
+    const el = withText(selector, text);
+    expect(el.style.color).toBe('');
+    expect(foreground(el, 'light')).toEqual(token('amber-800'));
+    expect(foreground(el, 'dark')).toEqual(token(dark));
+  });
+
+  // hrn:node:hadronmemory.com:specs:cor:brd:010:01 wants the stop in the ramp. It is pinned at Tailwind's own
+  // value, so no other amber-800 use changes.
+  it('declares amber-800 in the ramp at the value it already rendered', () => {
+    expect(declared(appCss, 'amber-800')).toBeDefined();
+    expect(declared(appCss, 'amber-800')).toBe(declared(tailwind, 'amber-800'));
+  });
+
   it('keeps the decorative circle fills and card borders', () => {
     expect(circles().map((c) => c.style.background || c.style.backgroundColor)).toEqual(
       ['#219ebc', '#ffb703', '#fb8500', '#219ebc', '#ffb703', '#fb8500'].map((h) => `rgb(${hex(h).join(', ')})`),
@@ -138,5 +170,19 @@ describe('landing page brand colouring (#3142)', () => {
     expect(ratio(token('indigo-400'), token('zinc-50'))).toBeCloseTo(3.01, 1);
     expect(ratio(token('indigo-200'), token('white'))).toBeCloseTo(1.79, 1);
     expect(ratio(token('indigo-900'), token('zinc-900'))).toBeCloseTo(1.28, 1);
+    expect(ratio(token('amber-400'), token('white'))).toBeCloseTo(1.75, 1);
+    expect(ratio(token('amber-500'), token('white'))).toBeCloseTo(2.48, 1);
+  });
+});
+
+// #3153: the footer's muted text and the links that inherit it, in both themes.
+describe.each(['light', 'dark'] as const)('landing page footer contrast, %s (#3153)', (theme) => {
+  it('the footer text clears 4.5:1, and no link sets a resting colour of its own', () => {
+    const [footer] = all('footer');
+    expect(ratio(foreground(footer, theme), background(footer, theme))).toBeGreaterThanOrEqual(4.5);
+    const links = all('footer a');
+    expect(links.map((a) => a.textContent?.trim())).toEqual(['hadronmemory.com', 'Privacy', 'Terms']);
+    // So the ratio above is theirs too; a resting `text-*` on a link would need measuring itself.
+    expect(links.map((a) => [classColour(a, 'text', theme), a.style.color])).toEqual(links.map(() => [null, '']));
   });
 });
