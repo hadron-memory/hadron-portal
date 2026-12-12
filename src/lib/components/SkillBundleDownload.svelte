@@ -215,7 +215,7 @@
     {#if report}
       <div class="mt-3 space-y-2 text-sm">
         {#if report.included.length === 0}
-          <p class="text-amber-700 dark:text-amber-400">
+          <p class="text-amber-800 dark:text-amber-400">
             {t('tasks.bundle.empty', 'No skill could be exported, so nothing was downloaded.')}
           </p>
         {:else}

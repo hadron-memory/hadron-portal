@@ -1168,7 +1168,7 @@
                 <div class="flex items-start gap-2">
                   <!-- Amber state icon mirrors the ready check: the words carry the meaning, the shape matches it (UX #1859). -->
                   <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                  <p class="text-sm font-medium text-amber-700 dark:text-amber-400">{t('agent.offer.not-ready', 'Not ready to be offered')}</p>
+                  <p class="text-sm font-medium text-amber-800 dark:text-amber-400">{t('agent.offer.not-ready', 'Not ready to be offered')}</p>
                 </div>
                 <ul class="mt-2 space-y-1">
                   <!-- Unkeyed: the server emits one reason per code, but a duplicate code key would be a Svelte runtime error, and nothing here reorders (BLIND #1859). -->

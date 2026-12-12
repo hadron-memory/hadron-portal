@@ -115,7 +115,7 @@
         <span class="font-mono">{asset.mimeType}</span>
         &middot; {fmtSize(asset.sizeBytes)}
         {#if asset.scanStatus === 'PENDING'}
-          &middot; <span class="text-amber-600 dark:text-amber-400">{scanLabel(asset.scanStatus)}</span>
+          &middot; <span class="text-amber-800 dark:text-amber-400">{scanLabel(asset.scanStatus)}</span>
         {:else if asset.scanStatus === 'BLOCKED'}
           &middot; <span class="text-red-600 dark:text-red-400">{scanLabel(asset.scanStatus)}</span>
         {/if}

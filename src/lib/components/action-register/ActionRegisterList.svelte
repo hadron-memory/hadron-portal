@@ -73,7 +73,7 @@
           {#if kind === 'sends-here'}
             <span class="font-medium text-emerald-700 dark:text-emerald-300">{t('action-register.sends-here', 'Sends work here')}</span>
           {:else if kind === 'resolves-elsewhere'}
-            <span class="font-medium text-amber-700 dark:text-amber-300">{t('action-register.resolves-elsewhere', 'Resolves to another task')}</span>
+            <span class="font-medium text-amber-800 dark:text-amber-300">{t('action-register.resolves-elsewhere', 'Resolves to another task')}</span>
           {:else if kind === 'unresolved'}
             <span>{t('action-register.unresolved', 'No runnable task at {loc}', { loc: row.taskLoc ?? '' })}</span>
           {:else if kind === 'unmapped'}

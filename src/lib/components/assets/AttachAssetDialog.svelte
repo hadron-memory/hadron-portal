@@ -286,7 +286,7 @@
                          signature — the audit detail the table, card and chip all
                          show. Same helpers, so it stays status-gated. -->
                     {#if asset.scanStatus === 'PENDING'}
-                      <span class="shrink-0 text-amber-600 dark:text-amber-400">{scanLabel(asset.scanStatus)}</span>
+                      <span class="shrink-0 text-amber-800 dark:text-amber-400">{scanLabel(asset.scanStatus)}</span>
                     {:else if asset.scanStatus === 'BLOCKED'}
                       <span class="shrink-0 text-red-600 dark:text-red-400">{scanLabel(asset.scanStatus)}</span>
                     {/if}

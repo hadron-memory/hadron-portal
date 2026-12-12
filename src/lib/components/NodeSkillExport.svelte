@@ -133,7 +133,7 @@
             {/if}
           </p>
         {:else if report.kind === 'refused'}
-          <p class="text-amber-700 dark:text-amber-400">
+          <p class="text-amber-800 dark:text-amber-400">
             {t('node.skill-export.refused', 'Nothing was downloaded. The {host} export was refused:', { host: hostLabel(report.host) })}
           </p>
           <!-- Not a TanStack grid: this is one task's reasons, a few sentences

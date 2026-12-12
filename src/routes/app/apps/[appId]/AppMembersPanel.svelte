@@ -209,7 +209,7 @@
     {:else if agentsWithheld}
       <!-- announced by the region above -->
     {:else}
-      <p class="mt-1 text-sm text-amber-600 dark:text-amber-400">
+      <p class="mt-1 text-sm text-amber-800 dark:text-amber-400">
         This App has no Agent linked yet. Members can only be added once an Agent is linked.
       </p>
     {/if}
@@ -304,7 +304,7 @@
   {#if app.agent && !membersWithheld && !rolesWithheld && atLimit}
     <!-- Outside the add form: the round "+" is inert at the limit and the form never opens, so this is the only
          place a sighted touch or keyboard user is told why. Focus lands here after the add that reached the limit. -->
-    <p bind:this={limitNotice} id="add-member-limit" tabindex="-1" class="text-sm text-amber-600 dark:text-amber-400">
+    <p bind:this={limitNotice} id="add-member-limit" tabindex="-1" class="text-sm text-amber-800 dark:text-amber-400">
       This App is at the member limit set by the Agent ({memberLimit}). Remove a member or ask the Agent author to raise the cap.
     </p>
   {/if}
@@ -315,7 +315,7 @@
           <input type="hidden" name="_kind" value="addAppMember" />
           <input type="hidden" name="userId" bind:value={$addForm.userId} />
           {#if memberRoles.length === 0}
-            <p class="basis-full min-w-0 max-w-full text-sm text-amber-700 dark:text-amber-400">
+            <p class="basis-full min-w-0 max-w-full text-sm text-amber-800 dark:text-amber-400">
               {t('app-members.add.no-roles', 'This App offers no member roles yet.')}
               {t('app-members.add.no-roles-next', 'An owner or admin of the Agent can add roles on')}
               <a href="/app/agents/{app.agent.id}" class="underline">{app.agent.name}</a>.

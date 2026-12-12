@@ -25,8 +25,8 @@
     <dt class="text-zinc-500 dark:text-zinc-400">{t('agent-tester.trace.persona', 'Persona')}</dt>
     <dd class="text-zinc-900 dark:text-zinc-100">{trace.personaName ?? t('agent-tester.trace.no-persona', '(default routing)')}</dd>
     {#if trace.onTrack === false}
-      <dt class="text-amber-600 dark:text-amber-400">{t('agent-tester.trace.off-track', 'Off-track')}</dt>
-      <dd class="text-amber-700 dark:text-amber-300">{trace.offTrackReason ?? t('agent-tester.trace.off-track-no-reason', '(no reason reported)')}</dd>
+      <dt class="text-amber-800 dark:text-amber-400">{t('agent-tester.trace.off-track', 'Off-track')}</dt>
+      <dd class="text-amber-800 dark:text-amber-300">{trace.offTrackReason ?? t('agent-tester.trace.off-track-no-reason', '(no reason reported)')}</dd>
     {/if}
   </dl>
   {#if trace.routeCandidates?.length}

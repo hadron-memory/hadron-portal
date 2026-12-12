@@ -199,7 +199,7 @@
         <p class="font-medium text-zinc-900 dark:text-white">{t('app.questions.not-participant.title', 'You don’t take part in this App’s questions.')}</p>
         <p class="mt-1 text-zinc-600 dark:text-zinc-400">{t('app.questions.not-participant.body', 'If you should see them, ask the App’s owner to add you.')}</p>
         {#if data.impersonating}
-          <p class="mt-2 text-amber-700 dark:text-amber-300">{t('app.questions.not-participant.impersonating', 'You’re viewing as {user}, who doesn’t take part.', { user: data.impersonating })}</p>
+          <p class="mt-2 text-amber-800 dark:text-amber-300">{t('app.questions.not-participant.impersonating', 'You’re viewing as {user}, who doesn’t take part.', { user: data.impersonating })}</p>
         {/if}
       </div>
     {:else if read?.kind === 'ok'}
@@ -236,7 +236,7 @@
         <p role="alert" class="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300">{form.createLog.error}</p>
       {/if}
       {#if data.impersonating}
-        <p class="text-sm text-amber-700 dark:text-amber-300">{t('app.questions.setup.impersonating', 'Questions cannot be set up while impersonating.')}</p>
+        <p class="text-sm text-amber-800 dark:text-amber-300">{t('app.questions.setup.impersonating', 'Questions cannot be set up while impersonating.')}</p>
       {:else if setup.memories === null}
         <p role="alert" class="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300">{t('app.questions.setup.memories-failed', 'Couldn’t load the App’s memories. Reload to try again.')}</p>
       {:else if setup.memories.length === 0}
