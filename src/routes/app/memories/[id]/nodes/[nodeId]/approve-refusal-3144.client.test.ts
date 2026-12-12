@@ -11,7 +11,7 @@ import { flushSync } from 'svelte';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { page, setStubPage } from '$lib/test/stubs/app-stores';
-import { submitEnhancedWithResult } from '$lib/test/stubs/app-forms';
+import { submitEnhancedWithResult, submitEnhancedWithRawResult, beginEnhanced } from '$lib/test/stubs/app-forms';
 import { NODE_BY_ID_QUERY, NODE_QUERY, NODE_REVISIONS_PAGE_QUERY, NODE_APPROVAL_QUERY, QUESTION_BY_REF_QUERY } from '$lib/server/queries';
 import { COMMENT_THREADS_QUERY, NODE_COMMENT_SUMMARY_QUERY, SELF_MEMORY_ACCESS_QUERY } from '$lib/server/comments';
 import Page from './+page.svelte';
@@ -179,6 +179,94 @@ describe('portal#3144: the refusal outlasts the reload', () => {
     props.data = away; props.form = null; await settle();
     expect(alertsWith(target, REFUSAL)).toHaveLength(0);
     props.data = { ...(props.data as object), node: here.node }; await settle();
+    expect(alertsWith(target, REFUSAL)).toHaveLength(0);
+  });
+
+  it('an unconfirmed outcome (no answer came back) also outlasts the reload, on this node only', async () => {
+    const { target } = await mountPage();
+    const form = await waitForApprove(target);
+    await submitEnhancedWithRawResult(form, { type: 'error', status: 500, error: new TypeError('Failed to fetch') }).catch(() => {});
+    await settle();
+    expect(alertsWith(target, 'recorded')).toHaveLength(1);
+    const text = alertsWith(target, 'recorded')[0].textContent;
+    await reload();
+    expect(alertsWith(target, 'recorded')).toHaveLength(1);
+    expect(alertsWith(target, 'recorded')[0].textContent).toBe(text);
+    const here = props.data as { node: { id: string } };
+    props.data = { ...(props.data as object), node: { ...here.node, id: 'other-pk' } }; props.form = null; await settle();
+    expect(alertsWith(target, 'recorded')).toHaveLength(0);
+  });
+
+  it('approved by someone else, then approvable again: the old refusal does not come back', async () => {
+    const { target } = await mountPage();
+    const form = await waitForApprove(target);
+    await press(form, refusal(409, REFUSAL));
+    approvalState = 'APPROVED';
+    await reload();
+    await vi.waitFor(() => expect(alertsWith(target, REFUSAL)).toHaveLength(0));
+    approvalState = 'NOT_APPROVED'; revision = 6;
+    await reload();
+    await waitForApprove(target);
+    expect(alertsWith(target, REFUSAL)).toHaveLength(0);
+  });
+
+  it('question card: the same alert node carries the refusal through a pending approval re-read, announced once', async () => {
+    asQuestion = true;
+    const { target } = await mountPage();
+    const form = await waitForApprove(target);
+    revision = 5;
+    await press(form, refusal(409, REFUSAL));
+    const before = target.querySelector('[data-testid=question-approval-error]');
+    expect(before?.textContent).toBe(REFUSAL);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const impl = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (doc: string, ...rest: unknown[]) => { if (doc === NODE_APPROVAL_QUERY) await gate; return impl(doc, ...rest); });
+    await reload();
+    expect(target.querySelector('[data-testid=question-approval-error]')).toBe(before);
+    expect(alertsWith(target, REFUSAL)).toHaveLength(1);
+    expect(approveForm(target)).toBeNull();
+    release(); await settle();
+    await waitForApprove(target);
+    expect(target.querySelector('[data-testid=question-approval-error]')).toBe(before);
+    expect(alertsWith(target, REFUSAL)).toHaveLength(1);
+  });
+
+  it('a refusal and its reload send nothing: no submit fires, and one press is one submit', async () => {
+    const { target } = await mountPage();
+    const form = await waitForApprove(target);
+    let submits = 0;
+    const count = () => { submits++; };
+    form.addEventListener('submit', count);
+    await press(form, refusal(409, REFUSAL));
+    await reload(); await reload();
+    expect(submits).toBe(0);
+    form.removeEventListener('submit', count);
+    expect(alertsWith(target, REFUSAL)).toHaveLength(1);
+  });
+
+  it('a second press while one is pending is refused, and the held refusal clears when a press starts', async () => {
+    const { target } = await mountPage();
+    const form = await waitForApprove(target);
+    await press(form, refusal(409, REFUSAL));
+    await reload();
+    const again = await waitForApprove(target);
+    const finish = await beginEnhanced(again);
+    await settle();
+    expect(alertsWith(target, REFUSAL)).toHaveLength(0);
+    const second = await submitEnhancedWithResult(again, refusal(409, REFUSAL), { update: async () => {} });
+    expect(second.cancelled).toBe(true);
+    await finish(refusal(409, REFUSAL)); props.form = refusal(409, REFUSAL).data; await settle();
+    expect(alertsWith(target, REFUSAL)).toHaveLength(1);
+  });
+
+  it('an answer that lands after the reader moved to another node is not shown there', async () => {
+    const { target } = await mountPage();
+    const form = await waitForApprove(target);
+    const finish = await beginEnhanced(form);
+    const here = props.data as { node: { id: string } };
+    props.data = { ...(props.data as object), node: { ...here.node, id: 'other-pk' } }; props.form = null; await settle();
+    await finish(refusal(409, REFUSAL)); await settle();
     expect(alertsWith(target, REFUSAL)).toHaveLength(0);
   });
 });
