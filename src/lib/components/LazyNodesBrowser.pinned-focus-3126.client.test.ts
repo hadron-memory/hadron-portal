@@ -111,3 +111,36 @@ it('Retry: scrolled out of the window it stays mounted and focused, and Tab from
   expect(tab(control)).toBe(false);
   await vi.waitFor(() => expect(active()?.closest('li')?.textContent).toContain('r000'));
 });
+
+it('the window losing focus does not release the pin: the row is still mounted when it scrolls away', async () => {
+  queue('', null, page(rows(120), 'c1'));
+  mount();
+  await vi.waitFor(() => expect(root().querySelector('[data-testid="tree-list"] > li')).not.toBeNull());
+  await scrollTo(120 * 32);
+  await vi.waitFor(() => expect(button('Load more nodes')).toBeDefined());
+  const control = button('Load more nodes')!;
+  control.focus();
+  // A tab switch fires focusout with no relatedTarget while document.activeElement stays on the button.
+  control.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+  await new Promise((r) => setTimeout(r, 0));
+  await scrollTo(0);
+  expect(control.isConnected).toBe(true);
+  expect(active()).toBe(control);
+});
+
+it('focus moving out of the tree releases the pin: a row scrolled away afterwards is unmounted again', async () => {
+  queue('', null, page(rows(120), 'c1'));
+  mount();
+  await vi.waitFor(() => expect(root().querySelector('[data-testid="tree-list"] > li')).not.toBeNull());
+  await scrollTo(120 * 32);
+  await vi.waitFor(() => expect(button('Load more nodes')).toBeDefined());
+  const control = button('Load more nodes')!;
+  control.focus();
+  const outside = document.createElement('button');
+  document.body.append(outside);
+  outside.focus();
+  await new Promise((r) => setTimeout(r, 0));
+  await scrollTo(0);
+  expect(control.isConnected).toBe(false);
+  outside.remove();
+});

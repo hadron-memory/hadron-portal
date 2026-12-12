@@ -6,7 +6,7 @@
   // select-all/export/move state that would read as whole-memory results over a
   // partial page. Those controls are not offered here; the Table's own column
   // sort and paging apply to the rows loaded so far, and say so.
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { flushSync, onDestroy, onMount, tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { isAmbiguousInherited, sourceOrdinals, treeMemoriesByLoc } from '$lib/tree-folder-ambiguity';
   import NodeList from './NodeList.svelte';
@@ -325,6 +325,47 @@
   const first = $derived(Math.max(0, Math.floor(top / rowHeight) - OVERSCAN));
   const last = $derived(Math.min(flatRows.length, Math.ceil((top + viewport) / rowHeight) + OVERSCAN));
   const windowed = $derived(flatRows.slice(first, last));
+
+  const rowKey = (row: FlatRow) => (row.kind === 'node' ? row.node.id : row.status === 'more' ? `more:${row.key}:${row.after}` : `${row.status}:${row.key}`);
+  // portal#3126: the row holding focus stays mounted however far the tree scrolls (as TreeView does), so a control the
+  // reader is on is never unmounted under them. A pinned row sits at its own offset, first or last in the DOM.
+  // Keys live in a WeakMap, never in the markup: a key carries memory ids the page must not print.
+  const rowKeys = new WeakMap<Element, string>();
+  const rowEl = (from: EventTarget | null) => { for (let el = from as Element | null; el; el = el.parentElement) if (rowKeys.has(el)) return el as HTMLElement; return null; };
+  let focusedKey = $state<string | null>(null);
+  const focusedAt = $derived(focusedKey === null ? -1 : flatRows.findIndex((r) => rowKey(r) === focusedKey));
+  const pinned = $derived(focusedAt !== -1 && (focusedAt < first || focusedAt >= last) ? { row: flatRows[focusedAt], at: focusedAt, above: focusedAt < first } : null);
+  // One keyed list, so a row that scrolls out of the window while it holds focus is the same DOM node, never a remount.
+  const mounted = $derived(pinned ? (pinned.above ? [pinned.row, ...windowed] : [...windowed, pinned.row]) : windowed);
+  const rowTabbables = (li: Element) => [...li.querySelectorAll<HTMLElement>('a[href], button')].filter((el) => el.tabIndex >= 0);
+  const rowHasControl = (row: FlatRow) => row.kind === 'node' ? row.node.loc !== '' || row.node.hasNode : row.status === 'failed' || row.status === 'more';
+  let treeList = $state<HTMLElement>();
+  function trackFocus(e: FocusEvent) {
+    const li = rowEl(e.target);
+    if (li) focusedKey = rowKeys.get(li) ?? null;
+  }
+  function releaseFocus() {
+    // Focus moving to another row is trackFocus's; the window losing focus leaves activeElement in the row.
+    queueMicrotask(() => { if (!treeList?.contains(document.activeElement)) focusedKey = null; });
+  }
+  // A pinned row is first or last in the DOM, so the browser's Tab from it would skip the rows between it and the window.
+  // From its edge control, move focus to the neighbouring row in tree order ourselves; the window follows the scroll.
+  function tabFromPinned(e: KeyboardEvent) {
+    if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey || !pinned || !treeList) return;
+    const li = rowEl(e.target);
+    if (!li || rowKeys.get(li) !== focusedKey) return;
+    const own = rowTabbables(li);
+    if (e.target !== (e.shiftKey ? own[0] : own[own.length - 1])) return;
+    let next = pinned.at + (e.shiftKey ? -1 : 1);
+    while (next >= 0 && next < flatRows.length && !rowHasControl(flatRows[next])) next += e.shiftKey ? -1 : 1;
+    if (next < 0 || next >= flatRows.length) return;
+    e.preventDefault();
+    focusedKey = rowKey(flatRows[next]);
+    flushSync();
+    const nextLi = [...treeList.querySelectorAll<HTMLElement>('li')].find((el) => rowKeys.get(el) === focusedKey);
+    const theirs = nextLi ? rowTabbables(nextLi) : [];
+    (e.shiftKey ? theirs[theirs.length - 1] : theirs[0])?.focus();
+  }
 
   const nodeHref = (n: TreeRow) => `/app/memories/${n.memoryId}/nodes/${n.id}`;
 
@@ -845,9 +886,8 @@
       bind:this={scroller}
       onscroll={(e) => { scrollTop = e.currentTarget.scrollTop; viewport = e.currentTarget.clientHeight || FALLBACK_VIEWPORT; }}
     >
-      <ul data-testid="tree-list" aria-label={t('nodes-tab.tree', 'Tree')} style:height="{flatRows.length * rowHeight}px" style:padding-top="{first * rowHeight}px" style:box-sizing="border-box">
-        {#each windowed as row (row.kind === 'node' ? row.node.id : row.status === 'more' ? `more:${row.key}:${row.after}` : `${row.status}:${row.key}`)}
-          <li style:height="{rowHeight}px" style:padding-left="{row.depth * 16 + 8}px" class="flex items-center gap-2 text-sm">
+      {#snippet treeRow(row: FlatRow, at: number | null)}
+          <li {@attach (el) => { rowKeys.set(el, rowKey(row)); }} style:height="{rowHeight}px" style:padding-left="{row.depth * 16 + 8}px" style:position={at === null ? undefined : 'absolute'} style:top={at === null ? undefined : `${at * rowHeight}px`} style:left={at === null ? undefined : '0'} style:right={at === null ? undefined : '0'} class="flex items-center gap-2 text-sm">
             {#if row.kind === 'node'}
               {#if row.node.loc === ''}
                 <span class="w-5 shrink-0"></span>
@@ -890,6 +930,11 @@
               <button type="button" class="text-xs text-indigo-500 hover:underline aria-disabled:opacity-60 pointer-coarse:min-h-11 pointer-coarse:px-2" aria-disabled={row.pending ? 'true' : undefined} aria-label={folderActionName('more', row.memory, row.loc, row.sourceMemoryName)} onclick={(e) => activate(e.currentTarget, 'more', row.memory, row.loc)}>{t('nodes-tab.more-nodes', 'Load more nodes')}</button>
             {/if}
           </li>
+      {/snippet}
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <ul data-testid="tree-list" bind:this={treeList} onfocusin={trackFocus} onfocusout={releaseFocus} onkeydown={tabFromPinned} aria-label={t('nodes-tab.tree', 'Tree')} style:position="relative" style:height="{flatRows.length * rowHeight}px" style:padding-top="{first * rowHeight}px" style:box-sizing="border-box">
+        {#each mounted as row (rowKey(row))}
+          {@render treeRow(row, pinned && rowKey(row) === focusedKey ? pinned.at : null)}
         {/each}
       </ul>
     </div>
