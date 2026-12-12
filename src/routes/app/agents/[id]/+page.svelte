@@ -609,21 +609,14 @@
   });
 
   // portal#3152: a refused Approve is held here, above the boot tab, so the reload that follows it (and a
-  // tab that leaves source mode) cannot take it away. It belongs to one visit to one Agent: an answer that
-  // arrives after the reader left is dropped, and nothing is restored on return.
+  // tab that leaves source mode) cannot take it away. It belongs to one Agent: nothing is restored on return,
+  // and a late answer is dropped by superforms, which empties its handlers when the Agent's tab is torn down.
   let bootRefusal = $state<string | null>(null);
-  let bootVisit = 0;
   const bootAgentId = $derived(data.agent.id);
   $effect.pre(() => {
     void bootAgentId;
-    bootVisit++;
     bootRefusal = null;
   });
-  function onBootApprovePress() {
-    bootRefusal = null;
-    const visit = bootVisit;
-    return (text: string) => { if (visit === bootVisit) bootRefusal = text; };
-  }
   // Once a read shows the current compiled revision approved, the refusal is history.
   $effect(() => {
     const source = data.bootSource;
@@ -1089,7 +1082,7 @@
         <!-- portal#3152: keyed on the Agent's forms and the source node, not its revision: a reload after a refused
              Approve must not replace the region that announced it. The lint keys on the revision itself. -->
         {#key `${data.bootCompileForm.id}:${data.bootSource.node.id}`}
-          <BootPromptSource refusal={bootRefusal} onApprovePress={onBootApprovePress} showProvenance={activeTab === 'boot'} agentId={agent.id} shown={activeTab === 'boot'} canManage={data.canManageAgent} source={data.bootSource.node} compiled={data.bootSource.compiled} compileInitial={data.bootCompileForm} approveInitial={data.bootApproveForm} noPointer={data.bootSource.noPointer} compileSubmitted={bootCompileSubmission} approveSubmitted={bootApproveSubmission} />
+          <BootPromptSource refusal={bootRefusal} onApproveRefusal={(text) => (bootRefusal = text)} showProvenance={activeTab === 'boot'} agentId={agent.id} shown={activeTab === 'boot'} canManage={data.canManageAgent} source={data.bootSource.node} compiled={data.bootSource.compiled} compileInitial={data.bootCompileForm} approveInitial={data.bootApproveForm} noPointer={data.bootSource.noPointer} compileSubmitted={bootCompileSubmission} approveSubmitted={bootApproveSubmission} />
         {/key}
       {:else if data.bootSource.mode === 'compiled-only'}
         <section data-boot-compiled-only>

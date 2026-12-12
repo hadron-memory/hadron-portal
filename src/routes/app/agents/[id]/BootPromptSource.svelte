@@ -16,15 +16,14 @@
   // edited on its own node page, like any other node; Compile and Approve stay here.
   type CompileForm = SuperValidated<Infer<typeof bootCompileSchema, 'zod4'>, App.Superforms.Message>;
   type ApproveForm = SuperValidated<Infer<typeof bootApproveSchema, 'zod4'>, App.Superforms.Message>;
-  let { agentId, shown = true, source, compiled, compileInitial, approveInitial, compileSubmitted, approveSubmitted, canManage = null, noPointer = false, showProvenance = true, refusal = null, onApprovePress }: {
+  let { agentId, shown = true, source, compiled, compileInitial, approveInitial, compileSubmitted, approveSubmitted, canManage = null, noPointer = false, showProvenance = true, refusal = null, onApproveRefusal }: {
     agentId: string; shown?: boolean;
     source: SourceView; compiled: CompiledView | null;
     compileInitial: CompileForm; approveInitial: ApproveForm;
     compileSubmitted?: CompileForm | null; approveSubmitted?: ApproveForm | null;
     canManage?: boolean | null; noPointer?: boolean; showProvenance?: boolean;
-    // portal#3152: a refused Approve is held by the page, which outlives the reload. `onApprovePress` clears
-    // the last one and returns where this press's refusal is to be put.
-    refusal?: string | null; onApprovePress?: () => (text: string) => void;
+    // portal#3152: a refused Approve is held by the page, which outlives the reload. A new press clears it.
+    refusal?: string | null; onApproveRefusal?: (text: string | null) => void;
   } = $props();
   const approvedRevision = $derived(compiled?.approvedRevision ?? null);
   const nodeHref = (memoryId: string, id: string) => `/app/memories/${encodeURIComponent(memoryId)}/nodes/${encodeURIComponent(id)}`;
@@ -38,9 +37,8 @@
     // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
     onError: postFailureOnError((): MessageSink => compile.message, postFailureText({ kind: 'change', what: t('form.boot-compile.unconfirmed', 'the prompt was compiled') })),
   });
-  let holdRefusal: ((text: string) => void) | undefined;
   const approve = superForm(untrack(() => approveSubmitted ?? approveInitial), {
-    onSubmit: () => { holdRefusal = onApprovePress?.(); },
+    onSubmit: () => { onApproveRefusal?.(null); },
     resetForm: false, clearOnSubmit: 'none', invalidateAll: 'force',
     // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
     onError: postFailureOnError((): MessageSink => approve.message, postFailureText({ kind: 'change', what: t('form.boot-approve.unconfirmed', 'the revision was approved') })),
@@ -50,7 +48,7 @@
     onResult: ({ result }) => {
       if (result.type !== 'failure') return;
       const said = (result.data as { form?: { message?: App.Superforms.Message } } | undefined)?.form?.message;
-      if (said?.type === 'error') holdRefusal?.(said.text);
+      if (said?.type === 'error') onApproveRefusal?.(said.text);
       // A reload that fails leaves the refusal and the old revision on screen; Refresh is the retry.
       if (result.status === 409) invalidateAll().catch(() => {});
     },
