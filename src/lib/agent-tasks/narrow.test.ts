@@ -89,3 +89,43 @@ describe('unresolved findings', () => {
     expect(taskBoardHref('/app/apps/a', 'ended', '', 'board', NO_NARROW)).toBe('/app/apps/a/tasks?status=ended');
   });
 });
+
+// portal#3092 — the owner and assignee filters: a worker or a person, by URL.
+describe('owner and assignee (portal#3092)', () => {
+  it('read `worker:<id>` and `user:<ref>` from the URL', () => {
+    const { narrow } = parseNarrow(q('owner=worker:w1&assignee=user:u9'), 'active');
+    expect(narrow).toMatchObject({ owner: 'worker:w1', assignee: 'user:u9' });
+  });
+  it('the picker’s "Someone else…" ( `other` + a typed handle) is a person', () => {
+    expect(parseNarrow(q('owner=other&ownerOther=%40rashmi'), 'active').narrow.owner).toBe('user:rashmi');
+  });
+  it('anything that names no party is unset: blank, a bare word, an empty id, an overlong value', () => {
+    for (const v of ['', 'anyone', 'worker:', 'user:', 'other', `worker:${'x'.repeat(300)}`]) {
+      expect(parseNarrow(q(`owner=${v}`), 'active').narrow.owner).toBeUndefined();
+    }
+  });
+  it('unset leaves no owner or assignee key at all', () => {
+    expect(parseNarrow(q(''), 'active').narrow).toEqual(NO_NARROW);
+    expect(Object.keys(parseNarrow(q(''), 'active').narrow)).not.toContain('owner');
+  });
+  it('apply in every bucket: a worker owns tasks that are backlog and ended too', () => {
+    for (const f of ['active', 'queued', 'backlog', 'ended', 'all'] as const) {
+      expect(parseNarrow(q('assignee=worker:w1'), f).narrow.assignee).toBe('worker:w1');
+    }
+  });
+  it('become the server’s AgentTaskPartyInput, one key each, only when set', () => {
+    expect(narrowArgs({ overdue: false, tags: [], unresolved: false, owner: 'worker:w1', assignee: 'user:u9' }))
+      .toEqual({ owner: { worker: 'w1' }, assignee: { user: 'u9' } });
+    expect(narrowArgs(NO_NARROW)).toEqual({});
+  });
+  it('ride along every board link, and a page number only past the first page', () => {
+    const n = { overdue: false, tags: [], unresolved: false, owner: 'worker:w1', assignee: 'user:u9' };
+    const href = taskBoardHref('/app/apps/a', 'all', '', 'board', n, 3);
+    const params = new URL(href, 'http://x').searchParams;
+    expect(params.get('owner')).toBe('worker:w1');
+    expect(params.get('assignee')).toBe('user:u9');
+    expect(params.get('page')).toBe('3');
+    expect(new URL(taskBoardHref('/app/apps/a', 'all', '', 'board', n, 1), 'http://x').searchParams.has('page')).toBe(false);
+    expect(new URL(taskBoardHref('/app/apps/a', 'all', '', 'board', n), 'http://x').searchParams.has('page')).toBe(false);
+  });
+});

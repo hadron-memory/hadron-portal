@@ -15,7 +15,7 @@ async function board(text: string, extra = '') {
 beforeEach(() => {
   request.mockReset();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  request.mockImplementation(async (q: string) => q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasks: [] });
+  request.mockImplementation(async (q: string) => q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasksPage: { items: [], total: 0, hasMore: false } });
 });
 
 describe('board GET search (#1400)', () => {
@@ -59,7 +59,7 @@ describe('board GET search (#1400)', () => {
     request.mockImplementation(async (q: string, vars: any) => {
       if (q === AGENT_TASKS_APP_QUERY) return { app };
       expect(vars).not.toHaveProperty('text');
-      return q.includes('TeamRoster') ? { teamRoster: { workers: [] } } : { agentTasks: [] };
+      return q.includes('TeamRoster') ? { teamRoster: { workers: [] } } : { agentTasksPage: { items: [], total: 0, hasMore: false } };
     });
     expect((await board('needle', '&view=roster')).board).toBeNull();
     expect(request.mock.calls.map(c => c[0])).not.toContain(AGENT_TASKS_BOARD_QUERY);
@@ -75,18 +75,21 @@ describe('board GET search (#1400)', () => {
       createdAt: '2026-10-29T00:00:00Z', updatedAt: null, tags: [],
     }));
     const run = async (document: string, text: string, status = ['FINISHED']) => graphql({ schema, source: document,
-      variableValues: { appRef: app.id, text, status, limit: 200 }, rootValue: {
-        agentTasks: ({ text, status, limit }: any) => roots.filter(t => (!text || `${t.title} ${t.description}`.toLowerCase().includes(text.toLowerCase())) && (!status || status.includes(t.status))).slice(0, limit),
+      variableValues: { appRef: app.id, text, status, limit: 50, offset: 0 }, rootValue: {
+        agentTasksPage: ({ text, status, limit, offset }: any) => {
+          const hit = roots.filter(t => (!text || `${t.title} ${t.description}`.toLowerCase().includes(text.toLowerCase())) && (!status || status.includes(t.status)));
+          return { items: hit.slice(offset, offset + limit), total: hit.length, hasMore: offset + limit < hit.length };
+        },
       } });
     const result = await run(AGENT_TASKS_BOARD_QUERY, 'needle');
     expect(result.errors).toBeUndefined();
-    expect(result.data?.agentTasks).toEqual([expect.objectContaining({ id: 't205' })]);
-    expect((await run(AGENT_TASKS_BOARD_QUERY, '%_\\')).data?.agentTasks).toHaveLength(1);
-    expect((await run(AGENT_TASKS_BOARD_QUERY, 'needle', ['STARTED'])).data?.agentTasks).toEqual([]);
+    expect(result.data?.agentTasksPage.items).toEqual([expect.objectContaining({ id: 't205' })]);
+    expect((await run(AGENT_TASKS_BOARD_QUERY, '%_\\')).data?.agentTasksPage.items).toHaveLength(1);
+    expect((await run(AGENT_TASKS_BOARD_QUERY, 'needle', ['STARTED'])).data?.agentTasksPage.items).toEqual([]);
     const mutant = AGENT_TASKS_BOARD_QUERY.replace(/,\s*\$text:\s*String/, '').replace(/,\s*text:\s*\$text/, '');
     const unfiltered = await run(mutant, 'needle');
     expect(unfiltered.errors).toBeUndefined();
-    expect(unfiltered.data?.agentTasks).toHaveLength(200);
+    expect(unfiltered.data?.agentTasksPage.items).toHaveLength(50);
     expect(unfiltered.data).not.toEqual(result.data);
   });
 });
