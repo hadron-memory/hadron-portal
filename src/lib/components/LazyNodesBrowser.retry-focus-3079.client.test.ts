@@ -212,3 +212,27 @@ it('a page that adds nothing but has more after it moves focus to the tree statu
   await vi.waitFor(() => expect(active()).toBe(mounted!.target.querySelector('[data-testid="tree-note"]')));
   expect(active()!.textContent).toBe('No nodes were added.');
 });
+
+it('a failed read whose button was scrolled out of the window says it failed, never that no nodes were added', async () => {
+  const d = deferred();
+  queue('', null, page(Array.from({ length: 40 }, (_, i) => row(`t${i}`)), 'c1'));
+  queue('', 'c1', d.promise);
+  mount();
+  await vi.waitFor(() => expect(mounted!.target.querySelector('[data-testid="tree-scroller"]')).not.toBeNull());
+  const scroller = mounted!.target.querySelector<HTMLElement>('[data-testid="tree-scroller"]')!;
+  scroller.scrollTop = 40 * 32;
+  scroller.dispatchEvent(new Event('scroll'));
+  await vi.waitFor(() => expect(button('Load more nodes')).toBeDefined());
+  const control = button('Load more nodes')!;
+  control.focus();
+  control.click();
+  await vi.waitFor(() => expect(control.getAttribute('aria-disabled')).toBe('true'));
+  scroller.scrollTop = 0;
+  scroller.dispatchEvent(new Event('scroll'));
+  await vi.waitFor(() => expect(control.isConnected).toBe(false));
+  d.resolve(failure());
+  const note = () => mounted!.target.querySelector<HTMLElement>('[data-testid="tree-note"]');
+  await vi.waitFor(() => expect(active()).toBe(note()));
+  expect(note()!.textContent).toBe('Could not load this page.');
+  expect(mounted!.target.textContent).not.toContain('No nodes were added.');
+});

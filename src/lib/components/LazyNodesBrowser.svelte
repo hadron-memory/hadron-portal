@@ -240,7 +240,8 @@
       async () => {
         const row = statusEls.get(key);
         if (row) return row;
-        treeNote = t('nodes-tab.none-added', 'No nodes were added.');
+        // A read that failed must not report a result: say it failed.
+        treeNote = folders.get(key)?.status === 'failed' ? t('nodes-tab.failed', 'Could not load this page.') : t('nodes-tab.none-added', 'No nodes were added.');
         await tick();
         return noteEl;
       },
