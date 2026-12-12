@@ -91,7 +91,8 @@ export async function submitEnhanced(form: HTMLFormElement, includeFormData = fa
  */
 export async function beginEnhanced(
   form: HTMLFormElement,
-  opts: { update?: (o?: { reset?: boolean; invalidateAll?: boolean }) => Promise<void> } = {},
+  // portal#3152: `onCancel` lets a test that sends requests itself skip the one superforms cancels, as kit does.
+  opts: { update?: (o?: { reset?: boolean; invalidateAll?: boolean }) => Promise<void>; onCancel?: () => void } = {},
 ): Promise<(result: { type: 'success' | 'failure'; status: number; data: Record<string, unknown> }) => Promise<void>> {
   const submit = enhanced.get(form);
   if (!submit) throw new Error('beginEnhanced: this form was never enhanced');
@@ -105,7 +106,7 @@ export async function beginEnhanced(
     formElement: form,
     controller,
     submitter: form.querySelector('[type="submit"]'),
-    cancel: () => {},
+    cancel: () => opts.onCancel?.(),
   });
   if (typeof handler !== 'function') throw new Error('beginEnhanced: the submit callback returned no result handler');
   return (result) => (handler as (event: unknown) => Promise<void>)({ result, action, formData, formElement: form, update: opts.update ?? (async () => {}) });
