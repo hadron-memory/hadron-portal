@@ -535,6 +535,49 @@ describe('writes still out, and reads that say nothing (portal#3109)', () => {
     expect(m.target.querySelector('[data-testid=waiting-panel]')).not.toBeNull();
     expect(rowText(m)).not.toContain('Answered');
   });
+  describe('an undone row that reads cannot yet speak for', () => {
+    const others = Array.from({ length: 200 }, (_, i) => row({ id: `o${i}`, urn: `hrn:node:acme.com:m:o${i}`, code: `O${i}` }));
+    const reread = async (m: Mounted<any>, waiting: unknown) => { m.props.data = { waiting, impersonating: null }; await tick(4); };
+    const mine = (m: Mounted<any>) => m.target.querySelectorAll(`[data-testid=waiting-answer][data-question-id="${row().id}"]`).length;
+    const undoneOnCappedRead = async () => {
+      const m = await mount(ok([row()]));
+      await open(m);
+      await (await send(m, ok(others, 240), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() }))();
+      await (await sendFrom(m, '[data-testid=question-undo-form]', ok(others, 240), { kind: 'retractQuestionAnswer', ok: true, message: 'Answer taken back', ref: row().urn, question: row({ revSeq: 5 }) }))();
+      return m;
+    };
+    it('stays through later capped, failed and too-large reads', async () => {
+      const m = await undoneOnCappedRead();
+      await reread(m, ok([...others], 240));
+      expect(mine(m)).toBe(1);
+      for (const read of [{ kind: 'failed' }, { kind: 'too-large' }]) {
+        await reread(m, read);
+        await reread(m, ok([...others], 240));
+        expect(mine(m)).toBe(1);
+      }
+    });
+    it('leaves once a read of the whole list leaves it out', async () => {
+      const m = await undoneOnCappedRead();
+      await reread(m, ok([...others], 240));
+      await reread(m, ok([second()]));
+      expect(mine(m)).toBe(0);
+      await reread(m, ok([...others], 240));
+      expect(mine(m)).toBe(0);
+    });
+    it('is handed back to the reads once one lists it', async () => {
+      const m = await undoneOnCappedRead();
+      await reread(m, ok([row({ revSeq: 5 }), ...others], 240));
+      expect(mine(m)).toBe(1);
+      // Held no longer: like any other row, a capped read that leaves it out takes it off the page.
+      await reread(m, ok([...others], 240));
+      expect(mine(m)).toBe(0);
+    });
+    it('is kept and marked like any tried row when a later answer to it is refused', async () => {
+      const m = await undoneOnCappedRead();
+      await (await refuse(m, ok([])))();
+      expect(rowText(m)).toContain('No longer waiting');
+    });
+  });
   it('keeps an undone row when the re-read failed', async () => {
     const m = await mount(ok([row()]));
     await open(m);
