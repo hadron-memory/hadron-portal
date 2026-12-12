@@ -31,7 +31,7 @@ it('logs the failure without the ref, the name or the error message', async () =
   request.mockRejectedValue(err);
   await call();
   expect(warn).toHaveBeenCalledTimes(1);
-  const logged = JSON.stringify(warn.mock.calls[0].map((a) => (a instanceof Error ? { n: a.name, m: a.message } : a)));
+  const logged = JSON.stringify(warn.mock.calls[0].map((a: unknown) => (a instanceof Error ? { n: a.name, m: a.message } : a)));
   expect(logged).not.toContain(REF);
   expect(logged).not.toContain('Atlas');
   expect(logged).not.toContain('cannot read');
