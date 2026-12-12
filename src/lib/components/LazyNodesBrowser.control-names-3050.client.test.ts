@@ -9,6 +9,8 @@ const failure = () => new Response('unavailable', { status: 503 });
 let mounted: Mounted<Record<string, unknown>> | undefined;
 let replies: Response[];
 let requests: string[];
+let unexpected: string[];
+let injectWrongPath: boolean;
 const controls = (text: string) => [...mounted!.target.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.textContent?.trim() === text);
 const expand = () => [...mounted!.target.querySelectorAll<HTMLButtonElement>('button[aria-label="Expand"]')];
 async function open() {
@@ -17,11 +19,12 @@ async function open() {
   expand()[0].click(); expand()[1].click();
 }
 beforeEach(() => {
-  replies = []; requests = [];
+  replies = []; requests = []; unexpected = []; injectWrongPath = false;
   window.localStorage.clear();
   window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost');
+    if (injectWrongPath) url.pathname = '/wrong-path';
     expect(url.pathname).toBe(`/app/memories/${OWN}/nodes/children`);
     requests.push(url.search);
     if (url.searchParams.get('parent') === '') return page([segment(OWN), segment(BASE)]);
@@ -100,4 +103,11 @@ it('keeps top-level Retry and Load more meaningful and working', async () => {
   controls('Load more nodes')[0].click();
   await vi.waitFor(() => expect(expand()).toHaveLength(2));
   expect(calls).toBe(3);
+});
+
+it('reports a wrong request path outside the caught fetch', async () => {
+  injectWrongPath = true;
+  mounted = mountComponent(LazyNodesBrowser as never, { memoryId: OWN } as never) as Mounted<Record<string, unknown>>;
+  await vi.waitFor(() => expect(controls('Retry')).toHaveLength(1));
+  expect(unexpected).toEqual(['/wrong-path']);
 });
