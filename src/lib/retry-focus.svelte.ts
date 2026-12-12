@@ -54,8 +54,8 @@ export class RetryFocus {
   async run(
     control: HTMLElement,
     read: () => Promise<unknown>,
-    target: () => HTMLElement | null | undefined,
-    region: () => HTMLElement | null | undefined,
+    target: () => MaybePromise<HTMLElement | null | undefined>,
+    region: () => MaybePromise<HTMLElement | null | undefined>,
     key = '',
     { keepControl = false }: { keepControl?: boolean } = {},
   ): Promise<void> {
@@ -86,7 +86,15 @@ export class RetryFocus {
       const at = document.activeElement;
       if (at && at !== document.body) return;
       // A target that cannot take focus (a link in a collapsed pane) is no target: fall through to the region.
-      for (const to of [control.isConnected ? control : null, target(), region()]) {
+      // A target may need the surface to change first (a row scrolled into a virtual window), so it can wait; the reader's
+      // focus is checked again after the wait, and nothing has moved on their behalf before then. The control itself is the
+      // first candidate while it is still in the document (a form submit that kept it, portal#3111).
+      for (const find of [() => (control.isConnected ? control : null), target, region]) {
+        const to = await find();
+        // The surface may have been replaced while the lookup waited: its target belongs to the old one.
+        if (generation !== this.generation || movedAway) return;
+        const now = document.activeElement;
+        if (now && now !== document.body) return;
         if (!to || !isShown(to)) continue;
         if (!to.hasAttribute('tabindex') && !isNativelyFocusable(to)) to.setAttribute('tabindex', '-1');
         to.focus();
@@ -98,6 +106,8 @@ export class RetryFocus {
     }
   }
 }
+
+type MaybePromise<T> = T | Promise<T>;
 
 /** Never hand focus to something the reader cannot see. jsdom has no layout, so it reports everything shown. */
 export function isShown(el: HTMLElement): boolean {

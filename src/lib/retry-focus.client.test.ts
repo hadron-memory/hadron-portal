@@ -1,5 +1,5 @@
 /** portal#3074: RetryFocus on its own, with a read that has no guard of its own (the surfaces' reads are idempotent). */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 import { RetryFocus, firstShown, firstShownOf } from './retry-focus.svelte';
 
@@ -60,6 +60,24 @@ describe('RetryFocus', () => {
     gates.a(); gates.b();
     await Promise.all([a, b]);
     expect(rf.pending).toBe(false);
+  });
+
+  it('a surface invalidated while an asynchronous target lookup waits is never handed focus', async () => {
+    const rf = new RetryFocus();
+    const button = el();
+    const target = el('a');
+    let finish!: () => void;
+    const run = rf.run(
+      button,
+      async () => { button.remove(); },
+      () => new Promise<HTMLElement>((r) => { finish = () => r(target); }),
+      () => null,
+    );
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    rf.invalidate();
+    finish();
+    await run;
+    expect(document.activeElement).not.toBe(target);
   });
 
   it('invalidate drops the pending state and the old read never moves focus', async () => {
