@@ -22,6 +22,9 @@ carry their own reasons, and the landing contrast test measures them.
 | Low contrast, #3160 | At least one value, or text drawn on a fill the binding sets, is below its threshold | 14 |
 | No ratio | The binding sets only layout, the theme class, or a decorative dot beside a text label | 4 |
 
+"Kept" is not a disposition here: the exception is kept in every case. "Low contrast" says the
+binding needs a colour fix, which #3160 carries.
+
 Thresholds: 4.5:1 for text, 3:1 for a non-text graphic (marked `(3:1)`). Failing figures are bold.
 Disabled states are exempt and not listed.
 
@@ -247,6 +250,8 @@ Count 1. **Every value passes.**
 | not selected | text-zinc-500 dark:text-zinc-400 | 4.62 | 6.75 |
 | not selected, hover | text-zinc-700 dark:text-zinc-200 | 9.99 | 13.96 |
 
+The item buttons, item links and the More button are children of the same row element, so they share its backdrop. The ratios cover every page and card surface a row can be placed on.
+
 ### 16. `src/lib/components/TabRow.svelte`
 
 `` dynamic class @ class={style(item.id)} ``
@@ -258,6 +263,8 @@ Count 2. **Every value passes.**
 | selected | text-indigo-600 dark:text-indigo-400 | 4.85 | 5.63 |
 | not selected | text-zinc-500 dark:text-zinc-400 | 4.62 | 6.75 |
 | not selected, hover | text-zinc-700 dark:text-zinc-200 | 9.99 | 13.96 |
+
+The item buttons, item links and the More button are children of the same row element, so they share its backdrop. The ratios cover every page and card surface a row can be placed on.
 
 ### 17. `src/lib/components/TerminalStatus.svelte`
 
