@@ -181,12 +181,10 @@
     return listed ? { value: ref, other: '', fallbackOptions: [] } : { value: 'other', other: ref.slice(5), fallbackOptions: [] };
   }
   const anyone = [{ value: '', label: t('app.tasks.narrow.party.anyone', 'Anyone') }];
-  let ownerChoice = $state('');
-  let assigneeChoice = $state('');
-  $effect(() => {
-    ownerChoice = pickerState(data.owner).value;
-    assigneeChoice = pickerState(data.assignee).value;
-  });
+  // portal#3133: derived, not filled by an effect — an effect does not run in a server render, and without
+  // JavaScript a picker left at "Anyone" drops the filter on the next Search. A pick still writes over it.
+  let ownerChoice = $derived(pickerState(data.owner).value);
+  let assigneeChoice = $derived(pickerState(data.assignee).value);
   const ownerOther = $derived(pickerState(data.owner).other);
   const assigneeOther = $derived(pickerState(data.assignee).other);
   const ownerFallback = $derived(pickerState(data.owner).fallbackOptions);
