@@ -244,3 +244,28 @@ it('the fixed text also clears AA on the explicit neutral and alarm surfaces', (
   expect(ratio('amber-300', 'red-950')).toBeGreaterThanOrEqual(4.5);
   expect(ratio('amber-400', 'zinc-900')).toBeGreaterThanOrEqual(4.5);
 });
+
+// #3117: the landing page "Soon" badge sits on a 10% amber-500 fill over a
+// white card, so the text is measured against the composited colour.
+describe('landing page Soon badge (#3117)', () => {
+  const badge = readFileSync('src/routes/+page.svelte', 'utf8').match(/<span class="([^"]*)">Soon<\/span>/);
+  const classes = badge?.[1].split(/\s+/) ?? [];
+
+  it('clears 4.5:1 on its tinted fill over the white card', () => {
+    expect(classes).toEqual(expect.arrayContaining(['text-xs', 'bg-amber-500/10']));
+    const light = classes.filter((c) => /^text-amber-\d{3}$/.test(c));
+    expect(light).toHaveLength(1);
+    const fill = appCss.match(/--color-amber-500:\s*#([0-9a-fA-F]{6});/);
+    expect(fill).not.toBeNull();
+    // Source-over in sRGB, as the browser composites it.
+    const tinted = [0, 2, 4]
+      .map((i) => Math.round(parseInt(fill![1].slice(i, i + 2), 16) * 0.1 + 255 * 0.9))
+      .map((c) => c.toString(16).padStart(2, '0'))
+      .join('');
+    expect((hexLuminance(`#${tinted}`) + 0.05) / (token(light[0].slice('text-'.length)) + 0.05)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('keeps its dark classes', () => {
+    expect(classes.filter((c) => c.startsWith('dark:'))).toEqual(['dark:text-amber-400']);
+  });
+});
