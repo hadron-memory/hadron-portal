@@ -75,10 +75,13 @@ export class RetryFocus {
     if (generation !== this.generation || movedAway) return;
     // Still in the document: the read failed (or left the control), and it kept its own focus.
     if (control.isConnected || !ownedFocus) return;
-    const to = target() ?? region();
-    if (!to) return;
-    if (!to.hasAttribute('tabindex') && !isNativelyFocusable(to)) to.setAttribute('tabindex', '-1');
-    to.focus();
+    // A target that cannot take focus (a link in a collapsed pane) is no target: fall through to the region.
+    for (const to of [target(), region()]) {
+      if (!to) continue;
+      if (!to.hasAttribute('tabindex') && !isNativelyFocusable(to)) to.setAttribute('tabindex', '-1');
+      to.focus();
+      if (document.activeElement === to) return;
+    }
   }
 }
 

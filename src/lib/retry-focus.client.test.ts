@@ -97,4 +97,16 @@ describe('RetryFocus', () => {
     await run;
     expect(document.activeElement).not.toBe(target);
   });
+
+  it('falls back to the region when the target cannot take focus', async () => {
+    const rf = new RetryFocus();
+    const button = el();
+    const hidden = el('a');
+    hidden.setAttribute('href', '#x');
+    hidden.focus = () => {}; // a link in a collapsed pane: focus() does nothing
+    const region = el('div');
+    button.focus();
+    await rf.run(button, async () => { button.remove(); await tick(); }, () => hidden, () => region);
+    expect(document.activeElement).toBe(region);
+  });
 });
