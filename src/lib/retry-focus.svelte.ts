@@ -87,8 +87,13 @@ export class RetryFocus {
 }
 
 /** Never hand focus to something the reader cannot see. jsdom has no layout, so it reports everything shown. */
-function isShown(el: HTMLElement): boolean {
+export function isShown(el: HTMLElement): boolean {
   return typeof el.checkVisibility === 'function' ? el.checkVisibility() : true;
+}
+
+/** The first element matching `selector` under `root` that is shown: a collapsed pane's hidden twin is skipped. */
+export function firstShown(root: ParentNode | null | undefined, selector: string): HTMLElement | null {
+  return [...(root?.querySelectorAll<HTMLElement>(selector) ?? [])].find(isShown) ?? null;
 }
 
 function isNativelyFocusable(el: HTMLElement): boolean {

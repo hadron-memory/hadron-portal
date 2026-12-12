@@ -1,7 +1,7 @@
 /** portal#3074: RetryFocus on its own, with a read that has no guard of its own (the surfaces' reads are idempotent). */
 import { afterEach, describe, expect, it } from 'vitest';
 import { tick } from 'svelte';
-import { RetryFocus } from './retry-focus.svelte';
+import { RetryFocus, firstShown } from './retry-focus.svelte';
 
 const made: HTMLElement[] = [];
 afterEach(() => { while (made.length) made.pop()!.remove(); });
@@ -123,5 +123,17 @@ describe('RetryFocus', () => {
     release();
     await run;
     expect(document.activeElement).toBe(target);
+  });
+
+  it('firstShown skips a hidden match and takes the visible one', () => {
+    const root = el('div');
+    const hidden = document.createElement('a');
+    const shown = document.createElement('a');
+    hidden.className = shown.className = 'x';
+    root.append(hidden, shown);
+    hidden.checkVisibility = () => false;
+    shown.checkVisibility = () => true;
+    expect(firstShown(root, 'a.x')).toBe(shown);
+    expect(firstShown(null, 'a.x')).toBeNull();
   });
 });
