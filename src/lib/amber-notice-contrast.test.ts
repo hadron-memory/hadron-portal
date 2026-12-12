@@ -244,3 +244,16 @@ it('the fixed text also clears AA on the explicit neutral and alarm surfaces', (
   expect(ratio('amber-300', 'red-950')).toBeGreaterThanOrEqual(4.5);
   expect(ratio('amber-400', 'zinc-900')).toBeGreaterThanOrEqual(4.5);
 });
+
+// #3115: the impersonation notice on Waiting on me sits on the page background.
+it('the Waiting on me impersonation notice clears 4.5:1 in light and keeps its dark class', () => {
+  const lines = readFileSync('src/routes/app/questions/+page.svelte', 'utf8')
+    .split('\n')
+    .filter((l) => l.includes("t('waiting.impersonating'"));
+  expect(lines).toHaveLength(1);
+  const classes = lines[0].match(/<p class="([^"]*)"/)![1].split(/\s+/);
+  const light = classes.filter((c) => /^text-amber-\d{2,3}$/.test(c));
+  expect(light).toHaveLength(1);
+  expect(ratio(light[0].slice('text-'.length), 'zinc-50')).toBeGreaterThanOrEqual(4.5);
+  expect(classes).toContain('dark:text-amber-300');
+});
