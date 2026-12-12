@@ -41,15 +41,20 @@
   // the next tab for the same Agent (same form id) picks it up. Kit ignores an aborted request's result.
   let pendingApprove: AbortController | null = null;
   onDestroy(() => pendingApprove?.abort());
+  // Set when the reader leaves the tab: the answer to a press made before that is not shown, now or on return.
+  let pressLeft = false;
   const approve = superForm(untrack(() => approveSubmitted ?? approveInitial), {
-    onSubmit: ({ controller }) => { pendingApprove = controller; onApproveRefusal?.(null); },
+    onSubmit: ({ controller }) => { pendingApprove = controller; pressLeft = false; onApproveRefusal?.(null); },
     resetForm: false, clearOnSubmit: 'none', invalidateAll: 'force',
     // portal#2751: the POST may have gone through, so the copy says it is unconfirmed and that trying again is safe.
     onError: postFailureOnError((): MessageSink => approve.message, postFailureText({ kind: 'change', what: t('form.boot-approve.unconfirmed', 'the revision was approved') })),
     // A revision that moved on under the manager: the page reloads with the newest one. The reload rebinds
     // superForm from the fresh loader form and clears its message, so the refusal is handed to the page first
     // (hrn:node:hadronmemory.com:hadron-portal:findings:invalidateall-drops-failed-action-form).
-    onResult: ({ result }) => {
+    onResult: ({ result, cancel }) => {
+      // Not applied at all, so no message and no jump back to this tab. The server may have acted, so the panel
+      // still reads it back. A redirect (the session ended) is left to kit.
+      if (pressLeft && result.type !== 'redirect') { cancel(); invalidateAll().catch(() => {}); return; }
       if (result.type !== 'failure') return;
       const said = (result.data as { form?: { message?: App.Superforms.Message } } | undefined)?.form?.message;
       if (said?.type === 'error') onApproveRefusal?.(said.text);
@@ -64,7 +69,7 @@
   const approveMessage = approve.message, approveSubmitting = approve.submitting, approveEnhance = approve.enhance;
   const approveOutcome = $derived(refusal !== null ? ({ type: 'error', text: refusal } as const) : $approveMessage);
   // A message does not stay for the reader's next visit to the tab; a 403 or 404 reloads nothing, so it is still here.
-  $effect(() => { if (!shown) untrack(() => approve.message.set(undefined)); });
+  $effect(() => { if (!shown) untrack(() => { pressLeft = true; approve.message.set(undefined); }); });
 
   // Step 1: the source was edited in another tab; Refresh reads it, and the compiled
   // prompt's status, again.
