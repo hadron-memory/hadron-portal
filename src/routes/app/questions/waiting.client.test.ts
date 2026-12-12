@@ -208,6 +208,10 @@ describe('the order a real post runs in', () => {
     expect(bodyRows(m)[0].textContent).toContain('Answered');
     expect(m.target.querySelector('[data-testid=question-undo-form]')).not.toBeNull();
     expect(text(m)).toContain('1 question');
+    // The row itself takes the answered question, not only the mark: its state and its button (QA F8).
+    expect(bodyRows(m)[0].textContent).toContain('Decided');
+    expect(bodyRows(m)[0].textContent).not.toContain('Pending');
+    expect(bodyRows(m)[0].querySelector('[data-testid=waiting-answer]')!.textContent!.trim()).toBe('Open');
   });
   it('says nothing else is waiting, not "0 questions", above the only row once it is answered', async () => {
     const m = await mount(ok([row()]));
