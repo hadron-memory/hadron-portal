@@ -44,9 +44,8 @@ const NAMES = {
 // the banner is no taller than this for the short name. Acceptance 5 names 320 and 390 (touch, where Stop is 44px tall);
 // 640 is acceptance 6.
 const SHORT_HEIGHT = { 320: 137, 390: 97, 640: 63 };
-// The spaced name at 640 was 63px on main, with the countdown wrapping inside itself; it is 67px now, one more row gap (4px),
-// with no overflow and the countdown whole. Pinned at 70 so a further row cannot slip in, not claimed as "no worse".
-const SPACED_HEIGHT = { 640: 70 };
+// The spaced name at 640 was 63px on main (acceptance 6); a real-browser QA pass caught 67px with a 4px row gap, so there is none from sm up.
+const SPACED_HEIGHT = { 640: 63 };
 
 const UNSOUND = 3;
 const unsound = (msg) => { console.error(`UNSOUND: ${msg}`); process.exit(UNSOUND); };
@@ -107,7 +106,6 @@ function measure() {
   const expiry = banner.querySelector('[aria-live="off"]');
   const range = document.createRange(); range.selectNodeContents(expiry);
   const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
-  const strong = banner.querySelector('strong');
   return {
     pageOverflow: document.documentElement.scrollWidth - vw,
     left: leftMost, over: rightMost - vw,
@@ -117,7 +115,6 @@ function measure() {
     expiryLines: tops.size,
     stopLines: (() => { const r = document.createRange(); r.selectNodeContents(stop); return new Set([...r.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top))).size; })(),
     startsWithDot: /^·/.test(expiry.textContent.trim()),
-    nameBroken: strong.getBoundingClientRect().height > 0,
     text: banner.textContent.replace(/\s+/g, ' ').trim(),
     alertOnlyWarning: !banner.querySelector('[role="alert"]').textContent.includes('expires'),
     liveOff: expiry.getAttribute('aria-live') === 'off' && !expiry.closest('[role="alert"]'),
@@ -171,6 +168,7 @@ try {
     if (process.env.BANNER_SHOTS) await page.screenshot({ path: `${process.env.BANNER_SHOTS}/banner-${leg.replaceAll('/', '-')}.png` });
     const m = await page.evaluate(measure);
     const check = (ok, msg) => { if (!ok) failures.push(`${leg}: ${msg}`); };
+    check(m.text.includes(ms === HOUR ? 'expires in 1h 0m' : 'expires in 30m'), `the countdown value is wrong: ${m.text}`);
     check(m.text.includes(name), `the full name is missing from the banner: ${m.text}`);
     check(m.pageOverflow <= 0, `the page scrolls sideways by ${m.pageOverflow}px`);
     check(m.left >= -0.5, `banner content starts ${(-m.left).toFixed(1)}px left of the viewport`);

@@ -31,7 +31,7 @@
      re-announce the whole impersonation warning on every tick — so it sits
      outside, explicitly aria-live="off" (PR #692 review). -->
 <div
-  class="sticky top-0 z-50 flex max-w-full flex-wrap items-center justify-start gap-x-3 gap-y-1 border-b border-amber-400 bg-amber-100 px-4 py-2 text-sm text-amber-900 sm:justify-center dark:border-amber-600 dark:bg-amber-950 dark:text-amber-200"
+  class="sticky top-0 z-50 flex max-w-full flex-wrap items-center justify-start gap-x-3 gap-y-1 sm:gap-y-0 border-b border-amber-400 bg-amber-100 px-4 py-2 text-sm text-amber-900 sm:justify-center dark:border-amber-600 dark:bg-amber-950 dark:text-amber-200"
 >
   <span class="flex min-w-0 items-start gap-2">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="mt-0.5 shrink-0">
