@@ -26,6 +26,8 @@ const DENIED = 'Only a decider can approve.';
 let revision = 4;
 let approvalState: 'NOT_APPROVED' | 'APPROVED' | 'NOT_APPLICABLE' = 'NOT_APPROVED';
 let asQuestion = false;
+let questionState = 'ANSWERED_UNCONFIRMED';
+let canWrite = true;
 
 const node = () => ({
   role: asQuestion ? 'question' : 'info',
@@ -41,16 +43,18 @@ const PARENT = {
   graphNodes: [{ id: 'leaf-pk', memoryId: 'mem-A', loc: 'foo', name: 'Foo', nodeType: 'info', tags: [] }],
   isConsumerMode: false, activeOrgId: 'org-1', user: { id: 'u1' },
 };
+// The memory layout supplies canWriteMemory; a read-only reader has it false.
+const layoutAccess = () => ({ canWriteMemory: canWrite });
 const QUESTION = () => ({
   id: 'q-1', urn: 'hrn:node:acme.com:m:q', portalUrl: null, code: 'Q1', title: 'Which?', background: null, whyNow: null, priority: 'NORMAL',
-  tier: 'APPROVED', authorizes: false, state: 'ANSWERED_UNCONFIRMED', answered: true, revSeq: revision, viewerIsDecider: true, viewerMayAnswer: true,
+  tier: 'APPROVED', authorizes: false, state: questionState, answered: true, revSeq: revision, viewerIsDecider: true, viewerMayAnswer: true,
   neededBy: null, defaultAction: null, askedAt: '2026-11-18T10:00:00Z', answeredAt: '2026-11-18T11:00:00Z', options: [],
   recommendation: null, noRecommendationReason: null, answer: null, answers: [], blocks: [], sources: [], specsTouched: [], specsMustChange: [],
   deciders: [], assignee: null, effectiveAssignee: null, askedBy: null, withdrawn: null,
 });
 
 beforeEach(() => {
-  revision = 4; approvalState = 'NOT_APPROVED'; asQuestion = false;
+  revision = 4; approvalState = 'NOT_APPROVED'; asQuestion = false; questionState = 'ANSWERED_UNCONFIRMED'; canWrite = true;
   mockRequest.mockReset();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   setStubPage('http://localhost/app/memories/mem-A/nodes/leaf-pk', { id: 'mem-A', nodeId: 'leaf-pk' });
@@ -59,7 +63,7 @@ beforeEach(() => {
     if (doc === NODE_REVISIONS_PAGE_QUERY) return { nodeRevisionsPage: { items: [], total: 0, hasMore: false } };
     if (doc === COMMENT_THREADS_QUERY) return { commentThreads: { total: 0, items: [] } };
     if (doc === NODE_COMMENT_SUMMARY_QUERY) return { node: { id: 'leaf-pk', revision, memory: { id: 'mem-A', urn: PARENT.graph.urn }, commentSummary: { openThreads: 0, resolvedThreads: 0, comments: 0, viewerOpenThreadId: null } } };
-    if (doc === SELF_MEMORY_ACCESS_QUERY) return { effectiveAccess: { canWrite: true, canManage: false } };
+    if (doc === SELF_MEMORY_ACCESS_QUERY) return { effectiveAccess: { canWrite, canManage: false } };
     if (doc === QUESTION_BY_REF_QUERY) return { question: QUESTION() };
     if (doc === NODE_APPROVAL_QUERY) return { node: { id: 'leaf-pk', revision, approvalStatus: { state: approvalState, approval: null } } };
     return { memories: { items: [], total: 0 }, node: null, nodeRevisions: [] };
@@ -71,6 +75,7 @@ afterEach(() => { while (mounted.length) mounted.pop()!.unmount(); });
 async function settle() { for (let i = 0; i < 10; i++) await tick(); flushSync(); }
 const loadData = async () => ({
   ...PARENT,
+  ...layoutAccess(),
   ...((await load({
     params: { id: 'mem-A', nodeId: 'leaf-pk' },
     locals: { token: 'tok', user: { id: 'u1' }, impersonation: null },
@@ -268,5 +273,23 @@ describe('portal#3144: the refusal outlasts the reload', () => {
     props.data = { ...(props.data as object), node: { ...here.node, id: 'other-pk' } }; props.form = null; await settle();
     await finish(refusal(409, REFUSAL)); await settle();
     expect(alertsWith(target, REFUSAL)).toHaveLength(0);
+  });
+
+  it('question card, 409 on a withdrawn question: the card has no Approval block, so the page row shows the refusal', async () => {
+    asQuestion = true;
+    const { target } = await mountPage();
+    const form = await waitForApprove(target);
+    questionState = 'WITHDRAWN';
+    await press(form, refusal(409, REFUSAL));
+    await reload();
+    expect(target.querySelector('[data-testid=question-approval]')).toBeNull();
+    expect(alertsWith(target, REFUSAL)).toHaveLength(1);
+  });
+
+  it('question card on a read-only page offers no Approve, like the page panel', async () => {
+    asQuestion = true; canWrite = false;
+    const { target } = await mountPage();
+    await vi.waitFor(() => expect(target.querySelector('[data-testid=question-approval]')).not.toBeNull());
+    expect(approveForm(target)).toBeNull();
   });
 });

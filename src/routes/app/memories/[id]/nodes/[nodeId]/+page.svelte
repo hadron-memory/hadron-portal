@@ -56,7 +56,7 @@
   import ApproveRevisionButton from '$lib/components/ApproveRevisionButton.svelte';
   import NodeStatusIcons from '$lib/components/NodeStatusIcons.svelte';
   import NodeDiscussion from '$lib/components/NodeDiscussion.svelte';
-  import QuestionCard from '$lib/components/questions/QuestionCard.svelte';
+  import QuestionCard, { APPROVABLE_STATES } from '$lib/components/questions/QuestionCard.svelte';
   import { questionResultOf } from '$lib/questions/action-kinds';
   import { COMMENT_NODE_TYPE, discussionCount, isCommentableClass, openFeedbackCue, type CommentSummary, type Discussion } from '$lib/comments';
   import { approvalView, type NodeApprovalStatus, type NodeIntegrityCheck } from '$lib/node-approval';
@@ -2532,7 +2532,9 @@
   // one alert node, mounted through that gap, with Approve withdrawn until the read answers; it never crosses nodes.
   let lastApproval = $state<{ nodeId: string; view: NonNullable<typeof approvalState> } | null>(null);
   $effect(() => { if (approvalState) lastApproval = { nodeId: node.id, view: approvalState }; });
-  const cardApproval = $derived(approvalState ?? (lastApproval && lastApproval.nodeId === node.id ? { ...lastApproval.view, canApprove: false } : null));
+  const cardApprovalRaw = $derived(approvalState ?? (lastApproval && lastApproval.nodeId === node.id ? { ...lastApproval.view, canApprove: false } : null));
+  // The page panel offers no Approve on a read-only page; the card follows it (the server would refuse the press with 403).
+  const cardApproval = $derived(cardApprovalRaw && readOnly ? { ...cardApprovalRaw, canApprove: false } : cardApprovalRaw);
   // portal#1022: passkey signatures, streamed and checked the same way.
   let signatureResult = $state<ProvenanceResult<NodeSignatureStatus> | null>(null);
   $effect(() => {
@@ -2623,7 +2625,8 @@
   // portal#2234: a node whose role is `question` gets the question card.
   const isQuestion = $derived(node.role === 'question');
   // portal#2665: on a question page whose card is showing, the approve result renders inside the card, not here.
-  const approveInCard = $derived(isQuestion && data.question?.kind === 'ok' && !!cardApproval);
+  // Only when the card will show its Approval block (a withdrawn question has none): else the page row keeps the refusal.
+  const approveInCard = $derived(isQuestion && data.question?.kind === 'ok' && !!cardApproval && APPROVABLE_STATES.includes(data.question.value.state));
   const pageApproveError = $derived(approveInCard ? null : approveActionError);
   const pageApproveSuccess = $derived(approveInCard ? null : approveActionSuccess);
   const questionResult = $derived(questionResultOf(form));
