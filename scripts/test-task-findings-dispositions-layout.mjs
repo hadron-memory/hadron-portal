@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createServer } from 'vite';
+import { watchViteReloads } from './lib/vite-reload-guard.mjs';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { chromium } from 'playwright';
@@ -62,8 +63,12 @@ const server = await createServer({
       res.end(await s.transformIndexHtml('/__findings', '<html><body class="bg-white dark:bg-zinc-950"><main class="text-zinc-900 dark:text-zinc-100" style="margin:16px;min-width:0"></main><script type="module" src="/__findings-entry.ts"></script></body></html>'));
     }); },
   }], resolve: { alias: { $lib: resolve('src/lib'), ...aliases, '$env/dynamic/public': resolve('src/lib/test/stubs/env-dynamic-public.ts') } },
+  // portal#3114: found late from a cold cacheDir, which can reload the page mid-mount (portal#2818).
+  optimizeDeps: { include: ['@sveltejs/kit', '@tanstack/svelte-table', '@tanstack/table-core'] },
   server: { host: '127.0.0.1', port: 0 },
 });
+const reloads = watchViteReloads(server);
+const reloadMark = reloads.mark();
 let browser;
 try {
   await server.listen();
@@ -122,5 +127,10 @@ try {
   await page.evaluate(async () => window.scenario({ canWrite: false }));
   assert.equal(await page.locator('[data-testid=finding-dispose]').count(), 0, 'no write control without write');
   assert.deepEqual(errors, [], 'page errors');
+  // A run that measured clean across a reload is refused too.
+  const reloaded = reloads.explain(reloadMark, 'findings dispositions');
+  if (reloaded) throw reloaded;
   console.log('PASS: actual mounted Findings section at 390/1280, light/dark: all four codes, Record/Change on screen at scroll 0, the form, focus, the failed read and the read-only reader; no authenticated write claim.');
+} catch (e) {
+  throw reloads.explain(reloadMark, 'findings dispositions', e);
 } finally { await browser?.close(); await server.close(); }
