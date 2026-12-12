@@ -14,7 +14,7 @@ beforeEach(() => { request.mockReset(); vi.spyOn(console, 'warn').mockImplementa
 const gqlError = (code: string) => new ClientError({ errors: [{ message: 'server prose', extensions: { code } }] as never, status: 200, headers: new Headers() } as never, { query: '' });
 const q = (over: Record<string, unknown> = {}) => ({
   id: 'q1', urn: 'hrn:node:acme.com:m:q1', code: 'Q1', title: 'Which?', state: 'OPEN', revSeq: 3, options: [],
-  node: { memoryId: 'mem1', memory: { id: 'mem1', appId: 'a1', app: { id: 'a1', name: 'Team', urn: 'hrn:app:acme.com:team' } } },
+  node: { memory: { id: 'mem1', appId: 'a1', app: { id: 'a1', name: 'Team', urn: 'hrn:app:acme.com:team' } } },
   ...over,
 });
 const viewer = { id: 'u1', impersonating: false };
@@ -28,7 +28,7 @@ describe('readWaitingQuestions', () => {
     expect(WAITING_LIMIT).toBe(200);
   });
   it('returns rows with who is looking and the App each came from', async () => {
-    request.mockResolvedValue({ questions: { total: 2, items: [q(), q({ id: 'q2', node: { memoryId: 'm2', memory: { id: 'm2', appId: null, app: null } } }), ] } });
+    request.mockResolvedValue({ questions: { total: 2, items: [q(), q({ id: 'q2', node: { memory: { id: 'm2', appId: null, app: null } } }), ] } });
     const r = await readWaitingQuestions(client, { id: 'u1', impersonating: false });
     expect(r.kind).toBe('ok');
     if (r.kind !== 'ok') return;
@@ -36,7 +36,7 @@ describe('readWaitingQuestions', () => {
     expect(r.items.map((i) => [i.id, i.viewerId, i.impersonating, i.appId, i.app?.name ?? null])).toEqual([['q1', 'u1', false, 'a1', 'Team'], ['q2', 'u1', false, null, null]]);
   });
   it('keeps the App id when the App itself is not readable, so the page does not call it "No App"', async () => {
-    request.mockResolvedValue({ questions: { total: 1, items: [q({ node: { memoryId: 'm', memory: { id: 'm', appId: 'a9', app: null } } })] } });
+    request.mockResolvedValue({ questions: { total: 1, items: [q({ node: { memory: { id: 'm', appId: 'a9', app: null } } })] } });
     const r = await readWaitingQuestions(client, viewer);
     expect(r.kind === 'ok' && [r.items[0].appId, r.items[0].app]).toEqual(['a9', null]);
   });

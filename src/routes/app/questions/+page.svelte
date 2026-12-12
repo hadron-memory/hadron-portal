@@ -12,6 +12,7 @@
   import type { QuestionActor, QuestionCardData } from '$lib/questions/types';
   import type { WaitingRow } from '$lib/server/waiting-questions';
   import { t } from '$lib/i18n/t';
+  import { WAITING_LIMIT } from '$lib/questions/waiting';
   import type { ActionData, PageData } from './$types';
 
   /**
@@ -23,53 +24,74 @@
   let { data, form }: { data: PageData; form?: ActionData } = $props();
 
   const fresh = $derived<WaitingRow[]>(data.waiting.kind === 'ok' ? data.waiting.items : []);
+  // The server's `total` is exact, so more than one page exists only when it exceeds what came back.
   const total = $derived(data.waiting.kind === 'ok' ? data.waiting.total : 0);
-  // What the server's page is capped at; a list that fills it may have more.
-  const capped = $derived(data.waiting.kind === 'ok' && (data.waiting.total > data.waiting.items.length || data.waiting.items.length >= 200));
+  const capped = $derived(data.waiting.kind === 'ok' && data.waiting.total > data.waiting.items.length);
 
   let shown = $state<WaitingRow[]>(untrack(() => fresh));
-  let kept = $state<Record<string, true>>({});
+  // A row that was answered (or tried) here, as it stood at submit. SvelteKit's `update()` re-reads the page BEFORE it applies the
+  // action result, so the read that drops an answered row can land first: the row is therefore kept at submit, never when the result
+  // arrives, and a result that comes back later only updates it (portal#3091, found by the LOCAL, BLIND and QA seats).
+  let kept = $state<Record<string, WaitingRow>>({});
+  let answeredHere = $state<Record<string, true>>({});
   let selectedId = $state<string | null>(null);
-  let formOwner = $state<string | null>(null);
 
-  // A write answered: put the updated question in its row; an answer is kept on screen, an undo hands the row back to the read.
+  // The write was answered: put the updated question in its row. An answer stays on screen; an undo hands the row back to the read.
   $effect(() => {
     const f = form as { kind?: string; ok?: boolean; question?: QuestionCardData } | null | undefined;
-    if (!f || !f.question) return;
+    if (!f?.ok || !f.question) return;
     untrack(() => {
-      formOwner = selectedId;
-      if (!f.ok) return;
       const q = f.question!;
       const i = shown.findIndex((r) => r.id === q.id);
-      if (i < 0) return;
-      shown[i] = { ...shown[i], ...q, viewerId: shown[i].viewerId, impersonating: shown[i].impersonating };
-      if (f.kind === 'answerQuestion') kept[q.id] = true;
-      else delete kept[q.id];
+      const base = i >= 0 ? shown[i] : kept[q.id];
+      if (!base) return;
+      const merged: WaitingRow = { ...base, ...q, viewerId: base.viewerId, impersonating: base.impersonating };
+      if (i >= 0) shown[i] = merged;
+      if (f.kind === 'answerQuestion') {
+        kept[q.id] = merged;
+        answeredHere[q.id] = true;
+      } else {
+        delete kept[q.id];
+        delete answeredHere[q.id];
+      }
     });
   });
-  // The read came back: its rows, with the rows answered here put back where they were.
+  // The read came back: its rows, with the rows kept here put back where they were.
   $effect(() => {
     const next = fresh.slice();
     untrack(() => {
       const ids = new Set(next.map((r) => r.id));
+      for (const r of next) if (kept[r.id]) kept[r.id] = r;
       shown.forEach((r, i) => {
-        if (kept[r.id] && !ids.has(r.id)) next.splice(Math.min(i, next.length), 0, r);
+        if (kept[r.id] && !ids.has(r.id)) next.splice(Math.min(i, next.length), 0, kept[r.id]);
       });
       shown = next;
     });
   });
-  // A refusal belongs to the question it was raised on, not to the next one opened.
-  $effect(() => {
-    if (form && !(form as { question?: unknown }).question) untrack(() => (formOwner = selectedId));
-  });
+
+  // Keep a row the moment a write is sent from its card: the capture phase runs before the request starts.
+  function onPanelSubmit(e: SubmitEvent) {
+    const ref = (e.target as HTMLFormElement).querySelector<HTMLInputElement>('input[name=ref]')?.value;
+    const row = shown.find((r) => r.urn === ref);
+    if (row) kept[row.id] = $state.snapshot(row) as WaitingRow;
+  }
 
   const selected = $derived(shown.find((r) => r.id === selectedId) ?? null);
-  const result = $derived(formOwner === selectedId ? questionResultOf(form) : null);
+  // A result belongs to the question it was raised on (the action echoes its ref), not to whichever one is open when it arrives.
+  const result = $derived(selected && (form as { ref?: string } | null | undefined)?.ref === selected.urn ? questionResultOf(form) : null);
 
-  async function openCard(id: string) {
+  async function toggle(id: string) {
+    if (selectedId === id) return close(id);
     selectedId = id;
     await tick();
-    document.getElementById('question-card-title')?.focus();
+    const panel = document.getElementById('waiting-panel');
+    panel?.scrollIntoView?.({ block: 'start' });
+    document.getElementById('question-card-title')?.focus({ preventScroll: true });
+  }
+  async function close(id: string) {
+    selectedId = null;
+    await tick();
+    document.querySelector<HTMLElement>(`[data-testid=waiting-answer][data-question-id="${CSS.escape(id)}"]`)?.focus();
   }
 
   const STATE_LABEL = $derived(questionStateLabels());
@@ -118,7 +140,7 @@
     enableMultiSort: false,
     enableColumnResizing: true,
     columnResizeMode: 'onChange',
-    initialState: { pagination: { pageIndex: 0, pageSize: 200 } },
+    initialState: { pagination: { pageIndex: 0, pageSize: WAITING_LIMIT } },
   });
 </script>
 
@@ -132,12 +154,13 @@
     {#if data.waiting.kind === 'ok'}
       {#if shown.length === 0}
         <p data-testid="waiting-empty">{t('waiting.empty', 'Nothing is waiting on you.')}</p>
-        {#if data.impersonating}
-          <p class="text-amber-700 dark:text-amber-300">{t('waiting.impersonating', 'Questions are not shown while viewing as {user}.', { user: data.impersonating })}</p>
+        {#if data.impersonating !== null}
+          <p class="text-amber-700 dark:text-amber-300">{data.impersonating ? t('waiting.impersonating', 'Questions are not shown while viewing as {user}.', { user: data.impersonating }) : t('waiting.impersonating.other', 'Questions are not shown while viewing as another user.')}</p>
         {/if}
       {:else}
-        <p>{total === 1 ? t('waiting.count.one', '1 question') : t('waiting.count.many', '{n} questions', { n: total })}</p>
-        {#if capped}<p data-testid="waiting-capped">{t('waiting.capped', 'Showing the first 200 questions. There may be more.')}</p>{/if}
+        <!-- Rows answered here stay on screen after the server stops counting them. -->
+        <p>{total === 0 ? t('waiting.count.none-left', 'Nothing else is waiting on you.') : total === 1 ? t('waiting.count.one', '1 question') : t('waiting.count.many', '{n} questions', { n: total })}</p>
+        {#if capped}<p data-testid="waiting-capped">{t('waiting.capped', 'Showing the first {n} questions. There may be more.', { n: WAITING_LIMIT })}</p>{/if}
       {/if}
     {:else if data.waiting.kind === 'too-large'}
       <p data-testid="waiting-too-large" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{t('waiting.too-large', 'Too many questions to list. Nothing is shown, which does not mean nothing is waiting on you.')}</p>
@@ -151,20 +174,30 @@
   {/if}
 
   {#if shown.length > 0}
-    <DataTable {table} listKey="questions:waiting" showSearch={false} showFooter={false} searchPlaceholder="" searchAriaLabel="">
+    <DataTable
+      {table}
+      listKey="questions:waiting"
+      showSearch={false}
+      showFooter={false}
+      searchPlaceholder=""
+      searchAriaLabel=""
+      stickyEndColumn="answer"
+      rowAttrs={(r) => ({ 'aria-current': r.id === selectedId ? 'true' : undefined })}
+      rowClass={(r) => (r.id === selectedId ? '[&>td:first-child]:shadow-[inset_3px_0_0_var(--color-sky-500)]' : '')}
+    >
       {#snippet cell(c, row)}
         {@const who = asker(row.askedBy)}
         {#if c.column.id === 'title'}
           <div class="flex min-w-0 flex-col gap-0.5">
             {#if row.portalUrl}<a href={row.portalUrl} class="[overflow-wrap:anywhere] font-medium text-indigo-600 hover:underline dark:text-indigo-300">{row.title}</a>{:else}<span class="[overflow-wrap:anywhere] font-medium">{row.title}</span>{/if}
-            {#if kept[row.id]}<span class="text-xs font-medium text-emerald-700 dark:text-emerald-300">{t('waiting.answered', 'Answered')} · {STATE_LABEL[row.state] ?? row.state}</span>{/if}
+            {#if answeredHere[row.id]}<span class="text-xs font-medium text-emerald-700 dark:text-emerald-300">{t('waiting.answered', 'Answered')} · {STATE_LABEL[row.state] ?? row.state}</span>{/if}
             {#if others(row).length > 0}<span class="text-xs text-zinc-600 dark:text-zinc-400">{t('waiting.shared-with', 'Shared with {names}', { names: others(row).map(personName).join(', ') })}</span>{/if}
           </div>
         {:else if c.column.id === 'priority'}
-          <span class="rounded-full bg-zinc-100 px-2 py-0.5 text-xs dark:bg-zinc-800">{PRIORITY_LABEL[row.priority ?? 'NORMAL'] ?? row.priority}</span>
+          {#if row.priority}<span class="rounded-full bg-zinc-100 px-2 py-0.5 text-xs dark:bg-zinc-800">{PRIORITY_LABEL[row.priority] ?? row.priority}</span>{:else}<span class="text-zinc-500">—</span>{/if}
         {:else if c.column.id === 'app'}
           {#if row.app}
-            <span class="inline-flex min-w-0 flex-col"><span class="[overflow-wrap:anywhere]">{row.app.name ?? t('waiting.app.unnamed', 'Unnamed App')}</span>{#if row.app.urn}<Urn value={row.app.urn} />{/if}</span>
+            <span class="flex min-w-0 max-w-full flex-col"><span class="[overflow-wrap:anywhere]">{row.app.name ?? t('waiting.app.unnamed', 'Unnamed App')}</span>{#if row.app.urn}<Urn value={row.app.urn} />{/if}</span>
           {:else if row.appId}
             <span class="text-zinc-600 dark:text-zinc-400">{t('waiting.app.other', 'Another App')}</span>
           {:else}
@@ -185,7 +218,8 @@
               data-testid="waiting-answer"
               aria-label={(row.answered ? t('waiting.open.label', 'Open: {title}', { title: row.title }) : t('waiting.answer.label', 'Answer: {title}', { title: row.title }))}
               aria-expanded={selectedId === row.id}
-              onclick={() => openCard(row.id)}
+              data-question-id={row.id}
+              onclick={() => toggle(row.id)}
               class="pointer-coarse:min-h-11 rounded border border-zinc-300 px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
             >{row.answered ? t('waiting.open', 'Open') : t('waiting.answer', 'Answer')}</button>
           {:else if row.portalUrl}
@@ -199,14 +233,25 @@
   {/if}
 
   {#if selected}
-    <div data-testid="waiting-panel">
-      <QuestionCard
-        question={selected}
-        canAct={selected.viewerMayAnswer && !selected.impersonating && selected.tier !== 'SIGNED'}
-        {result}
-        actionRef={selected.urn}
-        withdraw={false}
-      />
+    <div id="waiting-panel" data-testid="waiting-panel" onsubmitcapture={onPanelSubmit}>
+      <div class="mb-2 flex justify-end">
+        <button
+          type="button"
+          data-testid="waiting-close"
+          onclick={() => close(selected.id)}
+          class="pointer-coarse:min-h-11 rounded border border-zinc-300 px-2 py-1 text-xs text-zinc-700 hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-sky-500 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+        >{t('waiting.close', 'Close')}</button>
+      </div>
+      <!-- One card per question: what was typed for one is never sent to another. -->
+      {#key selected.id}
+        <QuestionCard
+          question={selected}
+          canAct={selected.viewerMayAnswer && !selected.impersonating && selected.tier !== 'SIGNED'}
+          {result}
+          actionRef={selected.urn}
+          withdraw={false}
+        />
+      {/key}
     </div>
   {/if}
 </div>

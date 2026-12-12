@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountComponent, tick, type Mounted } from '$lib/test/mountComponent';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
+import { beginEnhanced } from '$lib/test/stubs/app-forms';
 import Page from './+page.svelte';
 
 const mounted: Mounted<any>[] = [];
@@ -72,6 +73,15 @@ describe('states', () => {
     const m = await mount(ok([]));
     expect(text(m)).toContain('Nothing is waiting on you.');
     expect(m.target.querySelector('table')).toBeNull();
+    expect(m.target.querySelector('[role=status]')!.textContent).toContain('Nothing is waiting on you.');
+  });
+  it('an impersonated session with no name is never told a user id', async () => {
+    const m = await mount(ok([]), { impersonating: '' });
+    expect(text(m)).toContain('viewing as another user');
+  });
+  it('a question with no priority says none, not "Normal"', async () => {
+    const m = await mount(ok([row({ priority: null })]));
+    expect(bodyRows(m)[0].textContent).not.toContain('Normal');
   });
   it('an impersonated session is told why the list is empty', async () => {
     const m = await mount(ok([]), { impersonating: 'Bob' });
@@ -118,6 +128,7 @@ describe('answering in place', () => {
     const m = await mount(ok([row({ tier: 'SIGNED', answered: true, state: 'ANSWERED_UNCONFIRMED' })]));
     await open(m);
     expect(m.target.querySelector('[data-testid=question-options] form')).toBeNull();
+    expect(m.target.querySelector('[data-testid=question-text-form]')).toBeNull();
   });
   it('a signed-tier question offers "Answer on its page" as a link, not an answer control', async () => {
     const m = await mount(ok([row({ tier: 'SIGNED' })]));
@@ -136,7 +147,7 @@ describe('answering in place', () => {
   it('a refusal shows on the panel and the row stays', async () => {
     const m = await mount(ok([row()]));
     await open(m);
-    m.props.form = { kind: 'answerQuestion', ok: false, error: 'Only one of this question’s deciders can do that, acting as themselves.' };
+    m.props.form = { kind: 'answerQuestion', ok: false, ref: row().urn, error: 'Only one of this question’s deciders can do that, acting as themselves.' };
     await tick(3);
     expect(m.target.querySelector('[data-testid=question-error]')!.textContent).toContain('Only one of this question');
     expect(bodyRows(m).length).toBe(1);
@@ -166,5 +177,96 @@ describe('answering in place', () => {
     await tick(3);
     expect(bodyRows(m).length).toBe(1);
     expect(bodyRows(m)[0].textContent).not.toContain('Answered');
+  });
+});
+
+/** The order kit really runs a successful post in: `update()` re-reads the page first, and only then applies the result. */
+const send = async (m: Mounted<any>, waiting: unknown, result: Record<string, unknown>) => {
+  const form = m.target.querySelector<HTMLFormElement>('[data-testid=question-options] form')!;
+  form.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+  form.requestSubmit();
+  const failed = result.ok === false;
+  const finish = await beginEnhanced(form, {
+    update: async () => {
+      if (!failed) { m.props.data = { waiting, impersonating: null }; await tick(3); }
+      m.props.form = result;
+    },
+  });
+  return async () => { await finish({ type: failed ? 'failure' : 'success', status: failed ? 409 : 200, data: result }); await tick(4); };
+};
+const answeredRow = () => row({ state: 'DECIDED', answered: true, revSeq: 4, answer: { kind: 'ANSWER', key: 'A', text: null, reason: null, at: '2026-12-12T10:00:00Z', via: 'PORTAL', by: person('u1', 'Ada') } });
+const second = () => row({ id: 'q2', urn: 'hrn:node:acme.com:m:q2', code: 'Q2', title: 'Second' });
+const cardText = (m: Mounted<any>) => m.target.querySelector('[data-testid=question-card]')!.textContent!;
+
+describe('the order a real post runs in', () => {
+  it('keeps an answered row and its undo when the re-read drops it before the result arrives', async () => {
+    const m = await mount(ok([row(), second()]));
+    await open(m);
+    const finish = await send(m, ok([second()]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() });
+    await finish();
+    expect(bodyRows(m).length).toBe(2);
+    expect(bodyRows(m)[0].textContent).toContain('Answered');
+    expect(m.target.querySelector('[data-testid=question-undo-form]')).not.toBeNull();
+    expect(text(m)).toContain('1 question');
+  });
+  it('says nothing else is waiting, not "0 questions", above the only row once it is answered', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const finish = await send(m, ok([]), { kind: 'answerQuestion', ok: true, message: 'Answered A', ref: row().urn, question: answeredRow() });
+    await finish();
+    expect(text(m)).toContain('Nothing else is waiting on you.');
+    expect(bodyRows(m).length).toBe(1);
+  });
+  it('keeps the row and shows the refusal when the refused question has left the list', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    const finish = await send(m, ok([]), { kind: 'answerQuestion', ok: false, ref: row().urn, error: 'This question was withdrawn.' });
+    await finish();
+    m.props.data = { waiting: ok([]), impersonating: null };
+    await tick(3);
+    expect(bodyRows(m).length).toBe(1);
+    expect(bodyRows(m)[0].textContent).not.toContain('Answered');
+    expect(m.target.querySelector('[data-testid=question-error]')!.textContent).toContain('withdrawn');
+  });
+  it('never shows a late result on the question opened in the meantime', async () => {
+    for (const result of [
+      { kind: 'answerQuestion', ok: false, ref: row().urn, error: 'This question changed since you opened it.' },
+      { kind: 'answerQuestion', ok: true, ref: row().urn, message: 'Answered A', question: answeredRow() },
+    ]) {
+      const m = await mount(ok([row(), second()]));
+      await open(m, 0);
+      const finish = await send(m, ok([second()]), result);
+      await open(m, 1);
+      await finish();
+      expect(cardText(m)).toContain('Q2');
+      expect(cardText(m)).not.toContain('changed since');
+      expect(cardText(m)).not.toContain('Answered A');
+    }
+  });
+});
+
+describe('one card per question', () => {
+  it('never carries text typed for one question to the next', async () => {
+    const m = await mount(ok([row(), second()]));
+    await open(m, 0);
+    const first = m.target.querySelector<HTMLTextAreaElement>('#question-text')!;
+    first.value = 'meant only for Q1';
+    await open(m, 1);
+    expect(m.target.querySelector<HTMLTextAreaElement>('#question-text')!.value).toBe('');
+  });
+  it('closes from the panel and returns focus to that row’s button, which marks the open row meanwhile', async () => {
+    const m = await mount(ok([row(), second()]));
+    await open(m, 1);
+    expect(bodyRows(m).map((r) => r.getAttribute('aria-current'))).toEqual([null, 'true']);
+    m.target.querySelector<HTMLButtonElement>('[data-testid=waiting-close]')!.click();
+    flushSync(); await tick(3);
+    expect(m.target.querySelector('[data-testid=waiting-panel]')).toBeNull();
+    expect(document.activeElement).toBe(bodyRows(m)[1].querySelector('button[data-testid=waiting-answer]'));
+  });
+  it('a second click on the open row’s button closes the panel, as aria-expanded says', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    await open(m);
+    expect(m.target.querySelector('[data-testid=waiting-panel]')).toBeNull();
   });
 });

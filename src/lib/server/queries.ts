@@ -6694,7 +6694,7 @@ export const WAITING_QUESTIONS_QUERY = /* GraphQL */ `
       total
       items {
         ...QuestionCardFields
-        node { memoryId memory { id appId app { id name urn } } }
+        node { memory { id appId app { id name urn } } }
       }
     }
   }

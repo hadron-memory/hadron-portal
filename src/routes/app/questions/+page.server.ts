@@ -15,7 +15,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
   const waiting = await readWaitingQuestions(gqlClient(locals.token), { id: locals.user?.id ?? null, impersonating: !!locals.impersonation });
   return {
     waiting,
-    impersonating: locals.impersonation ? (locals.user?.name ?? locals.user?.email ?? locals.user?.id ?? null) : null,
+    // Empty when the session carries neither: the page then says "another user", never an id.
+    impersonating: locals.impersonation ? (locals.user?.name ?? locals.user?.email ?? '') : null,
   };
 };
 

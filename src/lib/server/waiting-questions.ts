@@ -6,8 +6,8 @@ import type { QuestionCardData, QuestionCardView } from '$lib/questions/types';
 
 export { WAITING_QUESTIONS_QUERY };
 
-/** The server serves at most 200 a page (`questions`, hadron-server resolvers.questions.ts); the page shows one page and says so. */
-export const WAITING_LIMIT = 200;
+import { WAITING_LIMIT } from '$lib/questions/waiting';
+export { WAITING_LIMIT };
 
 /** The App a question's memory belongs to. `appId` set with `app` null is an App the caller may not read, not a memory with none. */
 export type WaitingApp = { id: string; name: string | null; urn: string | null };
@@ -19,7 +19,7 @@ export type WaitingRow = QuestionCardView & { appId: string | null; app: Waiting
  */
 export type WaitingRead = { kind: 'ok'; items: WaitingRow[]; total: number } | { kind: 'too-large' } | { kind: 'failed' };
 
-type Wire = QuestionCardData & { node: { memoryId: string; memory: { id: string; appId: string | null; app: WaitingApp | null } | null } | null };
+type Wire = QuestionCardData & { node: { memory: { id: string; appId: string | null; app: WaitingApp | null } | null } | null };
 
 export async function readWaitingQuestions(
   client: GraphQLClient,

@@ -23,6 +23,35 @@ describe('/app/questions loader', () => {
     const data = (await load(ev({ token: 't', user: { id: 'u2', name: 'Bob' }, impersonation: { id: 'u2' } }))) as unknown as { impersonating: string | null };
     expect(data.impersonating).toBe('Bob');
   });
+  it('never hands an impersonated user’s id to the page', async () => {
+    request.mockResolvedValue({ questions: { total: 0, items: [] } });
+    const { load } = await import('./+page.server');
+    const data = (await load(ev({ token: 't', user: { id: 'u2' }, impersonation: { id: 'u2' } }))) as unknown as { impersonating: string | null };
+    expect(data.impersonating).toBe('');
+  });
+  it('answers and undoes through actions that name the question in the form and hand it back with its ref', async () => {
+    const { actions } = await import('./+page.server');
+    for (const [name, field] of [['answerQuestion', 'answerQuestion'], ['retractQuestionAnswer', 'retractQuestionAnswer']] as const) {
+      request.mockReset();
+      request.mockResolvedValue({ [field]: { id: 'q1' } });
+      const body = new FormData();
+      body.set('ref', 'hrn:node:acme.com:m:q1');
+      body.set('revision', '3');
+      body.set('optionKey', 'A');
+      const out = await actions[name]({ request: new Request('http://localhost/app/questions', { method: 'POST', body }), params: {}, locals: { token: 't' }, url: new URL('http://localhost/app/questions') } as never);
+      expect(request.mock.calls[0][1]).toMatchObject({ ref: 'hrn:node:acme.com:m:q1' });
+      expect(out).toMatchObject({ ok: true, ref: 'hrn:node:acme.com:m:q1', question: { id: 'q1' } });
+    }
+  });
+  it('a refusal names the question it was raised on', async () => {
+    const { actions } = await import('./+page.server');
+    const body = new FormData();
+    body.set('ref', 'hrn:node:acme.com:m:q1');
+    body.set('optionKey', 'A');
+    const out = await actions.answerQuestion({ request: new Request('http://localhost/app/questions', { method: 'POST', body }), params: {}, locals: { token: 't' }, url: new URL('http://localhost/app/questions') } as never);
+    expect(out).toMatchObject({ status: 400, data: { ref: 'hrn:node:acme.com:m:q1' } });
+    expect(request).not.toHaveBeenCalled();
+  });
   it('sends a visitor with no session to sign in', async () => {
     const { load } = await import('./+page.server');
     await expect(load(ev({}))).rejects.toMatchObject({ status: 303 });

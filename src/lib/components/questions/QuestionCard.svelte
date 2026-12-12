@@ -189,7 +189,7 @@
             <form method="POST" action="?/answerQuestion" use:enhance={guarded} class="mt-2">
               <input type="hidden" name="optionKey" value={o.key} />
               {#if actionRef}<input type="hidden" name="ref" value={actionRef} />{/if}
-<input type="hidden" name="revision" value={question.revSeq} />
+              <input type="hidden" name="revision" value={question.revSeq} />
               <button type="submit" class={btn} disabled={posting || standing}>{t('question.card.answer-option', 'Answer {key}', { key: o.key })}</button>
             </form>
           {/if}
@@ -204,7 +204,7 @@
   {#if controls}
     <form method="POST" action="?/answerQuestion" use:enhance={guarded} class="mt-3 flex flex-col gap-2" data-testid="question-text-form">
       {#if actionRef}<input type="hidden" name="ref" value={actionRef} />{/if}
-<input type="hidden" name="revision" value={question.revSeq} />
+      <input type="hidden" name="revision" value={question.revSeq} />
       <label class="text-xs font-medium" for="question-text">{t('question.card.text-label', 'Answer in your own words')}</label>
       <textarea id="question-text" name="text" rows="3" class={field}></textarea>
       {#if question.options.length > 0}
@@ -273,7 +273,7 @@
   {#if question.viewerIsDecider && !question.impersonating && ANSWERABLE.includes(question.state) && question.answered}
     <form method="POST" action="?/retractQuestionAnswer" use:enhance={guarded} class="mt-3 flex flex-col gap-2" data-testid="question-undo-form">
       {#if actionRef}<input type="hidden" name="ref" value={actionRef} />{/if}
-<input type="hidden" name="revision" value={question.revSeq} />
+      <input type="hidden" name="revision" value={question.revSeq} />
       <label class="text-xs font-medium" for="question-undo-reason">{t('question.card.undo-reason', 'Reason')}</label>
       <input id="question-undo-reason" name="reason" type="text" class={field} />
       <div><button type="submit" class={btn} disabled={posting}>{t('question.card.undo', 'Undo')}</button></div>
@@ -295,7 +295,7 @@
       <summary class="cursor-pointer text-xs pointer-coarse:min-h-11 pointer-coarse:flex pointer-coarse:items-center">{t('question.card.withdraw', 'Withdraw this question')}</summary>
       <form method="POST" action="?/withdrawQuestion" use:enhance={guarded} class="mt-2 flex flex-col gap-2">
         {#if actionRef}<input type="hidden" name="ref" value={actionRef} />{/if}
-<input type="hidden" name="revision" value={question.revSeq} />
+        <input type="hidden" name="revision" value={question.revSeq} />
         <label class="text-xs font-medium" for="question-withdraw-reason">{t('question.card.withdraw-reason', 'Reason')}</label>
         <input id="question-withdraw-reason" name="reason" type="text" required class={field} />
         <div><button type="submit" class={btn} disabled={posting}>{t('question.card.withdraw-submit', 'Withdraw')}</button></div>
