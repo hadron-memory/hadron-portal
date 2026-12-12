@@ -50,12 +50,27 @@ function hexLuminance(hex: string): number {
   });
   return luminance(lin as [number, number, number]);
 }
+const OKLCH = /^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)\s*\)$/;
+function oklchLuminance(value: string): number | null {
+  const m = value.match(OKLCH);
+  if (!m) return null;
+  return luminance(oklchToSrgb(m[2] ? Number(m[1]) / 100 : Number(m[1]), Number(m[3]), Number(m[4])));
+}
+// An app.css override wins over Tailwind's token, so it is measured, never skipped:
+// a duplicate or an unrecognised form throws instead of silently using the default.
 function token(name: string): number {
-  const hex = appCss.match(new RegExp(`--color-${name}:\\s*(#[0-9a-fA-F]{6})`));
-  if (hex) return hexLuminance(hex[1]);
-  const m = theme.match(new RegExp(`--color-${name}:\\s*oklch\\(([\\d.]+)%\\s+([\\d.]+)\\s+([\\d.]+)\\)`));
-  if (!m) throw new Error(`no colour token for ${name}`);
-  return luminance(oklchToSrgb(Number(m[1]) / 100, Number(m[2]), Number(m[3])));
+  const decls = [...appCss.matchAll(new RegExp(`--color-${name}:\\s*([^;]+);`, 'g'))].map((d) => d[1].trim());
+  if (decls.length > 1) throw new Error(`--color-${name} is declared ${decls.length} times in src/app.css`);
+  if (decls.length === 1) {
+    if (/^#[0-9a-fA-F]{6}$/.test(decls[0])) return hexLuminance(decls[0]);
+    const lum = oklchLuminance(decls[0]);
+    if (lum === null) throw new Error(`--color-${name}: unsupported override "${decls[0]}" in src/app.css`);
+    return lum;
+  }
+  const m = theme.match(new RegExp(`--color-${name}:\\s*(oklch\\([^)]*\\))`));
+  const lum = m ? oklchLuminance(m[1]) : null;
+  if (lum === null) throw new Error(`no colour token for ${name}`);
+  return lum;
 }
 function ratio(fg: string, bg: string): number {
   const [hi, lo] = [token(fg), token(bg)].sort((x, y) => y - x);
@@ -83,8 +98,67 @@ describe('12px amber notices (#3072)', () => {
     expect(ratio('amber-400', 'zinc-950')).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('the helper reads the real values (known figures from the issue)', () => {
+    expect(ratio('amber-800', 'zinc-50')).toBeCloseTo(6.79, 1);
+    expect(ratio('amber-700', 'zinc-50')).toBeCloseTo(3.81, 1);
+    expect(ratio('amber-600', 'zinc-50')).toBeCloseTo(2.98, 1);
+    expect(ratio('amber-400', 'zinc-950')).toBeCloseTo(11.39, 1);
+  });
+
   it('the contrast helper fails the old light classes (guards the helper itself)', () => {
     expect(ratio('amber-600', 'zinc-50')).toBeLessThan(4.5);
     expect(ratio('amber-700', 'zinc-50')).toBeLessThan(4.5); // app.css #c46700, 3.81:1
+  });
+});
+
+// #3083: the remaining 10-12px amber notices on the page background. Counted per
+// file: lines that are small text, amber, and not inside a tinted bg-amber box.
+const REMAINING: Record<string, number> = {
+  'src/lib/components/agent-tasks/PartyPicker.svelte': 1,
+  'src/lib/components/agent-tasks/TaskReview.svelte': 1,
+  'src/lib/components/agent-tester/DriftReport.svelte': 1,
+  'src/lib/components/agent-tester/RunSummary.svelte': 1,
+  'src/lib/components/AiServiceConfigManager.svelte': 2,
+  'src/lib/components/assets/AssetChip.svelte': 1,
+  'src/lib/components/assets/AssetTable.svelte': 1,
+  'src/lib/components/assets/NodeAssetCard.svelte': 1,
+  'src/lib/components/flow/FlowEdgePanel.svelte': 1,
+  'src/lib/components/MemoryBrowser.svelte': 5,
+  'src/lib/components/NodeDiscussion.svelte': 2,
+  'src/lib/components/NodeRoleCreateInput.svelte': 1,
+  'src/lib/components/SkillBundleDownload.svelte': 4,
+  'src/lib/components/TaskExportToggle.svelte': 3,
+  'src/routes/app/apps/[appId]/+page.svelte': 2,
+  'src/routes/app/apps/[appId]/questions/+page.svelte': 1,
+  'src/routes/app/apps/[appId]/tasks/+page.svelte': 3,
+  'src/routes/app/apps/[appId]/tasks/[taskId]/+page.svelte': 2,
+  'src/routes/app/memories/[id]/nodes/new/+page.svelte': 1,
+  'src/routes/app/memories/[id]/nodes/[nodeId]/edges/[edgeId]/+page.svelte': 1,
+  'src/routes/app/memories/[id]/nodes/[nodeId]/+page.svelte': 2,
+  'src/routes/app/orgs/[id]/agents/new/+page.svelte': 1,
+  'src/routes/app/orgs/[id]/+page.svelte': 1,
+};
+
+const isSmall = (l: string) => /\btext-(xs|\[1[01]px\])/.test(l);
+const lightAmber = (l: string) => (l.match(/(?<![\w:-])text-amber-\d{3}/g) ?? []);
+const smallAmberLines = (file: string) =>
+  readFileSync(file, 'utf8').split('\n').filter((l) => isSmall(l) && /text-amber-\d{3}/.test(l) && !/bg-amber/.test(l));
+
+describe('remaining small amber notices (#3083)', () => {
+  for (const [file, count] of Object.entries(REMAINING)) {
+    it(`${file}: ${count} notice(s) carry only text-amber-800 as the light class`, () => {
+      const lines = smallAmberLines(file);
+      const fixed = lines.filter((l) => lightAmber(l).length === 1 && lightAmber(l)[0] === 'text-amber-800');
+      expect(fixed.length).toBeGreaterThanOrEqual(count);
+      // every small amber line in the file, not only the counted ones, uses amber-800 alone
+      expect(lines.filter((l) => !fixed.includes(l))).toEqual([]);
+      for (const l of fixed) expect(l).toMatch(/dark:text-amber-(200|300|400)/);
+    });
+  }
+
+  it('amber-800 clears 4.5:1 on zinc-50 and the unchanged dark steps clear it on zinc-950', () => {
+    expect(ratio('amber-800', 'zinc-50')).toBeGreaterThanOrEqual(4.5);
+    expect(ratio('amber-300', 'zinc-950')).toBeGreaterThanOrEqual(4.5);
+    expect(ratio('amber-400', 'zinc-950')).toBeGreaterThanOrEqual(4.5);
   });
 });

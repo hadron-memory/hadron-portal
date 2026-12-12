@@ -1204,7 +1204,7 @@
         </datalist>
         <p class="mt-1 text-xs text-zinc-400">{s.nameHint()}</p>
         {#if renamingWellKnown && editing}
-          <p class="mt-1 text-xs text-amber-600 dark:text-amber-400">
+          <p class="mt-1 text-xs text-amber-800 dark:text-amber-400">
             {s.renameWellKnownWarning(editing.name)}
           </p>
         {/if}
@@ -1351,7 +1351,7 @@
           />
           <p class="mt-1 text-xs text-zinc-400">{s.encryptedNote()}</p>
           {#if needsKey && !hasExistingKey}
-            <p class="mt-1 text-xs text-amber-600 dark:text-amber-400">{s.keyRequiredNote()}</p>
+            <p class="mt-1 text-xs text-amber-800 dark:text-amber-400">{s.keyRequiredNote()}</p>
           {/if}
         </div>
       {/if}

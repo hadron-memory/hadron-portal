@@ -380,7 +380,7 @@
     <!-- The cap note's region sits above the tree's own states, so it exists whatever the tree read says. -->
     <LiveRegion>
       {#if data.tree.kind === 'ok' && data.tree.value?.capped}
-        <p class="mb-2 text-xs text-amber-700 dark:text-amber-300">
+        <p class="mb-2 text-xs text-amber-800 dark:text-amber-300">
           {t('app.tasks.tree.capped', 'Showing the first 1000 tasks in this tree; deeper or later subtasks may not be shown.')}
         </p>
       {/if}
@@ -426,7 +426,7 @@
          inside them would arrive already holding the cap note. This one is in the page before any answer. -->
     <LiveRegion>
       {#if historyCapped}
-        <p class="mt-2 text-xs text-amber-700 dark:text-amber-300">
+        <p class="mt-2 text-xs text-amber-800 dark:text-amber-300">
           {t('app.tasks.history.capped', 'Showing the first 1000 events; later ones aren’t shown.')}
         </p>
       {/if}

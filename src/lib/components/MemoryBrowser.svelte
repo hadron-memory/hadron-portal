@@ -1280,7 +1280,7 @@
                 <button type="button" onclick={addCustomNodeType} class="rounded px-2 py-1 text-xs text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-zinc-800">{t('memory-browser.add-filter', 'Add')}</button>
               </div>
               {#if nodeTypeFilterError}
-                <p class="px-2 pb-1 text-[10px] leading-tight text-amber-700 dark:text-amber-300">{nodeTypeFilterError}</p>
+                <p class="px-2 pb-1 text-[10px] leading-tight text-amber-800 dark:text-amber-300">{nodeTypeFilterError}</p>
               {/if}
             {/if}
             {#each availableNodeTypes as t}

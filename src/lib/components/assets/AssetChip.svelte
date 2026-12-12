@@ -79,7 +79,7 @@
   <!-- #707: both labels now route through t() (they were raw literals) and
        carry the shared state sentence plus, for BLOCKED, the engine signature. -->
   {#if asset.scanStatus === 'PENDING'}
-    <span class="text-xs text-amber-600 dark:text-amber-400">{scanLabel(asset.scanStatus)}</span>
+    <span class="text-xs text-amber-800 dark:text-amber-400">{scanLabel(asset.scanStatus)}</span>
   {:else if asset.scanStatus === 'BLOCKED'}
     <span class="text-xs text-red-600 dark:text-red-400">{scanLabel(asset.scanStatus)}</span>
     <!-- Not truncated (@codex, round 4): clipping the audit value puts a

@@ -349,7 +349,7 @@
         <label class="sr-only" for="edit-{c.id}">{t('comments.edit.label', 'Edit your comment')}</label>
         <textarea id="edit-{c.id}" class={textareaClass} rows="3" bind:value={editing.body}></textarea>
         {#if c.revSeq !== editing.revSeq}
-          <p class="text-xs text-amber-700 dark:text-amber-300" data-testid="edit-stale">
+          <p class="text-xs text-amber-800 dark:text-amber-300" data-testid="edit-stale">
             {t('comments.edit.stale', 'This comment changed after you started editing. Saving will be refused: copy your text, then cancel and edit again.')}
           </p>
         {/if}
@@ -453,7 +453,7 @@
         }}
       >
         {#if ownOpenThread}
-          <p data-testid="own-open-thread" class="text-xs text-amber-700 dark:text-amber-400">
+          <p data-testid="own-open-thread" class="text-xs text-amber-800 dark:text-amber-400">
             {ownThreadOffPage
               ? t('comments.own-open-off-page', 'You already have an open discussion on this node, further down the list. Reply there, or resolve or delete it before starting another.')
               : t('comments.own-open', 'Your discussion below is still open. Reply there, or resolve or delete it before starting another.')}

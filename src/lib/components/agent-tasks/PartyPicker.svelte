@@ -82,7 +82,7 @@
   </select>
   <LiveRegion>
     {#if peopleFailed}
-      <p class="text-xs text-amber-700 dark:text-amber-300">{t('app.tasks.write.people-failed', 'Couldn’t load this App’s members just now, so they aren’t listed. Reload to try again, or use “Someone else…”.')}</p>
+      <p class="text-xs text-amber-800 dark:text-amber-300">{t('app.tasks.write.people-failed', 'Couldn’t load this App’s members just now, so they aren’t listed. Reload to try again, or use “Someone else…”.')}</p>
     {:else if peopleWithheld}
       <p class="text-xs text-zinc-500">{t('app.tasks.write.people-withheld', 'This App’s members aren’t visible to you, so they aren’t listed. Use “Someone else…” to name one.')}</p>
     {/if}
