@@ -47,3 +47,13 @@ it('a mutable error name or an odd code is logged as a constant, never as given'
   expect(logged).not.toContain('Atlas');
   expect(logged).toContain('other');
 });
+it('a code that merely has the shape of a code is not logged: only known codes are', async () => {
+  for (const code of ['SECRET_ATLAS', `${REF.toUpperCase().replace(/-/g, '_')}`]) {
+    warn.mockClear();
+    request.mockRejectedValue(Object.assign(new Error('x'), { response: { errors: [{ extensions: { code } }] } }));
+    await call();
+    const logged = JSON.stringify(warn.mock.calls[0]);
+    expect(logged).not.toContain(code);
+    expect(logged).toContain('"code":null');
+  }
+});
