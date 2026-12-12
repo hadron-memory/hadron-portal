@@ -120,8 +120,8 @@ export function inspectSource(file: string, source: string): Finding[] {
       if (ts.isVariableDeclaration(node) && node.initializer && ts.isVariableDeclarationList(node.parent) && (node.parent.flags & ts.NodeFlags.Const) && ts.isVariableStatement(node.parent.parent) && ts.isSourceFile(node.parent.parent.parent)) {
         const value = staticTsString(node.initializer);
         // A known but incomplete token can still be extended elsewhere.
-        const tail = value?.split(/[\s:]/).at(-1) ?? '';
-        const incomplete = tail.length > 0 && ['text-amber-50', ...[1,2,3,4,5,6,7].map((n) => `text-amber-${n}00`)].some((token) => token !== tail && token.startsWith(tail));
+        const incomplete = value !== null && (['text-amber-50', ...[1,2,3,4,5,6,7].map((n) => `text-amber-${n}00`)].some((token) =>
+          Array.from({ length: token.length - 5 }, (_, i) => token.slice(0, i + 5)).some((prefix) => value.endsWith(prefix))) || /text(?:-(?:amber-)?)?\$?\{/.test(value));
         if (value !== null && !incomplete) {
           staticRanges.push([offset + node.initializer.getStart(ast), offset + node.initializer.end]);
         }
@@ -225,7 +225,7 @@ export function inspectSource(file: string, source: string): Finding[] {
       }
       if (node.type === 'Attribute' && node.name === 'class') {
         const parts = Array.isArray(node.value) ? node.value as Node[] : [node.value as Node];
-        const resolved = parts.filter((part) => part.type === 'ExpressionTag').map((part) => ({ part, value: resolveLocalClass(part.expression) }));
+        const resolved = parts.filter((part) => part.type === 'ExpressionTag').map((part) => ({ part, value: resolveLocalClass(part.expression, parts.length === 1) }));
         if (resolved.some(({ part, value }) => !closed(part.expression) && !value?.usedLocal)) {
           findings.push({ file, kind: 'unresolved', signature: `dynamic class @ ${normalize(source.slice(node.start, node.end))}` });
         }
@@ -253,7 +253,7 @@ export function inspectSource(file: string, source: string): Finding[] {
           for (const part of parts) {
             const value = part.type === 'Text' && typeof part.data === 'string'
               ? [part.data]
-              : part.type === 'ExpressionTag' ? resolveLocalClass(part.expression)?.values : undefined;
+              : part.type === 'ExpressionTag' ? resolveLocalClass(part.expression, parts.length === 1)?.values : undefined;
             if (!value || whole.length * value.length > 128) { complete = false; break; }
             whole = whole.flatMap((left) => value.map((right) => left + right));
           }
@@ -262,7 +262,10 @@ export function inspectSource(file: string, source: string): Finding[] {
             findings.push({ file, kind: 'unresolved', signature: `dynamic class @ ${normalize(source.slice(node.start, node.end))}` });
           }
         }
-        for (const [token, count] of weak) for (let i = 0; i < count; i++) findings.push({ file, kind: 'weak', signature: `resolved ${token} @ ${normalize(source.slice(node.start, node.end))}` });
+        // Literal tokens in the attribute, including expression branches, are
+        // already reported by the raw-source scan.
+        const literalCounts = countResolved([source.slice(node.start, node.end)]);
+        for (const [token, count] of weak) for (let i = literalCounts.get(token) ?? 0; i < count; i++) findings.push({ file, kind: 'weak', signature: `resolved ${token} @ ${normalize(source.slice(node.start, node.end))}` });
         const scanValues = (value: unknown): void => {
           if (!value || typeof value !== 'object') return;
           if (Array.isArray(value)) { value.forEach(scanValues); return; }

@@ -74,8 +74,8 @@ export function localClassConstants(source: string, tree: SvelteAst) {
     if (!a || !b || a.values.length * b.values.length > LIMIT) return null;
     return { values: [...new Set(a.values.flatMap((x) => b.values.map((y) => join(x,y))))], usedLocal: a.usedLocal || b.usedLocal };
   };
-  const evaluate = (n: ts.Expression, seen: Set<string>): Value | null => {
-    if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isTypeAssertionExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n)) return evaluate(n.expression, seen);
+  const evaluate = (n: ts.Expression, seen: Set<string>, allowFalsy = true): Value | null => {
+    if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isTypeAssertionExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n)) return evaluate(n.expression, seen, allowFalsy);
     if (ts.isStringLiteralLike(n)) return { values: [n.text], usedLocal: false };
     // JS `+` is numeric until a string participates; treating every literal as
     // a string could turn 100 + 500 into 100500 and hide an amber-600 token.
@@ -85,36 +85,37 @@ export function localClassConstants(source: string, tree: SvelteAst) {
     if (ts.isIdentifier(n)) {
       const name = n.text; const decl = declarations.get(name);
       if (!decl || bindingCounts.get(name) !== 1 || writes.has(name) || seen.has(name)) return null;
-      const value = evaluate(decl[0], new Set([...seen,name]));
+      const value = evaluate(decl[0], new Set([...seen,name]), allowFalsy);
       return value ? { values: value.values, usedLocal: true } : null;
     }
     if (ts.isConditionalExpression(n)) {
-      const a = evaluate(n.whenTrue, seen), b = evaluate(n.whenFalse, seen);
+      const a = evaluate(n.whenTrue, seen, allowFalsy), b = evaluate(n.whenFalse, seen, allowFalsy);
       if (!a || !b || a.values.length + b.values.length > LIMIT) return null;
       return { values: [...new Set([...a.values,...b.values])], usedLocal: a.usedLocal || b.usedLocal };
     }
     if (ts.isBinaryExpression(n)) {
-      if (n.operatorToken.kind === ts.SyntaxKind.PlusToken) return combine(evaluate(n.left,seen),evaluate(n.right,seen),(a,b)=>a+b);
+      if (n.operatorToken.kind === ts.SyntaxKind.PlusToken) return combine(evaluate(n.left,seen,false),evaluate(n.right,seen,false),(a,b)=>a+b);
       if (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
-        const right=evaluate(n.right,seen); return right ? {values:['',...right.values],usedLocal:right.usedLocal} : null;
+        if (!allowFalsy) return null;
+        const right=evaluate(n.right,seen,allowFalsy); return right ? {values:['',...right.values],usedLocal:right.usedLocal} : null;
       }
       if (n.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
-        const a=evaluate(n.left,seen), b=evaluate(n.right,seen); if (!a || !b || a.values.length+b.values.length>LIMIT) return null;
+        const a=evaluate(n.left,seen,allowFalsy), b=evaluate(n.right,seen,allowFalsy); if (!a || !b || a.values.length+b.values.length>LIMIT) return null;
         return {values:[...new Set([...a.values,...b.values])],usedLocal:a.usedLocal||b.usedLocal};
       }
     }
     if (ts.isTemplateExpression(n)) {
       let value: Value | null = {values:[n.head.text],usedLocal:false};
-      for (const span of n.templateSpans) value=combine(value,evaluate(span.expression,seen),(a,b)=>a+b+span.literal.text);
+      for (const span of n.templateSpans) value=combine(value,evaluate(span.expression,seen,false),(a,b)=>a+b+span.literal.text);
       return value;
     }
     return null;
   };
-  return (node: SvelteNode | undefined): Value | null => {
+  return (node: SvelteNode | undefined, allowFalsy = true): Value | null => {
     if (!node || typeof node.start !== 'number' || typeof node.end !== 'number') return null;
     const ast=ts.createSourceFile('expression.ts',`(${source.slice(node.start,node.end)})`,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
     if ((ast as ts.SourceFile & {parseDiagnostics?: readonly ts.Diagnostic[]}).parseDiagnostics?.length) return null;
     const first=ast.statements[0];
-    return first && ts.isExpressionStatement(first) ? evaluate(first.expression,new Set()) : null;
+    return first && ts.isExpressionStatement(first) ? evaluate(first.expression,new Set(),allowFalsy) : null;
   };
 }
