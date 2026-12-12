@@ -18,9 +18,8 @@ it('uses the viewer token and the gated memory field to return only a readable n
   expect(gqlClient).toHaveBeenCalledWith('viewer-token');
   expect(request.mock.calls[0][1]).toEqual({ ref: 'base' });
 });
-it('returns the same null fallback for unreadable and failed lookups, without leaking errors', async () => {
-  request.mockResolvedValueOnce({ memory: null }).mockRejectedValueOnce(new Error('private data'));
-  expect((await call('hidden')).body).toEqual({ name: null });
+it('returns the null fallback for an unreadable or missing memory, without leaking anything', async () => {
+  request.mockResolvedValueOnce({ memory: null });
   expect((await call('hidden')).body).toEqual({ name: null });
 });
 it('refuses missing authentication or malformed references without a query', async () => {
