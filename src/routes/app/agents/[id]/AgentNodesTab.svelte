@@ -9,7 +9,7 @@
   import LiveRegion from '$lib/components/LiveRegion.svelte';
   import { t } from '$lib/i18n/t';
   import type { AgentNodesFeed } from '$lib/agent-nodes-feed.svelte';
-  import { RetryFocus, firstShown } from '$lib/retry-focus.svelte';
+  import { RetryFocus, firstShownOf } from '$lib/retry-focus.svelte';
 
   let { feed, multiMemory, writableMemoryIds, scopeMemoryIds }: {
     feed: AgentNodesFeed;
@@ -47,7 +47,7 @@
   <p role="alert" class="empty:hidden rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="agent-nodes-error">{#if feed.status === 'error'}{t('agent.nodes.load-failed', 'Could not load this agent’s nodes.')}{/if}</p>
   {#if feed.status === 'error' || retry.pending}
     <button type="button" aria-disabled={retry.ariaDisabled()} class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 aria-disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-800"
-      onclick={(e) => retry.run(e.currentTarget, () => feed.retry(), () => firstShown(root, 'a.node-link, td a[href]'), () => root?.querySelector<HTMLElement>('[data-testid="agent-nodes-status"]'))}>{t('agent.nodes.retry', 'Retry')}</button>
+      onclick={(e) => retry.run(e.currentTarget, () => feed.retry(), () => firstShownOf(root, ['a.node-link', 'td a[href]']), () => root?.querySelector<HTMLElement>('[data-testid="agent-nodes-status"]'))}>{t('agent.nodes.retry', 'Retry')}</button>
   {/if}
 </div>
 

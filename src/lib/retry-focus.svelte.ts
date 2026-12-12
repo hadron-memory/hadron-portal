@@ -58,30 +58,34 @@ export class RetryFocus {
     const generation = this.generation;
     this.active.add(key);
     // Focus the reader sent elsewhere while the read ran is theirs: a later removal of that element must not hand it back.
+    // The listener stays on through the final render (`tick()`), so focus assigned there counts too.
     let movedAway = false;
     // Coming back to the control ends the departure: that focus is the control's again.
     const onFocusIn = (e: FocusEvent) => { movedAway = e.target !== control; };
     document.addEventListener('focusin', onFocusIn);
-    let ownedFocus = false;
     try {
-      await read();
-      // The DOM may or may not have flushed the removal yet: a removed control that had focus leaves it on <body>.
+      try {
+        await read();
+      } finally {
+        if (generation === this.generation) this.active.delete(key);
+      }
+      await tick();
+      if (generation !== this.generation || movedAway) return;
+      // Still in the document: the read failed (or left the control), and it kept its own focus.
+      if (control.isConnected) return;
+      // Decide once, right before the handoff. Focus on <body> is eligible however Retry was activated: Safari does not
+      // focus a button on a mouse click, and #3074 moves focus on success all the same. Focus anywhere else is the reader's.
       const at = document.activeElement;
-      ownedFocus = at === control || (at === document.body && !control.isConnected);
+      if (at && at !== document.body) return;
+      // A target that cannot take focus (a link in a collapsed pane) is no target: fall through to the region.
+      for (const to of [target(), region()]) {
+        if (!to || !isShown(to)) continue;
+        if (!to.hasAttribute('tabindex') && !isNativelyFocusable(to)) to.setAttribute('tabindex', '-1');
+        to.focus();
+        if (document.activeElement === to) return;
+      }
     } finally {
       document.removeEventListener('focusin', onFocusIn);
-      if (generation === this.generation) this.active.delete(key);
-    }
-    await tick();
-    if (generation !== this.generation || movedAway) return;
-    // Still in the document: the read failed (or left the control), and it kept its own focus.
-    if (control.isConnected || !ownedFocus) return;
-    // A target that cannot take focus (a link in a collapsed pane) is no target: fall through to the region.
-    for (const to of [target(), region()]) {
-      if (!to || !isShown(to)) continue;
-      if (!to.hasAttribute('tabindex') && !isNativelyFocusable(to)) to.setAttribute('tabindex', '-1');
-      to.focus();
-      if (document.activeElement === to) return;
     }
   }
 }
@@ -94,6 +98,15 @@ export function isShown(el: HTMLElement): boolean {
 /** The first element matching `selector` under `root` that is shown: a collapsed pane's hidden twin is skipped. */
 export function firstShown(root: ParentNode | null | undefined, selector: string): HTMLElement | null {
   return [...(root?.querySelectorAll<HTMLElement>(selector) ?? [])].find(isShown) ?? null;
+}
+
+/** The first shown match of the first selector that has one: earlier selectors take priority over document order. */
+export function firstShownOf(root: ParentNode | null | undefined, selectors: string[]): HTMLElement | null {
+  for (const selector of selectors) {
+    const found = firstShown(root, selector);
+    if (found) return found;
+  }
+  return null;
 }
 
 function isNativelyFocusable(el: HTMLElement): boolean {

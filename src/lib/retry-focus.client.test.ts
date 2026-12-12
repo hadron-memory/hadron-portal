@@ -1,7 +1,7 @@
 /** portal#3074: RetryFocus on its own, with a read that has no guard of its own (the surfaces' reads are idempotent). */
 import { afterEach, describe, expect, it } from 'vitest';
 import { tick } from 'svelte';
-import { RetryFocus, firstShown } from './retry-focus.svelte';
+import { RetryFocus, firstShown, firstShownOf } from './retry-focus.svelte';
 
 const made: HTMLElement[] = [];
 afterEach(() => { while (made.length) made.pop()!.remove(); });
@@ -135,5 +135,37 @@ describe('RetryFocus', () => {
     shown.checkVisibility = () => true;
     expect(firstShown(root, 'a.x')).toBe(shown);
     expect(firstShown(null, 'a.x')).toBeNull();
+  });
+
+  it('focus assigned during the final render is the reader\'s, not the handoff\'s', async () => {
+    const rf = new RetryFocus();
+    const button = el();
+    const other = el();
+    const target = el('div');
+    button.focus();
+    await rf.run(button, async () => { button.remove(); queueMicrotask(() => other.focus()); }, () => target, () => null);
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('a Retry activated without focus (Safari mouse click) still moves focus on success', async () => {
+    const rf = new RetryFocus();
+    const button = el();
+    const target = el('div');
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    await rf.run(button, async () => { button.remove(); await tick(); }, () => target, () => null);
+    expect(document.activeElement).toBe(target);
+  });
+
+  it('firstShownOf prefers an earlier selector over document order', () => {
+    const root = el('div');
+    const row = document.createElement('a');
+    row.className = 'row';
+    const node = document.createElement('a');
+    node.className = 'node';
+    root.append(row, node);
+    expect(firstShownOf(root, ['a.node', 'a.row'])).toBe(node);
+    expect(firstShownOf(root, ['a.none', 'a.row'])).toBe(row);
+    expect(firstShownOf(root, ['a.none'])).toBeNull();
   });
 });
