@@ -3,6 +3,7 @@
 // Mutants: no retry cap (loop), cache a failure as unreadable (no retry), retry an unreadable answer,
 // drop the `alive` guard or the timer clear on destroy.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { SvelteMap } from 'svelte/reactivity';
 import { captureUnhandledRejections, mountComponent, wait, type Mounted } from '$lib/test/mountComponent';
 import LazyNodesBrowser from './LazyNodesBrowser.svelte';
 
@@ -91,4 +92,35 @@ it('a viewer change after a failure starts a fresh chain, not the previous viewe
   await mountAndOpen({ viewerId: 'viewer-2' });
   await vi.waitFor(() => expect(entries('tree-failed')).toEqual(['Could not load folder a.', 'Could not load folder a from Atlas.']));
   expect(lookups).toBe(1);
+});
+it('teardown while the retry request is in flight aborts it; its late answer writes nothing and rejects nothing', async () => {
+  let signal: AbortSignal | undefined;
+  let release!: (response: Response) => void;
+  lookups = 0;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname.endsWith('/nodes/memory-name')) {
+      lookups++;
+      if (lookups === 1) return FAILED();
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>((resolve) => { release = resolve; });
+    }
+    if (url.pathname.endsWith('/nodes/children')) return url.searchParams.get('parent') === '' ? page([segment(OWN, 'a'), segment(BASE, 'a')]) : new Response('x', { status: 503 });
+    throw new Error('unexpected endpoint');
+  });
+  const set = vi.spyOn(SvelteMap.prototype, 'set');
+  await mountAndOpen();
+  await vi.waitFor(() => expect(lookups).toBe(2), { timeout: 4000 });
+  const writes = () => set.mock.calls.filter(([key]) => key === BASE).length;
+  const before = writes();
+  const caught = await captureUnhandledRejections(async () => {
+    mounted!.unmount(); mounted = undefined;
+    expect(signal?.aborted).toBe(true);
+    release(json({ name: 'Atlas' }));
+    await wait(30);
+  });
+  expect(caught).toEqual([]);
+  expect(writes()).toBe(before);
+  expect(set.mock.calls.filter(([key, value]) => key === BASE && value === 'Atlas')).toEqual([]);
+  set.mockRestore();
 });

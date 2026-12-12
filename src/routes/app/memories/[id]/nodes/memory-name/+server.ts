@@ -9,6 +9,15 @@ import type { RequestHandler } from './$types';
 // (Query.memory returns null without an error). A thrown call is a different
 // thing, an operational failure: 502, so the client may retry it (portal#3081).
 const headers = { 'cache-control': 'no-store' };
+// Only fixed categories reach the log: an error's name and a server code are strings someone else chose, and
+// either could carry a ref or a name, so anything outside these shapes is logged as a constant.
+const ERROR_CLASSES = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError', 'AbortError', 'ClientError']);
+const CODE_SHAPE = /^[A-Z][A-Z0-9_]{0,39}$/;
+function failureCategory(e: unknown) {
+  const name = e instanceof Error ? e.name : '';
+  const code = extractGqlErrorCode(e);
+  return { error: ERROR_CLASSES.has(name) ? name : 'other', code: code !== null && CODE_SHAPE.test(code) ? code : null };
+}
 export const GET: RequestHandler = async ({ url, locals }) => {
   if (!locals.token) return json({ name: null }, { status: 401, headers });
   const refs = url.searchParams.getAll('ref');
@@ -17,8 +26,8 @@ export const GET: RequestHandler = async ({ url, locals }) => {
     const { memory } = await gqlClient(locals.token).request<{ memory: { name: string | null } | null }>(MEMORY_NAME_QUERY, { ref: refs[0] });
     return json({ name: typeof memory?.name === 'string' ? memory.name : null }, { headers });
   } catch (e) {
-    // The class and code only: a message can echo the ref, and the client never learns the cause.
-    console.warn('[nodes-tab] memory-name lookup failed', { error: e instanceof Error ? e.name : typeof e, code: extractGqlErrorCode(e) });
+    // A fixed category only: a message can echo the ref, and the client never learns the cause.
+    console.warn('[nodes-tab] memory-name lookup failed', failureCategory(e));
     return json({ name: null, failed: true }, { status: 502, headers });
   }
 };

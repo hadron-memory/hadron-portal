@@ -38,3 +38,12 @@ it('logs the failure without the ref, the name or the error message', async () =
   expect(logged).toContain('TypeError');
   expect(logged).toContain('RATE_LIMITED');
 });
+it('a mutable error name or an odd code is logged as a constant, never as given', async () => {
+  const err = Object.assign(new Error('x'), { name: `Err ${REF} Atlas`, response: { errors: [{ extensions: { code: `code ${REF}` } }] } });
+  request.mockRejectedValue(err);
+  await call();
+  const logged = JSON.stringify(warn.mock.calls[0]);
+  expect(logged).not.toContain(REF);
+  expect(logged).not.toContain('Atlas');
+  expect(logged).toContain('other');
+});
