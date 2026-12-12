@@ -248,7 +248,8 @@ it('the fixed text also clears AA on the explicit neutral and alarm surfaces', (
 // #3117: the landing page "Soon" badge sits on a 10% amber-500 fill over a
 // white card, so the text is measured against the composited colour.
 describe('landing page Soon badge (#3117)', () => {
-  const badge = readFileSync('src/routes/+page.svelte', 'utf8').match(/<span class="([^"]*)">Soon<\/span>/);
+  const page = readFileSync('src/routes/+page.svelte', 'utf8');
+  const badge = page.match(/<span class="([^"]*)">Soon<\/span>/);
   const classes = badge?.[1].split(/\s+/) ?? [];
 
   it('clears 4.5:1 on its tinted fill over the white card', () => {
@@ -263,6 +264,25 @@ describe('landing page Soon badge (#3117)', () => {
       .map((c) => c.toString(16).padStart(2, '0'))
       .join('');
     expect((hexLuminance(`#${tinted}`) + 0.05) / (token(light[0].slice('text-'.length)) + 0.05)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // The composite above is only true if the card really is white behind the
+  // badge, so the background is read from the source rather than assumed.
+  it('has nothing but the white card behind its fill in light', () => {
+    const card = page.match(/\{#each clients as client\}\s*<div class="([^"]*)">/);
+    // The two wrappers between the card and the badge, each with a class and no
+    // other attribute (no inline style).
+    const wrappers = page.match(
+      /<div class="([^"]*)">\s*<div class="([^"]*)">\s*<h3 [^>]*>\{client\.name\}<\/h3>\s*\{#if client\.soon\}\s*<span [^>]*>Soon</
+    );
+    expect(card).not.toBeNull();
+    expect(wrappers).not.toBeNull();
+    const lightBackgrounds = (list: string) => list.split(/\s+/).filter((c) => c.startsWith('bg-'));
+    expect(lightBackgrounds(card![1])).toEqual(['bg-white']);
+    expect(lightBackgrounds(`${wrappers![1]} ${wrappers![2]}`)).toEqual([]);
+    // app.css neither redefines white nor restyles either utility.
+    expect(appCss).not.toMatch(/--color-white\s*:/);
+    expect(appCss).not.toMatch(/\.bg-white|\.bg-amber-500/);
   });
 
   it('keeps its dark classes', () => {
