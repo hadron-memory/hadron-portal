@@ -262,7 +262,7 @@
           <div class="flex min-w-0 flex-col gap-0.5">
             {#if row.portalUrl}<a href={row.portalUrl} class="[overflow-wrap:anywhere] font-medium text-indigo-600 hover:underline dark:text-indigo-300">{row.title}</a>{:else}<span class="[overflow-wrap:anywhere] font-medium">{row.title}</span>{/if}
             {#if answeredHere[row.id]}<span class="text-xs font-medium text-emerald-700 dark:text-emerald-300">{answeredMark(row.state)}</span>{/if}
-            {#if stopped[row.id]}<span data-testid="waiting-stopped" class="text-xs font-medium text-amber-700 dark:text-amber-300">{t('waiting.no-longer', 'No longer waiting')}</span>{:else if refusals[row.id]}<span data-testid="waiting-not-saved" class="text-xs font-medium text-red-700 dark:text-red-300">{t('waiting.not-saved', 'Not saved')}</span>{/if}
+            {#if stopped[row.id]}<span data-testid="waiting-stopped" class="text-xs font-medium text-amber-800 dark:text-amber-300">{t('waiting.no-longer', 'No longer waiting')}</span>{:else if refusals[row.id]}<span data-testid="waiting-not-saved" class="text-xs font-medium text-red-700 dark:text-red-300">{t('waiting.not-saved', 'Not saved')}</span>{/if}
             {#if others(row).length > 0}<span class="text-xs text-zinc-600 dark:text-zinc-400">{t('waiting.shared-with', 'Shared with {names}', { names: others(row).map(personName).join(', ') })}</span>{/if}
           </div>
         {:else if c.column.id === 'priority'}

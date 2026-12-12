@@ -472,6 +472,24 @@ describe('writes still out, and reads that say nothing (portal#3109)', () => {
     await finish();
     expect(rowText(m)).toContain('No longer waiting');
   });
+  it('shows the refusal after two submits on one card before it re-renders', async () => {
+    const m = await mount(ok([row()]));
+    await open(m);
+    // Nothing is `aria-disabled` yet, so only the card's own `focus.pending` stands between the second submit and a request.
+    const forms = [...m.target.querySelectorAll<HTMLFormElement>('[data-testid=question-options] form')];
+    for (const f of forms) f.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+    forms[0].requestSubmit();
+    const first = beginEnhanced(forms[0]);
+    forms[1].requestSubmit();
+    const second = beginEnhanced(forms[1]);
+    await expect(second).rejects.toThrow('no result handler');
+    const finish = await first;
+    const result = { kind: 'answerQuestion', ok: false, ref: row().urn, error: 'Only one of its deciders can do that.' };
+    m.props.form = result;
+    await finish({ type: 'failure', status: 403, data: result });
+    await tick(4);
+    expect(m.target.querySelector('[data-testid=question-error]')!.textContent).toContain('Only one of its deciders');
+  });
   it('does not count a submit that starts no request', async () => {
     const m = await mount(ok([row()]));
     await open(m);
