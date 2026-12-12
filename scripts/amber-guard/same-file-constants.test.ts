@@ -10,7 +10,7 @@ describe('same-file class constants', () => {
     expect(unresolved(`<script>const a = 'text-' + 'zinc-900';</script><p class={a}>x</p>`)).toEqual([]);
   });
   it('resolves closed conditional and logical branches', () => {
-    const source = `<script>const ok = 'text-zinc-900'; const bad = 'text-red-700'; let flag = false;</script><p class={flag ? ok : bad}>x</p><p class={flag && ok}>x</p>`;
+    const source = `<script>const ok = 'text-zinc-900'; const bad = 'text-red-700'; let flag = false;</script><p class={flag ? ok : bad}>x</p><p class={flag && ok}>x</p><p class={ok || bad}>x</p>`;
     expect(unresolved(source)).toEqual([]);
   });
   it('keeps mutable, reassigned, shadowed, imported and prop values unresolved', () => {
@@ -27,6 +27,7 @@ describe('same-file class constants', () => {
       `<script>let { a } = $props();</script><p class={a}>x</p>`,
       `<script>const a = 'text-zinc-900'; let { outside, flag } = $props();</script><p class={flag ? a : outside}>x</p>`,
       `<script>const a = 'text-zinc-900'; let { outside } = $props();</script><p class={outside || a}>x</p>`,
+      `<script>const a = 'text-zinc-900'; let { outside } = $props();</script><p class={a && outside}>x</p>`,
       `<script>const a = b; const b = a;</script><p class={a}>x</p>`,
       `<script>const prefix = 'text-amber-'; const suffix = 100 + 500;</script><p class={prefix + suffix}>x</p>`,
       `<script>const prefix = 'text-amber-5'; const suffix = false + false;</script><p class={prefix + suffix}>x</p>`,
