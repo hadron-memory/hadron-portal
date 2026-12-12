@@ -81,6 +81,43 @@ describe('task board native search', () => {
     expect(m.target.querySelector('select[aria-label*="per page" i], select[aria-label*="rows" i]')).toBeNull();
     expect(m.target.querySelectorAll('tbody tr')).toHaveLength(50);
   });
+  // portal#3112: the old local-pager tests started from page 1 of one big slice; these start from a later SERVER page.
+  const laterPage = (over: Record<string, unknown> = {}) => data({
+    board: { kind: 'ok', value: { tasks: data().board.value.tasks.slice(0, 50), total: 230, hasMore: true, page: 3, pageSize: 50 } }, ...over,
+  });
+  it('from a later server page, search, clear and the status buckets start again at page 1', async () => {
+    const m = await mount(laterPage({ text: 'needle' }));
+    expect(m.target.textContent).toContain('Page 3 of 5');
+    const f = m.target.querySelector('form')!;
+    expect(f.querySelector('[name=page]')).toBeNull();
+    for (const label of ['Clear', 'Ended']) {
+      const a = [...m.target.querySelectorAll('a')].find((x) => x.textContent === label)!;
+      expect(new URL(a.href).searchParams.has('page')).toBe(false);
+    }
+  });
+  it('from a later server page, the pager links keep the filters and move one page', async () => {
+    const m = await mount(laterPage({ text: 'needle' }));
+    const hrefs = Object.fromEntries(['Previous page', 'Next page'].map((l) => [l, new URL([...m.target.querySelectorAll('a')].find((x) => x.textContent === l)!.href)]));
+    expect(hrefs['Previous page'].searchParams.get('page')).toBe('2');
+    expect(hrefs['Next page'].searchParams.get('page')).toBe('4');
+    for (const u of Object.values(hrefs)) { expect(u.searchParams.get('text')).toBe('needle'); expect(u.searchParams.get('status')).toBe('all'); }
+  });
+  it('from a later server page, an App change or a refresh shows the rows it was given', async () => {
+    const m = await mount(laterPage());
+    (m.instance.navigate as (next: unknown) => void)(laterPage({ app: { id: 'app-2', name: 'Other', urn: 'hrn:app:acme.com:other', organizationId: null } })); await tick(3);
+    expect(m.target.querySelectorAll('tbody tr')).toHaveLength(50);
+    expect(m.target.textContent).toContain('Page 3 of 5');
+    (m.instance.navigate as (next: unknown) => void)(laterPage({ loadedAt: '2026-10-29T01:00:00Z' })); await tick(3);
+    expect(m.target.querySelectorAll('tbody tr')).toHaveLength(50);
+    expect(m.target.textContent).toContain('Page 3 of 5');
+  });
+  it('names an unlisted worker in the owner and assignee pickers as a worker (portal#3112)', async () => {
+    const m = await mount({ owner: 'worker:gone1', assignee: 'worker:gone2', candidates: { workers: [], people: [], peopleWithheld: false, peopleFailed: false } });
+    const sel = (id: string) => m.target.querySelector<HTMLSelectElement>(`#${id}`)!;
+    expect(sel('task-board-owner').selectedOptions[0].textContent).toBe('gone1 (worker)');
+    expect(sel('task-board-assignee').selectedOptions[0].textContent).toBe('gone2 (worker)');
+    expect(sel('task-board-owner').value).toBe('worker:gone1');
+  });
   it('does not apply a legacy saved local filter over server description matches', async () => {
     const saved = await localStorageViewStore.create('app-tasks:board', 'Legacy', { globalFilter: 'unmatchable-title' } as never);
     await localStorageViewStore.setDefault('app-tasks:board', saved.id);

@@ -169,16 +169,16 @@
   // portal#3092: the owner and assignee pickers. A party in the App's lists is selected in them; one the
   // lists do not hold (a person named through "Someone else…") stays selected with the handle typed.
   const candidates = $derived(data.candidates ?? { workers: [], people: [], peopleWithheld: false, peopleFailed: false });
-  function pickerState(ref: string | null | undefined): { value: string; other: string; extra: { value: string; label: string }[] } {
-    if (!ref) return { value: '', other: '', extra: [] };
+  function pickerState(ref: string | null | undefined): { value: string; other: string; fallbackOptions: { value: string; label: string }[] } {
+    if (!ref) return { value: '', other: '', fallbackOptions: [] };
     if (ref.startsWith('worker:')) {
       // A worker the roster read does not list (it failed, or they left) keeps its own option: "Someone else…"
       // would send the id as a person, and a resubmit would silently filter by a different party.
       const listed = candidates.workers.some((w) => `worker:${w.id}` === ref);
-      return { value: ref, other: '', extra: listed ? [] : [{ value: ref, label: ref.slice(7) }] };
+      return { value: ref, other: '', fallbackOptions: listed ? [] : [{ value: ref, label: t('app.tasks.narrow.party.unlisted-worker', '{id} (worker)', { id: ref.slice(7) }) }] };
     }
     const listed = candidates.people.some((p) => `user:${p.id}` === ref);
-    return listed ? { value: ref, other: '', extra: [] } : { value: 'other', other: ref.slice(5), extra: [] };
+    return listed ? { value: ref, other: '', fallbackOptions: [] } : { value: 'other', other: ref.slice(5), fallbackOptions: [] };
   }
   const anyone = [{ value: '', label: t('app.tasks.narrow.party.anyone', 'Anyone') }];
   let ownerChoice = $state('');
@@ -189,8 +189,8 @@
   });
   const ownerOther = $derived(pickerState(data.owner).other);
   const assigneeOther = $derived(pickerState(data.assignee).other);
-  const ownerExtra = $derived(pickerState(data.owner).extra);
-  const assigneeExtra = $derived(pickerState(data.assignee).extra);
+  const ownerFallback = $derived(pickerState(data.owner).fallbackOptions);
+  const assigneeFallback = $derived(pickerState(data.assignee).fallbackOptions);
 
   // portal#3092: paging. The server counts; the view states the count and the range it shows.
   const pageNo = $derived(board?.kind === 'ok' ? board.value.page ?? 1 : 1);
@@ -348,11 +348,11 @@
       </div>
       <!-- portal#3092: workers and people, by name, from the App's own lists. -->
       <div class="min-w-0 flex-1 basis-48">
-        <PartyPicker name="owner" id="task-board-owner" label={t('app.tasks.narrow.owner.label', 'Owner')} bind:value={ownerChoice} other={ownerOther} leading={anyone} extra={ownerExtra}
+        <PartyPicker name="owner" id="task-board-owner" label={t('app.tasks.narrow.owner.label', 'Owner')} bind:value={ownerChoice} other={ownerOther} leading={anyone} fallbackOptions={ownerFallback}
           workers={candidates.workers} people={candidates.people} peopleWithheld={candidates.peopleWithheld ?? false} peopleFailed={candidates.peopleFailed ?? false} />
       </div>
       <div class="min-w-0 flex-1 basis-48">
-        <PartyPicker name="assignee" id="task-board-assignee" label={t('app.tasks.narrow.assignee.label', 'Assignee')} bind:value={assigneeChoice} other={assigneeOther} leading={anyone} extra={assigneeExtra}
+        <PartyPicker name="assignee" id="task-board-assignee" label={t('app.tasks.narrow.assignee.label', 'Assignee')} bind:value={assigneeChoice} other={assigneeOther} leading={anyone} fallbackOptions={assigneeFallback}
           workers={candidates.workers} people={candidates.people} peopleWithheld={candidates.peopleWithheld ?? false} peopleFailed={candidates.peopleFailed ?? false} />
       </div>
       <!-- portal#1434: own row on a phone (full width), back beside the buttons from sm. -->
