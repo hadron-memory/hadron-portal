@@ -120,12 +120,12 @@ it('keeps generic Load more labels for null and failed source-name lookups', asy
 
 
 it('keeps the translated visible verb when source-specific phrases reorder it', async () => {
-  dictionary['nodes-tab.retry'] = 'Reintentar';
-  dictionary['nodes-tab.retry-folder-from-memory'] = 'Carpeta {loc} de {memory}: {verb}';
+  dictionary['nodes-tab.retry'] = 'test-retry';
+  dictionary['nodes-tab.retry-folder-from-memory'] = 'context {loc} source {memory}: {verb}';
   folderReplies.push(failure(), failure());
   await mountAndExpand(2);
-  await vi.waitFor(() => expect(names('Reintentar')).toEqual(['Carpeta shared de Atlas: Reintentar', 'Carpeta shared de Beacon: Reintentar']));
-  controls('Reintentar').forEach((button) => expect(button.getAttribute('aria-label')).toContain(button.textContent!.trim()));
+  await vi.waitFor(() => expect(names('test-retry')).toEqual(['context shared source Atlas: test-retry', 'context shared source Beacon: test-retry']));
+  controls('test-retry').forEach((button) => expect(button.getAttribute('aria-label')).toContain(button.textContent!.trim()));
 });
 
 
