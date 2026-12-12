@@ -12,7 +12,7 @@
     memory: { label: 'Memory', cls: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' },
     node: { label: 'Node', cls: 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300' },
     agent: { label: 'Agent', cls: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' },
-    app: { label: 'App', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' },
+    app: { label: 'App', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' },
     aiServiceConfig: { label: 'AI Config', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' },
     agentTask: { label: t('app.search.type.task', 'Task'), cls: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300' },
     user: { label: 'User', cls: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200' },
@@ -111,7 +111,7 @@
     </p>
   {:else if data.result}
     {#if data.result.degraded.length > 0}
-      <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-700 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-300">
+      <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-300">
         {#each data.result.degraded as note}
           <p>{note}</p>
         {/each}

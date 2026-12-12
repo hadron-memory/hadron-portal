@@ -169,7 +169,7 @@ export function statusChipClass(status: ReceivedRunStatus): string {
     case 'CANCELLED':
       return 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400';
     case 'PENDING':
-      return 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300';
+      return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300';
     case 'unknown':
       return 'border border-zinc-300 text-zinc-600 dark:border-zinc-600 dark:text-zinc-300';
   }

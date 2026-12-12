@@ -76,7 +76,7 @@
     <div class="mt-2 flex flex-wrap gap-1">
       {#each card.tools as tool (tool)}
         <span
-          class="rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:bg-amber-950 dark:text-amber-300"
+          class="rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] text-amber-800 dark:bg-amber-950 dark:text-amber-300"
         >
           🔧 {tool}
         </span>

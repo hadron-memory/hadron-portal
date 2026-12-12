@@ -1304,7 +1304,7 @@
                 </span>
               {:else}
                 <span
-                  class="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                  class="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300"
                   title={t('app.team-chat.author.unknown.hint', 'This message carries no author id, so it cannot be attributed.')}
                 >
                   {t('app.team-chat.author.unknown', 'unattributed')}

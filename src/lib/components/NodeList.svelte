@@ -535,7 +535,7 @@
                              (hrn:node:hadronmemory.com:hadron-portal:review:diagnostic-message-must-not-guarantee). -->
                         <span
                           title={t('node-list.abstract-stale', 'Preview may not match the node content — the abstract was written against different content, or was never checked against it')}
-                          class="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-400"
+                          class="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-400"
                         >{t('node-list.stale-badge', 'preview may be stale')}</span>
                       {/if}
                     </div>

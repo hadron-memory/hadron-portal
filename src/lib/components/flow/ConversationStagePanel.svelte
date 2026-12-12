@@ -277,7 +277,7 @@
               </span>
               <span class="text-zinc-400">→ {rule.targetLabel}</span>
               {#if rule.behavior === 'detour'}
-                <span class="ml-1 rounded bg-amber-100 px-1 text-[10px] text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+                <span class="ml-1 rounded bg-amber-100 px-1 text-[10px] text-amber-800 dark:bg-amber-900/30 dark:text-amber-400">
                   {t('conversation.edge.detour', 'detour')}
                 </span>
               {/if}

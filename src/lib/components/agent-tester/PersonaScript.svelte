@@ -286,7 +286,7 @@
                   · step {turn.step}
                 </span>
                 {#if turn.stageTransitioned}
-                  <span class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-900 dark:text-amber-300">
+                  <span class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-900 dark:text-amber-300">
                     → {turn.newStageName ?? '?'}{turn.conversationHandoff ? ` (${turn.conversationHandoff})` : ''}
                   </span>
                 {/if}

@@ -227,7 +227,7 @@
       <p class="truncate font-mono text-[10px] text-zinc-400">{conversation.loc}</p>
       <div class="mt-1 flex gap-1">
         {#if conversation.isSetup}
-          <span class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">
+          <span class="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
             {t('conversation.card.setup', 'setup')}
           </span>
         {/if}
