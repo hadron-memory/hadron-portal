@@ -404,6 +404,12 @@ describe('question card keeps keyboard focus across a write (portal#3111)', () =
   const TEXT = '[data-testid=question-text-form]';
   const UNDO = '[data-testid=question-undo-form]';
 
+  it('once mounted the standing answer\'s button is `aria-disabled` only, so it can hold focus', () => {
+    const answer = { kind: 'ANSWER', key: 'A', text: null, reason: null, at: 'x', via: null, by: null };
+    const button = mountCard({ state: 'DECIDED', answered: true, answer, answers: [answer] }).querySelector<HTMLButtonElement>('[data-key=A] button')!;
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.disabled).toBe(false);
+  });
   it('Answer: the pressed button stays focusable while in flight, and focused once answered', async () => {
     const m = mountLive();
     const { button, inFlight } = await press(m, OPTION_A, { next: answered });
