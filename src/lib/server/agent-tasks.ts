@@ -162,7 +162,7 @@ export async function loadHistory(
 }
 
 /** One read of a task's alarms in effect; the server's cap. */
-export const TASK_ALARMS_PAGE = 200;
+export const TASK_ALARMS_PAGE_SIZE = 200;
 /** A task with more than this many alarms in effect is read to the bound, then told there are more. */
 export const TASK_ALARMS_MAX_PAGES = 5;
 
@@ -184,10 +184,12 @@ export async function loadTaskAlarmsInEffect(
     let hasMore = false;
     for (let i = 0; i < TASK_ALARMS_MAX_PAGES; i++) {
       const r = await client.request<{ agentTeamEventsPage: { events: AgentAlarm[]; hasMore: boolean } }>(
-        TASK_ALARMS_IN_EFFECT_QUERY, { appRef, taskRef: taskId, before, limit: TASK_ALARMS_PAGE });
+        TASK_ALARMS_IN_EFFECT_QUERY, { appRef, taskRef: taskId, before, limit: TASK_ALARMS_PAGE_SIZE });
       alarms.push(...r.agentTeamEventsPage.events);
       hasMore = r.agentTeamEventsPage.hasMore;
-      if (!hasMore || r.agentTeamEventsPage.events.length === 0) break;
+      if (!hasMore) break;
+      // A page that says there is more but holds nothing gives no cursor to continue from: the read is incomplete.
+      if (r.agentTeamEventsPage.events.length === 0) return { kind: 'failed' };
       before = r.agentTeamEventsPage.events[r.agentTeamEventsPage.events.length - 1].id;
     }
     return { kind: 'ok', value: { alarms, hasMore } };

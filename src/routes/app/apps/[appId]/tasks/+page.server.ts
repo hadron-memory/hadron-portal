@@ -50,8 +50,9 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
   // only `owner=worker:<id>` / `owner=user:<ref>`, so a link names the party the same way everywhere.
   const partyParams = ['owner', 'assignee'] as const;
   const strayParty = partyParams.some((name) => {
-    const present = url.searchParams.has(name) || url.searchParams.has(`${name}Other`);
-    return present && (parsePartyParam(url.searchParams, name) ?? null) !== url.searchParams.get(name);
+    // An orphaned `<name>Other` is stray too: the canonical URL never carries it.
+    if (url.searchParams.has(`${name}Other`)) return true;
+    return url.searchParams.has(name) && (parsePartyParam(url.searchParams, name) ?? null) !== url.searchParams.get(name);
   });
   const blankPage = url.searchParams.has('page') && !url.searchParams.get('page');
   if (view === 'board' && (blankText || blankTags || strayOverdue || strayUnresolved || strayParty || blankPage)) {
@@ -126,8 +127,9 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
   const [candidates, board] = await Promise.all([loadWriteCandidates(client, app.id), loadBoard(client, app.id, filter, text, narrow, askedPage)]);
   // portal#3092: a page past the last one (tasks ended since the link was made) moves to the last page,
   // not to an empty board that reads as "no tasks".
-  if (board.kind === 'ok' && askedPage > 1 && board.value.tasks.length === 0 && board.value.total > 0) {
-    const last = Math.ceil(board.value.total / BOARD_PAGE_SIZE);
+  // An emptied list has one page, the first.
+  if (board.kind === 'ok' && askedPage > Math.max(1, Math.ceil(board.value.total / BOARD_PAGE_SIZE))) {
+    const last = Math.max(1, Math.ceil(board.value.total / BOARD_PAGE_SIZE));
     const canonical = new URL(url);
     if (last > 1) canonical.searchParams.set('page', String(last)); else canonical.searchParams.delete('page');
     await parent();

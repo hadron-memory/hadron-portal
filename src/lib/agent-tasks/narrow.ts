@@ -59,11 +59,6 @@ export function parsePartyParam(params: URLSearchParams, name: 'owner' | 'assign
   return m && m[2].length <= PARTY_REF_MAX ? choice : undefined;
 }
 
-/** A party filter as the server's AgentTaskPartyInput. */
-export function partyInput(choice: string): { worker: string } | { user: string } {
-  return choice.startsWith('worker:') ? { worker: choice.slice(7) } : { user: choice.slice(5) };
-}
-
 /** A comma-separated list: trimmed, blanks and repeats dropped, order kept. */
 export function parseTags(raw: string | null): string[] {
   return [...new Set((raw ?? '').split(',').map((s) => s.trim()).filter(Boolean))];
@@ -88,11 +83,12 @@ export function parseNarrow(params: URLSearchParams, filter: BoardFilter): { nar
   };
 }
 
-/** The server arguments: only what is set, and `overdue` only ever as `true`. */
-export function narrowArgs(n: BoardNarrow): {
-  overdue?: true; tagsAll?: string[]; unresolvedFindings?: true; rootsOnly?: false;
-  owner?: { worker: string } | { user: string }; assignee?: { worker: string } | { user: string };
-} {
+/**
+ * The server arguments: only what is set, and `overdue` only ever as `true`. The owner and assignee are
+ * not here: `loadBoard` turns `worker:<id>` / `user:<ref>` into AgentTaskPartyInput at the request, one owner
+ * of that decoding, written as literals the graphql-validate input-key gate can read.
+ */
+export function narrowArgs(n: BoardNarrow): { overdue?: true; tagsAll?: string[]; unresolvedFindings?: true; rootsOnly?: false } {
   return {
     ...(n.overdue ? { overdue: true as const } : {}),
     ...(n.tags.length ? { tagsAll: n.tags } : {}),

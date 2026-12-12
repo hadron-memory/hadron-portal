@@ -154,8 +154,8 @@ describe('board', () => {
     expect(html).toMatch(/href="\/app\/apps\/app-1\/tasks"[^>]*>Active</);
   });
 
-  it('starts on a page size the rows-per-page menu offers (50, one server page; portal#3092)', () => {
-    expect(board()).toMatch(/<option value="50"[^>]*selected/);
+  it('offers no rows-per-page menu: the server pager is the only pagination (portal#3092)', () => {
+    expect(board()).not.toMatch(/<option value="20"/);
   });
 
   it('a board with more pages names the range, the total and Next page (portal#3092)', () => {

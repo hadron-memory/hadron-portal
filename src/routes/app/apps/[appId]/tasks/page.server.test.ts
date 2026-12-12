@@ -33,7 +33,7 @@ describe('board loader', () => {
     expect(r.filter).toBe('active');
     expect(request).toHaveBeenCalledWith(AGENT_TASKS_BOARD_QUERY, expect.objectContaining({ appRef: 'app-1', status: ['PENDING', 'STARTED'] }));
     await loadBoard('?status=queued');
-    expect(request).toHaveBeenLastCalledWith(AGENT_TASKS_BOARD_QUERY, expect.objectContaining({ queued: true }));
+    expect(request.mock.calls.filter((c) => c[0] === AGENT_TASKS_BOARD_QUERY).at(-1)).toEqual([AGENT_TASKS_BOARD_QUERY, expect.objectContaining({ queued: true })]);
   });
 
   // portal#1427
@@ -41,7 +41,7 @@ describe('board loader', () => {
     request.mockImplementation(async (q: string) => (q === AGENT_TASKS_APP_QUERY ? { app } : { agentTasksPage: { items: [], total: 0, hasMore: false } }));
     const r = await loadBoard('?status=all&overdue=1&tags=ops,infra');
     expect(r).toMatchObject({ overdue: true, tags: ['ops', 'infra'], overdueDropped: false });
-    expect(request).toHaveBeenLastCalledWith(AGENT_TASKS_BOARD_QUERY, expect.objectContaining({ overdue: true, tagsAll: ['ops', 'infra'] }));
+    expect(request.mock.calls.filter((c) => c[0] === AGENT_TASKS_BOARD_QUERY).at(-1)).toEqual([AGENT_TASKS_BOARD_QUERY, expect.objectContaining({ overdue: true, tagsAll: ['ops', 'infra'] })]);
   });
 
   // portal#1643 (hadron-server#2663)
@@ -142,10 +142,32 @@ describe('board loader', () => {
       await expect(loadBoard('?status=all&page=9')).rejects.toMatchObject({ status: 303, location: '/app/apps/app-1/tasks?status=all&page=5' });
     });
 
+    it('a stale later page of an emptied list moves to page 1, keeping the filters (review F2)', async () => {
+      request.mockImplementation(answer([], 0, false));
+      await expect(loadBoard('?status=all&page=9')).rejects.toMatchObject({ status: 303, location: '/app/apps/app-1/tasks?status=all' });
+    });
+
     it('page 1 of an empty board is an empty board, not a redirect loop', async () => {
       request.mockImplementation(answer([], 0, false));
-      const r = (await loadBoard('?page=2')) as any;
+      const r = (await loadBoard()) as any;
       expect(r.board.value.total).toBe(0);
+    });
+
+    it('an orphaned ownerOther is dropped; a canonical party survives the cleanup (review F7)', async () => {
+      request.mockImplementation(answer());
+      await expect(loadBoard('?ownerOther=ana')).rejects.toMatchObject({ status: 303, location: '/app/apps/app-1/tasks' });
+      await expect(loadBoard('?owner=worker:w1&assigneeOther=ana')).rejects.toMatchObject({ status: 303, location: '/app/apps/app-1/tasks?owner=worker%3Aw1' });
+    });
+
+    it('a failed candidate read costs only the picker options, never the board (review F8)', async () => {
+      request.mockImplementation(async (q: string) => {
+        if (q === AGENT_TASKS_APP_QUERY) return { app };
+        if (q === AGENT_TASKS_BOARD_QUERY) return { agentTasksPage: { items: [{ id: 't1' }], total: 1, hasMore: false } };
+        throw new Error('roster down');
+      });
+      const r = (await loadBoard()) as any;
+      expect(r.board.kind).toBe('ok');
+      expect(r.candidates.workers).toEqual([]);
     });
   });
 

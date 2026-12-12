@@ -80,6 +80,27 @@ describe('owner and assignee filters', () => {
   });
 });
 
+describe('a party the lists do not hold (review F1)', () => {
+  it.each(['owner', 'assignee'])('a worker missing from the roster stays a worker on resubmit (%s)', async (name) => {
+    const m = await mount({ [name]: 'worker:w-gone', candidates: { workers: [], people: [], peopleWithheld: false, peopleFailed: false } });
+    const sent = submitted(m);
+    expect(sent).toContainEqual([name, 'worker:w-gone']);
+    expect(sent.map(([k]) => k)).not.toContain(`${name}Other`);
+  });
+  it('a person the lists do not hold is sent as a person', async () => {
+    const m = await mount({ owner: 'user:zed' });
+    expect(submitted(m)).toEqual(expect.arrayContaining([['owner', 'other'], ['ownerOther', 'zed']]));
+  });
+});
+
+describe('one pager (review F4)', () => {
+  it('the table draws no rows-per-page control or page buttons of its own', async () => {
+    const m = await mount({}, { tasks: Array.from({ length: 50 }, (_, i) => row(i)), total: 230, hasMore: true, page: 1 });
+    expect(m.target.querySelector('[data-testid=table-footer]')).toBeNull();
+    expect(m.target.querySelectorAll('tbody tr')).toHaveLength(50);
+  });
+});
+
 describe('paging', () => {
   const page2 = { total: 230, hasMore: true, page: 2 };
   it('says which rows these are, of how many', async () => {

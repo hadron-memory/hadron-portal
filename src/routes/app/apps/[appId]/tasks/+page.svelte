@@ -151,8 +151,9 @@
     autoResetPageIndex: false,
     enableGlobalFilter: false,
     initialState: {
-      // portal#3092: one server page is 50 roots, so one table page holds one server page.
-      pagination: { pageIndex: 0, pageSize: 50 },
+      // portal#3092: the server pager is the only pagination here (the footer is off), so one table page holds
+      // every row of a server page, which is never more than 50.
+      pagination: { pageIndex: 0, pageSize: 100 },
       sorting: [{ id: 'updated', desc: true }],
       columnVisibility: { created: false, tags: false, id: false },
     },
@@ -168,11 +169,16 @@
   // portal#3092: the owner and assignee pickers. A party in the App's lists is selected in them; one the
   // lists do not hold (a person named through "Someone else…") stays selected with the handle typed.
   const candidates = $derived(data.candidates ?? { workers: [], people: [], peopleWithheld: false, peopleFailed: false });
-  function pickerState(ref: string | null | undefined): { value: string; other: string } {
-    if (!ref) return { value: '', other: '' };
-    const listed = (ref.startsWith('worker:') && candidates.workers.some((w) => `worker:${w.id}` === ref))
-      || (ref.startsWith('user:') && candidates.people.some((p) => `user:${p.id}` === ref));
-    return listed ? { value: ref, other: '' } : { value: 'other', other: ref.replace(/^(worker|user):/, '') };
+  function pickerState(ref: string | null | undefined): { value: string; other: string; extra: { value: string; label: string }[] } {
+    if (!ref) return { value: '', other: '', extra: [] };
+    if (ref.startsWith('worker:')) {
+      // A worker the roster read does not list (it failed, or they left) keeps its own option: "Someone else…"
+      // would send the id as a person, and a resubmit would silently filter by a different party.
+      const listed = candidates.workers.some((w) => `worker:${w.id}` === ref);
+      return { value: ref, other: '', extra: listed ? [] : [{ value: ref, label: ref.slice(7) }] };
+    }
+    const listed = candidates.people.some((p) => `user:${p.id}` === ref);
+    return listed ? { value: ref, other: '', extra: [] } : { value: 'other', other: ref.slice(5), extra: [] };
   }
   const anyone = [{ value: '', label: t('app.tasks.narrow.party.anyone', 'Anyone') }];
   let ownerChoice = $state('');
@@ -183,6 +189,8 @@
   });
   const ownerOther = $derived(pickerState(data.owner).other);
   const assigneeOther = $derived(pickerState(data.assignee).other);
+  const ownerExtra = $derived(pickerState(data.owner).extra);
+  const assigneeExtra = $derived(pickerState(data.assignee).extra);
 
   // portal#3092: paging. The server counts; the view states the count and the range it shows.
   const pageNo = $derived(board?.kind === 'ok' ? board.value.page ?? 1 : 1);
@@ -340,11 +348,11 @@
       </div>
       <!-- portal#3092: workers and people, by name, from the App's own lists. -->
       <div class="min-w-0 flex-1 basis-48">
-        <PartyPicker name="owner" id="task-board-owner" label={t('app.tasks.narrow.owner.label', 'Owner')} bind:value={ownerChoice} other={ownerOther} leading={anyone}
+        <PartyPicker name="owner" id="task-board-owner" label={t('app.tasks.narrow.owner.label', 'Owner')} bind:value={ownerChoice} other={ownerOther} leading={anyone} extra={ownerExtra}
           workers={candidates.workers} people={candidates.people} peopleWithheld={candidates.peopleWithheld ?? false} peopleFailed={candidates.peopleFailed ?? false} />
       </div>
       <div class="min-w-0 flex-1 basis-48">
-        <PartyPicker name="assignee" id="task-board-assignee" label={t('app.tasks.narrow.assignee.label', 'Assignee')} bind:value={assigneeChoice} other={assigneeOther} leading={anyone}
+        <PartyPicker name="assignee" id="task-board-assignee" label={t('app.tasks.narrow.assignee.label', 'Assignee')} bind:value={assigneeChoice} other={assigneeOther} leading={anyone} extra={assigneeExtra}
           workers={candidates.workers} people={candidates.people} peopleWithheld={candidates.peopleWithheld ?? false} peopleFailed={candidates.peopleFailed ?? false} />
       </div>
       <!-- portal#1434: own row on a phone (full width), back beside the buttons from sm. -->
@@ -467,6 +475,7 @@
         searchPlaceholder=""
         searchAriaLabel=""
         showSearch={false}
+        showFooter={false}
       >
         {#snippet cell(cell, row)}
           {#if cell.column.id === 'status'}

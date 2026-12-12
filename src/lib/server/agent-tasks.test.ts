@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GraphQLClient } from 'graphql-request';
 import { AGENT_TASK_DETAIL_QUERY, APP_PEOPLE_QUERY, AGENT_ALARMS_QUERY, AGENT_ALARMS_IN_EFFECT_QUERY, AGENT_TASK_ANCESTOR_QUERY, AGENT_TASK_EVENTS_QUERY, AGENT_TASK_REF_QUERY, AGENT_TASKS_BOARD_QUERY, TASK_ALARMS_IN_EFFECT_QUERY, PULL_REQUEST_READINESS_QUERY, TASK_REVIEW_EVENTS_QUERY, TEAM_ROSTER_QUERY } from '$lib/server/queries';
-import { loadWriteCandidates, ALARMS_PAGE_SIZE, BOARD_PAGE_SIZE, HISTORY_LIMIT, loadAlarms, loadAncestors, loadBoard, loadHistory, loadReview, loadRoster, loadTree, loadTaskAlarmsInEffect, TASK_ALARMS_PAGE, TASK_ALARMS_MAX_PAGES, hydrateTaskRefs, canonicalTaskId, HYDRATE_CONCURRENCY } from './agent-tasks';
+import { loadWriteCandidates, ALARMS_PAGE_SIZE, BOARD_PAGE_SIZE, HISTORY_LIMIT, loadAlarms, loadAncestors, loadBoard, loadHistory, loadReview, loadRoster, loadTree, loadTaskAlarmsInEffect, TASK_ALARMS_PAGE_SIZE, TASK_ALARMS_MAX_PAGES, hydrateTaskRefs, canonicalTaskId, HYDRATE_CONCURRENCY } from './agent-tasks';
 import { selectsFieldPath } from '$lib/test/graphql-selection';
 
 const request = vi.fn();
@@ -561,7 +561,7 @@ describe('loadTaskAlarmsInEffect', () => {
   it('asks the server for this task’s alarms in effect, newest first, and for nothing else', async () => {
     request.mockResolvedValueOnce(page([]));
     await loadTaskAlarmsInEffect(client, 'app-1', 't1');
-    expect(request).toHaveBeenCalledWith(TASK_ALARMS_IN_EFFECT_QUERY, { appRef: 'app-1', taskRef: 't1', before: undefined, limit: TASK_ALARMS_PAGE });
+    expect(request).toHaveBeenCalledWith(TASK_ALARMS_IN_EFFECT_QUERY, { appRef: 'app-1', taskRef: 't1', before: undefined, limit: TASK_ALARMS_PAGE_SIZE });
     expect(TASK_ALARMS_IN_EFFECT_QUERY).toContain('agentTeamEventsPage(');
     expect(TASK_ALARMS_IN_EFFECT_QUERY).toMatch(/alarmsInEffect: true/);
     expect(TASK_ALARMS_IN_EFFECT_QUERY).toMatch(/newestFirst: true/);
@@ -598,6 +598,11 @@ describe('loadTaskAlarmsInEffect', () => {
     request.mockRejectedValueOnce(new Error('down'));
     expect(await loadTaskAlarmsInEffect(client, 'app-1', 't1')).toEqual({ kind: 'failed' });
     request.mockResolvedValueOnce(page(alarms(200), true)).mockRejectedValueOnce(new Error('down'));
+    expect(await loadTaskAlarmsInEffect(client, 'app-1', 't1')).toEqual({ kind: 'failed' });
+  });
+
+  it('an empty page that says hasMore gives no cursor: a failure, never a silently shorter list', async () => {
+    request.mockResolvedValueOnce(page([], true));
     expect(await loadTaskAlarmsInEffect(client, 'app-1', 't1')).toEqual({ kind: 'failed' });
   });
 
