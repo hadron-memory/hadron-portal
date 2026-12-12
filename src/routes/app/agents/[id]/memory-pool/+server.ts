@@ -11,6 +11,12 @@ type PoolOrg = { name: string; memories: PoolMemory[]; subscriptions: Array<{ me
 const picked = ({ id, urn, name, visibility, class: memoryClass }: PoolMemory): PoolMemory =>
   ({ id, urn, name, visibility, class: memoryClass });
 
+// A FORBIDDEN on `organization` itself refuses the caller the organization. One from a field under it does not.
+function refusesTheOrganization(e: unknown): boolean {
+  const path = (e as { response?: { errors?: Array<{ path?: unknown[] }> } })?.response?.errors?.[0]?.path;
+  return extractGqlErrorCode(e) === 'FORBIDDEN' && path?.length === 1 && path[0] === 'organization';
+}
+
 async function readPool(token: string, agentId: string): Promise<PoolOrg | null> {
   const client = gqlClient(token);
   const { agent } = await client.request<{ agent: { organizationId: string | null } | null }>(AGENT_MEMORY_POOL_AGENT_QUERY, { ref: agentId });
@@ -20,7 +26,7 @@ async function readPool(token: string, agentId: string): Promise<PoolOrg | null>
     return organization;
   } catch (e) {
     // A caller outside the Agent's organization is refused it: nothing to offer, and no wider read instead.
-    if (extractGqlErrorCode(e) === 'FORBIDDEN') return null;
+    if (refusesTheOrganization(e)) return null;
     throw e;
   }
 }
