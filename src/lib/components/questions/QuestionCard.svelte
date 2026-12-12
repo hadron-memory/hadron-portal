@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { enhance } from '$app/forms';
   import { invalidateAll } from '$app/navigation';
   import type { SubmitFunction } from '@sveltejs/kit';
@@ -116,6 +117,12 @@
   // the answer lands focus is back on the pressed button, or on the card's heading when the write removed it.
   const focus = new RetryFocus();
   let section = $state<HTMLElement>();
+  // Until the card's script runs, a click posts the form natively and no check here sees it, so the standing answer
+  // keeps real `disabled` in the server's HTML. Once mounted it is `aria-disabled` only, so it can hold focus.
+  let mounted = $state(false);
+  onMount(() => {
+    mounted = true;
+  });
   const guarded: SubmitFunction = ({ cancel, submitter, formElement }) => {
     // One click, one request.
     if (focus.pending || submitter?.getAttribute('aria-disabled') === 'true') return cancel();
@@ -205,7 +212,7 @@
               <input type="hidden" name="optionKey" value={o.key} />
               {#if actionRef}<input type="hidden" name="ref" value={actionRef} />{/if}
               <input type="hidden" name="revision" value={question.revSeq} />
-              <button type="submit" class={btn} aria-disabled={focus.pending || standing ? 'true' : undefined}>{t('question.card.answer-option', 'Answer {key}', { key: o.key })}</button>
+              <button type="submit" class={btn} disabled={standing && !mounted} aria-disabled={focus.pending || standing ? 'true' : undefined}>{t('question.card.answer-option', 'Answer {key}', { key: o.key })}</button>
             </form>
           {/if}
         </li>
