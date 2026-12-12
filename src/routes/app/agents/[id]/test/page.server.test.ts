@@ -9,7 +9,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClientError } from 'graphql-request';
-import { AGENT_APPS_QUERY, AGENT_OWNED_APPS_QUERY, FIXTURE_NODES_QUERY, AI_CONFIG_READINESS_QUERY, MY_AGENTS_QUERY, ORGANIZATIONS_QUERY, RESOLVE_AI_CONFIG_QUERY } from '$lib/server/queries';
+import { AGENT_APPS_QUERY, AGENT_OWNED_APPS_QUERY, FIXTURE_NODES_QUERY, AI_CONFIG_READINESS_QUERY, MY_AGENTS_QUERY, ORG_LISTED_AGENTS_QUERY, RESOLVE_AI_CONFIG_QUERY, TESTER_AGENT_QUERY } from '$lib/server/queries';
 import { asTesterManager } from '$lib/test/tester-manage';
 
 const mockRequest = vi.fn();
@@ -69,9 +69,21 @@ const readinessCalls: unknown[] = [];
 function routeMyOrgs(data: { organizations: unknown[]; ownedAgents?: unknown[] }, resolution: Resolution = { ownerType: 'AGENT' }) {
   readinessCalls.length = 0;
   mockRequest.mockImplementation(async (query: string, vars: unknown) => {
-    // hadron-server#473: wrap in the uniform { items, total } envelope.
-    if (query === ORGANIZATIONS_QUERY) {
-      return { organizations: { items: data.organizations, total: data.organizations.length } };
+    // portal#3063: the Tester finds the Agent by ref, then reads that Agent's one organization.
+    // `organizations` is what the caller is in; an Agent of none of them is not listed.
+    const orgs = data.organizations as Array<{ id: string; name: string; agents?: Array<{ id: string }> }>;
+    if (query === TESTER_AGENT_QUERY) {
+      const ref = (vars as { ref: string }).ref;
+      for (const o of orgs) {
+        const a = (o.agents ?? []).find((x) => x.id === ref);
+        if (a) return { agent: { ...a, organizationId: o.id } };
+      }
+      const owned = ((data.ownedAgents ?? []) as Array<{ id: string }>).find((x) => x.id === ref);
+      return { agent: owned ? { ...owned, organizationId: null } : null };
+    }
+    if (query === ORG_LISTED_AGENTS_QUERY) {
+      const org = orgs.find((o) => o.id === (vars as { ref: string }).ref);
+      return { organization: org ? { id: org.id, name: org.name, agents: org.agents ?? [] } : null };
     }
     if (query === MY_AGENTS_QUERY) {
       const agents = data.ownedAgents ?? [];
@@ -430,7 +442,7 @@ describe('/app/agents/[id]/test loader', () => {
     expect(body).not.toContain('urn:agent:a');
   });
 
-  it('lets ORGANIZATIONS_QUERY errors propagate (no silent 404)', async () => {
+  it('lets an agent or organization read error propagate (no silent 404)', async () => {
     mockRequest.mockRejectedValueOnce(new Error('graphql blew up'));
     const load = await importLoad();
     let thrown: unknown;
@@ -447,7 +459,7 @@ describe('/app/agents/[id]/test loader', () => {
 
   it('answers an owned-agent lookup error with the fixed Tester 500, never a false 404 (portal#2099)', async () => {
     mockRequest.mockImplementation(async (query: string) => {
-      if (query === ORGANIZATIONS_QUERY) return { organizations: { items: [], total: 0 } };
+      if (query === TESTER_AGENT_QUERY) return { agent: { id: personalAgent.id, organizationId: null } };
       if (query === MY_AGENTS_QUERY) throw new Error('owned scope unavailable');
       throw new Error('unexpected query');
     });

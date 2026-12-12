@@ -160,7 +160,8 @@ it('#1902 offers Refresh only after renaming and fills the draft without a write
   refreshButton(target)!.click(); for (let i = 0; i < 12; i++) await tick();
   expect(target.querySelector<HTMLInputElement>('#editLoc')!.value).toBe('new-foo');
   expect(mockRequest.mock.calls.filter(([q]) => q === MOVE_NODE_MUTATION)).toEqual([]);
-  expect(target.textContent).toContain('Old URNs of minted nodes keep working; others may stop working.');
+  expect(target.textContent).toContain('Links written as the old URN are not updated and may stop working.');
+  expect(target.textContent).not.toMatch(/minted/i);
   await typeMeta(target, 'editName', 'Foo'); expect(refreshButton(target)).toBeNull();
 });
 it('#1902 keeps the saved parent, skips sibling collisions, then Save uses the existing move', async () => {

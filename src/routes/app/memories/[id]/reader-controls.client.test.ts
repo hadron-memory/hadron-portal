@@ -143,7 +143,6 @@ it('keeps group org-admin Edit available when manage is under-reported, but hide
 it.each([
   { action: 'Clone memory', selector: '#cloneTarget' },
   { action: 'Approve all nodes', selector: '[data-testid="approve-all-dialog"]' },
-  { action: 'Mint nodes', selector: '[data-testid="mint-dialog"]' },
 ])('closes the $action dialog when impersonation begins', async ({ action, selector }) => {
   vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
   setStubPage('http://localhost/app/memories/mem-1/info', { id: 'mem-1' });
@@ -180,6 +179,35 @@ it.each([
   });
   await tick(2);
   expect(mounted.target.querySelector(selector)).toBeNull();
+});
+
+// portal#3060: minting is gone from the platform, so a writer's menu offers no Mint action.
+it('a writer sees Approve all nodes and no Mint nodes', async () => {
+  setStubPage('http://localhost/app/memories/mem-1/info', { id: 'mem-1' });
+  const props = reactiveProps<Record<string, unknown>>({
+    data: {
+      graph: {
+        id: 'mem-1', urn: 'hrn:mem:acme.com:group', name: 'Group', class: 'group',
+        userId: null, organizationId: 'org-1', isEncrypted: false,
+      },
+      canWriteMemory: true,
+      canManageMemory: false,
+      user: { id: 'org-admin' },
+      org: {
+        id: 'org-1', name: 'Acme', urn: 'hrn:org:acme.com',
+        members: [{ id: 'membership', role: 'ADMIN', user: { id: 'org-admin' } }],
+      },
+      impersonation: null,
+    },
+    children: createRawSnippet(() => ({ render: () => '<p>Group content</p>' })),
+  });
+  mounted = mountComponent(Layout as never, props as never) as Mounted<Record<string, unknown>>;
+  await tick();
+  mounted.target.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click();
+  flushSync();
+  expect(mounted.target.textContent).toContain('Approve all nodes');
+  expect(mounted.target.textContent).not.toContain('Mint nodes');
+  expect(mounted.target.querySelector('[data-testid="mint-dialog"]')).toBeNull();
 });
 
 it('an org-anchored personal owner keeps Edit, but a share recipient does not (#1846)', async () => {

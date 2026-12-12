@@ -2,8 +2,8 @@
   #1002 — the node page's Approve control. It is the one action on the approval
   row, so it is a filled button with a checkmark, and `inline-flex items-center`
   keeps icon and label on one centre line. White text needs >= 4.5:1 (it is
-  small), so the fills are emerald-700 (5.5) and emerald-800 (7.7), in both themes beside the "Not minted" / "Not
-  approved" labels, which share that row.
+  small), so the fills are emerald-700 (5.5) and emerald-800 (7.7), in both themes beside the "Not
+  approved" label, which shares that row.
 -->
 <script lang="ts">
   import { t } from '$lib/i18n/t';

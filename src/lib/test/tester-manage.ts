@@ -1,4 +1,4 @@
-import { ORGANIZATIONS_QUERY, SELF_CAN_MANAGE_QUERY } from '$lib/server/queries';
+import { ORG_LISTED_AGENTS_QUERY, SELF_CAN_MANAGE_QUERY, TESTER_AGENT_QUERY } from '$lib/server/queries';
 
 export interface TesterManagerOptions {
   /**
@@ -19,8 +19,9 @@ export interface TesterManagerOptions {
  * own routing. The denial and failure cases are pinned in
  * `src/lib/server/agent-tester/manager-only-2083.test.ts`, which does not use it.
  *
- * It intercepts exactly two queries and nothing else: SELF_CAN_MANAGE_QUERY
- * (always), and ORGANIZATIONS_QUERY only when `visibleAgentIds` is non-empty.
+ * It intercepts exactly three queries and nothing else: SELF_CAN_MANAGE_QUERY
+ * (always), and the Tester's agent find-one and one-organization agents list
+ * (portal#3063) only when `visibleAgentIds` is non-empty.
  * Every other query falls through to `request`.
  */
 export function asTesterManager(
@@ -32,9 +33,12 @@ export function asTesterManager(
       if (canManage === 'fail') throw new Error('upstream 503');
       return { effectiveAccess: canManage === null ? null : { canManage } };
     }
-    if (query === ORGANIZATIONS_QUERY && visibleAgentIds.length > 0) {
-      const agents = visibleAgentIds.map((id) => ({ id, urn: `hrn:agent:test:${id}`, organizationId: 'org-test', systemMemoryId: `sys-${id}` }));
-      return { organizations: { items: [{ id: 'org-test', name: 'Org', urn: 'hrn:org:test', agents }], total: 1 } };
+    if (visibleAgentIds.length > 0) {
+      const agents = visibleAgentIds.map((id) => ({ id, name: 'Agent', urn: `hrn:agent:test:${id}`, organizationId: 'org-test', systemMemoryId: `sys-${id}` }));
+      if (query === TESTER_AGENT_QUERY) {
+        return { agent: agents.find((a) => a.id === (vars as { ref?: string } | undefined)?.ref) ?? null };
+      }
+      if (query === ORG_LISTED_AGENTS_QUERY) return { organization: { id: 'org-test', name: 'Org', agents } };
     }
     return request(query, vars);
   };

@@ -181,7 +181,7 @@
   // portal#1174: these columns are read for the displayed page only, so a sort
   // or a text filter over them would be over the pages that happen to have
   // loaded, not over the memory, and must not pretend otherwise. The server
-  // filters (approval, minted) and sorts (updatedAt) stay the whole-memory way
+  // filters (approval) and sorts (updatedAt) stay the whole-memory way
   // to ask those questions.
   const PAGE_ONLY = { enableSorting: false, enableGlobalFilter: false } as const;
 

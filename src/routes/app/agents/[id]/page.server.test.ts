@@ -14,6 +14,8 @@ import { parse, visit, type FieldNode, type SelectionSetNode } from 'graphql';
 import {
   AGENT_QUERY,
   SELF_CAN_MANAGE_QUERY,
+  AGENT_PAGE_ORG_QUERY,
+  ORG_LISTED_AGENTS_QUERY,
   ORGANIZATIONS_QUERY,
   ORGANIZATION_QUERY,
   ORG_SYSTEM_MEMORIES_QUERY,
@@ -125,7 +127,7 @@ function routeMock(opts: {
   extensions?: { data?: unknown; error?: unknown };
   systemIdentity?: { data?: unknown; error?: unknown };
 }) {
-  mockRequest.mockImplementation(async (query: string) => {
+  mockRequest.mockImplementation(async (query: string, vars?: { ref?: string }) => {
     if (query === AGENT_EXTENSIONS_QUERY) {
       if (opts.extensions?.error) throw opts.extensions.error;
       return opts.extensions?.data ?? { agent: { extendedBy: { items: [], endCursor: null, hasMore: false } } };
@@ -138,13 +140,19 @@ function routeMock(opts: {
       if (opts.agent?.error !== undefined) throw opts.agent.error;
       return opts.agent?.data ?? { agent: null };
     }
-    if (query === ORGANIZATIONS_QUERY) {
+    // portal#3063: the Agent's ONE organization, and the Agents it lists, are read
+    // by ref. A caller who is not in that organization gets the typed FORBIDDEN
+    // the server answers (hrn:node:hadronmemory.com:specs:cor:api:120:01), not null. `myOrgs` is the caller's
+    // organizations; one that does not hold the ref is a foreign organization.
+    if (query === AGENT_PAGE_ORG_QUERY || query === ORG_LISTED_AGENTS_QUERY) {
       if (opts.myOrgs?.error !== undefined) throw opts.myOrgs.error;
-      // hadron-server#473: wrap in the uniform { items, total } envelope.
-      const orgs =
-        (opts.myOrgs?.data as { organizations: unknown[] } | undefined)?.organizations ?? [];
-      return { organizations: { items: orgs, total: orgs.length } };
+      const orgs = (opts.myOrgs?.data as { organizations: Array<{ id: string; name: string; members?: unknown[]; agents?: unknown[] }> } | undefined)?.organizations ?? [];
+      const org = orgs.find((o) => o.id === vars?.ref);
+      if (!org) throw forbiddenError();
+      return { organization: query === AGENT_PAGE_ORG_QUERY ? { id: org.id, name: org.name, members: org.members ?? [] } : { id: org.id, name: org.name, agents: org.agents ?? [] } };
     }
+    // portal#3063: the loader must never ask for the caller's whole list.
+    if (query === ORGANIZATIONS_QUERY) throw new Error('the Agent page must not read the list of organizations');
     if (query === ORGANIZATION_QUERY) {
       if (opts.org?.error !== undefined) throw opts.org.error;
       return opts.org?.data ?? { organization: null };
@@ -213,6 +221,11 @@ const personalAgent = { id: 'agent-personal', organizationId: null, visibility: 
 // A PUBLIC org-less agent — reachable by any caller (not necessarily the owner),
 // and owner-only memories can't be attached to it (congruence).
 const publicPersonalAgent = { ...personalAgent, id: 'agent-public', visibility: 'PUBLIC' };
+
+/** What `organization(ref:)` answers a caller who is neither a member nor a platform admin (hrn:node:hadronmemory.com:specs:cor:api:120:01). */
+function forbiddenError() {
+  return gqlError('FORBIDDEN', 'Forbidden');
+}
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 
@@ -307,12 +320,64 @@ describe('/app/agents/[id] loader', () => {
     expect(mockRequest).toHaveBeenCalledWith(SELF_CAN_MANAGE_QUERY, { user: 'viewer', resource: personalAgent.urn });
   });
 
-  it('#2187: the page reads organizations with ORGANIZATIONS_QUERY, paged from offset 0', async () => {
+  // portal#3063: the page used to drain every organization the caller can see
+  // (1,817 SQL statements per 40 organizations) to keep one. It reads that one.
+  it('#3063: the page sends no list-of-organizations document, and reads the Agent\'s one organization by ref', async () => {
     routeMock({ agent: { data: { agent: agentInA } }, myOrgs: { data: { organizations: [orgA] } } });
     const event = ev({ agentId: agentInA.id });
     Object.assign(event.locals, { user: { id: 'viewer', roles: ['ADMIN'] } });
     await (await importLoad())(event);
-    expect(mockRequest).toHaveBeenCalledWith(ORGANIZATIONS_QUERY, expect.objectContaining({ offset: 0 }));
+    const roots = new Set<string>();
+    for (const [query] of mockRequest.mock.calls) {
+      for (const def of parse(query as string).definitions) {
+        if (def.kind === 'OperationDefinition') for (const sel of def.selectionSet.selections) if (sel.kind === 'Field') roots.add(sel.name.value);
+      }
+    }
+    expect(roots.has('organizations')).toBe(false);
+    expect(mockRequest).not.toHaveBeenCalledWith(ORGANIZATIONS_QUERY, expect.anything());
+    expect(mockRequest).toHaveBeenCalledWith(AGENT_PAGE_ORG_QUERY, { ref: 'org-a' });
+  });
+
+  it('#3063: the org read starts alongside the page\'s other reads, not before them', async () => {
+    routeMock({ agent: { data: { agent: agentInA } }, myOrgs: { data: { organizations: [orgA] } } });
+    const routed = mockRequest.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    mockRequest.mockImplementation(async (query, vars) => {
+      if (query === AGENT_PAGE_ORG_QUERY) await held;
+      return routed(query, vars);
+    });
+    const loading = (await importLoad())(ev({ agentId: agentInA.id }));
+    // The organization read has not answered; the page's own reads are already out.
+    await vi.waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith(AGENT_PAGE_ORG_QUERY, { ref: 'org-a' });
+      expect(mockRequest).toHaveBeenCalledWith(AGENT_APPS_QUERY, expect.anything());
+      expect(mockRequest).toHaveBeenCalledWith(AGENT_REGISTER_DEFAULTS_QUERY, expect.anything());
+    });
+    release();
+    await loading;
+  });
+
+  // hrn:node:hadronmemory.com:specs:cor:api:120:01: a denial for an organization is a typed FORBIDDEN, not null.
+  it.each([
+    ['FORBIDDEN', () => forbiddenError()],
+    ['null', () => null],
+  ])('#3063: an org read answered with %s renders the Agent with no organization chrome', async (_name, answer) => {
+    routeMock({ agent: { data: { agent: agentInB } } });
+    const routed = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (query, vars) => {
+      if (query === AGENT_PAGE_ORG_QUERY) {
+        const a = answer();
+        if (a instanceof Error) throw a;
+        return { organization: a };
+      }
+      return routed(query, vars);
+    });
+    const result = (await (await importLoad())(ev({ agentId: agentInB.id }))) as { org: unknown; agent: { id: string } };
+    expect(result.org).toBeNull();
+    expect(result.agent.id).toBe(agentInB.id);
+    // The org system memories are org-gated: never read for an org the caller cannot see.
+    expect(mockRequest).not.toHaveBeenCalledWith(ORG_SYSTEM_MEMORIES_QUERY, expect.anything());
   });
 
   it('#2187: a failed org read rejects the page load; it never reaches the link as an empty list', async () => {
@@ -322,16 +387,18 @@ describe('/app/agents/[id] loader', () => {
     await expect((await importLoad())(event)).rejects.toThrow('org outage');
   });
 
-  it('#1226: a failed Nodes-tab read (any page) is agentNodesError, not an empty memory', async () => {
+  // portal#3064: the loader no longer reads nodes. The Nodes tab and Chatbot Control read through /api/agent-nodes when
+  // opened, so a node read's failure is that tab's own state (agentNodesError's message) and never the page's.
+  it('#3064: the loader issues no node read and carries no node list', async () => {
     routeMock({
-      agent: { data: { agent: { ...agentInA, memoryItems: [{ memory: { id: 'mem-1' }, role: 'read' }] } } },
+      agent: { data: { agent: { ...agentInA, systemMemoryId: 'mem-sys', memoryItems: [{ memory: { id: 'mem-1' }, role: 'read' }] } } },
       myOrgs: { data: { organizations: [orgA] } },
-      nodes: { error: new Error('page 2 outage') },
     });
     const load = await importLoad();
-    const result = (await load(ev({ agentId: 'agent-aaa' }))) as { agentNodes: unknown[]; agentNodesError: boolean };
-    expect(result.agentNodesError).toBe(true);
-    expect(result.agentNodes).toEqual([]);
+    const result = (await load(ev({ agentId: 'agent-aaa' }))) as Record<string, unknown>;
+    expect(mockRequest.mock.calls.some((c) => c[0] === GRAPH_NODES_QUERY)).toBe(false);
+    expect(result).not.toHaveProperty('agentNodes');
+    expect(result).not.toHaveProperty('agentNodesError');
   });
 
   it('#472: a failed Apps read (either call) is installedAppsError, and the other call\'s rows survive', async () => {
@@ -353,7 +420,7 @@ describe('/app/agents/[id] loader', () => {
 
   // ── Org agents: resolved via agent(ref:), org chrome loaded ──────────────
 
-  it('org agent: returns the agent + its org (agent(ref:) then organizations())', async () => {
+  it('org agent: returns the agent + its one org (agent(ref:) then organization(ref:))', async () => {
     routeMock({
       agent: { data: { agent: agentInA } },
       myOrgs: { data: { organizations: [orgA] } },
@@ -362,11 +429,10 @@ describe('/app/agents/[id] loader', () => {
     const result = (await load(ev({ agentId: 'agent-aaa' }))) as {
       agent: typeof agentInA;
       org: typeof orgA;
-      allOrgs: unknown[];
     };
     expect(result.agent.id).toBe('agent-aaa');
     expect(result.org?.id).toBe('org-a');
-    expect(result.allOrgs).toHaveLength(1);
+    expect(result.org?.name).toBe('Org A');
   });
 
   it('org agent in a non-first member org is still resolved', async () => {
@@ -381,19 +447,17 @@ describe('/app/agents/[id] loader', () => {
 
   // ── #636: user-owned (org-less) agent is reachable, org is null ──────────
 
-  it('user-owned agent: reachable with org null, no organizations() fetch', async () => {
+  it('user-owned agent: reachable with org null, no organization read', async () => {
     routeMock({ agent: { data: { agent: personalAgent } } });
     const load = await importLoad();
     const result = (await load(ev({ agentId: 'agent-personal' }))) as {
       agent: typeof personalAgent;
       org: unknown;
-      allOrgs: unknown[];
     };
     expect(result.agent.id).toBe('agent-personal');
     expect(result.org).toBeNull();
-    expect(result.allOrgs).toEqual([]);
-    // ORGANIZATIONS_QUERY must NOT be called for an org-less agent.
-    expect(mockRequest).not.toHaveBeenCalledWith(ORGANIZATIONS_QUERY, expect.anything());
+    // No organization read at all for an org-less agent.
+    expect(mockRequest).not.toHaveBeenCalledWith(AGENT_PAGE_ORG_QUERY, expect.anything());
   });
 
   // ── #642: personal memories in the "Add memory" picker ───────────────────

@@ -1,6 +1,6 @@
 /** portal#2106 row 1: the options `asTesterManager` accepts, pinned directly. */
 import { describe, expect, it, vi } from 'vitest';
-import { ORGANIZATIONS_QUERY, SELF_CAN_MANAGE_QUERY } from '$lib/server/queries';
+import { ORG_LISTED_AGENTS_QUERY, SELF_CAN_MANAGE_QUERY, TESTER_AGENT_QUERY } from '$lib/server/queries';
 import { asTesterManager } from './tester-manage';
 
 describe('asTesterManager', () => {
@@ -30,18 +30,21 @@ describe('asTesterManager', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it('passes the organization list through when visibleAgentIds is empty', async () => {
+  it("passes the agent lookup and the organization's agents through when visibleAgentIds is empty", async () => {
     const request = vi.fn().mockResolvedValue('passed through');
-    expect(await asTesterManager(request)(ORGANIZATIONS_QUERY, { v: 1 })).toBe('passed through');
-    expect(await asTesterManager(request, { visibleAgentIds: [] })(ORGANIZATIONS_QUERY, { v: 2 })).toBe('passed through');
+    expect(await asTesterManager(request)(TESTER_AGENT_QUERY, { v: 1 })).toBe('passed through');
+    expect(await asTesterManager(request, { visibleAgentIds: [] })(ORG_LISTED_AGENTS_QUERY, { v: 2 })).toBe('passed through');
     expect(request).toHaveBeenCalledTimes(2);
-    expect(request).toHaveBeenCalledWith(ORGANIZATIONS_QUERY, { v: 1 });
+    expect(request).toHaveBeenCalledWith(TESTER_AGENT_QUERY, { v: 1 });
   });
 
-  it('intercepts the organization list, without delegating, when visibleAgentIds is non-empty', async () => {
+  it("intercepts the agent lookup and the organization's agents, without delegating, when visibleAgentIds is non-empty", async () => {
     const request = vi.fn();
-    const res = (await asTesterManager(request, { visibleAgentIds: ['a1'] })(ORGANIZATIONS_QUERY)) as { organizations: { items: Array<{ agents: Array<{ id: string }> }> } };
-    expect(res.organizations.items[0].agents.map((a) => a.id)).toEqual(['a1']);
+    const manager = asTesterManager(request, { visibleAgentIds: ['a1'] });
+    const org = (await manager(ORG_LISTED_AGENTS_QUERY, { ref: 'org-test' })) as { organization: { agents: Array<{ id: string }> } };
+    expect(org.organization.agents.map((a) => a.id)).toEqual(['a1']);
+    expect(await manager(TESTER_AGENT_QUERY, { ref: 'a1' })).toMatchObject({ agent: { id: 'a1', organizationId: 'org-test' } });
+    expect(await manager(TESTER_AGENT_QUERY, { ref: 'other' })).toEqual({ agent: null });
     expect(request).not.toHaveBeenCalled();
   });
 

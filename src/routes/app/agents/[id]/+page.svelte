@@ -22,7 +22,9 @@
   import NodeActionsMenu from '$lib/components/NodeActionsMenu.svelte';
   import { enhance } from '$app/forms';
   import Breadcrumb from '$lib/components/Breadcrumb.svelte';
-  import MemoryBrowser from '$lib/components/MemoryBrowser.svelte';
+  import AgentNodesTab from './AgentNodesTab.svelte';
+  import { AgentNodesFeed } from '$lib/agent-nodes-feed.svelte';
+  import { SystemNodeBodies } from '$lib/system-node-bodies.svelte';
   import NodeTable, { type NodeRow } from '$lib/components/NodeTable.svelte';
   import AiServiceConfigSection from '$lib/components/AiServiceConfigSection.svelte';
   import { aiConfigCanManage } from '$lib/ai-config-manage';
@@ -154,6 +156,7 @@
       openSubTabs = [...openSubTabs, { id: tabId, label, kind: 'conversation', loc }];
     }
     activeSubTab = tabId;
+    void nodeBodies.load(loc);
   }
 
   function openPartialTab(loc: string, label: string) {
@@ -162,6 +165,7 @@
       openSubTabs = [...openSubTabs, { id: tabId, label, kind: 'partial', loc }];
     }
     activeSubTab = tabId;
+    void nodeBodies.load(loc);
   }
 
   function closeSubTab(id: string) {
@@ -174,8 +178,35 @@
   // All nodes in the agent's system memory, sliced into conversations,
   // their stages, and the partials under prompts:partials.
 
+  // portal#3064: nothing is read until the tab that shows it opens. One feed per agent, owned here so the answer
+  // outlives the tab; a different agent (same route, new param) gets a fresh one.
+  // Keyed on primitives: the agent's id and the memories each read covers. A reload of the same agent (any form action
+  // invalidates the page) hands over new objects and must not discard what was read; adding or removing a memory, or
+  // changing the system memory, changes what a read covers and does.
+  const nodesScopeKey = $derived(JSON.stringify([agent.id, agent.systemMemoryId ?? null, (agent.memoryItems ?? []).map((m) => m.memory.id).sort()]));
+  const systemScopeKey = $derived(JSON.stringify([agent.id, agent.systemMemoryId ?? null]));
+  const nodesFeed = $derived.by(() => { void nodesScopeKey; return new AgentNodesFeed(untrack(() => agent.id), 'nodes'); });
+  const systemFeed = $derived.by(() => { void systemScopeKey; return new AgentNodesFeed(untrack(() => agent.id), 'system'); });
+  $effect(() => {
+    const f = systemFeed;
+    if (activeTab === 'chatbot' && hasSystemMemory) untrack(() => { void f.load(); });
+  });
+  // #3064: the open sub-tabs name nodes of ONE system memory. When the agent or its system memory changes (SvelteKit
+  // reuses this page across agents) they name nodes that are not there, and the new scope's bodies were never asked for:
+  // go back to the Overview. A reload of the same agent keeps the key, so it keeps its tabs.
+  let subTabScope = untrack(() => systemScopeKey);
+  $effect(() => {
+    const key = systemScopeKey;
+    if (key === subTabScope) return;
+    subTabScope = key;
+    openSubTabs = [{ id: 'index', label: 'Overview' }];
+    activeSubTab = 'index';
+  });
+
+  // #3064 slice 2: the list carries no body; `data` / `content` of an opened conversation or partial come from here.
+  const nodeBodies = $derived.by(() => { void systemScopeKey; return new SystemNodeBodies(untrack(() => agent.id)); });
   const systemNodes = $derived<MemoryNode[]>(
-    (data.agentNodes ?? []).filter((n) => n.memoryId === agent.systemMemoryId),
+    systemFeed.nodes.filter((n) => n.memoryId === agent.systemMemoryId),
   );
 
   // Memory URN for the system memory (used to render full node URNs)
@@ -644,10 +675,69 @@
   let selectMemoryOpen = $state(false);
 
   const memoryIdsInAgent = $derived(new Set((agent.memoryItems ?? []).map((item) => item.memory.id)));
+  // portal#3063: the "Add memory" pool is read when the Memories tab opens, not
+  // with every visit to the page. It is still the memories of every organization
+  // the caller is in (the scope is portal#3066's to rule on). An org-less Agent
+  // has none: its pool is the caller's own memories, which the loader sends.
+  type PoolOrg = {
+    name: string;
+    memories?: Array<{ id: string; urn: string; name: string; visibility?: string | null; class?: string }>;
+    subscriptions?: Array<{ memory: { id: string; urn: string; name: string; visibility?: string | null; class?: string; organization?: { name: string } | null } }>;
+  };
+  let poolOrgs = $state<PoolOrg[]>([]);
+  let poolState = $state<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  // Which Agent the pool state belongs to: SvelteKit reuses this component for the next Agent
+  // (Agent to Agent navigation), and a read for the first must never answer for the second.
+  let poolAgentId = $state<string | null>(null);
+  let poolRequest: AbortController | null = null;
+  async function loadMemoryPool() {
+    poolRequest?.abort();
+    const request = (poolRequest = new AbortController());
+    const forAgent = untrack(() => agent.id);
+    poolAgentId = forAgent;
+    poolState = 'loading';
+    try {
+      const res = await fetch(`/app/agents/${encodeURIComponent(forAgent)}/memory-pool`, { signal: request.signal });
+      if (!res.ok) throw new Error(`memory-pool ${res.status}`);
+      const body = (await res.json()) as { orgs: PoolOrg[] };
+      if (request.signal.aborted) return;
+      poolOrgs = body.orgs;
+      poolState = 'ready';
+    } catch {
+      // A superseded or abandoned request is not a failure.
+      if (!request.signal.aborted) poolState = 'failed';
+    }
+  }
+  $effect(() => {
+    const tab = activeTab;
+    const id = agent.id;
+    if (tab !== 'memories' || !agent.organizationId) return;
+    untrack(() => {
+      // A pool read for another Agent is not this Agent's: start over.
+      if (poolAgentId !== id) {
+        poolOrgs = [];
+        poolState = 'idle';
+      }
+      if (poolState === 'idle') void loadMemoryPool();
+    });
+    return () => {
+      // Leaving the tab, or the Agent, drops an unfinished read; coming back asks again.
+      untrack(() => {
+        if (poolState === 'loading') {
+          poolRequest?.abort();
+          poolState = 'idle';
+        }
+      });
+    };
+  });
+  const poolCurrent = $derived(poolAgentId === agent.id);
+  const poolPending = $derived(!!agent.organizationId && (!poolCurrent || poolState === 'idle' || poolState === 'loading'));
+  const poolFailed = $derived(poolCurrent && poolState === 'failed');
+
   const allMemories = $derived.by(() => {
     const seen = new Set<string>();
     const result: Array<{ id: string; urn: string; name: string; visibility?: string | null; class?: string; orgName?: string }> = [];
-    for (const o of (data as any).allOrgs ?? (org ? [org] : [])) {
+    for (const o of poolCurrent && agent.organizationId ? poolOrgs : []) {
       for (const m of o.memories ?? []) {
         if (!seen.has(m.id)) {
           seen.add(m.id);
@@ -1245,7 +1335,16 @@
         <p class="mb-4 text-sm text-zinc-500">No memories in this agent.</p>
       {/if}
 
-      {#if availableMemories.length > 0}
+      <!-- portal#3063: the pool's read outcome. The regions are always mounted; only their content comes and goes. -->
+      <LiveRegion data-testid="memory-pool-status">
+        {#if poolPending}<p class="text-xs text-zinc-500">{t('agent.memories.pool-loading', 'Loading memories you can add…')}</p>{/if}
+      </LiveRegion>
+      {#if !poolPending && poolFailed}
+        <div class="flex items-center gap-3">
+          <p role="alert" class="text-xs text-red-600 dark:text-red-400">{t('agent.memories.pool-failed', 'Could not load the memories you can add.')}</p>
+          <button type="button" onclick={() => void loadMemoryPool()} class="rounded-lg bg-zinc-200 px-3 py-1 text-xs font-medium text-zinc-900 hover:bg-zinc-300 dark:bg-zinc-700 dark:text-white dark:hover:bg-zinc-600">{t('agent.memories.pool-retry', 'Try again')}</button>
+        </div>
+      {:else if !poolPending && availableMemories.length > 0}
         <form method="POST" action="?/addMemory" use:addMemoryEnhance class="space-y-2" novalidate>
           <input type="hidden" name="_kind" value={$addMemoryForm._kind} />
           <div class="flex items-end gap-3">
@@ -1287,9 +1386,9 @@
           </button>
           </div>
         </form>
-      {:else if allMemories.length === 0}
+      {:else if !poolPending && allMemories.length === 0}
         <p class="text-xs text-zinc-500">No memories available. Create a memory first.</p>
-      {:else}
+      {:else if !poolPending}
         <p class="text-xs text-zinc-500">All available memories are already in this agent.</p>
       {/if}
     </section>
@@ -1479,12 +1578,7 @@
   <!-- NODES TAB — browse the agent's memory nodes (was "Memory") (#352)   -->
   <!-- ═══════════════════════════════════════════════════════════════════ -->
   {#if activeTab === 'nodes'}
-    {#if data.agentNodesError}
-      <p role="alert" class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-        {t('agent.nodes.load-failed', 'Could not load this agent’s nodes, so the list below may be incomplete. Reload to try again.')}
-      </p>
-    {/if}
-    <MemoryBrowser nodes={data.agentNodes ?? []} multiMemory={(agent.memoryItems ?? []).length > 1} {writableMemoryIds} scopeMemoryIds={(agent.memoryItems ?? []).map((item) => item.memory.id)} />
+    <AgentNodesTab feed={nodesFeed} multiMemory={(agent.memoryItems ?? []).length > 1} {writableMemoryIds} scopeMemoryIds={(agent.memoryItems ?? []).map((item) => item.memory.id)} />
   {/if}
 
   <!-- ═══════════════════════════════════════════════════════════════════ -->
@@ -1492,6 +1586,15 @@
   <!-- ═══════════════════════════════════════════════════════════════════ -->
   {#if activeTab === 'chatbot' && hasSystemMemory}
     <div class="space-y-4">
+      <LiveRegion data-testid="agent-system-nodes-status">
+        {#if systemFeed.status === 'loading'}
+          <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('agent.chatbot.loading', 'Loading conversations…')}</p>
+        {/if}
+      </LiveRegion>
+      <p role="alert" class="empty:hidden rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="agent-system-nodes-error">{#if systemFeed.status === 'error'}{t('agent.chatbot.load-failed', 'Could not load this agent’s conversations.')}{/if}</p>
+      {#if systemFeed.status === 'error'}
+        <button type="button" class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800" onclick={() => systemFeed.retry()}>{t('agent.chatbot.retry', 'Retry')}</button>
+      {/if}
       <!-- Sub-tab bar -->
       <div class="flex flex-wrap items-center gap-1 border-b border-zinc-200 dark:border-zinc-800">
         {#each openSubTabs as subTab (subTab.id)}
@@ -1535,22 +1638,26 @@
                 </a>
               </div>
             </div>
+            {#if systemFeed.status === 'ready'}
             <NodeTable
               nodes={conversationRows}
               searchPlaceholder="Search conversations..."
               emptyLabel="No conversations yet. Use the conversation editor to add one."
               onselect={(row) => openConversationTab(row.loc, row.name)}
             />
+            {/if}
           </section>
 
           <section>
             <h2 class="mb-3 font-semibold text-zinc-900 dark:text-white">Partials</h2>
+            {#if systemFeed.status === 'ready'}
             <NodeTable
               nodes={partialRows}
               searchPlaceholder="Search partials..."
               emptyLabel="No partials yet."
               onselect={(row) => openPartialTab(row.loc, row.name)}
             />
+            {/if}
           </section>
         </div>
       {/if}
@@ -1570,9 +1677,19 @@
                 {#if conv.description}
                   <p class="mt-1 text-sm text-zinc-500">{conv.description}</p>
                 {/if}
-                {@const convData = (conv.data as Record<string, unknown>) ?? {}}
+                {@const convBody = nodeBodies.get(convLoc)}
+                {@const convData = (convBody?.status === 'ready' && convBody.data && typeof convBody.data === 'object' ? convBody.data : {}) as Record<string, unknown>}
                 {@const goals = Array.isArray(convData.goalDescriptions) ? convData.goalDescriptions : []}
                 {@const signals = Array.isArray(convData.goalSignals) ? convData.goalSignals : []}
+                <LiveRegion data-testid="agent-conversation-body-status">
+                  {#if convBody?.status === 'loading'}
+                    <p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{t('agent.chatbot.conversation-loading', 'Loading goals…')}</p>
+                  {/if}
+                </LiveRegion>
+                <p role="alert" class="empty:hidden mt-2 text-xs text-amber-800 dark:text-amber-200" data-testid="agent-conversation-body-error">{#if convBody?.status === 'error'}{t('agent.chatbot.conversation-failed', 'Could not load this conversation’s goals.')}{/if}</p>
+                {#if convBody?.status === 'error'}
+                  <button type="button" class="mt-1 rounded-lg border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800" onclick={() => nodeBodies.retry(convLoc)}>{t('agent.chatbot.retry', 'Retry')}</button>
+                {/if}
                 {#if goals.length}
                   <div class="mt-2">
                     <span class="text-xs font-medium text-zinc-500">Goals:</span>
@@ -1622,6 +1739,7 @@
         {#if subTab.id === activeSubTab && subTab.id.startsWith('partial:') && subTab.loc}
           {@const partialLoc = subTab.loc}
           {@const partial = nodeAtLoc(partialLoc)}
+          {@const partialBody = nodeBodies.get(partialLoc)}
           <div class="space-y-4">
             <div>
               <h2 class="text-lg font-semibold text-zinc-900 dark:text-white">
@@ -1635,12 +1753,22 @@
               {/if}
             </div>
 
-            {#if partial?.content}
-              <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950">
-                <pre class="whitespace-pre-wrap text-xs text-zinc-700 dark:text-zinc-300">{partial.content}</pre>
-              </div>
-            {:else}
-              <p class="text-sm text-zinc-400">No content.</p>
+            <LiveRegion data-testid="agent-partial-body-status">
+              {#if partialBody?.status === 'loading'}
+                <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('agent.chatbot.partial-loading', 'Loading content…')}</p>
+              {/if}
+            </LiveRegion>
+            <p role="alert" class="empty:hidden text-sm text-amber-800 dark:text-amber-200" data-testid="agent-partial-body-error">{#if partialBody?.status === 'error'}{t('agent.chatbot.partial-failed', 'Could not load this partial’s content.')}{/if}</p>
+            {#if partialBody?.status === 'error'}
+              <button type="button" class="rounded-lg border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800" onclick={() => nodeBodies.retry(partialLoc)}>{t('agent.chatbot.retry', 'Retry')}</button>
+            {:else if partialBody?.status === 'ready'}
+              {#if partialBody.content}
+                <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950">
+                  <pre class="whitespace-pre-wrap text-xs text-zinc-700 dark:text-zinc-300">{partialBody.content}</pre>
+                </div>
+              {:else}
+                <p class="text-sm text-zinc-500 dark:text-zinc-400">No content.</p>
+              {/if}
             {/if}
 
             {#if partial}

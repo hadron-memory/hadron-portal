@@ -599,10 +599,16 @@
     answeredReads.add(JSON.stringify(criteria));
     // portal#2910: the server accepted a value the view had remembered as refused (the reader entered it by hand):
     // the marker for it no longer stands. A retry still refused, or still in flight, leaves it.
-    if (listKey && appliedViewId) {
-      const held = readRefusal(listKey, appliedViewId);
-      const accepted = QUERY_KEYS.filter((k) => held[k] !== undefined && (k === 'where' ? criteria.where : criteria.sortProperty ? JSON.stringify(criteria.sortProperty) : '') === held[k]);
-      if (accepted.length > 0) forgetRefusal(listKey, appliedViewId, accepted);
+    // portal#3046: so for every view applied while this read was in flight, as a refusal marks them all.
+    // A marker holds what its view stored when refused, so matching it to what was sent is matching the
+    // stored value; a view whose value was dropped from this read keeps its marker.
+    if (listKey) {
+      const sent = { where: criteria.where, sortProperty: criteria.sortProperty ? JSON.stringify(criteria.sortProperty) : '' };
+      for (const viewId of readViews.keys()) {
+        const held = readRefusal(listKey, viewId);
+        const accepted = QUERY_KEYS.filter((k) => held[k] !== undefined && held[k] === sent[k]);
+        if (accepted.length > 0) forgetRefusal(listKey, viewId, accepted);
+      }
     }
     encryptedLeftOut = page.encryptedLeftOut === true;
     tableRows = appendUnique(tableRows, page.rows);

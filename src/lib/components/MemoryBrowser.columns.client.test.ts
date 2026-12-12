@@ -107,7 +107,7 @@ describe('Nodes tab extra columns (#1174)', () => {
     expect(columnBodies.map((b) => b.refs)).toEqual([['n0', 'n1', 'n2'], ['n3']]);
   });
 
-  it('reads the visible page again when the memory refreshes (approval or mint changed), not from the old cache', async () => {
+  it('reads the visible page again when the memory refreshes (an approval changed), not from the old cache', async () => {
     const { props } = mountBrowser();
     await settle();
     expect(columnBodies).toHaveLength(1);

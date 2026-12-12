@@ -390,7 +390,7 @@
     columnIds = ids;
     void nodeColumns.ensure(ids);
   }
-  // An approval or mint changes what Approved/Signed/Revision say, and the
+  // An approval changes what Approved/Signed/Revision say, and the
   // layout bumps `refreshKey` after those actions; the cached columns are then
   // stale, so forget them and read the page again (Gizelle on #1181).
   let columnsRefreshKey = untrack(() => refreshKey);
@@ -469,10 +469,9 @@
   // #433: include soft-deleted nodes (findNodes filter.includeDeleted) — an
   // audit/restore view; server-only (the slim loaded set excludes deleted).
   let includeDeleted = $state(false);
-  // #992 (server #1591): approval and minting state, both answered by the
-  // server (findNodes filter) so the list never reads approval per row.
+  // #992 (server #1591): approval state, answered by the server (findNodes
+  // filter) so the list never reads approval per row.
   let approvalFilter = $state<'' | 'APPROVED' | 'NOT_APPROVED' | 'SUPERSEDED' | 'NOT_APPLICABLE'>('');
-  let mintedFilter = $state<'any' | 'minted' | 'unminted'>('any');
   // portal#1015 (hrn:node:hadronmemory.com:specs:cor:dmo:110:08): Content / Comments / All. Content is the
   // default (the server's too). The SERVER applies it before ranking, paging and
   // the 500-hit cap, so Comments finds every matching comment, not the comments
@@ -582,7 +581,6 @@
     objectType: objectTypeFilter || null,
     where: whereParse.value,
     approvalState: approvalFilter || null,
-    minted: mintedFilter === 'any' ? null : mintedFilter === 'minted',
     contentScope: contentScope === 'CONTENT' ? null : contentScope,
     // #1058 + #1881: server-side type/tag refinement applies only to CONTENT.
     // Under COMMENTS/ALL it would remove comment hits before the local
@@ -611,7 +609,6 @@
       !!serverFilter.includeDeleted ||
       !!serverFilter.objectType ||
       !!serverFilter.approvalState ||
-      serverFilter.minted !== null ||
       !!serverFilter.contentScope ||
       whereJson.trim() !== '' ||
       sortPropPathSegments.length > 0 ||
@@ -721,7 +718,6 @@
       objectType: string | null;
       where: Record<string, unknown> | null;
       approvalState: string | null;
-      minted: boolean | null;
       contentScope: string | null;
       nodeTypes: string[] | null;
       tags: string[] | null;
@@ -924,7 +920,6 @@
       changedSince !== 'any' ||
       includeDeleted ||
       approvalFilter !== '' ||
-      mintedFilter !== 'any' ||
       contentScope !== 'CONTENT' ||
       searchFields.size > 0 ||
       structuredActiveCount > 0 ||
@@ -964,7 +959,6 @@
     changedSince = 'any';
     includeDeleted = false;
     approvalFilter = '';
-    mintedFilter = 'any';
     contentScope = 'CONTENT';
     searchFields = new Set();
     sortMode = 'loc';
@@ -1524,7 +1518,7 @@
     </select>
     </label>
 
-    <!-- #992: approval and minting state (server-side findNodes filter) -->
+    <!-- #992: approval state (server-side findNodes filter) -->
     <select bind:value={approvalFilter} data-testid="approval-filter" aria-label={t('memory-browser.approval-filter', 'Filter by approval')} title={t('memory-browser.approval-filter', 'Filter by approval')}
       class="rounded-lg border px-2 py-1.5 text-xs
         {approvalFilter !== '' ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' : 'border-zinc-300 bg-white text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400'}">
@@ -1534,13 +1528,6 @@
       <option value="NOT_APPROVED">{t('memory-browser.approval.not-approved', 'Not approved')}</option>
       <!-- portal#1088 (hadron-server#1637): every node of an encrypted memory, and only those. -->
       <option value="NOT_APPLICABLE">{t('memory-browser.approval.not-applicable', 'Not applicable (encrypted memory)')}</option>
-    </select>
-    <select bind:value={mintedFilter} data-testid="minted-filter" aria-label={t('memory-browser.minted-filter', 'Filter by minting')} title={t('memory-browser.minted-filter', 'Filter by minting')}
-      class="rounded-lg border px-2 py-1.5 text-xs
-        {mintedFilter !== 'any' ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' : 'border-zinc-300 bg-white text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400'}">
-      <option value="any">{t('memory-browser.minted.any', 'Minted or not')}</option>
-      <option value="minted">{t('memory-browser.minted.minted', 'Minted')}</option>
-      <option value="unminted">{t('memory-browser.minted.unminted', 'Not minted')}</option>
     </select>
 
     <!-- #429: Sort (server-side for updatedAt/relevance; loc is the browse default) -->

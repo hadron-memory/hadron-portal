@@ -92,7 +92,7 @@ describe('portal#1175 — the page of a comment node', () => {
     expect(link?.getAttribute('href')).toBe('/app/memories/mem-A/nodes/tgt-pk');
   });
 
-  it('drops the "comments are never approved or minted" note', async () => {
+  it('drops the "comments are never approved" note', async () => {
     const { target } = await mountPage(COMMENT);
     expect(target.textContent).not.toContain('This node is a comment in a discussion');
     expect(target.querySelector('[data-testid="comment-node-note"]')).toBeNull();

@@ -37,10 +37,8 @@ export async function pageData(
   return {
     agent: { ...agent(id), ...agentOverride },
     org: null,
-    agentNodes: [],
     installedApps: [],
     bundledAgents: [],
-    allOrgs: [],
     orgSystemMemories: [],
     personalMemories: [],
     agentConfigs: [],

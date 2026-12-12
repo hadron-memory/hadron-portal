@@ -14,7 +14,6 @@
   import SelectOrg from '$lib/components/SelectOrg.svelte';
   import { t } from '$lib/i18n/t';
   import ApproveAllDialog from '$lib/components/memory/ApproveAllDialog.svelte';
-  import MintDialog from '$lib/components/memory/MintDialog.svelte';
   import { canSeeShares, isSharePrincipal } from '$lib/memory/can-manage-shares';
   import { canAccessMemorySettings, canEditMemorySettings } from '$lib/memory/can-access-settings';
   import { scrollHint } from '$lib/scroll-hint';
@@ -75,8 +74,6 @@
     // #992: system memories hold an agent's own state, not specs to approve.
     // portal#1088 (hadron-server#1637): encrypted memories are never approved.
     ...(g.class !== 'system' && !g.isEncrypted ? [{ id: 'approve-all', label: t('memory-actions.approve-all', 'Approve all nodes') }] : []),
-    // #992 slice C: the server refuses encrypted memories outright.
-    ...(g.class !== 'system' && !g.isEncrypted ? [{ id: 'mint', label: t('memory-actions.mint', 'Mint nodes') }] : []),
     ...(canDelete ? [{ id: 'delete', label: t('memory-actions.delete', 'Delete memory'), danger: true }] : []),
   ].filter((action) => !impersonating && (!readOnly || action.id === 'clone' || action.id === 'edit' || (action.id === 'delete' && canEditSettings))));
 
@@ -104,13 +101,11 @@
 
   // #992: Approve all (approveMemoryNodes), in its own dialog component.
   let approveAllOpen = $state(false);
-  let mintOpen = $state(false);
   $effect(() => {
     if (!impersonating) return;
     cloneOpen = false;
     orgPickerOpen = false;
     approveAllOpen = false;
-    mintOpen = false;
   });
   // Bumped after a confirmed Approve all, so an active server filter in the
   // node list ("Not approved") re-runs instead of listing approved nodes.
@@ -121,10 +116,8 @@
     cloneOpen = false;
     cloneError = null;
     approveAllOpen = false;
-    mintOpen = false;
     switch (id) {
       case 'approve-all': approveAllOpen = true; break;
-      case 'mint': mintOpen = true; break;
       case 'add-node': goto(`${basePath}/nodes/new`); break;
       // Edit + Delete live on the Settings tab; deep-link so the relevant form
       // opens on arrival (?edit=1 / ?delete=1).
@@ -353,7 +346,6 @@
 
   <!-- #992: Approve all, bound to this memory. -->
   <ApproveAllDialog memory={{ id: g.id, urn: g.urn }} bind:open={approveAllOpen} onapproved={() => approvalsVersion++} />
-  <MintDialog memory={{ id: g.id, urn: g.urn }} bind:open={mintOpen} onminted={() => approvalsVersion++} />
 
   <LiveRegion>
     {#if readOnly}

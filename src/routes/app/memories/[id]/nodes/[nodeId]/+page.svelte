@@ -54,13 +54,11 @@
   import HistoryValidationCell from '$lib/components/HistoryValidationCell.svelte';
   import NodeApprovalBadge from '$lib/components/NodeApprovalBadge.svelte';
   import ApproveRevisionButton from '$lib/components/ApproveRevisionButton.svelte';
-  import NodeMintLabel from '$lib/components/NodeMintLabel.svelte';
   import NodeStatusIcons from '$lib/components/NodeStatusIcons.svelte';
   import NodeDiscussion from '$lib/components/NodeDiscussion.svelte';
   import QuestionCard from '$lib/components/questions/QuestionCard.svelte';
   import { questionResultOf } from '$lib/questions/action-kinds';
   import { COMMENT_NODE_TYPE, discussionCount, isCommentableClass, openFeedbackCue, type CommentSummary, type Discussion } from '$lib/comments';
-  import { mintView, type NodeMintStatus } from '$lib/node-mint';
   import { approvalView, type NodeApprovalStatus, type NodeIntegrityCheck } from '$lib/node-approval';
   import { signaturesView, type NodeSignatureStatus } from '$lib/node-signatures';
   import NodeSignatures from '$lib/components/NodeSignatures.svelte';
@@ -2499,16 +2497,6 @@
     });
   });
   const approvalState = $derived(approval ? approvalView(approval) : null);
-  // #992 slice C: mint status, from the same read as the approval.
-  let mintResult = $state<ProvenanceResult<NodeMintStatus> | null>(null);
-  $effect(() => {
-    const p = data.mint;
-    mintResult = null;
-    p.then((res) => {
-      if (data.mint === p) mintResult = res;
-    });
-  });
-  const mintState = $derived(mintResult ? mintView(mintResult, node.revision) : null);
   // portal#1022: passkey signatures, streamed and checked the same way.
   let signatureResult = $state<ProvenanceResult<NodeSignatureStatus> | null>(null);
   $effect(() => {
@@ -2521,7 +2509,7 @@
   const signatureState = $derived(signaturesView(signatureResult));
   // The header's status panel the page holds open: an outcome (an approval, a refusal, a verify result) is shown, not
   // left behind a shut panel.
-  let statusPinned = $state<'approval' | 'mint' | 'signature' | null>(null);
+  let statusPinned = $state<'approval' | 'signature' | null>(null);
   // Pinned from the superforms message stores, which hold a NEW object per answer: a repeat of the same outcome after
   // the reader shut the panel pins it again, which a check on the message text alone would not.
   $effect(() => {
@@ -3255,9 +3243,6 @@
     {/if}
     {@render approvalOutcome(false)}
   {/snippet}
-  {#snippet mintPanel()}
-    {#if mintState}<NodeMintLabel view={mintState} />{/if}
-  {/snippet}
   {#snippet signaturePanel()}
     <!-- portal#1022: passkey signatures (hadron-server#1864); renders nothing with nothing to report. -->
     <NodeSignatures view={signatureState} />
@@ -3332,12 +3317,12 @@
         <NodeClassBadge nodeType={node.nodeType} />
       </h1>
       {#if !(isComment || isQuestion)}
-        <!-- Approval, mint and signature state as icons beside the name; each opens its detail and controls. -->
+        <!-- Approval and signature state as icons beside the name; each opens its detail and controls. -->
         <div class="mt-0.5">
           <!-- Always mounted, outside the panels: a panel is display:none until it opens, and content that appears inside
                a hidden region is not announced. The panels show the same outcome for sighted readers. -->
           <LiveRegion class="sr-only" data-testid="status-outcome-announcer">{pageApproveError ?? verifyActionError ?? pageApproveSuccess ?? verifyActionSuccess ?? (typeof form?.requestSignatureError === 'string' ? form.requestSignatureError : '')}</LiveRegion>
-          <NodeStatusIcons approval={approvalState} mint={mintState} signatures={signatureState} signingOn={signingOn === true} bind:pinned={statusPinned} {approvalPanel} {mintPanel} {signaturePanel} />
+          <NodeStatusIcons approval={approvalState} signatures={signatureState} signingOn={signingOn === true} bind:pinned={statusPinned} {approvalPanel} {signaturePanel} />
         </div>
       {/if}
       </div>
@@ -3353,7 +3338,7 @@
       {/if}
       {#if isComment || isQuestion}
         <!-- portal#2234: a question is approved one question at a time by a decider (portal slice P3), never by the generic row; the server refuses it until then.
-             portal#1014: a comment is feedback, never approved or minted (hrn:node:hadronmemory.com:specs:cor:dmo:110:06),
+             portal#1014: a comment is feedback, never approved (hrn:node:hadronmemory.com:specs:cor:dmo:110:06),
              so its page offers no approval row at all. portal#1175: and needs no note saying so. -->
       {:else}
       <!-- #1129: content approval, bound to the revision on screen, with Approve / Verify. -->
@@ -5193,7 +5178,7 @@
                     class="w-full rounded-r-lg border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 placeholder-zinc-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-white dark:placeholder-zinc-500" />
                 </div>
                 {#if ($updateMetaFormData.loc ?? '') !== node.loc}
-                  <p data-testid="node-loc-move-warning" class="mt-2 text-xs text-zinc-600 dark:text-zinc-400">{t('node.meta.loc-move-warning', 'Saving moves this node and its children to the new URN. Links written as the old URN are not updated. Old URNs of minted nodes keep working; others may stop working.')}</p>
+                  <p data-testid="node-loc-move-warning" class="mt-2 text-xs text-zinc-600 dark:text-zinc-400">{t('node.meta.loc-move-warning', 'Saving moves this node and its children to the new URN. Links written as the old URN are not updated and may stop working.')}</p>
                 {/if}
               </div>
               <div>

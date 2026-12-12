@@ -2,7 +2,7 @@
  * portal#2751 slice 11: the Agent page's forms and the roles editor name an `onError`. A POST that never got an
  * answer must show that form's own unknown-outcome copy, never the transport text, and the form must submit again.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { superValidate } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
@@ -20,16 +20,18 @@ afterEach(() => {
   mounted = undefined;
   document.body.replaceChildren();
   resetKitAppliedResults();
+  vi.unstubAllGlobals();
 });
 
 const networkFailure = () => ({ type: 'error', status: 500, error: new TypeError('Failed to fetch') }) as never;
 
 async function openPage(tab: string, afterOpen?: () => void) {
-  const base = await pageData('a', { mentionOnly: false }, { memoryItems: [{ role: 'read', memory: { id: 'm-2', name: 'Attached', urn: 'hrn:mem:acme.com:attached' } }] }, { kind: 'ok', value: false });
+  // portal#3063: the "Add memory" pool is read from the memory-pool endpoint when the Memories tab opens.
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ orgs: [{ name: 'Acme', memories: [{ id: 'm-1', name: 'Free', urn: 'hrn:mem:acme.com:free', class: 'user' }], subscriptions: [] }] })));
+  const base = await pageData('a', { mentionOnly: false }, { organizationId: 'o-1', memoryItems: [{ role: 'read', memory: { id: 'm-2', name: 'Attached', urn: 'hrn:mem:acme.com:attached' } }] }, { kind: 'ok', value: false });
   const data = {
     ...base,
     canManageAgent: true,
-    allOrgs: [{ id: 'o-1', name: 'Acme', urn: 'hrn:org:acme.com', memories: [{ id: 'm-1', name: 'Free', urn: 'hrn:mem:acme.com:free', class: 'user' }] }],
     addMemoryForm: await superValidate({ memoryId: 'm-1' }, zod4(addAgentMemorySchema), { errors: false }),
     updateMemoryRoleForm: await superValidate({ memoryId: 'm-2', role: 'read' }, zod4(updateAgentMemoryRoleSchema), { errors: false }),
     removeMemoryForm: await superValidate({ memoryId: 'm-2' }, zod4(removeAgentMemorySchema), { errors: false }),
@@ -39,6 +41,8 @@ async function openPage(tab: string, afterOpen?: () => void) {
   [...mounted.target.querySelectorAll('button')].find((b) => b.textContent?.trim().toLowerCase() === tab)?.click();
   flushSync();
   await tick(3);
+  // The pool arrives over fetch, so the add form is not there on the first tick.
+  if (tab === 'memories') await vi.waitFor(() => expect(document.querySelector('form[action="?/addMemory"]')).not.toBeNull());
   afterOpen?.();
   flushSync();
   await tick(3);

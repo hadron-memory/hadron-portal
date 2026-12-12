@@ -2,7 +2,7 @@
  * #992 — "Approve all" for a memory (hadron-server#1591 `approveMemoryNodes`):
  * what the result and the refusals say. Pure: no fetching, no DOM.
  *
- * The server approves the current revision of every live, UNMINTED node that
+ * The server approves the current revision of every live node that
  * isn't approved yet, in one transaction, and skips reserved placeholders
  * (they have no spec to approve). Refusals map to fixed copy by code; the
  * server's prose is never shown.
