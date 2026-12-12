@@ -212,10 +212,10 @@ const SMALL_TEXT_SITES: Array<{ file: string; before: string; after: string; cou
 
 describe('small amber text on untinted backgrounds (#3099)', () => {
   for (const { file, before, after, count } of SMALL_TEXT_SITES) {
-    it(`${file}: replaces the light class and retains the other classes`, () => {
+    it(`${file}: ${after} retains the other classes`, () => {
       const source = readFileSync(file, 'utf8');
-      expect(source.split(before)).toHaveLength(1);
-      expect(source.split(after).length - 1).toBeGreaterThanOrEqual(count);
+      expect(source).not.toContain(before);
+      expect(source.split(after).length - 1).toBe(count);
     });
   }
 

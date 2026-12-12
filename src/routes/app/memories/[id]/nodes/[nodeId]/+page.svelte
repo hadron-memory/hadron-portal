@@ -4384,7 +4384,7 @@
                   {@const text = typedPropertyValueText(row)}
                   <span class="block truncate font-mono text-xs text-zinc-900 dark:text-white" title={text}>
                     {#if !row.present}
-                      <span class="italic text-zinc-400 dark:text-zinc-500 {row.required ? 'text-amber-800 dark:text-amber-400' : ''}">{text}</span>
+                      <span class="italic {row.required ? 'text-amber-800 dark:text-amber-400' : 'text-zinc-400 dark:text-zinc-500'}">{text}</span>
                     {:else}
                       {text}
                     {/if}
