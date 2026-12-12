@@ -1,4 +1,5 @@
 import { error, redirect, fail } from '@sveltejs/kit';
+import { impersonationLabel } from '$lib/server/impersonation-label';
 import { gqlClient } from '$lib/server/api';
 import { BOARD_PAGE_SIZE, loadAlarms, loadBoard, hydrateTaskRefs, loadComposition, loadRoster, loadTasksApp, loadWriteCandidates } from '$lib/server/agent-tasks';
 import { parseBoardFilter } from '$lib/agent-tasks/status';
@@ -90,7 +91,7 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
     alarmPaging: null as { previousHref: string | null; nextHref: string | null } | null,
     loadedAt: new Date().toISOString(),
     // §8: a non-participant who is impersonating is told whose view it is.
-    impersonating: locals.impersonation ? (locals.user?.name ?? locals.user?.email ?? locals.user?.id ?? null) : null,
+    impersonating: await impersonationLabel(locals),
   };
 
   if (view === 'roster') {

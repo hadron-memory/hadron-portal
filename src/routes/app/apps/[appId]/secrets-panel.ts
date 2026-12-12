@@ -6,6 +6,7 @@
  */
 import type { Cookies } from '@sveltejs/kit';
 import type { GraphQLClient } from 'graphql-request';
+import { impersonationLabel } from '$lib/server/impersonation-label';
 import { loadAppSecrets, probeSigning } from '$lib/server/secrets';
 import { loadPending } from '$lib/server/secret-pending';
 
@@ -30,6 +31,6 @@ export async function loadSecretsPanel(
     signing,
     pending: pending.rows,
     pendingUnchecked: pending.unchecked,
-    impersonating: locals.impersonation ? (locals.user?.name ?? locals.user?.email ?? locals.user?.id ?? null) : null,
+    impersonating: await impersonationLabel(locals),
   };
 }

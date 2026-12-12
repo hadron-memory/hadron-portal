@@ -76,7 +76,7 @@ describe('states', () => {
     expect(m.target.querySelector('[role=status]')!.textContent).toContain('Nothing is waiting on you.');
   });
   it('an impersonated session with no name is never told a user id', async () => {
-    const m = await mount(ok([]), { impersonating: '' });
+    const m = await mount(ok([]), { impersonating: 'another user' }); // what the loader sends when it has no name (portal#3131)
     expect(text(m)).toContain('viewing as another user');
   });
   it('a question with no priority says none, not "Normal"', async () => {
