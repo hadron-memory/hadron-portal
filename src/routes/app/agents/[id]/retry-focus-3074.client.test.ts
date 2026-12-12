@@ -11,6 +11,9 @@ import Page from './+page.svelte';
 import { reactiveProps } from '$lib/test/reactiveProps.svelte';
 import { pageData } from './page-fixture';
 
+// The Nodes tab mounts the node browser, whose graph (vis-network) needs a canvas jsdom lacks; its async setup would reject after teardown.
+vi.mock('$lib/components/TopicGraph.svelte', async () => ({ default: (await import('$lib/test/TopicGraphStub.svelte')).default }));
+
 const mounted: Array<Mounted<Record<string, unknown>>> = [];
 const fetchMock = vi.fn();
 beforeEach(() => {
