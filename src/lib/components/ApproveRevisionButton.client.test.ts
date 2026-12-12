@@ -55,8 +55,30 @@ describe('ApproveRevisionButton (#1002)', () => {
     expect(b.className).not.toMatch(/\bborder-zinc-300\b/);
   });
 
-  it('is disabled while submitting and enabled otherwise', () => {
-    expect(mountButton({ revision: 7, submitting: true }).disabled).toBe(true);
-    expect(mountButton({ revision: 7 }).disabled).toBe(false);
+  // portal#3134
+  it('while submitting it is aria-disabled, not disabled, and a press does not submit', () => {
+    const b = mountButton({ revision: 7, submitting: true });
+    expect(b.disabled).toBe(false);
+    expect(b.getAttribute('aria-disabled')).toBe('true');
+    const press = new MouseEvent('click', { bubbles: true, cancelable: true });
+    b.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+  });
+
+  it('at rest it is neither, and a press goes through', () => {
+    const b = mountButton({ revision: 7, submitting: false });
+    expect(b.disabled).toBe(false);
+    expect(b.getAttribute('aria-disabled')).toBeNull();
+    const press = new MouseEvent('click', { bubbles: true, cancelable: true });
+    b.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(false);
+  });
+
+  it('says "Approving..." through a status region that is always mounted', () => {
+    const b = mountButton({ revision: 7, submitting: true });
+    const status = b.parentElement!.querySelector('[data-testid=approve-revision-status]')!;
+    expect(status.getAttribute('role')).toBe('status');
+    expect(status.textContent).toBe('Approving...');
+    expect(mountButton({ revision: 7 }).parentElement!.querySelector('[data-testid=approve-revision-status]')!.textContent).toBe('');
   });
 });
