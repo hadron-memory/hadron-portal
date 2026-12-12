@@ -116,6 +116,15 @@ describe('no minting in the portal (portal#3060)', () => {
     expect(findMintReferences([{ path: 'src/routes/app/memories/[id]/nodes/[nodeId]/approval.test.ts', text: 'import { mintView } from "$lib/node-mint";' }])).not.toEqual([]);
   });
 
+  // portal#3068: the exemption covers the matched text, not the whole line.
+  it('a second mint surface on an allowed fixture line is still reported', () => {
+    const path = 'src/routes/api/nodes/search/server.test.ts';
+    expect(findMintReferences([{ path, text: "const mintMemoryNodes = undefined; // filter: { minted: true } })" }])).toEqual([`${path}:1 mintMemoryNodes`]);
+    expect(findMintReferences([{ path, text: "filter: { minted: true } }); const x = { mintStatus: 1 };" }])).toEqual([`${path}:1 Node.mintStatus`]);
+    const approval = 'src/routes/app/memories/[id]/nodes/[nodeId]/approval.test.ts';
+    expect(findMintReferences([{ path: approval, text: "  const MINT = { minted: true, x: 1 }; const y = mintSpecCorpus;" }])).toEqual([`${approval}:1 mintSpecCorpus`]);
+  });
+
   // Pin both directions: the matcher catches each surface, and leaves the unrelated "mint" alone.
   it.each([
     'node { mintStatus { minted } }',
