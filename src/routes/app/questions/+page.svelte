@@ -313,9 +313,9 @@
         <!-- Not the card: its snapshot would still say "Pending" and offer controls. Nothing here says the reader may not answer. -->
         {@const refused = refusals[selected.id]}
         <section data-testid="waiting-notice" aria-labelledby="question-card-title" class="mb-4 min-w-0 rounded-lg border border-zinc-200 p-3 text-sm sm:p-4 dark:border-zinc-800">
-          <h2 id="question-card-title" tabindex="-1" aria-describedby="waiting-notice-text" class="break-words text-base font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">{t('question.card.heading-code', 'Question {code}', { code: selected.code })}</h2>
+          <h2 id="question-card-title" tabindex="-1" aria-describedby="waiting-notice-text{refused && !refused.conflict ? ' waiting-notice-refusal' : ''}" class="break-words text-base font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500">{t('question.card.heading-code', 'Question {code}', { code: selected.code })}</h2>
           <p id="waiting-notice-text" class="mt-2">{t('waiting.no-longer.panel', 'No longer waiting. Open the question to see what happened.')}</p>
-          {#if refused && !refused.conflict}<p role="alert" data-testid="question-error" class="mt-2 text-xs text-red-700 dark:text-red-300">{refused.error}</p>{/if}
+          {#if refused && !refused.conflict}<p id="waiting-notice-refusal" data-testid="question-error" class="mt-2 text-xs text-red-700 dark:text-red-300">{refused.error}</p>{/if}
           {#if selected.portalUrl}<p class="mt-2"><a href={selected.portalUrl} class="pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center text-indigo-600 hover:underline dark:text-indigo-300">{t('waiting.open-question', 'Open the question')}</a></p>{/if}
         </section>
       {:else}

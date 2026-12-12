@@ -328,6 +328,9 @@ describe('a row that stopped waiting (portal#3109 items 1-2)', () => {
     await open(m);
     await (await refuse(m, ok([]), { error: 'This question was withdrawn.', code: 'QUESTION_WITHDRAWN' }))();
     expect(panelText(m)).toContain('This question was withdrawn.');
+    // Read with the heading the focus lands on: the notice mounts with its text, so a live region would not announce it.
+    const described = m.target.querySelector('#question-card-title')!.getAttribute('aria-describedby')!.split(' ');
+    expect(described.map((id) => m.target.querySelector(`#${id}`)!.textContent).join(' ')).toContain('This question was withdrawn.');
     expect(m.target.querySelector('[data-testid=waiting-panel] a')).toBeNull();
     noControls(m);
   });
