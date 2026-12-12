@@ -715,8 +715,8 @@ Measured:
 
 | Case | Text and fill | Light backdrops | Dark backdrops | Light | Dark |
 | --- | --- | --- | --- | ---: | ---: |
-| read-write | literal rgb | white | zinc-950 | 4.79 | 6.48 |
-| any other role | literal rgb | white | zinc-950 | 4.84 | 10.39 |
+| read-write | text rgb(21,128,61) on rgb(240,253,244); dark rgb(134,239,172) on rgb(20,83,45) | white | zinc-950 | 4.79 | 6.48 |
+| any other role | text rgb(180,83,9) on rgb(255,251,235); dark rgb(252,211,77) on rgb(69,26,3) | white | zinc-950 | 4.84 | 10.39 |
 
 ### 32. `src/routes/app/apps/[appId]/automations/[kind]/[ref]/+page.svelte`
 
