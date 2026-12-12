@@ -37,13 +37,18 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The four parts run at the same time, each on its own runner, so they share no
+# port, file or browser. A step belongs to exactly one part; only setup repeats.
+# A new step goes into the part it belongs to (for a browser check, the shorter
+# group), and a new job must be added to `ci`'s `needs` and `env` below
+# (scripts/ci-workflow.test.ts fails otherwise).
 jobs:
-  ci:
-    # #1285: Playwright 1.58.2 cannot install Chromium on Ubuntu 26.04.
+  unit-tests:
+    name: Unit tests
+    # portal#2283: a stalled fetch once held CI for 2 h 08 min, so every job has a timeout that
+    # turns a hang red. `Test` took 10-16 min on green runs before the split (#3090).
     runs-on: ubuntu-24.04
-    # portal#2283: a stalled apt fetch once held this job for 2 h 08 min. A whole green run takes
-    # 42-65 min including queueing, so 75 turns a hang red without cutting a slow day short.
-    timeout-minutes: 75
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
 
@@ -76,6 +81,30 @@ jobs:
       - name: Test
         run: pnpm test
 
+  browser-checks-1:
+    name: Browser checks 1
+    # #1285: Playwright 1.58.2 cannot install Chromium on Ubuntu 26.04.
+    # The two browser groups are balanced by time (#3090), about 9 min of checks each. The two
+    # longest, table cell paint (here) and App Keys tab layout (group 2), stay apart.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: 22
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # See unit-tests for why the sync is its own step.
+      - name: Generate the SvelteKit tsconfig
+        run: pnpm exec svelte-kit sync
+
       # portal#2283: make apt give up and retry instead of waiting forever on a stalled mirror.
       - name: Bound apt network waits
         run: echo 'Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99ci-timeouts
@@ -102,8 +131,8 @@ jobs:
       - name: Check App agent chat row actions
         run: pnpm test:agent-chat-row-actions
 
-      # These native negative controls skip without Chromium in the early
-      # unit-test step; run them explicitly after the browser install too.
+      # These native negative controls skip in unit-tests, which installs no
+      # Chromium; run them explicitly here, after the browser install.
       # REQUIRE_CHROMIUM_CONTROLS turns a missing browser into a failure here, so
       # this step can never pass having skipped every control (portal#2185).
       - name: Check Agent chat row oracle failure controls
@@ -140,6 +169,51 @@ jobs:
       # portal#2082: the conversation panel's Save, Clear and Save goals controls.
       - name: Check conversation panel button layout
         run: pnpm test:conversation-panel-buttons-layout
+
+      - name: Check opt-in table cell paint and interactive minima
+        run: pnpm test:table-cell-overflow-layout
+        env:
+          CELL_SHOTS: test-results/table-cell-overflow
+
+      # The legs that passed, plus a FAILED-<leg>.png of the leg that threw (a leg that only queues findings has none).
+      - name: Upload table cell containment screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: table-cell-overflow-layout
+          path: test-results/table-cell-overflow
+          if-no-files-found: ignore
+          retention-days: 7
+
+  browser-checks-2:
+    name: Browser checks 2
+    # See browser-checks-1.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: 22
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # See unit-tests for why the sync is its own step.
+      - name: Generate the SvelteKit tsconfig
+        run: pnpm exec svelte-kit sync
+
+      - name: Bound apt network waits
+        run: echo 'Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/99ci-timeouts
+
+      # See browser-checks-1.
+      - name: Install Chromium
+        timeout-minutes: 15
+        run: pnpm exec playwright install --with-deps chromium
 
       # portal#1099: the Tickers views at 390px and 1280px.
       - name: Check Tickers phone layout
@@ -233,21 +307,6 @@ jobs:
       - name: Check shared tab-row overflow and keyboard layout
         run: pnpm test:tab-row-layout
 
-      - name: Check opt-in table cell paint and interactive minima
-        run: pnpm test:table-cell-overflow-layout
-        env:
-          CELL_SHOTS: test-results/table-cell-overflow
-
-      # The legs that passed, plus a FAILED-<leg>.png of the leg that threw (a leg that only queues findings has none).
-      - name: Upload table cell containment screenshots
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: table-cell-overflow-layout
-          path: test-results/table-cell-overflow
-          if-no-files-found: ignore
-          retention-days: 7
-
       - name: Check compact terminal containment
         run: pnpm test:terminal-status-layout
         env:
@@ -291,6 +350,27 @@ jobs:
       - name: Check stacked memory picker layout
         run: pnpm test:stacked-memory-layout
 
+  types-and-build:
+    name: Types and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: 22
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # See unit-tests for why the sync is its own step.
+      - name: Generate the SvelteKit tsconfig
+        run: pnpm exec svelte-kit sync
+
       # #1932: full-graph Check exceeded the hosted ~2 GiB default. The
       # measured 4 GiB bound is Check-only; its preload reports sampled heap
       # and process peak RSS in the job summary; either warns above 75%
@@ -318,3 +398,25 @@ jobs:
       # into this job's summary, with a warning past 75% of the limit.
       - name: Build
         run: pnpm build
+
+  # The one result for the whole workflow. `always()` matters: without it a failed
+  # part would leave this job SKIPPED, and GitHub reads a skipped check as passing.
+  ci:
+    needs: [unit-tests, browser-checks-1, browser-checks-2, types-and-build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every part to have succeeded
+        env:
+          UNIT_TESTS: ${{ needs.unit-tests.result }}
+          BROWSER_CHECKS_1: ${{ needs.browser-checks-1.result }}
+          BROWSER_CHECKS_2: ${{ needs.browser-checks-2.result }}
+          TYPES_AND_BUILD: ${{ needs.types-and-build.result }}
+        run: |
+          status=0
+          for part in UNIT_TESTS BROWSER_CHECKS_1 BROWSER_CHECKS_2 TYPES_AND_BUILD; do
+            echo "$part: ${!part}"
+            [ "${!part}" = success ] || status=1
+          done
+          exit "$status"
