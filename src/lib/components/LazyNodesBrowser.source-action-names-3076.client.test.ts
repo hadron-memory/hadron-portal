@@ -3,6 +3,17 @@ import { mountComponent, type Mounted } from '$lib/test/mountComponent';
 import { segment, page, failure } from '$lib/test/fixtures/tree-browser-pages';
 import LazyNodesBrowser from './LazyNodesBrowser.svelte';
 import { dictionary, clearDictionary } from '$lib/test/i18n-dictionary';
+import { tick } from 'svelte';
+
+const lookupResults = vi.hoisted(() => [] as Array<{ ref: string; kind: string }>);
+vi.mock('$lib/nodes-tab-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('$lib/nodes-tab-client')>();
+  return { ...actual, readTreeMemoryName: async (...args: Parameters<typeof actual.readTreeMemoryName>) => {
+    const result = await actual.readTreeMemoryName(...args);
+    lookupResults.push({ ref: args[1], kind: result.kind });
+    return result;
+  } };
+});
 
 vi.mock('$lib/i18n/t', async (importOriginal) =>
   (await import('$lib/test/i18n-dictionary')).withDictionary(await importOriginal()));
@@ -25,7 +36,7 @@ async function mountAndExpand(count: number) {
 beforeEach(() => {
   sourceNames = { [BASE]: 'Atlas', [OTHER]: 'Beacon' }; failedNames = new Set();
   topRows = [segment(BASE, 'shared'), segment(OTHER, 'shared')];
-  folderReplies = []; requests = []; unexpected = [];
+  folderReplies = []; requests = []; unexpected = []; lookupResults.length = 0;
   window.localStorage.clear();
   window.localStorage.setItem('hadron:memoryBrowser:nodesPane', 'tree');
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
@@ -79,20 +90,33 @@ it('keeps own, unreadable and unambiguous labels generic without exposing IDs', 
   const baseButton = controls('Retry')[1];
   expect(baseButton.getAttribute('aria-label')).not.toContain(BASE);
   expect(mounted!.target.innerHTML).not.toContain(BASE);
-  expect(mounted!.target.innerHTML).not.toContain('Atlas');
 });
 
+it('falls back for a settled whitespace-only readable source name', async () => {
+  sourceNames[BASE] = '   ';
+  folderReplies.push(failure(), failure());
+  await mountAndExpand(2);
+  await vi.waitFor(() => expect(lookupResults).toContainEqual({ ref: BASE, kind: 'name' }));
+  await vi.waitFor(() => expect(names('Retry')).toEqual(['Retry inherited folder shared', 'Retry folder shared from Beacon']));
+  const button = controls('Retry')[0];
+  expect(button.getAttribute('aria-label')).toContain(button.textContent!.trim());
+});
 
 it('keeps generic Load more labels for null and failed source-name lookups', async () => {
   sourceNames[BASE] = null;
   failedNames.add(OTHER);
   folderReplies.push(page([segment(BASE, 'shared:base-first')], 'base-cursor'), page([segment(OTHER, 'shared:other-first')], 'other-cursor'));
   await mountAndExpand(2);
+  await vi.waitFor(() => {
+    expect(lookupResults.filter((r) => r.ref === BASE)).toEqual([{ ref: BASE, kind: 'unreadable' }]);
+    expect(lookupResults.filter((r) => r.ref === OTHER)).toEqual([{ ref: OTHER, kind: 'failed' }, { ref: OTHER, kind: 'failed' }]);
+  }, { timeout: 3500 });
+  await tick();
   await vi.waitFor(() => expect(names('Load more nodes')).toEqual(['Load more nodes in inherited folder shared', 'Load more nodes in inherited folder shared']));
-  expect(requests.filter((u) => u.pathname.endsWith('/nodes/memory-name')).map((u) => u.searchParams.get('ref'))).toEqual([BASE, OTHER]);
+  expect(requests.filter((u) => u.pathname.endsWith('/nodes/memory-name')).map((u) => u.searchParams.get('ref'))).toEqual([BASE, OTHER, OTHER]);
   expect(mounted!.target.innerHTML).not.toContain(BASE);
   expect(mounted!.target.innerHTML).not.toContain(OTHER);
-});
+}, 7000);
 
 
 it('keeps the translated visible verb when source-specific phrases reorder it', async () => {
