@@ -215,7 +215,7 @@ it('a page that adds nothing but has more after it moves focus to the tree statu
   expect(active()!.textContent).toBe('No nodes were added.');
 });
 
-it('a failed read whose button was scrolled out of the window says it failed, never that no nodes were added', async () => {
+it('a failed read whose button was scrolled out of the window leaves the same button mounted and focused, and never says no nodes were added (#3126)', async () => {
   const d = deferred();
   queue('', null, page(Array.from({ length: 40 }, (_, i) => row(`t${i}`)), 'c1'));
   queue('', 'c1', d.promise);
@@ -231,10 +231,12 @@ it('a failed read whose button was scrolled out of the window says it failed, ne
   await vi.waitFor(() => expect(control.getAttribute('aria-disabled')).toBe('true'));
   scroller.scrollTop = 0;
   scroller.dispatchEvent(new Event('scroll'));
-  await vi.waitFor(() => expect(control.isConnected).toBe(false));
+  // portal#3126: the focused row is pinned, so scrolling away never unmounts it.
+  expect(control.isConnected).toBe(true);
   d.resolve(failure());
-  const note = () => mounted!.target.querySelector<HTMLElement>('[data-testid="tree-note"]');
-  await vi.waitFor(() => expect(active()).toBe(note()));
-  expect(note()!.textContent).toBe('Could not load this page.');
+  await vi.waitFor(() => expect(control.getAttribute('aria-disabled')).not.toBe('true'));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(control.isConnected).toBe(true);
+  expect(active()).toBe(control);
   expect(mounted!.target.textContent).not.toContain('No nodes were added.');
 });

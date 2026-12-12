@@ -1,6 +1,17 @@
 <script lang="ts">
   const brandColors = ['#8ecae6', '#219ebc', '#023047', '#ffb703', '#fb8500'];
 
+  // Brand text takes its colour from a ramp stop per theme, so it clears 4.5:1 on its card (#3142, #3140).
+  // The hex values above still paint borders and circle fills.
+  const sky = 'text-indigo-700 dark:text-indigo-200'; // on brandColors[0]
+  const blue = 'text-indigo-700 dark:text-indigo-400'; // on brandColors[1]
+  const navy = 'text-indigo-900 dark:text-indigo-300'; // on brandColors[2]
+  const gold = 'text-amber-800 dark:text-amber-400'; // on brandColors[3]
+  const orange = 'text-amber-800 dark:text-amber-500'; // on brandColors[4]
+  // A step circle's fill is the same in both themes, so its digit is too.
+  const onBlue = 'text-indigo-950';
+  const onAmber = 'text-indigo-900';
+
   // The three-tier value ladder: capture knowledge → make it AI-native → build automations.
   const pillars = [
     {
@@ -8,18 +19,24 @@
       title: 'One secure home for what your team knows',
       body: 'Bundle knowledge into Memories — composable graphs of nodes, built in a few clicks. Everything stays linked, versioned, and instantly searchable, even across massive institutional stores.',
       color: brandColors[1],
+      textClass: blue,
+      digitClass: onBlue,
     },
     {
       step: 'Make it AI-native',
       title: 'Give your AI the context to actually help',
       body: 'Connect any AI tool over MCP or GraphQL. Your AI reads the context it needs before acting and saves what it learns back — so it can answer, act, and automate against how your organization really works.',
       color: brandColors[3],
+      textClass: gold,
+      digitClass: onAmber,
     },
     {
       step: 'Automate & build agents',
       title: 'Turn knowledge into working automations',
       body: 'Turn memory nodes into active tasks, chain them into flows, and package the result into agents and chatbots. Build your own AI assistant — or craft sophisticated agents you can offer to clients.',
       color: brandColors[4],
+      textClass: orange,
+      digitClass: onAmber,
     },
   ];
 
@@ -28,31 +45,37 @@
       title: 'Knowledge graphs',
       body: 'Organize what your team knows as interconnected nodes — not flat files. Every fact, decision, and insight is linked, searchable, and reusable.',
       color: brandColors[0],
+      textClass: sky,
     },
     {
       title: 'Encryption & access control',
       body: 'Private, team, or public. Encrypt a memory just for you, or share exactly what a person or agent should see — without exposing everything else.',
       color: brandColors[2],
+      textClass: navy,
     },
     {
       title: 'Ultra-fast search',
       body: 'Keyword, semantic, and hybrid search retrieve the right node in milliseconds — even across massive institutional knowledge stores.',
       color: brandColors[1],
+      textClass: blue,
     },
     {
       title: 'MCP & API native',
       body: 'Connect any AI tool via MCP or GraphQL. Works with Claude, GPT, Cursor, and custom agents out of the box.',
       color: brandColors[0],
+      textClass: sky,
     },
     {
       title: 'Fact evolution',
       body: 'Facts change over time. Hadron tracks revisions, so your AI knows what was true then and what is true now.',
       color: brandColors[4],
+      textClass: orange,
     },
     {
       title: 'Tasks, flows & agents',
       body: 'Turn nodes into active tasks, chain them into flows, and package them into agents and chatbots you run yourself or offer to clients.',
       color: brandColors[3],
+      textClass: gold,
     },
   ];
 
@@ -159,7 +182,7 @@
     </p>
     <div class="grid gap-8 sm:grid-cols-2">
       <div>
-        <h3 class="mb-2 font-semibold" style="color: {brandColors[4]};">Make AI genuinely useful</h3>
+        <h3 class="mb-2 font-semibold text-amber-800 dark:text-amber-500">Make AI genuinely useful</h3>
         <p class="text-sm text-zinc-600 dark:text-zinc-400">
           Bundle your institutional knowledge into composable Memories — Lego-style — and
           hand each project or agent the exact set it needs to do its job. No more blank
@@ -167,7 +190,7 @@
         </p>
       </div>
       <div>
-        <h3 class="mb-2 font-semibold" style="color: {brandColors[1]};">Stay in control</h3>
+        <h3 class="mb-2 font-semibold text-indigo-700 dark:text-indigo-400">Stay in control</h3>
         <p class="text-sm text-zinc-600 dark:text-zinc-400">
           Encrypt, scope, and share block by block. Sensitive knowledge stays sensitive, and
           every person and every AI sees only what it should — nothing more.
@@ -184,8 +207,8 @@
     {#each pillars as pillar, i}
       <div class="flex flex-col rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900" style="border-top: 3px solid {pillar.color};">
         <div class="mb-3 flex items-center gap-3">
-          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style="background: {pillar.color};">{i + 1}</span>
-          <span class="text-xs font-semibold uppercase tracking-wide" style="color: {pillar.color};">{pillar.step}</span>
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold {pillar.digitClass}" style="background: {pillar.color};">{i + 1}</span>
+          <span class="text-xs font-semibold uppercase tracking-wide {pillar.textClass}">{pillar.step}</span>
         </div>
         <h3 class="mb-2 font-semibold text-zinc-900 dark:text-white">{pillar.title}</h3>
         <p class="text-sm text-zinc-600 dark:text-zinc-400">{pillar.body}</p>
@@ -200,7 +223,7 @@
   <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
     {#each capabilities as cap}
       <div class="rounded-xl border-l-4 bg-white p-6 shadow-sm dark:bg-zinc-900" style="border-left-color: {cap.color};">
-        <h3 class="mb-2 font-semibold" style="color: {cap.color};">{cap.title}</h3>
+        <h3 class="mb-2 font-semibold {cap.textClass}">{cap.title}</h3>
         <p class="text-sm text-zinc-600 dark:text-zinc-400">{cap.body}</p>
       </div>
     {/each}
@@ -269,14 +292,14 @@
   <h2 class="mb-8 text-center text-2xl font-semibold text-zinc-900 dark:text-white">How it works</h2>
   <div class="space-y-6">
     <div class="flex gap-4">
-      <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white" style="background: #219ebc;">1</div>
+      <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold text-indigo-950" style="background: #219ebc;">1</div>
       <div>
         <h3 class="font-semibold text-zinc-900 dark:text-white">Create a memory</h3>
         <p class="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Organize knowledge as nodes in a graph. Add facts, specs, guides — anything your AI needs to know. Sync from GitHub or build directly in the portal.</p>
       </div>
     </div>
     <div class="flex gap-4">
-      <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white" style="background: #ffb703;">2</div>
+      <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold text-indigo-900" style="background: #ffb703;">2</div>
       <div>
         <h3 class="font-semibold text-zinc-900 dark:text-white">Connect your AI</h3>
         <p class="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Plug Hadron into any MCP-compatible tool — Claude Code, Cursor, GPT, or your own application. One connection, instant memory.</p>
@@ -312,7 +335,7 @@
 </section>
 
 <!-- Footer -->
-<footer class="border-t border-zinc-200 py-8 text-center text-sm text-zinc-500 dark:border-zinc-800">
+<footer class="border-t border-zinc-200 py-8 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
   &copy; {new Date().getFullYear()} Baragaun
   &middot;
   <a href="https://hadronmemory.com" class="hover:text-zinc-700 dark:hover:text-zinc-300">hadronmemory.com</a>

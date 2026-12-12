@@ -35,6 +35,7 @@
     "test:app-keys-layout": "node scripts/test-app-keys-layout.mjs",
     "test:members-panel-urn-layout": "node scripts/test-members-panel-urn-layout.mjs",
     "test:memory-shares-granted-by-layout": "node scripts/test-memory-shares-granted-by-layout.mjs",
+    "test:impersonation-banner-layout": "node scripts/test-impersonation-banner-layout.mjs",
     "test:select-node-layout": "node scripts/test-select-node-layout.mjs",
     "test:stacked-memory-layout": "node scripts/test-stacked-memory-layout.mjs",
     "test:node-list-search": "node scripts/test-node-list-search.mjs",
