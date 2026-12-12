@@ -301,3 +301,48 @@ describe('small amber badges on amber fills (#3118)', () => {
     expect(pairs.filter((p) => ratio(p.fg, p.bg) < 4.5)).toEqual([]);
   });
 });
+
+// #3117: the landing page "Soon" badge sits on a 10% amber-500 fill over a
+// white card, so the text is measured against the composited colour.
+describe('landing page Soon badge (#3117)', () => {
+  const page = readFileSync('src/routes/+page.svelte', 'utf8');
+  const badge = page.match(/<span class="([^"]*)">Soon<\/span>/);
+  const classes = badge?.[1].split(/\s+/) ?? [];
+
+  it('clears 4.5:1 on its tinted fill over the white card', () => {
+    expect(classes).toEqual(expect.arrayContaining(['text-xs', 'bg-amber-500/10']));
+    const light = classes.filter((c) => /^text-amber-\d{3}$/.test(c));
+    expect(light).toHaveLength(1);
+    const fill = appCss.match(/--color-amber-500:\s*#([0-9a-fA-F]{6});/);
+    expect(fill).not.toBeNull();
+    // Source-over in sRGB, as the browser composites it.
+    const tinted = [0, 2, 4]
+      .map((i) => Math.round(parseInt(fill![1].slice(i, i + 2), 16) * 0.1 + 255 * 0.9))
+      .map((c) => c.toString(16).padStart(2, '0'))
+      .join('');
+    expect((hexLuminance(`#${tinted}`) + 0.05) / (token(light[0].slice('text-'.length)) + 0.05)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // The composite above is only true if the card really is white behind the
+  // badge, so the background is read from the source rather than assumed.
+  it('has nothing but the white card behind its fill in light', () => {
+    const card = page.match(/\{#each clients as client\}\s*<div class="([^"]*)">/);
+    // The two wrappers between the card and the badge, each with a class and no
+    // other attribute (no inline style).
+    const wrappers = page.match(
+      /<div class="([^"]*)">\s*<div class="([^"]*)">\s*<h3 [^>]*>\{client\.name\}<\/h3>\s*\{#if client\.soon\}\s*<span [^>]*>Soon</
+    );
+    expect(card).not.toBeNull();
+    expect(wrappers).not.toBeNull();
+    const lightBackgrounds = (list: string) => list.split(/\s+/).filter((c) => c.startsWith('bg-'));
+    expect(lightBackgrounds(card![1])).toEqual(['bg-white']);
+    expect(lightBackgrounds(`${wrappers![1]} ${wrappers![2]}`)).toEqual([]);
+    // app.css neither redefines white nor restyles either utility.
+    expect(appCss).not.toMatch(/--color-white\s*:/);
+    expect(appCss).not.toMatch(/\.bg-white|\.bg-amber-500/);
+  });
+
+  it('keeps its dark classes', () => {
+    expect(classes.filter((c) => c.startsWith('dark:'))).toEqual(['dark:text-amber-400']);
+  });
+});
