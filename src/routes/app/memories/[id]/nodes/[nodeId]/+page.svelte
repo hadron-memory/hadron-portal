@@ -56,7 +56,7 @@
   import ApproveRevisionButton from '$lib/components/ApproveRevisionButton.svelte';
   import NodeStatusIcons from '$lib/components/NodeStatusIcons.svelte';
   import NodeDiscussion from '$lib/components/NodeDiscussion.svelte';
-  import QuestionCard from '$lib/components/questions/QuestionCard.svelte';
+  import QuestionCard, { APPROVABLE_STATES } from '$lib/components/questions/QuestionCard.svelte';
   import { questionResultOf } from '$lib/questions/action-kinds';
   import { COMMENT_NODE_TYPE, discussionCount, isCommentableClass, openFeedbackCue, type CommentSummary, type Discussion } from '$lib/comments';
   import { approvalView, type NodeApprovalStatus, type NodeIntegrityCheck } from '$lib/node-approval';
@@ -1110,6 +1110,12 @@
   // #992: Approve and Verify. Both forms are `novalidate` and post the DOM's
   // FormData, so Approve sends the revision on screen from its hidden input;
   // the store is kept in step too, so client state never disagrees with it.
+  // portal#3144: a refused approval (409 or 403) is held in page-owned state, keyed by the node it was sent from. The
+  // reload that follows rebinds superForm from the fresh loader form and clears its message, so the text must not
+  // live only there (hrn:node:hadronmemory.com:hadron-portal:findings:invalidateall-drops-failed-action-form).
+  // It is text for the person to read: nothing here resubmits, and the button keeps naming the revision on screen.
+  let heldApprove = $state<{ nodeId: string; text: string } | null>(null);
+  let approveSentFrom: string | null = null;
   const initialApproveForm = untrack(() => submittedForm<NodeApproveForm>(form, 'approveNode') as NodeApproveSuperform | null ?? data.approveForm);
   const {
     form: approveFormData,
@@ -1118,8 +1124,20 @@
     submitting: approveSubmitting,
     enhance: approveEnhance,
   } = superForm<NodeApproveForm, App.Superforms.Message, NodeApproveForm>(initialApproveForm, {
-    onSubmit: requests.submit('approve'),
-    onError: ownedOnError((): MessageSink => approveMessage, postFailureText({ kind: 'change', what: t('form.node-approve.unconfirmed', 'the approval was recorded') })),
+    onSubmit: (event) => {
+      heldApprove = null;
+      approveSentFrom = untrack(() => node.id);
+      requests.submit('approve')(event);
+    },
+    onError: (() => {
+      const unconfirmed = postFailureText({ kind: 'change', what: t('form.node-approve.unconfirmed', 'the approval was recorded') });
+      const own = ownedOnError((): MessageSink => approveMessage, unconfirmed);
+      return (event?: unknown): void => {
+        own(event);
+        // An unconfirmed outcome is held like a refusal: the reload clears the superform message, the warning must stay.
+        if (approveSentFrom !== null && approveSentFrom === untrack(() => node.id)) heldApprove = { nodeId: approveSentFrom, text: unconfirmed };
+      };
+    })(),
     validators: zod4Client(nodeApproveSchema),
     clearOnSubmit: 'none',
     // portal#2236: a refused approval (403 or 409) means what the card offered is out of date (the node moved, or the
@@ -1127,7 +1145,14 @@
     onResult: (event) => {
       requests.settled('approve')();
       const { result } = event;
-      if (result.type === 'failure' && (result.status === 409 || result.status === 403)) void invalidateAll();
+      if (result.type === 'failure' && (result.status === 409 || result.status === 403)) {
+        // Only for the node the press was made on: an answer that lands after the reader moved on is not theirs to see.
+        const said = (result.data as { form?: { message?: App.Superforms.Message } } | undefined)?.form?.message;
+        if (said?.type === 'error' && !said.unconfirmed && approveSentFrom !== null && approveSentFrom === untrack(() => node.id)) {
+          heldApprove = { nodeId: approveSentFrom, text: said.text };
+        }
+        void invalidateAll();
+      }
     },
   });
   $effect(() => {
@@ -1268,7 +1293,13 @@
     $convertToTaskMessage,
     $convertToTaskErrors,
   ) ?? unconfirmedPostText($convertToTaskMessage));
-  const approveActionError = $derived(scopedActionError<NodeApproveForm>(form, 'approveNode', $approveMessage, $approveErrors, ['_kind', 'revision']) ?? unconfirmedPostText($approveMessage));
+  // The held refusal is hidden once a read shows the node approved (someone else approved it), and never crosses nodes.
+  const heldApproveText = () => (heldApprove && heldApprove.nodeId === node.id && approvalState?.state !== 'APPROVED' ? heldApprove.text : null);
+  const approveActionError = $derived(scopedActionError<NodeApproveForm>(form, 'approveNode', $approveMessage, $approveErrors, ['_kind', 'revision']) ?? unconfirmedPostText($approveMessage) ?? heldApproveText());
+  $effect(() => {
+    // Never crosses nodes, and a read that shows the node approved ends it: approvable again later must not revive it.
+    if (heldApprove && (heldApprove.nodeId !== node.id || approvalState?.state === 'APPROVED')) heldApprove = null;
+  });
   const approveActionSuccess = $derived(scopedActionSuccess<NodeApproveForm>(form, 'approveNode', $approveMessage));
   const verifyActionError = $derived(scopedActionError<NodeVerifyForm>(form, 'verifyNode', $verifyMessage, $verifyErrors) ?? unconfirmedPostText($verifyMessage));
   const verifyActionSuccess = $derived(scopedActionSuccess<NodeVerifyForm>(form, 'verifyNode', $verifyMessage));
@@ -2497,6 +2528,13 @@
     });
   });
   const approvalState = $derived(approval ? approvalView(approval) : null);
+  // portal#3144: while a re-read is pending `approval` is null. The question card keeps its approval block, and so its
+  // one alert node, mounted through that gap, with Approve withdrawn until the read answers; it never crosses nodes.
+  let lastApproval = $state<{ nodeId: string; view: NonNullable<typeof approvalState> } | null>(null);
+  $effect(() => { if (approvalState) lastApproval = { nodeId: node.id, view: approvalState }; });
+  const cardApprovalRaw = $derived(approvalState ?? (lastApproval && lastApproval.nodeId === node.id ? { ...lastApproval.view, canApprove: false } : null));
+  // The page panel offers no Approve on a read-only page; the card follows it (the server would refuse the press with 403).
+  const cardApproval = $derived(cardApprovalRaw && readOnly ? { ...cardApprovalRaw, canApprove: false } : cardApprovalRaw);
   // portal#1022: passkey signatures, streamed and checked the same way.
   let signatureResult = $state<ProvenanceResult<NodeSignatureStatus> | null>(null);
   $effect(() => {
@@ -2587,7 +2625,8 @@
   // portal#2234: a node whose role is `question` gets the question card.
   const isQuestion = $derived(node.role === 'question');
   // portal#2665: on a question page whose card is showing, the approve result renders inside the card, not here.
-  const approveInCard = $derived(isQuestion && data.question?.kind === 'ok' && !!approvalState);
+  // Only when the card will show its Approval block (a withdrawn question has none): else the page row keeps the refusal.
+  const approveInCard = $derived(isQuestion && data.question?.kind === 'ok' && !!cardApproval && APPROVABLE_STATES.includes(data.question.value.state));
   const pageApproveError = $derived(approveInCard ? null : approveActionError);
   const pageApproveSuccess = $derived(approveInCard ? null : approveActionSuccess);
   const questionResult = $derived(questionResultOf(form));
@@ -3364,7 +3403,7 @@
         <!-- portal#2234: the question card, above the node's content. A failed read is said so, never an empty card. -->
         <div class="mt-3">
           {#if data.question?.kind === 'ok'}
-            <QuestionCard question={data.question.value} canAct={data.question.value.viewerMayAnswer} result={questionResult} approval={approvalState ? { view: approvalState, submitting: $approveSubmitting, enhance: approveEnhance, error: approveActionError, success: approveActionSuccess } : null} />
+            <QuestionCard question={data.question.value} canAct={data.question.value.viewerMayAnswer} result={questionResult} approval={cardApproval ? { view: cardApproval, submitting: $approveSubmitting, enhance: approveEnhance, error: approveActionError, success: approveActionSuccess } : null} />
           {:else}
             <p role="alert" data-testid="question-read-failed" class="rounded border border-red-300 p-2 text-sm text-red-800 dark:border-red-800 dark:text-red-200">{t('question.card.read-failed', 'This question could not be loaded. Reload the page to try again.')}</p>
           {/if}

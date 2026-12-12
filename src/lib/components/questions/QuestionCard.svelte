@@ -4,6 +4,9 @@
   // The states in which a signed-tier question still owes its signature. Typed against QuestionState so a
   // misspelt state name fails to compile instead of silently never matching.
   const SIGNATURE_OWED_STATES = ['OPEN', 'ANSWERED_UNCONFIRMED', 'STALE'] as const satisfies readonly QuestionState[];
+
+  /** The states in which the card shows its Approval block. The page asks the same question, so a refusal always has a home. */
+  export const APPROVABLE_STATES: readonly QuestionState[] = ['ANSWERED_UNCONFIRMED', 'STALE', 'DECIDED'];
 </script>
 
 <script lang="ts">
@@ -53,7 +56,7 @@
     : question.priority === 'LOW' ? t('question.card.priority.low', 'Low priority')
     : null,
   );
-  const APPROVABLE = ['ANSWERED_UNCONFIRMED', 'STALE', 'DECIDED'];  const showApproval = $derived(!!approval && APPROVABLE.includes(question.state));
+  const showApproval = $derived(!!approval && APPROVABLE_STATES.includes(question.state));
   // Approve follows the decider, not `viewerMayAnswer`: that goes false once the answer history is full, while a
   // decider can still approve. The server refuses a non-decider (QUESTION_NOT_DECIDER) and an impersonated session.
   const mayApprove = $derived(showApproval && question.viewerIsDecider && !question.impersonating && question.answered && approval!.view.canApprove);
