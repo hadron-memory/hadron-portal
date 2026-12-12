@@ -37,6 +37,9 @@
   // arrives, and a result that comes back later only updates it (portal#3091, found by the LOCAL, BLIND and QA seats).
   let kept = $state<Record<string, WaitingRow>>({});
   let answeredHere = $state<Record<string, true>>({});
+  // An undone row is open again but the read in hand may not list it (capped, failed or too large). It is kept until a read
+  // does, or a read of the whole list leaves it out.
+  let undone = $state<Record<string, true>>({});
   let selectedId = $state<string | null>(null);
   let heading = $state<HTMLElement>();
 
@@ -66,17 +69,24 @@
       if (!f.question) return;
       delete refusals[row.id];
       delete stopped[row.id];
+      delete undone[row.id];
       const merged: WaitingRow = { ...row, ...f.question, viewerId: row.viewerId, impersonating: row.impersonating };
       if (f.kind === 'answerQuestion') {
         kept[row.id] = merged;
         answeredHere[row.id] = true;
       } else {
-        delete kept[row.id];
         delete answeredHere[row.id];
       }
       // The read ran before this result, so one that no longer lists an undone question has not dropped its row yet.
-      const listed = wholeList(data.waiting);
-      const gone = f.kind !== 'answerQuestion' && !!listed && !listed.some((r) => r.id === row.id);
+      const listed = fresh.some((r) => r.id === row.id);
+      const gone = f.kind !== 'answerQuestion' && !listed && !!wholeList(data.waiting);
+      if (f.kind !== 'answerQuestion') {
+        if (listed || gone) delete kept[row.id];
+        else {
+          kept[row.id] = merged;
+          undone[row.id] = true;
+        }
+      }
       // A new array, never `shown[i] = merged`: the table keeps its rows until the data's identity changes (QA F8).
       shown = gone ? shown.filter((r) => r.id !== row.id) : shown.map((r) => (r.id === row.id ? merged : r));
     });
@@ -95,6 +105,12 @@
     const next = fresh.slice();
     untrack(() => {
       const ids = new Set(next.map((r) => r.id));
+      const whole = !!wholeList(data.waiting);
+      for (const id of Object.keys(undone)) {
+        if (!ids.has(id) && !whole) continue;
+        delete kept[id];
+        delete undone[id];
+      }
       for (const r of next) if (kept[r.id]) kept[r.id] = r;
       shown.forEach((r, i) => {
         if (kept[r.id] && !ids.has(r.id)) next.splice(Math.min(i, next.length), 0, kept[r.id]);
@@ -107,7 +123,10 @@
   function onPanelSubmit(e: SubmitEvent) {
     const ref = (e.target as HTMLFormElement).querySelector<HTMLInputElement>('input[name=ref]')?.value;
     const row = shown.find((r) => r.urn === ref);
-    if (row) kept[row.id] = $state.snapshot(row) as WaitingRow;
+    if (!row) return;
+    kept[row.id] = $state.snapshot(row) as WaitingRow;
+    // Tried again: from here it is kept like any other tried row, whatever the reads say.
+    delete undone[row.id];
   }
   // Counted where the request starts and ends (the card's enhance), never from the DOM: a press that sends nothing, or a
   // request that brings no result back, would otherwise leave the row "in flight" for good.
