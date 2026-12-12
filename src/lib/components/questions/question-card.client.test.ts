@@ -336,3 +336,24 @@ describe('question card', () => {
     });
   });
 });
+
+// portal#3091: the "Waiting on me" page has no node route to name the question, so each form carries its ref.
+describe('question card on a page with no node route (portal#3091)', () => {
+  it('every form carries the question ref when the page names one, and none when it does not', () => {
+    const withRef = mount_({ answered: true, state: 'DECIDED', answer: { kind: 'ANSWER', key: 'A', text: null, reason: null, at: '2026-11-19T10:00:00Z', via: 'PORTAL', by: { id: 'u', handle: 'h', name: 'H' } } }, 'hrn:node:acme.com:m:q');
+    const all = [...withRef.querySelectorAll('form')];
+    expect(all.length).toBeGreaterThan(3);
+    for (const f of all) expect(f.querySelector<HTMLInputElement>('input[type=hidden][name=ref]')?.value, f.getAttribute('action')!).toBe('hrn:node:acme.com:m:q');
+    const without = mount_({}, undefined);
+    expect(without.querySelector('input[name=ref]')).toBeNull();
+  });
+  it('the heading can take focus, so a panel can move it there', () => {
+    expect(mount_({}, undefined).querySelector('#question-card-title')!.getAttribute('tabindex')).toBe('-1');
+  });
+});
+function mount_(q: Partial<QuestionCardView>, actionRef: string | undefined) {
+  const m = mountComponent(QuestionCard as never, { question: { ...base, ...q }, canAct: true, result: null, approval: null, actionRef } as never) as Mounted<Record<string, unknown>>;
+  mounted.push(m);
+  flushSync();
+  return m.target;
+}

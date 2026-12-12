@@ -58,6 +58,8 @@ export function buildNavItems(data: {
     items.push({ href: `/app/orgs/${activeOrgId}/memories`, label: t('app.nav.memories', 'Memories'), match: 'prefix' });
   }
   items.push({ href: '/app/memories', label: t('app.nav.my-memories', 'My memories'), match: 'prefix' });
+  // portal#3091: the questions waiting on the caller, across Apps. No count badge: it would cost a read on every page.
+  items.push({ href: '/app/questions', label: t('app.nav.waiting-on-me', 'Waiting on me'), match: 'prefix' });
 
   if (activeOrgId && !isConsumerMode) {
     items.push({ href: `/app/orgs/${activeOrgId}/agents`, label: t('app.nav.agents', 'Agents'), match: 'prefix' });
