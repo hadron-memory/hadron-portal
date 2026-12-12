@@ -1,6 +1,7 @@
 import { readTaskPriority } from '$lib/agent-tasks/planning';
 import { error, isHttpError, redirect } from '@sveltejs/kit';
 import type { GraphQLClient } from 'graphql-request';
+import { impersonationLabel } from '$lib/server/impersonation-label';
 import { gqlClient } from '$lib/server/api';
 import { fetchAllItems } from '$lib/server/paginate';
 import {
@@ -96,7 +97,7 @@ export const load: PageServerLoad = async ({ params, locals, url, parent }) => {
     clone,
     app,
     canWrite,
-    impersonating: locals.impersonation ? (locals.user?.name ?? locals.user?.email ?? locals.user?.id ?? null) : null,
+    impersonating: await impersonationLabel(locals),
     candidates: { workers: c.workers, people: c.people, peopleWithheld: c.peopleWithheld, peopleFailed: c.peopleFailed },
     roles: c.roles,
     families: c.families,

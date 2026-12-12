@@ -7,6 +7,7 @@
  * (hrn:node:hadronmemory.com:hadron-portal:designs:tickers-and-wake §2). The App read itself gates every tab.
  */
 import type { GraphQLClient } from 'graphql-request';
+import { impersonationLabel } from '$lib/server/impersonation-label';
 import { loadAppDeliverySettings } from '$lib/server/delivery-settings';
 import { loadAppTickerSettings, loadTickers, SUBSCRIBER_COUNT_PAGE } from '$lib/server/tickers';
 
@@ -23,6 +24,6 @@ export async function loadTickersPanel(want: boolean, client: GraphQLClient, app
     delivery,
     subscriberCountPage: SUBSCRIBER_COUNT_PAGE,
     loadedAt: new Date().toISOString(),
-    impersonating: locals.impersonation ? (locals.user?.name ?? locals.user?.email ?? locals.user?.id ?? null) : null,
+    impersonating: await impersonationLabel(locals),
   };
 }

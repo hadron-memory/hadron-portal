@@ -215,6 +215,16 @@ export const ME_QUERY = /* GraphQL */ `
   }
 `;
 
+/** portal#3131: who a support session is viewing, for the label only. */
+export const IMPERSONATED_IDENTITY_QUERY = /* GraphQL */ `
+  query ImpersonatedIdentity {
+    me {
+      name
+      handle
+    }
+  }
+`;
+
 // Public profile read for /app/user/[id] (#533). `ref` accepts a PK or a
 // `hrn:user:<handle>` URN (hadron-server#473 uniform read). The server gates
 // resolution to the user themselves, a platform admin, or a co-member and

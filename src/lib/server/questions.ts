@@ -28,10 +28,11 @@ export async function loadQuestion(
 }
 
 export type QuestionActionKind = 'answerQuestion' | 'retractQuestionAnswer' | 'withdrawQuestion';
-export type QuestionActionResult = { kind: QuestionActionKind; ok: boolean; message?: string; error?: string; reload?: boolean; question?: QuestionCardData; ref?: string };
+export type QuestionActionResult = { kind: QuestionActionKind; ok: boolean; message?: string; error?: string; reload?: boolean; question?: QuestionCardData; ref?: string; code?: string };
 
-const refuse = (kind: QuestionActionKind, status: number, error: string, reload = false, ref?: string): ActionFailure<QuestionActionResult> =>
-  fail(status, { kind, ok: false, error, reload, ...(ref ? { ref } : {}) });
+/** `code` is set for a known refusal only, so the list can tell a conflict from the rest (portal#3109). */
+const refuse = (kind: QuestionActionKind, status: number, error: string, reload = false, ref?: string, code?: string): ActionFailure<QuestionActionResult> =>
+  fail(status, { kind, ok: false, error, reload, ...(ref ? { ref } : {}), ...(code ? { code } : {}) });
 
 type Ctx = { request: Request; params: { nodeId?: string }; locals: App.Locals; url: URL };
 
@@ -87,7 +88,7 @@ async function run(
   } catch (e) {
     const code = extractGqlErrorCode(e);
     const known = questionRefusal(code);
-    if (known) return refuse(kind, known.status, known.text, refusalNeedsReload(code), echo);
+    if (known) return refuse(kind, known.status, known.text, refusalNeedsReload(code), echo, code ?? undefined);
     return refuse(kind, 500, extractGqlError(e, t('question.refusal.generic', 'The question could not be updated.'), [], { transport: 'fallback' }), false, echo);
   }
 }

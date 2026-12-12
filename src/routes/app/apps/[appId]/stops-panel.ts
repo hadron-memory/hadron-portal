@@ -8,6 +8,7 @@
  * that answers a non-participant APP_NOT_FOUND is a state of the section and never the App page's 404.
  */
 import type { GraphQLClient } from 'graphql-request';
+import { impersonationLabel } from '$lib/server/impersonation-label';
 import { loadLiveStops, loadManagesHint, loadStopPage, loadStopPeople, loadStopWorkers } from '$lib/server/stop-signals';
 
 /** A stop-list cursor longer than this is not one of ours: ignored. */
@@ -32,6 +33,6 @@ export async function loadStopsPanel(want: boolean, client: GraphQLClient, appId
     people,
     after,
     loadedAt: new Date().toISOString(),
-    impersonating: locals.impersonation ? (locals.user?.name ?? locals.user?.email ?? locals.user?.id ?? null) : null,
+    impersonating: await impersonationLabel(locals),
   };
 }

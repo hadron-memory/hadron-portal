@@ -12,6 +12,7 @@ import {
   AGENT_TASK_DETAIL_QUERY,
   AGENT_TASK_TREE_QUERY,
   AGENT_TASKS_APP_QUERY,
+  IMPERSONATED_IDENTITY_QUERY,
 } from '$lib/server/queries';
 
 const request = vi.fn();
@@ -39,6 +40,7 @@ async function firstLoad(impersonation: unknown = null) {
 beforeEach(() => {
   request.mockReset();
   request.mockImplementation(async (q: string) => {
+    if (q === IMPERSONATED_IDENTITY_QUERY) return { me: { name: 'Ada', handle: null } };
     if (q === AGENT_TASKS_APP_QUERY) return { app };
     if (q === AGENT_TASK_DETAIL_QUERY) return { agentTask: task };
     if (q === AGENT_TASK_TREE_QUERY) return { agentTaskTree: [{ id: 't1', parentTaskId: 'p1', status: 'STARTED' }] };
@@ -68,7 +70,9 @@ describe('task detail first screen (portal#2261)', () => {
 
   it('an impersonation session reads the same first screen and offers no writes', async () => {
     const r = await firstLoad({ id: 'admin' });
-    expect(r).toMatchObject({ canWrite: false });
-    expect(request).toHaveBeenCalledTimes(4);
+    expect(r).toMatchObject({ canWrite: false, impersonating: 'Ada' });
+    // The same four screen reads, plus the one that names the viewed person (portal#3131).
+    expect(request.mock.calls.map((c) => c[0]).filter((q) => q !== IMPERSONATED_IDENTITY_QUERY)).toHaveLength(4);
+    expect(request).toHaveBeenCalledTimes(5);
   });
 });

@@ -1,4 +1,5 @@
 import { installMarksOf, type AppAgentInstall } from '$lib/app-install-marks';
+import { impersonationLabel } from '$lib/server/impersonation-label';
 import { runWithGrantReport } from '$lib/server/door-grant-report';
 import { bundleDoor } from '$lib/server/door-mutations';
 import { INSTRUCTION_NODE_TYPE, ROLE_BOOT_PROMPT_SOURCE, ROLE_CHATBOT_CONVERSATION, ROLE_CHATBOT_PROMPT, ROLE_CHATBOT_STAGE } from '$lib/definition-nodes';
@@ -399,7 +400,7 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
   const bootSource = await readBootSource(client, bootPointer, systemMemoryId);
   return {
     extendedBy, systemMemoryIdentity, tickerTemplates,
-    impersonating: locals.impersonation ? (locals.user?.name ?? locals.user?.email ?? locals.user?.id ?? null) : null,
+    impersonating: await impersonationLabel(locals),
     extendedAfter: url?.searchParams.get('extendedAfter') ?? null,
     inheritanceManagement, baseCandidates, baseForm, indexRefsForm,
     inheritance,

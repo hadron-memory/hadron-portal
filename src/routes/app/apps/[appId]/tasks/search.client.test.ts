@@ -121,9 +121,17 @@ describe('task board native search', () => {
   it('names an unlisted worker in the owner and assignee pickers as a worker (portal#3112)', async () => {
     const m = await mount({ owner: 'worker:gone1', assignee: 'worker:gone2', candidates: { workers: [], people: [], peopleWithheld: false, peopleFailed: false } });
     const sel = (id: string) => m.target.querySelector<HTMLSelectElement>(`#${id}`)!;
-    expect(sel('task-board-owner').selectedOptions[0].textContent).toBe('gone1 (worker)');
-    expect(sel('task-board-assignee').selectedOptions[0].textContent).toBe('gone2 (worker)');
+    expect(sel('task-board-owner').selectedOptions[0].textContent).toBe('Worker gone1');
+    expect(sel('task-board-assignee').selectedOptions[0].textContent).toBe('Worker gone2');
     expect(sel('task-board-owner').value).toBe('worker:gone1');
+  });
+  // portal#3135: a closed picker clips its END, so with a real 32-character id the kind must lead.
+  it('leads with the word Worker for a full-length id, in both pickers', async () => {
+    const owner = 'a'.repeat(32), assignee = 'b'.repeat(32);
+    const m = await mount({ owner: `worker:${owner}`, assignee: `worker:${assignee}`, candidates: { workers: [], people: [], peopleWithheld: false, peopleFailed: false } });
+    const text = (id: string) => m.target.querySelector<HTMLSelectElement>(`#${id}`)!.selectedOptions[0].textContent;
+    expect(text('task-board-owner')).toBe(`Worker ${owner}`);
+    expect(text('task-board-assignee')).toBe(`Worker ${assignee}`);
   });
   it('does not apply a legacy saved local filter over server description matches', async () => {
     const saved = await localStorageViewStore.create('app-tasks:board', 'Legacy', { globalFilter: 'unmatchable-title' } as never);
@@ -148,5 +156,21 @@ describe('task board native search', () => {
     expect(m.target.textContent).toContain('Couldn’t load tasks.');
     (m.instance.navigate as (next: unknown) => void)(data({ board: { kind: 'not-participant' } })); await tick(2);
     expect(m.target.textContent).toContain('You don’t take part'); expect(m.target.querySelector('form')).toBeNull();
+  });
+});
+
+// portal#3133 guard: the URL still wins over an unsubmitted pick whenever the page's data is replaced.
+describe('party pickers follow the URL after mount (portal#3133)', () => {
+  const candidates = { workers: [{ id: 'w1', name: 'Dara', role: null, urn: null }, { id: 'w2', name: 'Iris', role: null, urn: null }], people: [], peopleWithheld: false, peopleFailed: false };
+  it('drops an unsubmitted pick on a refresh and empties on Clear', async () => {
+    const m = await mount({ owner: 'worker:w1', candidates });
+    const owner = () => m.target.querySelector<HTMLSelectElement>('#task-board-owner')!;
+    const go = async (next: Record<string, unknown>) => { (m.instance.navigate as (n: unknown) => void)(data(next)); await tick(3); };
+    owner().value = 'worker:w2'; owner().dispatchEvent(new Event('change', { bubbles: true })); await tick(2);
+    expect(owner().value).toBe('worker:w2');
+    await go({ owner: 'worker:w1', candidates, loadedAt: '2026-10-29T01:00:00Z' });
+    expect(owner().value).toBe('worker:w1');
+    await go({ candidates });
+    expect(owner().value).toBe('');
   });
 });
