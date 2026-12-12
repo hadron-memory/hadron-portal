@@ -14,15 +14,26 @@ import { describe, expect, it } from 'vitest';
  */
 const workflow = readFileSync(resolve(__dirname, '../.github/workflows/ci.yml'), 'utf8');
 
-/** Job id → that job's text, split on the two-space keys under `jobs:`. */
+/**
+ * Job id → that job's text. There is no YAML parser among the dependencies, so
+ * this fails closed: every line under `jobs:` indented by two spaces must be a
+ * job key it can read, or a comment. A line it skipped would be a job that `ci`
+ * never has to wait for.
+ */
 function jobsOf(text: string) {
-	return new Map(
-		text
-			.slice(text.indexOf('\njobs:\n') + '\njobs:\n'.length)
-			.split(/^(?=  [\w-]+:$)/m)
-			.filter((block) => /^  [\w-]+:$/m.test(block))
-			.map((block) => [block.match(/^  ([\w-]+):$/m)![1], block] as const)
-	);
+	const body = text.slice(text.indexOf('\njobs:\n') + '\njobs:\n'.length);
+	const key = /^  ([\w-]+):[ \t]*(?:[ \t]#.*)?$/;
+	const found = new Map<string, string>();
+	let id = '';
+	for (const line of body.split('\n')) {
+		if (/^ {0,2}[^ #]/.test(line)) {
+			const match = line.match(key);
+			if (!match) throw new Error(`unrecognised line under jobs: ${JSON.stringify(line)}`);
+			id = match[1];
+		}
+		if (id) found.set(id, `${found.get(id) ?? ''}${line}\n`);
+	}
+	return found;
 }
 const jobs = jobsOf(workflow);
 const gate = jobs.get('ci') ?? '';
@@ -45,12 +56,20 @@ function runScript(source: string, env: Record<string, string>, timeout = 5000) 
 	// GitHub's default shell for a `run` step.
 	return spawnSync('bash', ['-e', '-c', source], {
 		env: { PATH: process.env.PATH, ...env },
-		encoding: 'utf8'
+		encoding: 'utf8',
+		timeout
 	});
 }
+/** `ci`'s exit status for those results, after checking the script ran to its own end. */
 function runGate(results: Record<string, string>) {
 	const env = Object.fromEntries([...resultEnv].map(([name, part]) => [name, results[part] ?? '']));
-	return runScript(script, env).status;
+	const { status, signal, error, stderr } = runScript(script, env);
+	expect({ error: error?.message, signal, stderr }).toEqual({
+		error: undefined,
+		signal: null,
+		stderr: ''
+	});
+	return status;
 }
 const allSucceeded = Object.fromEntries(parts.map((part) => [part, 'success']));
 

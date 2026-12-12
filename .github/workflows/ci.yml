@@ -82,7 +82,7 @@ jobs:
         run: pnpm test
 
   browser-checks-1:
-    name: Browser checks 1
+    name: Browser checks (chat, nodes, table cells)
     # #1285: Playwright 1.58.2 cannot install Chromium on Ubuntu 26.04.
     # The two browser groups are balanced by time (#3090), about 9 min of checks each. The two
     # longest, table cell paint (here) and App Keys tab layout (group 2), stay apart.
@@ -186,7 +186,7 @@ jobs:
           retention-days: 7
 
   browser-checks-2:
-    name: Browser checks 2
+    name: Browser checks (tables, tasks, Apps, config)
     # See browser-checks-1.
     runs-on: ubuntu-24.04
     timeout-minutes: 35
