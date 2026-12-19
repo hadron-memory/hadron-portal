@@ -1,0 +1,80 @@
+# AT0.15485 — prove `Dockerfile.own-server` builds and starts WITHOUT our
+# Doppler token or any value from our Doppler config.
+#
+# An image for another hadron-server takes the server address as a build arg
+# (see "Building an image for another hadron-server" in README.md). This job
+# builds that target with a PLACEHOLDER address on a hosted runner, starts it with
+# only the environment below, and checks the address reached the built CSP. It
+# pushes nothing and reads no secret: the repository is public, so the run log
+# must never carry a real address. Real addresses go in the build command someone
+# runs on their own host, never here.
+name: own-server-image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: hadron-portal-own-server-ci
+  SERVER: https://api.example.com
+  PORTAL: https://portal.example.com
+
+jobs:
+  own-server-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: The build refuses to run without the server address
+        run: |
+          if docker build --progress=plain -f Dockerfile.own-server -t "$IMAGE:no-arg" . > no-arg.log 2>&1; then
+            echo "::error::Dockerfile.own-server built without PUBLIC_SERVER_URL" >&2
+            exit 1
+          fi
+          # Refused for the right reason, not for a network error or a broken layer.
+          grep -qF 'build arg PUBLIC_SERVER_URL is required' no-arg.log || { cat no-arg.log; echo "::error::it failed, but not on the missing address" >&2; exit 1; }
+
+      - name: Build Dockerfile.own-server, no token, nothing pushed
+        run: docker build -f Dockerfile.own-server --build-arg PUBLIC_SERVER_URL="$SERVER" -t "$IMAGE:ci" .
+
+      - name: The image has no Doppler
+        run: |
+          docker image inspect "$IMAGE:ci" > /dev/null
+          out=$(docker run --rm --entrypoint sh "$IMAGE:ci" -c 'if command -v doppler > /dev/null; then echo found; else echo absent; fi')
+          [ "$out" = absent ] || { echo "::error::expected 'absent', got '$out'" >&2; exit 1; }
+
+      - name: It starts with only its own environment and serves the baked address
+        run: |
+          docker run -d --name portal -p 10400:10400 \
+            -e PUBLIC_SERVER_URL="$SERVER" \
+            -e LOCAL_SERVER_URL=http://127.0.0.1:1 \
+            -e PUBLIC_ASSET_STORAGE_ORIGIN=https://assets.example.com \
+            -e ORIGIN="$PORTAL" \
+            "$IMAGE:ci"
+          up=
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:10400/signin; then up=1; break; fi
+            sleep 1
+          done
+          [ -n "$up" ] || { echo "::error::the container did not answer /signin within 30 s" >&2; exit 1; }
+          csp=$(curl -fsS -D - -o /dev/null http://127.0.0.1:10400/signin | tr -d '\r' | grep -i '^content-security-policy:')
+          echo "$csp"
+          # A directive's tokens, so a longer origin that merely starts with ours does not pass.
+          has() { echo "$csp" | tr ';' '\n' | grep -iE "^ *$1 " | tr ' ' '\n' | grep -qxF "$SERVER"; }
+          has connect-src || { echo "::error::the server address is not in connect-src" >&2; exit 1; }
+          has form-action || { echo "::error::the server address is not in form-action" >&2; exit 1; }
+
+      - name: Container log, if anything failed
+        if: failure()
+        run: docker logs portal || true

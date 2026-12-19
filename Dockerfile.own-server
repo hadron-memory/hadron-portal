@@ -1,0 +1,38 @@
+# An image served against ANOTHER hadron-server (AT0.15485).
+#
+# The portal bakes its server's origin into the CSP `connect-src` at build time
+# (svelte.config.js), so that server needs its own image, and the address comes in
+# as a build arg. This file is separate from `Dockerfile` ON PURPOSE: our own image
+# is built from that file, and a stage added to it would be built by any builder
+# that does not skip unused stages. Nothing here can change what `Dockerfile`
+# builds.
+#
+# No Doppler: not installed, not run, in the build or in the container.
+#
+#   docker build -f Dockerfile.own-server \
+#     --build-arg PUBLIC_SERVER_URL=https://<server origin> -t <tag> .
+#
+# The build arg fixes the CSP; the image's runtime PUBLIC_SERVER_URL (links,
+# ceremony origin) defaults to the same address.
+FROM node:22-alpine AS build
+RUN corepack enable
+WORKDIR /app
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY . .
+ARG PUBLIC_SERVER_URL
+RUN test -n "$PUBLIC_SERVER_URL" || { echo "build arg PUBLIC_SERVER_URL is required: --build-arg PUBLIC_SERVER_URL=https://<server origin>" >&2; exit 1; }
+RUN pnpm run build
+RUN node scripts/assert-baked-server-origin.mjs
+
+FROM node:22-alpine
+WORKDIR /app
+COPY --from=build /app/build ./build
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+ARG PUBLIC_SERVER_URL
+ENV PUBLIC_SERVER_URL=$PUBLIC_SERVER_URL
+ENV PORT=10400
+USER node
+EXPOSE 10400
+CMD ["node", "build"]
